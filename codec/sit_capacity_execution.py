@@ -9,6 +9,7 @@ from src.dnn.modules.sparse_multilod_sit import (
     ContinuousSpectralImageTokenizer,
     SparseMultiLODDecoding,
     SparseMultiLODEncoding,
+    SparseMultiLODExecutionWorkspace,
     SparseMultiLODForward,
 )
 from src.dnn.modules.epsilon_ztc_field import EpsilonZTCFieldRVQCode
@@ -22,18 +23,20 @@ def execute_sit_with_capacity_growth(
     initial_row_capacity: int,
     document_capacity: int,
     scale_capacity: int,
+    workspace: SparseMultiLODExecutionWorkspace | None = None,
 ):
     """Execute one NFE, growing and replaying only at the arena boundary."""
 
     reference = prepared.execution_coefficients.values
     row_capacity = initial_row_capacity
     while True:
-        workspace = model.allocate_execution_workspace(
-            reference,
-            row_capacity=row_capacity,
-            document_capacity=document_capacity,
-            scale_capacity=scale_capacity,
-        )
+        if workspace is None:
+            workspace = model.allocate_execution_workspace(
+                reference,
+                row_capacity=row_capacity,
+                document_capacity=document_capacity,
+                scale_capacity=scale_capacity,
+            )
         forward: SparseMultiLODForward = model(
             prepared,
             workspace=workspace,
@@ -58,6 +61,7 @@ def execute_sit_with_capacity_growth(
             .cpu()
         )
         row_capacity = max(required, row_capacity * 2)
+        workspace = None
 
 
 def decode_sit_with_capacity_growth(

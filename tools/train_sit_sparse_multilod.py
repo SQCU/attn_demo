@@ -29,6 +29,9 @@ from codec.sit_continuous_experiment import (  # noqa: E402
 from codec.sit_configuration_io import (  # noqa: E402
     streaming_preembed_row_capacity,
 )
+from codec.sit_capacity_execution import (  # noqa: E402
+    execute_sit_with_capacity_growth,
+)
 from codec.sit_sparse_training_curriculum import (  # noqa: E402
     SparseCurriculumController,
     curriculum_observation_tensors,
@@ -37,7 +40,6 @@ from codec.sit_sparse_training_evaluation import (  # noqa: E402
     SparseTrainingEvaluationPublisher,
 )
 from codec.sit_sparse_training_observations import (  # noqa: E402
-    RouteOverflowObservation,
     gradient_finite_statistics,
     parameter_finite_statistics,
 )
@@ -337,10 +339,6 @@ def train(
         physical,
         configured_scale_capacity,
     )
-    overflow_observation = RouteOverflowObservation(
-        device,
-        dtype=DTYPES[str(configuration["telemetry"]["dtype"])],
-    )
     curriculum_controller = SparseCurriculumController(
         device=device,
         dtype=DTYPES[str(configuration["telemetry"]["dtype"])],
@@ -437,7 +435,6 @@ def train(
     while True:
         reporter.begin_step()
         curriculum_controller.drain_ready()
-        overflow_observation.drain_ready()
         coefficients = retire_source(data_module, current[2])
         reporter.end_phase("source_coefficient_production")
 
@@ -534,6 +531,32 @@ def train(
                 document_capacity=model_capacity[1],
                 scale_capacity=model_capacity[2],
             )
+            loss_workspace = None
+        reporter.end_phase("sparse_coefficient_resolution")
+        a_probability = sampled_distribution["a_probability"]
+        b_probability = sampled_distribution["b_probability"]
+        policy_operands = data_module.staged_sparsity_operands(current[2])
+        reporter.end_phase("policy_operands")
+        model_forward, model_workspace, executed_row_capacity = (
+            execute_sit_with_capacity_growth(
+                model,
+                prepared,
+                policy_operands,
+                initial_row_capacity=model_capacity[0],
+                document_capacity=model_capacity[1],
+                scale_capacity=model_capacity[2],
+                workspace=model_workspace,
+            )
+        )
+        reporter.end_phase("model_forward")
+        if executed_row_capacity != model_capacity[0]:
+            model_capacity = (
+                executed_row_capacity,
+                model_capacity[1],
+                model_capacity[2],
+            )
+            loss_workspace = None
+        if loss_workspace is None:
             loss_workspace = allocate_sparse_multilod_loss_workspace(
                 coefficients.values,
                 row_capacity=model_capacity[0],
@@ -556,11 +579,7 @@ def train(
                 ),
                 prediction_dtype=dtype,
             )
-        reporter.end_phase("sparse_coefficient_resolution")
-        a_probability = sampled_distribution["a_probability"]
-        b_probability = sampled_distribution["b_probability"]
-        policy_operands = data_module.staged_sparsity_operands(current[2])
-        reporter.end_phase("policy_operands")
+        reporter.end_phase("loss_workspace")
         field_loss = configuration["loss"]["epsilon_ztc_field"]
         field_log_epsilon = epsilon_ztc_log_epsilon_schedule(
             tuple(float(value) for value in field_loss["anchor_epsilons"]),
@@ -570,14 +589,6 @@ def train(
             device=device,
         )
 
-        model_forward = model(
-            prepared,
-            workspace=model_workspace,
-            sparsity_operands=policy_operands,
-        )
-        reporter.end_phase("model_forward")
-        overflow_observation.accumulate(model_forward)
-        reporter.end_phase("route_status_publication")
         losses = sparse_multilod_losses(
                 model_forward,
                 prepared,
@@ -686,11 +697,6 @@ def train(
         reporter.add_images(physical)
 
         if report_step:
-            if not overflow_observation.publish(
-                synchronize_ranks=world_size > 1 and not diloco_enabled,
-                row_capacity=model_capacity[0],
-            ):
-                raise RuntimeError("route status arrival backpressured")
             if not reporter.enqueue(
                 coefficients=coefficients,
                 prepared=prepared,
@@ -771,7 +777,6 @@ def train(
         current[2], torch.cuda.current_stream(device)
     )
     curriculum_controller.finish()
-    overflow_observation.finish()
     state["resolution_curriculum"] = curriculum.state_dict()
     if diloco is not None:
         diloco.finish(
