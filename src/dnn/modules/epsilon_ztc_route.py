@@ -46,6 +46,7 @@ def execute_stable_counted_epsilon_ztc_route(
     field_geometry: torch.Tensor,
     target_route: SparseTreeRoute | None,
     target_execution: SparseTreeExecution | None,
+    target_execution_logical_terminal: torch.Tensor | None,
     target_log_critical_epsilon: torch.Tensor | None,
     estimator_selections: torch.Tensor | None,
     rejection_w_own: torch.Tensor,
@@ -66,6 +67,11 @@ def execute_stable_counted_epsilon_ztc_route(
         raise ValueError("active route depth exceeds the allocated scale arena")
     training = target_route is not None
     if training:
+        if (
+            target_execution is None
+            or target_execution_logical_terminal is None
+        ):
+            raise ValueError("training routes require a resident execution")
         target_documents = target_route.document_ids
         target_scales = target_route.scale_ids
         target_ordinals = target_route.ordinals
@@ -82,7 +88,7 @@ def execute_stable_counted_epsilon_ztc_route(
                 target_execution.sequence_scale_ids,
                 target_execution.sequence_ordinals,
             ),
-            target_execution.logical_row_count,
+            target_execution_logical_terminal,
             workspace.field_decode,
         )
         sequence_documents = workspace.field_decode.document_ids
@@ -98,7 +104,7 @@ def execute_stable_counted_epsilon_ztc_route(
             sequence_documents,
             target_execution.sequence_ordinals,
             target_execution.scale_offsets[:1],
-            target_execution.logical_row_count,
+            target_execution_logical_terminal,
             log_relative_epsilon,
             field_geometry,
             rejection_w_own,
@@ -118,8 +124,8 @@ def execute_stable_counted_epsilon_ztc_route(
         selected_scale_major_masks = counted_gather_rows(
             selected_sequence_masks[:, None],
             target_execution.source_to_sequence,
-            target_execution.logical_row_count,
-            target_execution.logical_row_count,
+            target_execution_logical_terminal,
+            target_execution_logical_terminal,
         )[:, 0]
         selected_scale_major_masks.bitwise_and_(target_successor_masks)
         with torch.no_grad():
