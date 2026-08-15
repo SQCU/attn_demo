@@ -515,12 +515,29 @@ def _reserve_workspace(
         dtype=torch.int64,
         device=source.device,
     )
+
+
+def _reserve_sampled_arena(
+    source: FrameSparseDocumentsSource,
+    slot: _FrameSlot,
+    row_count: int,
+) -> None:
+    required_rows = row_count + 1
+    sampled = slot.sampled
+    if (
+        sampled.values.shape[0] >= required_rows
+        and sampled.scale_offsets.shape[0]
+        >= slot.workspace.maximum_scale_count + 1
+        and sampled.scale_document_offsets.shape[1]
+        >= slot.document_capacity + 1
+    ):
+        return
     slot.sampled = _allocate_sampled_arena(
         source.device,
         source.dtype,
-        rows,
+        row_count,
         3 * source.channels * source.cells_per_brick,
-        scales,
+        slot.workspace.maximum_scale_count,
         slot.document_capacity,
     )
 
@@ -661,8 +678,12 @@ def retire_batch(
         required = max(
             int(slot.host_required_row_capacity),
             int(slot.host_required_work_capacity),
-            slot.workspace.row_capacity * 2,
         )
+        if required <= slot.workspace.row_capacity:
+            raise RuntimeError(
+                "sparse frame publication failed without a larger "
+                f"operand-derived capacity: status={int(slot.host_status)}"
+            )
         _reserve_workspace(
             source,
             slot,
@@ -674,6 +695,7 @@ def retire_batch(
     row_count = int(slot.host_logical_row_count)
     coefficients = staged.coefficients
     if row_count > 0:
+        _reserve_sampled_arena(source, slot, row_count)
         with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
             coefficients = publish_sampled_epsilon_support(
                 coefficients,

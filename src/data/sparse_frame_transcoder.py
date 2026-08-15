@@ -16,6 +16,7 @@ from .sparse_frame_ingress_cute import (
 )
 from .sparse_haar_functional import (
     initialize_sparse_keyed_rows,
+    scatter_sparse_ztc_closure,
     stable_reduce_sparse_keyed_sums,
 )
 
@@ -128,6 +129,46 @@ def execute_raster_haar_ingress(
         workspace.candidate_count,
         workspace.radix_workspace,
     )
+    workspace.candidate_significant.fill_(True)
+    initialize_sparse_keyed_rows(
+        workspace.contribution_document_ids,
+        workspace.contribution_scale_ids,
+        workspace.contribution_ordinals,
+        workspace.route_mask_bits,
+        workspace.contribution_count,
+    )
+    scatter_sparse_ztc_closure(
+        workspace.candidate_document_ids,
+        workspace.candidate_scale_ids,
+        workspace.candidate_ordinals,
+        workspace.candidate_significant,
+        workspace.candidate_count,
+        workspace.contribution_document_ids,
+        workspace.contribution_scale_ids,
+        workspace.contribution_ordinals,
+        workspace.route_mask_bits,
+        workspace.contribution_count,
+        workspace.required_row_capacity,
+        workspace.status,
+        scale_capacity=maximum_scale_count,
+    )
+    stable_reduce_sparse_keyed_sums(
+        workspace.contribution_scale_ids,
+        workspace.contribution_document_ids,
+        workspace.contribution_ordinals,
+        workspace.route_mask_bits,
+        workspace.scale_ids,
+        workspace.document_ids,
+        workspace.ordinals,
+        workspace.reduced_route_mask_bits,
+        workspace.logical_row_count,
+        workspace.radix_workspace,
+    )
+    workspace.candidate_scale_ids.copy_(workspace.scale_ids)
+    workspace.candidate_document_ids.copy_(workspace.document_ids)
+    workspace.candidate_ordinals.copy_(workspace.ordinals)
+    workspace.candidate_values.zero_()
+    workspace.candidate_count.copy_(workspace.logical_row_count)
     raster_haar_retained_values_out(
         raster_values,
         raster_offsets,
