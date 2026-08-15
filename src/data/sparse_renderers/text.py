@@ -845,6 +845,7 @@ def _cuda(
         sampling_seed=sampling_seed,
         text_kind=text_kind,
         block=block,
+        num_warps=1,
     )
 
 

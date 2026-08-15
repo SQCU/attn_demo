@@ -2796,6 +2796,7 @@ def produce_sparse_analytic_regions(
             ACTIVE_KIND=active_kind,
             ENERGY_PASS=True,
             BLOCK=block,
+            num_warps=1,
         )
     _finalize_sparse_region_rms_kernel[(triton.cdiv(documents, 128),)](
         image_sizes,
@@ -2842,6 +2843,7 @@ def produce_sparse_analytic_regions(
             ACTIVE_KIND=active_kind,
             ENERGY_PASS=False,
             BLOCK=block,
+            num_warps=1,
         )
 
 
