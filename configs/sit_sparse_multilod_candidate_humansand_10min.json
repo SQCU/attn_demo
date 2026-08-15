@@ -40,7 +40,7 @@
       "rvq_codebook_size": 256,
       "rvq_document_latent_dim": 64,
       "rvq_index_bits": 63,
-      "quantizer": "learned_residual_vq",
+      "quantizer": "finite_scalar_residual",
       "rvq_rate_selector": null
     },
     "sparse_multilod": {

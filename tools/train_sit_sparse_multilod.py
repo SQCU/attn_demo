@@ -365,7 +365,6 @@ def train(
         if not diloco_enabled
         else int(diloco_values["outer_interval_optimizer_steps"])
     )
-    pending_source = None
     successor_configuration = configuration.get("auxiliary_losses", {}).get(
         "epsilon_successor"
     )
@@ -401,49 +400,45 @@ def train(
         reporter.begin_step()
         curriculum_controller.drain_ready()
         overflow_observation.drain_ready()
-        if pending_source is None:
-            training_fraction = min(
-                1.0,
-                float(state["training_seconds"])
-                / max(float(training["maximum_training_seconds"]), 1.0e-12),
-            )
-            a_quality = estimator_probability_from_route_nll(
-                float(state["a_ground_truth_nll_ema"])
-            )
-            b_quality = estimator_probability_from_route_nll(
-                float(state["b_ground_truth_nll_ema"])
-            )
-            sampled_distribution = task_distribution.values(
-                training_fraction,
-                a_quality=a_quality,
-                b_quality=b_quality,
-            )
-            current = stage_source(
-                data_module,
-                configuration,
-                images_seen=int(state["images_seen"]),
-                scale_count=curriculum.active_scale_count,
-                rank=rank,
-                island_id=island_id,
-                island_count=island_count,
-                a_estimator_probability=sampled_distribution["a_probability"],
-                b_estimator_probability=sampled_distribution["b_probability"],
-                rvq_sampling_temperature=sampled_distribution[
-                    "rvq_temperature"
-                ],
-                rvq_prefix_dropout_probability=sampled_distribution[
-                    "rvq_prefix_dropout_probability"
-                ],
-                minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
-                maximum_rvq_prefix_tokens=(
-                    model.config.epsilon_ztc_field.rvq_stage_count
-                ),
-                policy_rng_counter=int(state["steps"]),
-                policy_seed=policy_seed,
-            )
-        else:
-            current, sampled_distribution, training_fraction = pending_source
-            pending_source = None
+        training_fraction = min(
+            1.0,
+            float(state["training_seconds"])
+            / max(float(training["maximum_training_seconds"]), 1.0e-12),
+        )
+        a_quality = estimator_probability_from_route_nll(
+            float(state["a_ground_truth_nll_ema"])
+        )
+        b_quality = estimator_probability_from_route_nll(
+            float(state["b_ground_truth_nll_ema"])
+        )
+        sampled_distribution = task_distribution.values(
+            training_fraction,
+            a_quality=a_quality,
+            b_quality=b_quality,
+        )
+        current = stage_source(
+            data_module,
+            configuration,
+            images_seen=int(state["images_seen"]),
+            scale_count=curriculum.active_scale_count,
+            rank=rank,
+            island_id=island_id,
+            island_count=island_count,
+            a_estimator_probability=sampled_distribution["a_probability"],
+            b_estimator_probability=sampled_distribution["b_probability"],
+            rvq_sampling_temperature=sampled_distribution[
+                "rvq_temperature"
+            ],
+            rvq_prefix_dropout_probability=sampled_distribution[
+                "rvq_prefix_dropout_probability"
+            ],
+            minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
+            maximum_rvq_prefix_tokens=(
+                model.config.epsilon_ztc_field.rvq_stage_count
+            ),
+            policy_rng_counter=int(state["steps"]),
+            policy_seed=policy_seed,
+        )
         reporter.end_phase("source_operand_staging")
         coefficients = retire_source(data_module, current[2])
         reporter.end_phase("source_coefficient_production")
@@ -473,51 +468,6 @@ def train(
             token_capacities[slot_index] = required_token_capacity
         prepared = data_module.prepare_ground_truth_batch(
             coefficients, token_workspaces[slot_index]
-        )
-        next_training_fraction = min(
-            1.0,
-            (carried_seconds + time.perf_counter() - run_started)
-            / max(float(training["maximum_training_seconds"]), 1.0e-12),
-        )
-        next_sampled_distribution = task_distribution.values(
-            next_training_fraction,
-            a_quality=estimator_probability_from_route_nll(
-                float(state["a_ground_truth_nll_ema"])
-            ),
-            b_quality=estimator_probability_from_route_nll(
-                float(state["b_ground_truth_nll_ema"])
-            ),
-        )
-        pending_source = (
-            stage_source(
-                data_module,
-                configuration,
-                images_seen=int(state["images_seen"]) + image_stride,
-                scale_count=curriculum.active_scale_count,
-                rank=rank,
-                island_id=island_id,
-                island_count=island_count,
-                a_estimator_probability=next_sampled_distribution[
-                    "a_probability"
-                ],
-                b_estimator_probability=next_sampled_distribution[
-                    "b_probability"
-                ],
-                rvq_sampling_temperature=next_sampled_distribution[
-                    "rvq_temperature"
-                ],
-                rvq_prefix_dropout_probability=next_sampled_distribution[
-                    "rvq_prefix_dropout_probability"
-                ],
-                minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
-                maximum_rvq_prefix_tokens=(
-                    model.config.epsilon_ztc_field.rvq_stage_count
-                ),
-                policy_rng_counter=int(state["steps"]) + 1,
-                policy_seed=policy_seed,
-            ),
-            dict(next_sampled_distribution),
-            next_training_fraction,
         )
         required_model_capacity = (
             streaming_preembed_row_capacity(training, documents),
@@ -772,12 +722,6 @@ def train(
 
     curriculum_controller.finish()
     overflow_observation.finish()
-    if pending_source is not None:
-        unused, _distribution, _fraction = pending_source
-        retire_source(data_module, unused[2])
-        data_module.release_coefficient_program(
-            unused[2], torch.cuda.current_stream(device)
-        )
     state["resolution_curriculum"] = curriculum.state_dict()
     if diloco is not None:
         diloco.finish(
