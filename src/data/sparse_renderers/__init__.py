@@ -1,4 +1,8 @@
-"""Device-dispatched sparse renderer functions sharing one tensor ABI."""
+"""Source-specific authors of packed analytic document-scene operands.
+
+These bindings stop at scene authorship. Sparse Haar/ZTC synthesis and
+terminal viewing are shared operations in sibling modules.
+"""
 
 from .checkerboard import binding as checkerboard_binding
 from .dragon import binding as dragon_binding

@@ -41,7 +41,7 @@ from src.data import (
     allocate_sparse_coefficient_token_workspace,
     open_sparse_multilod_autoencoding_data_module,
 )
-from src.data.sparse_export import export_sparse_haar_prefix_arrays
+from src.data.sparse_document_viewer import export_sparse_haar_prefix_arrays
 from src.dnn.modules import ContinuousSpectralImageTokenizer
 
 
