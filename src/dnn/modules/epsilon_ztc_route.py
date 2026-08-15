@@ -158,9 +158,9 @@ def execute_stable_counted_epsilon_ztc_route(
             document_count=document_count,
             scale_count=scale_count,
         )
-        # Tree support advances by depth, while every Morton address within a
-        # wave is independent. The loop authors one fixed CUDA graph once;
-        # steady execution is a single graph replay and never re-enters Python.
+        # Target-free public generation still advances sparse support by
+        # depth. Unlike training publication, this path has no resident
+        # candidate carrier from which to select every address in parallel.
         for scale in range(scale_count):
             (
                 documents,
