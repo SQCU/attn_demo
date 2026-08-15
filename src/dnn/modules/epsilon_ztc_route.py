@@ -77,52 +77,6 @@ def execute_stable_counted_epsilon_ztc_route(
         if target_log_critical_epsilon is None:
             raise ValueError("training routes require the authoritative field")
         target_count = target_route.logical_row_count
-        field = rvq.decode_counted_sequence(
-            code.token_ids,
-            code.token_document_offsets,
-            code.active_stage_counts,
-            target_execution.content_document_offsets,
-            (
-                target_execution.sequence_scale_ids,
-                target_execution.sequence_ordinals,
-            ),
-            target_execution_logical_terminal,
-            workspace.field_decode,
-        )
-        sequence_documents = workspace.field_decode.document_ids
-        (
-            _,
-            nll_sum,
-            correct_count,
-            supervised_count,
-        ) = counted_route_supervision(
-            field.log_critical_epsilon,
-            field.precision,
-            target_execution.sequence_scale_ids,
-            sequence_documents,
-            target_execution.sequence_ordinals,
-            target_execution.scale_offsets[:1],
-            target_execution_logical_terminal,
-            log_relative_epsilon,
-            field_geometry,
-            rejection_w_own,
-            rejection_w_sibling_deviation,
-            rejection_w_concentration,
-            rejection_minimum_threshold_scale,
-            scale_count,
-            target_documents,
-            target_scales,
-            target_ordinals,
-            target_successor_masks,
-            target_log_critical_epsilon,
-            target_count,
-            estimator_selections,
-            workspace.mask,
-        )
-    else:
-        nll_sum = None
-        correct_count = None
-        supervised_count = None
 
     initialize_counted_route(
         workspace,
@@ -229,6 +183,53 @@ def execute_stable_counted_epsilon_ztc_route(
         document_count=document_count,
         scale_count=scale_count,
     )
+    if training:
+        field = rvq.decode_counted_sequence(
+            code.token_ids,
+            code.token_document_offsets,
+            code.active_stage_counts,
+            target_execution.content_document_offsets,
+            (
+                target_execution.sequence_scale_ids,
+                target_execution.sequence_ordinals,
+            ),
+            target_execution_logical_terminal,
+            workspace.field_decode,
+        )
+        sequence_documents = workspace.field_decode.document_ids
+        (
+            _,
+            nll_sum,
+            correct_count,
+            supervised_count,
+        ) = counted_route_supervision(
+            field.log_critical_epsilon,
+            field.precision,
+            target_execution.sequence_scale_ids,
+            sequence_documents,
+            target_execution.sequence_ordinals,
+            target_execution.scale_offsets[:1],
+            target_execution_logical_terminal,
+            log_relative_epsilon,
+            field_geometry,
+            rejection_w_own,
+            rejection_w_sibling_deviation,
+            rejection_w_concentration,
+            rejection_minimum_threshold_scale,
+            scale_count,
+            target_documents,
+            target_scales,
+            target_ordinals,
+            target_successor_masks,
+            target_log_critical_epsilon,
+            target_count,
+            estimator_selections,
+            workspace.mask,
+        )
+    else:
+        nll_sum = None
+        correct_count = None
+        supervised_count = None
     route = SparseTreeRoute(
         successor_masks=(
             workspace.route_successor_masks[: workspace.row_capacity]
