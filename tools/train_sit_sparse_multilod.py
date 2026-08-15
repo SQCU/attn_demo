@@ -230,6 +230,7 @@ def train(
                 document_capacity=initial_capacity[1],
                 scale_capacity=initial_capacity[2],
                 metadata_descriptor_width=metadata_descriptor_width,
+                minimum_stream_scale=data_module.minimum_stream_scale,
             )
         )
         token_capacities[initial_slot] = initial_capacity
@@ -467,6 +468,7 @@ def train(
                 document_capacity=documents,
                 scale_capacity=required_token_capacity[2],
                 metadata_descriptor_width=metadata_descriptor_width,
+                minimum_stream_scale=data_module.minimum_stream_scale,
             )
             token_capacities[slot_index] = required_token_capacity
         prepared = data_module.prepare_ground_truth_batch(

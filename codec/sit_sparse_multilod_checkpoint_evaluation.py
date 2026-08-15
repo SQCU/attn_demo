@@ -451,6 +451,7 @@ def evaluate_checkpoint_envelope(
             document_capacity=document_count,
             scale_capacity=scale_count,
             metadata_descriptor_width=metadata_width,
+            minimum_stream_scale=data_module.minimum_stream_scale,
         )
         prepared = data_module.prepare_ground_truth_batch(
             references,

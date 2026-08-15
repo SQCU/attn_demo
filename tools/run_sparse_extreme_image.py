@@ -74,6 +74,7 @@ def run(configuration_path: Path) -> dict[str, object]:
         document_capacity=document_capacity,
         scale_capacity=scale_capacity,
         metadata_descriptor_width=descriptor_width,
+        minimum_stream_scale=data_module.minimum_stream_scale,
     )
     prepared = data_module.prepare_ground_truth_batch(
         coefficients,

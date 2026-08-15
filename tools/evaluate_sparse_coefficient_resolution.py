@@ -55,6 +55,7 @@ def evaluate(
         metadata_descriptor_width=int(
             model["metadata_rvq"]["descriptor_width"]
         ),
+        minimum_stream_scale=data_module.minimum_stream_scale,
     )
 
     for _ in range(warmup_calls):

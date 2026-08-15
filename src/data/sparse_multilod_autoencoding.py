@@ -209,7 +209,6 @@ def prepare_sparse_multilod_batch(
     token_workspace: SparseCoefficientTokenWorkspace,
     *,
     scale_normalization_fractional_bits: int,
-    minimum_stream_scale: int,
     ground_truth_coefficients: PackedSparseHaarCoefficients,
 ) -> SparseCoefficientAutoencodingBatch:
     """Frame an already packed sampler batch without reconstructing documents."""
@@ -221,7 +220,6 @@ def prepare_sparse_multilod_batch(
             scale_normalization_fractional_bits
         ),
         normalization_metadata_row_tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
-        minimum_stream_scale=minimum_stream_scale,
     )
     metadata_rvq_rows = prepare_sparse_multilod_metadata(
         coefficient_tokens,
@@ -339,7 +337,6 @@ class SparseMultiLODDataModule:
             scale_normalization_fractional_bits=(
                 self.scale_normalization_fractional_bits
             ),
-            minimum_stream_scale=self.minimum_stream_scale,
             ground_truth_coefficients=coefficients,
         )
 
