@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 import json
+import math
 from pathlib import Path
 
 
@@ -26,8 +27,10 @@ def streaming_preembed_row_capacity(
 ) -> int:
     """Compose one aggregate arena from expected rows and document count."""
 
-    return int(document_count) * int(
-        training["streaming_preembed_expected_rows_per_document"]
+    return math.ceil(
+        int(document_count)
+        * int(training["streaming_preembed_expected_rows_per_document"])
+        * float(training["streaming_preembed_capacity_factor"])
     )
 
 
