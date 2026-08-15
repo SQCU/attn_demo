@@ -118,12 +118,12 @@ def execute_raster_haar_ingress(
         channels,
     )
     stable_reduce_sparse_keyed_sums(
-        workspace.contribution_scale_ids,
         workspace.contribution_document_ids,
+        workspace.contribution_scale_ids,
         workspace.contribution_ordinals,
         workspace.contribution_values,
-        workspace.candidate_scale_ids,
         workspace.candidate_document_ids,
+        workspace.candidate_scale_ids,
         workspace.candidate_ordinals,
         workspace.candidate_values,
         workspace.candidate_count,
@@ -153,12 +153,12 @@ def execute_raster_haar_ingress(
         scale_capacity=maximum_scale_count,
     )
     stable_reduce_sparse_keyed_sums(
-        workspace.contribution_scale_ids,
         workspace.contribution_document_ids,
+        workspace.contribution_scale_ids,
         workspace.contribution_ordinals,
         workspace.route_mask_bits,
-        workspace.scale_ids,
         workspace.document_ids,
+        workspace.scale_ids,
         workspace.ordinals,
         workspace.reduced_route_mask_bits,
         workspace.logical_row_count,
@@ -259,12 +259,12 @@ def execute_packed_haar_ingress(
         morton_input,
     )
     stable_reduce_sparse_keyed_sums(
-        workspace.contribution_scale_ids,
         workspace.contribution_document_ids,
+        workspace.contribution_scale_ids,
         workspace.contribution_ordinals,
         workspace.contribution_values,
-        workspace.candidate_scale_ids,
         workspace.candidate_document_ids,
+        workspace.candidate_scale_ids,
         workspace.candidate_ordinals,
         workspace.candidate_values,
         workspace.candidate_count,
