@@ -237,12 +237,10 @@ def _streaming_prefix_document_layout_kernel(
     tl.store(
         content_document_offsets + DOCUMENTS,
         tl.sum(counts, axis=0),
-        mask=document == 0,
     )
     tl.store(
         logical_row_count,
         tl.sum(counts, axis=0),
-        mask=document == 0,
     )
 
 
