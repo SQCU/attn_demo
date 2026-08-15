@@ -298,8 +298,8 @@ class RasterDocumentRMS:
         scalar_count = Int64(0)
         if document < active:
             scalar_count = (
-                Int64(image_sizes[document * 2])
-                * Int64(image_sizes[document * 2 + 1])
+                Int64(image_sizes[document, 0])
+                * Int64(image_sizes[document, 1])
                 * Int64(self.channels)
             )
             index = Int64(thread)
@@ -381,8 +381,8 @@ class RasterWorkGroupCounts:
                 level = Int64(levels[document])
                 exponent = level if scale <= 1 else level - scale + Int64(1)
                 span = Int64(1) << cutlass.max(exponent, Int64(0))
-                height = Int64(image_sizes[document * 2])
-                width = Int64(image_sizes[document * 2 + 1])
+                height = Int64(image_sizes[document, 0])
+                width = Int64(image_sizes[document, 1])
                 cells = (
                     (height + span - Int64(1)) // span
                     * ((width + span - Int64(1)) // span)
@@ -505,8 +505,8 @@ class RasterHaarPass:
         local_unit = Int64(0)
         if live:
             level = Int64(levels[document])
-            height = Int64(image_sizes[document * 2])
-            width = Int64(image_sizes[document * 2 + 1])
+            height = Int64(image_sizes[document, 0])
+            width = Int64(image_sizes[document, 1])
             local_unit = work - Int64(work_group_offsets[group])
         exponent = level if scale <= 1 else level - scale + Int64(1)
         span = Int64(1) << cutlass.max(exponent, Int64(0))
@@ -618,7 +618,7 @@ class RasterHaarPass:
                         * Int64(self.cells_per_brick)
                         + cell
                     )
-                    output_values[row * Int64(self.row_width) + column] = value
+                    output_values[row, column] = value
             component = component + Int64(1)
         key_owner = (
             cell_live and thread < _FINE_CELLS_PER_CTA
@@ -788,8 +788,8 @@ class PackedHaarDocumentEnergy:
             document = group - scale * documents
             local_row = row - Int64(input_group_offsets[group])
             level = Int64(levels[document])
-            height = Int64(image_sizes[document * 2])
-            width = Int64(image_sizes[document * 2 + 1])
+            height = Int64(image_sizes[document, 0])
+            width = Int64(image_sizes[document, 1])
             exponent = level if scale <= 1 else level - scale + Int64(1)
             span = Int64(1) << cutlass.max(exponent, Int64(0))
             cells = (
@@ -810,7 +810,7 @@ class PackedHaarDocumentEnergy:
             energy = Float32(0.0)
             while column < valid:
                 value = Float32(
-                    input_values[row * Int64(self.row_width) + column]
+                    input_values[row, column]
                 )
                 energy = energy + value * value
                 column = column + Int64(1)
@@ -858,8 +858,8 @@ class FinalizePackedDocumentRMS:
         document = Int64(block * _THREADS + thread)
         if document < Int64(active_document_count[0]):
             scalars = (
-                Int64(image_sizes[document * 2])
-                * Int64(image_sizes[document * 2 + 1])
+                Int64(image_sizes[document, 0])
+                * Int64(image_sizes[document, 1])
                 * Int64(self.channels)
             )
             document_rms[document] = cute.math.sqrt(
@@ -965,8 +965,8 @@ class PackedHaarCandidates:
             document = group - scale * documents
             ordinal = work - Int64(input_group_offsets[group])
             level = Int64(levels[document])
-            height = Int64(image_sizes[document * 2])
-            width = Int64(image_sizes[document * 2 + 1])
+            height = Int64(image_sizes[document, 0])
+            width = Int64(image_sizes[document, 1])
             exponent = level if scale <= 1 else level - scale + Int64(1)
             span = Int64(1) << cutlass.max(exponent, Int64(0))
             plane_height = (height + span - Int64(1)) // span
@@ -1008,9 +1008,7 @@ class PackedHaarCandidates:
                         component * Int64(self.cells_per_brick) + source_cell
                     )
                     value = Float32(
-                        input_values[
-                            source_row * Int64(self.row_width) + source_column
-                        ]
+                        input_values[source_row, source_column]
                     )
                     magnitude = -value if value < 0.0 else value
                     retained = retained or magnitude > threshold
@@ -1064,14 +1062,9 @@ class PackedHaarCandidates:
                                 + source_cell
                             )
                             value = Float32(
-                                input_values[
-                                    source_row * Int64(self.row_width)
-                                    + source_column
-                                ]
+                                input_values[source_row, source_column]
                             )
-                        output_values[
-                            destination * Int64(self.row_width) + column
-                        ] = value
+                        output_values[destination, column] = value
                         column = column + Int64(1)
                 else:
                     cute.arch.atomic_add(utils.elem_pointer(status, 0), Int32(1))
