@@ -90,7 +90,7 @@
     },
     "scale_depth": {
       "target_coarsest_dimension": 16,
-      "minimum_levels": 4
+      "minimum_levels": 3
     },
     "geometry": {
       "sampling": "open_dyadic",
