@@ -158,6 +158,7 @@ def _expand_text_sample_hash_kernel(
     integer_parameter = document_integer_values + integer_offset
     text_descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
     artifact = artifact_integer_values + tl.load(text_descriptor)
+    phase_boxes = artifact + tl.load(artifact + 8)
     coverage_offsets = artifact + tl.load(artifact + 9)
     coverage_y = artifact + tl.load(artifact + 10)
     coverage_x = artifact + tl.load(artifact + 11)
@@ -219,7 +220,18 @@ def _expand_text_sample_hash_kernel(
         phase_glyph = tl.load(record, mask=glyph_live, other=0).to(tl.int64)
         glyph_left = tl.load(record + 1, mask=glyph_live, other=0).to(tl.int64)
         glyph_top = tl.load(record + 2, mask=glyph_live, other=0).to(tl.int64)
-        coverage = tl.load(
+        phase_box = phase_boxes + phase_glyph * 6
+        glyph_width = tl.load(
+            phase_box + 4,
+            mask=glyph_live,
+            other=0,
+        ).to(tl.int64)
+        glyph_height = tl.load(
+            phase_box + 5,
+            mask=glyph_live,
+            other=0,
+        ).to(tl.int64)
+        coverage_start = tl.load(
             coverage_offsets + phase_glyph,
             mask=glyph_live,
             other=0,
@@ -229,151 +241,174 @@ def _expand_text_sample_hash_kernel(
             mask=glyph_live,
             other=0,
         ).to(tl.int64)
-        covering = glyph_live & (coverage < coverage_stop)
-        while tl.sum(covering.to(tl.int32), axis=0) > 0:
-            base_row = glyph_top + tl.load(
-                coverage_y + coverage,
-                mask=covering,
-                other=0,
+        for channel in range(CHANNELS_TL):
+            channel_offset = channel - 1
+            scene_row_low = tl.ceil(
+                glyph_offset_y
+                + glyph_scale
+                * (glyph_top.to(tl.float32) + channel_offset * shift_y)
             ).to(tl.int64)
-            base_column = glyph_left + tl.load(
-                coverage_x + coverage,
-                mask=covering,
-                other=0,
+            scene_row_high = tl.ceil(
+                glyph_offset_y
+                + glyph_scale
+                * (
+                    glyph_top.to(tl.float32)
+                    + glyph_height.to(tl.float32)
+                    + channel_offset * shift_y
+                )
+            ).to(tl.int64) - 1
+            scene_column_low = tl.ceil(
+                glyph_offset_x
+                + glyph_scale
+                * (glyph_left.to(tl.float32) + channel_offset * shift_x)
             ).to(tl.int64)
-            source_alpha = tl.load(
-                coverage_alpha + coverage,
-                mask=covering,
-                other=0,
-            ).to(tl.float32) * contrast
-            contribution = tl.minimum(
-                255,
-                tl.floor(source_alpha + 0.5).to(tl.int64),
+            scene_column_high = tl.ceil(
+                glyph_offset_x
+                + glyph_scale
+                * (
+                    glyph_left.to(tl.float32)
+                    + glyph_width.to(tl.float32)
+                    + channel_offset * shift_x
+                )
+            ).to(tl.int64) - 1
+            row_start = tl.maximum(
+                0,
+                tl.ceil(
+                    scene_row_low.to(tl.float32)
+                    * query_height.to(tl.float32)
+                    / scene_height.to(tl.float32)
+                    - 0.5
+                ).to(tl.int64) - 2,
             )
-            for channel in range(CHANNELS_TL):
-                channel_offset = channel - 1
-                scene_row_low = tl.ceil(
-                    glyph_offset_y
-                    + glyph_scale
-                    * (base_row.to(tl.float32) + channel_offset * shift_y)
-                ).to(tl.int64)
-                scene_row_high = tl.ceil(
-                    glyph_offset_y
-                    + glyph_scale
-                    * (
-                        base_row.to(tl.float32)
-                        + 1.0
-                        + channel_offset * shift_y
+            row_stop = tl.minimum(
+                query_height - 1,
+                tl.ceil(
+                    (scene_row_high + 1).to(tl.float32)
+                    * query_height.to(tl.float32)
+                    / scene_height.to(tl.float32)
+                    - 0.5
+                ).to(tl.int64) + 1,
+            )
+            column_start = tl.maximum(
+                0,
+                tl.ceil(
+                    scene_column_low.to(tl.float32)
+                    * query_width.to(tl.float32)
+                    / scene_width.to(tl.float32)
+                    - 0.5
+                ).to(tl.int64) - 2,
+            )
+            column_stop = tl.minimum(
+                query_width - 1,
+                tl.ceil(
+                    (scene_column_high + 1).to(tl.float32)
+                    * query_width.to(tl.float32)
+                    / scene_width.to(tl.float32)
+                    - 0.5
+                ).to(tl.int64) + 1,
+            )
+            row = row_start
+            row_live = glyph_live & (glyph_height > 0) & (row <= row_stop)
+            while tl.sum(row_live.to(tl.int32), axis=0) > 0:
+                column = column_start
+                pixel_live = row_live & (glyph_width > 0) & (
+                    column <= column_stop
+                )
+                while tl.sum(pixel_live.to(tl.int32), axis=0) > 0:
+                    sample_scene_row = tl.floor(
+                        (row.to(tl.float32) + 0.5)
+                        * scene_height.to(tl.float32)
+                        / query_height.to(tl.float32)
                     )
-                ).to(tl.int64) - 1
-                scene_column_low = tl.ceil(
-                    glyph_offset_x
-                    + glyph_scale
-                    * (
-                        base_column.to(tl.float32)
-                        + channel_offset * shift_x
+                    sample_scene_column = tl.floor(
+                        (column.to(tl.float32) + 0.5)
+                        * scene_width.to(tl.float32)
+                        / query_width.to(tl.float32)
                     )
-                ).to(tl.int64)
-                scene_column_high = tl.ceil(
-                    glyph_offset_x
-                    + glyph_scale
-                    * (
-                        base_column.to(tl.float32)
-                        + 1.0
-                        + channel_offset * shift_x
-                    )
-                ).to(tl.int64) - 1
-                row_start = tl.maximum(
-                    0,
-                    tl.ceil(
-                        scene_row_low.to(tl.float32)
-                        * query_height.to(tl.float32)
-                        / scene_height.to(tl.float32)
-                        - 0.5
-                    ).to(tl.int64) - 2,
-                )
-                row_stop = tl.minimum(
-                    query_height - 1,
-                    tl.ceil(
-                        (scene_row_high + 1).to(tl.float32)
-                        * query_height.to(tl.float32)
-                        / scene_height.to(tl.float32)
-                        - 0.5
-                    ).to(tl.int64) + 1,
-                )
-                column_start = tl.maximum(
-                    0,
-                    tl.ceil(
-                        scene_column_low.to(tl.float32)
-                        * query_width.to(tl.float32)
-                        / scene_width.to(tl.float32)
-                        - 0.5
-                    ).to(tl.int64) - 2,
-                )
-                column_stop = tl.minimum(
-                    query_width - 1,
-                    tl.ceil(
-                        (scene_column_high + 1).to(tl.float32)
-                        * query_width.to(tl.float32)
-                        / scene_width.to(tl.float32)
-                        - 0.5
-                    ).to(tl.int64) + 1,
-                )
-                row = row_start
-                row_live = covering & (contribution > 0) & (row <= row_stop)
-                while tl.sum(row_live.to(tl.int32), axis=0) > 0:
-                    column = column_start
-                    pixel_live = row_live & (column <= column_stop)
-                    while tl.sum(pixel_live.to(tl.int32), axis=0) > 0:
-                        sample_scene_row = tl.floor(
-                            (row.to(tl.float32) + 0.5)
-                            * scene_height.to(tl.float32)
-                            / query_height.to(tl.float32)
-                        )
-                        sample_scene_column = tl.floor(
-                            (column.to(tl.float32) + 0.5)
-                            * scene_width.to(tl.float32)
-                            / query_width.to(tl.float32)
-                        )
-                        sample_row = tl.floor(
-                            (sample_scene_row - glyph_offset_y) / glyph_scale
-                            - channel_offset * shift_y
+                    sample_row = tl.floor(
+                        (sample_scene_row - glyph_offset_y) / glyph_scale
+                        - channel_offset * shift_y
+                    ).to(tl.int64)
+                    sample_column = tl.floor(
+                        (sample_scene_column - glyph_offset_x) / glyph_scale
+                        - channel_offset * shift_x
+                    ).to(tl.int64)
+                    relative_row = sample_row - glyph_top
+                    relative_column = sample_column - glyph_left
+                    target = (relative_row << 32) | relative_column
+                    low = coverage_start
+                    high = coverage_stop
+                    searching = pixel_live & (low < high)
+                    while tl.sum(searching.to(tl.int32), axis=0) > 0:
+                        middle = (low + high) // 2
+                        candidate = (
+                            tl.load(
+                                coverage_y + middle,
+                                mask=searching,
+                                other=0,
+                            ).to(tl.int64)
+                            << 32
+                        ) | tl.load(
+                            coverage_x + middle,
+                            mask=searching,
+                            other=0,
                         ).to(tl.int64)
-                        sample_column = tl.floor(
-                            (sample_scene_column - glyph_offset_x) / glyph_scale
-                            - channel_offset * shift_x
+                        lower = searching & (candidate < target)
+                        low = tl.where(lower, middle + 1, low)
+                        high = tl.where(searching & ~lower, middle, high)
+                        searching = pixel_live & (low < high)
+                    found = pixel_live & (low < coverage_stop)
+                    found_key = (
+                        tl.load(
+                            coverage_y + low,
+                            mask=found,
+                            other=-1,
                         ).to(tl.int64)
-                        inserting = pixel_live & (sample_row == base_row) & (
-                            sample_column == base_column
-                        )
-                        failed = _insert_text_sample(
-                            hash_documents,
-                            hash_rows,
-                            hash_columns,
-                            hash_alphas,
-                            document + tl.zeros(row.shape, tl.int64),
-                            row,
-                            column,
-                            contribution << (channel * 8),
-                            inserting,
-                            hash_capacity,
-                        )
-                        tl.atomic_or(
-                            status,
-                            8,
-                            mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
-                        )
-                        tl.atomic_max(
-                            required_capacity,
-                            hash_capacity * 2,
-                            mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
-                        )
-                        column += pixel_live.to(tl.int64)
-                        pixel_live = row_live & (column <= column_stop)
-                    row += row_live.to(tl.int64)
-                    row_live = covering & (contribution > 0) & (row <= row_stop)
-            coverage += covering.to(tl.int64)
-            covering = glyph_live & (coverage < coverage_stop)
+                        << 32
+                    ) | tl.load(
+                        coverage_x + low,
+                        mask=found,
+                        other=-1,
+                    ).to(tl.int64)
+                    found &= found_key == target
+                    source_alpha = tl.load(
+                        coverage_alpha + low,
+                        mask=found,
+                        other=0,
+                    ).to(tl.float32) * contrast
+                    contribution = tl.minimum(
+                        255,
+                        tl.floor(source_alpha + 0.5).to(tl.int64),
+                    )
+                    inserting = found & (contribution > 0)
+                    failed = _insert_text_sample(
+                        hash_documents,
+                        hash_rows,
+                        hash_columns,
+                        hash_alphas,
+                        document + tl.zeros(row.shape, tl.int64),
+                        row,
+                        column,
+                        contribution << (channel * 8),
+                        inserting,
+                        hash_capacity,
+                    )
+                    tl.atomic_or(
+                        status,
+                        8,
+                        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+                    )
+                    tl.atomic_max(
+                        required_capacity,
+                        hash_capacity * 2,
+                        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+                    )
+                    column += pixel_live.to(tl.int64)
+                    pixel_live = row_live & (glyph_width > 0) & (
+                        column <= column_stop
+                    )
+                row += row_live.to(tl.int64)
+                row_live = glyph_live & (glyph_height > 0) & (row <= row_stop)
         glyph_index += BLOCK
         glyph_live = document_live & (glyph_index < glyph_count)
 
