@@ -324,9 +324,11 @@ class RasterWorkGroupCounts:
         self,
         group_capacity: int,
         document_capacity: int,
+        cells_per_brick: int,
     ) -> None:
         self.group_capacity = group_capacity
         self.document_capacity = document_capacity
+        self.cells_per_brick = cells_per_brick
         self.blocks = (group_capacity + _THREADS - 1) // _THREADS
 
     @cute.jit
@@ -392,7 +394,9 @@ class RasterWorkGroupCounts:
                         cells + Int64(_FINE_CELLS_PER_CTA - 1)
                     ) // Int64(_FINE_CELLS_PER_CTA)
                 else:
-                    units = cells
+                    units = (
+                        cells + Int64(self.cells_per_brick - 1)
+                    ) // Int64(self.cells_per_brick)
             work_group_counts[group] = units
         if group == 0:
             active_group_control[0] = Int64(self.group_capacity)
@@ -514,20 +518,6 @@ class RasterHaarPass:
         plane_width = (width + span - Int64(1)) // span
         plane_cells = plane_height * plane_width
         fine = span * span <= Int64(_FINE_SUPPORT_LIMIT)
-        local_cell = (
-            local_unit * Int64(_FINE_CELLS_PER_CTA) + Int64(thread)
-            if fine
-            else local_unit
-        )
-        cell_live = live and local_cell < plane_cells
-        coefficient_row = Int64(0)
-        coefficient_column = Int64(0)
-        if cell_live:
-            coefficient_row, coefficient_column = (
-                _inverse_compact_rectangular_morton(
-                    local_cell, plane_height, plane_width
-                )
-            )
         smem = cutlass.utils.SmemAllocator()
         reduction = smem.allocate_tensor(
             Float32,
@@ -535,25 +525,56 @@ class RasterHaarPass:
             byte_alignment=16,
         )
         component_count = self.channels if scale == 0 else 3 * self.channels
-        component = Int64(0)
-        retained = False
         threshold = Float32(0.0)
-        if cell_live:
+        if live:
             threshold = (
                 Float32(document_rms[document])
                 * Float32(analysis_relative_epsilon[document])
             )
-        while component < component_count:
-            orientation = Int64(0)
-            channel = component
-            if scale != 0:
-                orientation = component // Int64(self.channels) + Int64(1)
-                channel = component - (orientation - Int64(1)) * Int64(
-                    self.channels
+        if fine:
+            local_cell = (
+                local_unit * Int64(_FINE_CELLS_PER_CTA) + Int64(thread)
+            )
+            cell_live = (
+                live
+                and thread < _FINE_CELLS_PER_CTA
+                and local_cell < plane_cells
+            )
+            coefficient_row = Int64(0)
+            coefficient_column = Int64(0)
+            if cell_live:
+                coefficient_row, coefficient_column = (
+                    _inverse_compact_rectangular_morton(
+                        local_cell, plane_height, plane_width
+                    )
                 )
-            value = Float32(0.0)
-            if fine:
-                if cell_live and thread < _FINE_CELLS_PER_CTA:
+            ordinal = local_cell // Int64(self.cells_per_brick)
+            destination_row = Int64(-1)
+            if self.write_values and cell_live:
+                destination_row = _find_candidate_row(
+                    scale,
+                    document,
+                    ordinal,
+                    output_scale_ids,
+                    output_document_ids,
+                    output_ordinals,
+                    output_count,
+                    self.row_capacity,
+                )
+            retained = False
+            component = Int64(0)
+            while component < component_count:
+                orientation = Int64(0)
+                channel = component
+                if scale != 0:
+                    orientation = (
+                        component // Int64(self.channels) + Int64(1)
+                    )
+                    channel = component - (
+                        orientation - Int64(1)
+                    ) * Int64(self.channels)
+                value = Float32(0.0)
+                if cell_live:
                     value = _raster_component_serial_sum(
                         raster_values,
                         raster_offsets,
@@ -568,44 +589,9 @@ class RasterHaarPass:
                         Int64(self.channels),
                         input_scale,
                     )
-            elif live:
-                value = _raster_component_sum(
-                    raster_values,
-                    raster_offsets,
-                    document,
-                    height,
-                    width,
-                    coefficient_row,
-                    coefficient_column,
-                    span,
-                    channel,
-                    orientation,
-                    Int64(self.channels),
-                    input_scale,
-                    reduction,
-                    thread,
-                )
-            value_owner = (
-                cell_live and thread < _FINE_CELLS_PER_CTA
-                if fine
-                else thread == 0 and cell_live
-            )
-            if value_owner:
-                magnitude = -value if value < 0.0 else value
-                retained = retained or magnitude > threshold
-            if self.write_values and value_owner:
-                ordinal = local_cell // Int64(self.cells_per_brick)
-                row = _find_candidate_row(
-                    scale,
-                    document,
-                    ordinal,
-                    output_scale_ids,
-                    output_document_ids,
-                    output_ordinals,
-                    output_count,
-                    self.row_capacity,
-                )
-                if row >= 0:
+                    magnitude = -value if value < 0.0 else value
+                    retained = retained or magnitude > threshold
+                if self.write_values and destination_row >= 0:
                     cell = local_cell - ordinal * Int64(self.cells_per_brick)
                     column = (
                         channel * Int64(self.cells_per_brick) + cell
@@ -618,28 +604,132 @@ class RasterHaarPass:
                         * Int64(self.cells_per_brick)
                         + cell
                     )
-                    output_values[row, column] = value
-            component = component + Int64(1)
-        key_owner = (
-            cell_live and thread < _FINE_CELLS_PER_CTA
-            if fine
-            else thread == 0 and cell_live
-        )
-        if key_owner and not self.write_values:
-            if scale == 0:
-                retained = True
-            if retained:
-                destination = cute.arch.atomic_add(
-                    utils.elem_pointer(required_work_capacity, 0), Int64(1)
-                )
-                if destination < self.row_capacity:
-                    output_scale_ids[destination] = scale
-                    output_document_ids[destination] = document
-                    output_ordinals[destination] = local_cell // Int64(
-                        self.cells_per_brick
+                    output_values[destination_row, column] = value
+                component = component + Int64(1)
+            reduction[thread] = Float32(1.0 if retained else 0.0)
+            cute.arch.sync_threads()
+            brick_leader = (
+                cell_live
+                and thread % Int32(self.cells_per_brick) == 0
+            )
+            if brick_leader and not self.write_values:
+                brick_retained = scale == 0
+                sibling = Int32(0)
+                while sibling < self.cells_per_brick:
+                    sibling_live = (
+                        local_cell + Int64(sibling) < plane_cells
                     )
-                else:
-                    cute.arch.atomic_add(utils.elem_pointer(status, 0), Int32(1))
+                    if sibling_live:
+                        brick_retained = (
+                            brick_retained
+                            or Float32(reduction[thread + sibling]) > 0.0
+                        )
+                    sibling = sibling + Int32(1)
+                if brick_retained:
+                    destination = cute.arch.atomic_add(
+                        utils.elem_pointer(required_work_capacity, 0),
+                        Int64(1),
+                    )
+                    if destination < self.row_capacity:
+                        output_scale_ids[destination] = scale
+                        output_document_ids[destination] = document
+                        output_ordinals[destination] = ordinal
+                    else:
+                        cute.arch.atomic_add(
+                            utils.elem_pointer(status, 0), Int32(1)
+                        )
+        else:
+            ordinal = local_unit
+            brick_first_cell = ordinal * Int64(self.cells_per_brick)
+            brick_live = live and brick_first_cell < plane_cells
+            destination_row = Int64(-1)
+            if self.write_values and thread == 0 and brick_live:
+                destination_row = _find_candidate_row(
+                    scale,
+                    document,
+                    ordinal,
+                    output_scale_ids,
+                    output_document_ids,
+                    output_ordinals,
+                    output_count,
+                    self.row_capacity,
+                )
+            brick_retained = scale == 0
+            cell = Int64(0)
+            while cell < self.cells_per_brick:
+                local_cell = brick_first_cell + cell
+                cell_live = brick_live and local_cell < plane_cells
+                coefficient_row = Int64(0)
+                coefficient_column = Int64(0)
+                if cell_live:
+                    coefficient_row, coefficient_column = (
+                        _inverse_compact_rectangular_morton(
+                            local_cell, plane_height, plane_width
+                        )
+                    )
+                component = Int64(0)
+                while component < component_count:
+                    orientation = Int64(0)
+                    channel = component
+                    if scale != 0:
+                        orientation = (
+                            component // Int64(self.channels) + Int64(1)
+                        )
+                        channel = component - (
+                            orientation - Int64(1)
+                        ) * Int64(self.channels)
+                    value = Float32(0.0)
+                    if cell_live:
+                        value = _raster_component_sum(
+                            raster_values,
+                            raster_offsets,
+                            document,
+                            height,
+                            width,
+                            coefficient_row,
+                            coefficient_column,
+                            span,
+                            channel,
+                            orientation,
+                            Int64(self.channels),
+                            input_scale,
+                            reduction,
+                            thread,
+                        )
+                    if thread == 0 and cell_live:
+                        magnitude = -value if value < 0.0 else value
+                        brick_retained = (
+                            brick_retained or magnitude > threshold
+                        )
+                        if self.write_values and destination_row >= 0:
+                            column = (
+                                channel * Int64(self.cells_per_brick) + cell
+                                if scale == 0
+                                else (
+                                    (orientation - Int64(1))
+                                    * Int64(self.channels)
+                                    + channel
+                                )
+                                * Int64(self.cells_per_brick)
+                                + cell
+                            )
+                            output_values[destination_row, column] = value
+                    component = component + Int64(1)
+                cell = cell + Int64(1)
+            if thread == 0 and brick_live and not self.write_values:
+                if brick_retained:
+                    destination = cute.arch.atomic_add(
+                        utils.elem_pointer(required_work_capacity, 0),
+                        Int64(1),
+                    )
+                    if destination < self.row_capacity:
+                        output_scale_ids[destination] = scale
+                        output_document_ids[destination] = document
+                        output_ordinals[destination] = ordinal
+                    else:
+                        cute.arch.atomic_add(
+                            utils.elem_pointer(status, 0), Int32(1)
+                        )
 
 
 @cute.jit
@@ -1100,6 +1190,7 @@ def _compile_raster_document_rms(
 def _compile_raster_work_group_counts(
     group_capacity: int,
     document_capacity: int,
+    cells_per_brick: int,
 ):
     sizes = fake_tensor(Int64, (document_capacity, 2))
     levels = fake_tensor(Int64, (document_capacity,))
@@ -1107,7 +1198,9 @@ def _compile_raster_work_group_counts(
     counts = fake_tensor(Int64, (group_capacity,))
     control = fake_tensor(Int64, (2,))
     return cute.compile(
-        RasterWorkGroupCounts(group_capacity, document_capacity),
+        RasterWorkGroupCounts(
+            group_capacity, document_capacity, cells_per_brick
+        ),
         sizes,
         levels,
         scalar,
@@ -1307,10 +1400,11 @@ def raster_work_group_counts_out(
     active_scale_count: Tensor,
     work_group_counts: Tensor,
     active_group_control: Tensor,
+    cells_per_brick: int,
 ) -> None:
     flat_counts = work_group_counts.reshape(-1)
     _compile_raster_work_group_counts(
-        flat_counts.shape[0], image_sizes.shape[0]
+        flat_counts.shape[0], image_sizes.shape[0], cells_per_brick
     )(
         image_sizes,
         levels,

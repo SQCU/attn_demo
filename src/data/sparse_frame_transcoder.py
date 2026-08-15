@@ -28,6 +28,7 @@ def prepare_raster_work_groups(
     work_group_counts: torch.Tensor,
     work_group_offsets: torch.Tensor,
     active_group_control: torch.Tensor,
+    cells_per_brick: int,
 ) -> None:
     """Publish the scale-parallel schedule without host-shaped temporaries."""
 
@@ -38,6 +39,7 @@ def prepare_raster_work_groups(
         active_scale_count,
         work_group_counts,
         active_group_control,
+        cells_per_brick,
     )
     flat = work_group_counts.reshape(-1)
     work_group_offsets[0].zero_()
@@ -75,6 +77,7 @@ def execute_raster_haar_ingress(
         work_group_counts,
         work_group_offsets,
         active_group_control,
+        cells_per_brick,
     )
     raster_document_rms_out(
         raster_values,
