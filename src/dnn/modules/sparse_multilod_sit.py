@@ -106,10 +106,13 @@ from .sparse_packed_attention import (
     build_sparse_packed_local_causal_block_mask_from_tensors,
 )
 from .sparse_encoder_layout_triton import (
+    PackedAttentionTileLayout,
     SparseEncoderPrefixLayouts,
+    allocate_packed_attention_tile_layout,
     allocate_sparse_attention_band_tensors,
     allocate_sparse_encoder_prefix_tensors,
     compose_counted_positions,
+    fill_packed_attention_tile_layout,
     fill_sparse_attention_band_tensors,
     fill_sparse_encoder_prefix_tensors,
 )
@@ -119,8 +122,10 @@ class SparseMultiLODEncoderExecutionLayout(NamedTuple):
     """Background-authored prefix placement and causal attention geometry."""
 
     prefixes: SparseEncoderPrefixLayouts
+    backbone_tiles: PackedAttentionTileLayout
     backbone_band: SparseAttentionBandTensors
     backbone: BlockMask
+    field_tiles: PackedAttentionTileLayout
     field_band: SparseAttentionBandTensors
     field_block_mask: BlockMask
     backbone_context_length: int
@@ -522,14 +527,24 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 self.encoder.maximum_single_row_metadata_token_count
             ),
         )
+        backbone_tiles = allocate_packed_attention_tile_layout(
+            reference,
+            compact_row_capacity=prefixes.metadata.local_ordinals.shape[0],
+            expected_tile_count=document_capacity,
+        )
+        field_tiles = allocate_packed_attention_tile_layout(
+            reference,
+            compact_row_capacity=prefixes.field.local_ordinals.shape[0],
+            expected_tile_count=document_capacity,
+        )
         backbone_band = allocate_sparse_attention_band_tensors(
             prefixes.metadata.document_offsets,
-            prefixes.metadata.local_ordinals,
+            backbone_tiles.positions.view(-1),
             local_window=backbone_context_length,
         )
         field_band = allocate_sparse_attention_band_tensors(
             prefixes.field.document_offsets,
-            prefixes.field.local_ordinals,
+            field_tiles.positions.view(-1),
             local_window=field_context_length,
         )
         def allocate_terminal() -> torch.Tensor:
@@ -548,20 +563,22 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         field_logical_terminal = allocate_terminal()
         return SparseMultiLODEncoderExecutionLayout(
             prefixes=prefixes,
+            backbone_tiles=backbone_tiles,
             backbone_band=backbone_band,
             backbone=build_sparse_packed_local_causal_block_mask_from_tensors(
                 document_offsets=prefixes.metadata.document_offsets,
-                positions=prefixes.metadata.local_ordinals,
+                positions=backbone_tiles.positions.view(-1),
                 logical_row_terminal=metadata_logical_terminal,
                 local_window=backbone_context_length,
                 block_size=128,
                 tensors=backbone_band,
             ),
+            field_tiles=field_tiles,
             field_band=field_band,
             field_block_mask=(
                 build_sparse_packed_local_causal_block_mask_from_tensors(
                     document_offsets=prefixes.field.document_offsets,
-                    positions=prefixes.field.local_ordinals,
+                    positions=field_tiles.positions.view(-1),
                     logical_row_terminal=field_logical_terminal,
                     local_window=field_context_length,
                     block_size=128,
@@ -635,7 +652,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             backbone_context_length=self.decoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )
-        packed_row_capacity = a_layout.metadata_prefix.local_ordinals.shape[0]
+        packed_row_capacity = a_layout.backbone_tiles.positions.numel()
         return SparseMultiLODExecutionWorkspace(
             a_route=allocate_counted_epsilon_ztc_route_workspace(
                 reference,
@@ -780,20 +797,28 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             metadata_logical_terminal=layout.metadata_logical_terminal,
             field_logical_terminal=layout.field_logical_terminal,
         )
+        fill_packed_attention_tile_layout(
+            layout.backbone_tiles,
+            layout.metadata_prefix.local_ordinals,
+        )
         fill_sparse_attention_band_tensors(
             layout.backbone_band,
             layout.metadata_prefix.document_offsets,
-            layout.metadata_prefix.local_ordinals,
+            layout.backbone_tiles.positions.view(-1),
             layout.metadata_logical_terminal,
             document_count=(
                 execution.content_document_offsets.shape[0] - 1
             ),
             local_window=layout.backbone_context_length,
         )
+        fill_packed_attention_tile_layout(
+            layout.field_tiles,
+            layout.field_prefix.local_ordinals,
+        )
         fill_sparse_attention_band_tensors(
             layout.field_band,
             layout.field_prefix.document_offsets,
-            layout.field_prefix.local_ordinals,
+            layout.field_tiles.positions.view(-1),
             layout.field_logical_terminal,
             document_count=(
                 execution.content_document_offsets.shape[0] - 1
@@ -801,6 +826,22 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             local_window=layout.field_context_length,
         )
         return layout
+
+    @staticmethod
+    def _tile_sequence(
+        packed: PackedLiteralPrefixEmbeddingResult,
+        compact_terminal: torch.Tensor,
+        tiles: PackedAttentionTileLayout,
+    ) -> torch.Tensor:
+        """Expose aggregate ragged rows through one bounded physical tile axis."""
+
+        return counted_scatter_rows(
+            packed.values,
+            tiles.compact_to_tiled,
+            compact_terminal,
+            output_rows=tiles.positions.numel(),
+            output_terminal=compact_terminal,
+        )
 
     @staticmethod
     def _geometry_header(
@@ -900,11 +941,16 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             encoder_execution_layout.field_literal_terminal,
             encoder_execution_layout.content_logical_terminal,
         )
+        tiled_states = self._tile_sequence(
+            packed,
+            encoder_execution_layout.field_logical_terminal,
+            encoder_execution_layout.field_tiles,
+        )
         estimate = estimator.forward_counted(
             PackedEpsilonZTCSequence(
-                states=packed.values,
+                states=tiled_states,
                 document_offsets=packed.document_offsets,
-                positions=encoder_execution_layout.field_prefix.local_ordinals,
+                positions=encoder_execution_layout.field_tiles.positions,
                 query_indices=packed.continuous_positions,
                 field_document_offsets=execution.content_document_offsets,
                 field_positions=self._field_positions(
@@ -926,7 +972,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             rvq_active_stage_counts=rvq_active_stage_counts,
             rvq_rng_state=rvq_rng_state,
         )
-        return estimate, header_states, packed.values
+        return estimate, header_states, tiled_states
 
     def _sample_epsilon_ztc_route(
         self,
@@ -1090,10 +1136,15 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             layout.route_logical_terminal,
             layout.content_logical_terminal,
         )
+        tiled_values = self._tile_sequence(
+            packed,
+            layout.metadata_logical_terminal,
+            layout.backbone_tiles,
+        )
         packed_terminal = layout.metadata_logical_terminal
         hidden = self.encoder.backbone(
-            packed.values,
-            layout.metadata_prefix.local_ordinals,
+            tiled_values,
+            layout.backbone_tiles.positions,
             layout.backbone,
             packed_terminal,
             backbone_workspace,
@@ -1111,7 +1162,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             sequence=CountedEpsilonSuccessorSequence(
                 states=hidden,
-                positions=layout.metadata_prefix.local_ordinals,
+                positions=layout.backbone_tiles.positions,
                 query_indices=packed.continuous_positions,
                 block_mask=layout.backbone,
                 packed_terminal=packed_terminal,
@@ -1161,10 +1212,15 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             layout.route_logical_terminal,
             layout.content_logical_terminal,
         )
+        tiled_values = self._tile_sequence(
+            packed,
+            layout.metadata_logical_terminal,
+            layout.backbone_tiles,
+        )
         packed_terminal = layout.metadata_logical_terminal
         hidden = self.decoder.backbone(
-            packed.values,
-            layout.metadata_prefix.local_ordinals,
+            tiled_values,
+            layout.backbone_tiles.positions,
             layout.backbone,
             packed_terminal,
             backbone_workspace,
@@ -1198,7 +1254,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             CountedEpsilonSuccessorSequence(
                 states=hidden,
-                positions=layout.metadata_prefix.local_ordinals,
+                positions=layout.backbone_tiles.positions,
                 query_indices=packed.continuous_positions,
                 block_mask=layout.backbone,
                 packed_terminal=packed_terminal,
@@ -1610,9 +1666,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 ),
                 student_successor_sequence=CountedEpsilonSuccessorSequence(
                     states=a_packed_states,
-                    positions=(
-                        ground_truth_layout.field_prefix.local_ordinals
-                    ),
+                    positions=ground_truth_layout.field_tiles.positions,
                     query_indices=(
                         ground_truth_layout.field_prefix.continuous_positions
                     ),
