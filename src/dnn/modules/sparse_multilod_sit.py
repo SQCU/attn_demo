@@ -926,7 +926,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             rvq_active_stage_counts=rvq_active_stage_counts,
             rvq_rng_state=rvq_rng_state,
         )
-        return estimate, header_states, tiled_states
+        return estimate, header_states, packed.values
 
     def _sample_epsilon_ztc_route(
         self,
