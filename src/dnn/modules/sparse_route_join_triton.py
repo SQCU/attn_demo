@@ -9,11 +9,6 @@ import torch
 import triton
 import triton.language as tl
 
-from src.data.sparse_haar_functional import (
-    measure_sparse_ztc_critical_edges,
-    selected_sparse_coefficient_statistics,
-)
-
 _JOIN_MAX_PROGRAMS = 128
 
 
@@ -1078,7 +1073,7 @@ def sparse_route_target_join(
     workspace: SparseRouteTargetJoinWorkspace,
     scale_count: int,
 ) -> SparseRouteTargetJoin:
-    """Apply a route and author every statistic of the resulting document."""
+    """Join route addresses to coefficient values without task-side effects."""
 
     outputs = _SparseRouteTargetJoin.apply(
         query_documents,
@@ -1096,40 +1091,12 @@ def sparse_route_target_join(
         workspace,
     )
     document_count = layout_geometry.shape[0]
-    target = SparseRouteTargetJoin(
+    return SparseRouteTargetJoin(
         *outputs,
         workspace.document_rms[:document_count],
         workspace.scale_squared_sums[:document_count, :scale_count],
         workspace.scale_nonzero_counts[:document_count, :scale_count],
     )
-    selected_sparse_coefficient_statistics(
-        query_documents,
-        query_scales,
-        target.values,
-        target.valid_counts,
-        logical_query_count,
-        layout_geometry,
-        workspace.document_energy,
-        target.document_rms,
-        target.scale_squared_sums,
-        target.scale_nonzero_counts,
-        scale_count=scale_count,
-    )
-    measure_sparse_ztc_critical_edges(
-        query_documents,
-        query_scales,
-        query_ordinals,
-        target.values,
-        logical_query_count,
-        query_documents,
-        query_scales,
-        query_ordinals,
-        logical_query_count,
-        target.document_rms,
-        target.log_critical_epsilon,
-        scale_capacity=scale_count,
-    )
-    return target
 
 
 __all__ = [

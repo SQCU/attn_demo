@@ -14,11 +14,11 @@ from .sparse_haar_functional import (
     epsilon_support_from_sparse_coefficients,
     finalize_sparse_ztc_rows,
     initialize_sparse_keyed_rows,
-    measure_sparse_ztc_critical_edges,
     scatter_sparse_region_haar_contributions,
     scatter_sparse_ztc_closure,
     stable_reduce_sparse_keyed_sums,
 )
+from .sparse_ztc_field_statistics import measure_sparse_ztc_critical_edges
 
 
 def execute_sparse_haar_production(

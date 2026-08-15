@@ -31,8 +31,14 @@ from src.data.sparse_multilod import (
 from src.data.sparse_multilod_autoencoding import (
     SparseCoefficientAutoencodingBatch,
 )
-from src.data.sparse_multilod_autoencoding import (
+from src.data.sparse_scale_normalization import (
     sparse_scale_input_scales_from_metadata_rows,
+)
+from src.data.sparse_coefficient_statistics import (
+    selected_sparse_coefficient_statistics,
+)
+from src.data.sparse_ztc_field_statistics import (
+    measure_sparse_ztc_critical_edges,
 )
 from src.data.sparse_policy_operands import SparsityOperands
 from src.data.sparse_metadata_triton import (
@@ -825,7 +831,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
     ) -> SparseRouteTargetJoin:
         """Join sampled rows to their sole coefficient-task presentation."""
 
-        return sparse_route_target_join(
+        target = sparse_route_target_join(
             query_documents=execution.document_ids,
             query_scales=execution.scale_ids,
             query_ordinals=execution.ordinals,
@@ -841,6 +847,34 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             workspace=workspace,
             scale_count=scale_count,
         )
+        selected_sparse_coefficient_statistics(
+            execution.document_ids,
+            execution.scale_ids,
+            target.values,
+            target.valid_counts,
+            execution.logical_row_count,
+            layout_geometry,
+            workspace.document_energy,
+            target.document_rms,
+            target.scale_squared_sums,
+            target.scale_nonzero_counts,
+            scale_count=scale_count,
+        )
+        measure_sparse_ztc_critical_edges(
+            execution.document_ids,
+            execution.scale_ids,
+            execution.ordinals,
+            target.values,
+            execution.logical_row_count,
+            execution.document_ids,
+            execution.scale_ids,
+            execution.ordinals,
+            execution.logical_row_count,
+            target.document_rms,
+            target.log_critical_epsilon,
+            scale_capacity=scale_count,
+        )
+        return target
 
     @staticmethod
     def _field_positions(

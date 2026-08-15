@@ -12,11 +12,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 from .configuration import load_data_source_configuration
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
 from .image_serialization import ImageCoefficientSerialization
-from .sparse_metadata_triton import (
-    SparseScaleDecodeWorkspace,
-    decode_sparse_scale_program,
-    prepare_sparse_normalization_metadata_tensors,
-)
+from .sparse_metadata_triton import prepare_sparse_normalization_metadata_tensors
 from .sparse_multilod import (
     SparseCoefficientTokenBatch,
     SparseCoefficientTokenWorkspace,
@@ -179,30 +175,6 @@ def prepare_sparse_multilod_metadata(
     return PackedIntegerDescriptorRows(
         values=physical_values,
         document_row_offsets=document_row_offsets,
-    )
-
-
-def sparse_scale_input_scales_from_metadata_rows(
-    rows: PackedIntegerDescriptorRows | torch.Tensor,
-    *,
-    document_scale_counts: torch.Tensor,
-    scale_count: int,
-    fractional_bits: int,
-    workspace: SparseScaleDecodeWorkspace,
-) -> torch.Tensor:
-    """Interpret every learned row as a bounded normalization program.
-
-    Sparse multi-LOD metadata has exactly one physical RVQ row per document.
-    Exact public geometry supplies only the program domain; the learned values
-    remain free to make normalization errors that reconstruction can train.
-    """
-
-    return decode_sparse_scale_program(
-        rows.values if isinstance(rows, PackedIntegerDescriptorRows) else rows,
-        document_scale_counts,
-        scale_count=scale_count,
-        fractional_bits=fractional_bits,
-        workspace=workspace,
     )
 
 
@@ -580,5 +552,4 @@ __all__ = [
     "open_sparse_multilod_data_module",
     "open_sparse_multilod_autoencoding_data_module",
     "prepare_sparse_multilod_metadata",
-    "sparse_scale_input_scales_from_metadata_rows",
 ]

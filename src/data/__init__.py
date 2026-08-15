@@ -111,8 +111,8 @@ from .sparse_multilod_autoencoding import (
     open_sparse_multilod_autoencoding_data_module,
     prepare_sparse_multilod_batch,
     prepare_sparse_multilod_metadata,
-    sparse_scale_input_scales_from_metadata_rows,
 )
+from .sparse_scale_normalization import sparse_scale_input_scales_from_metadata_rows
 from .sparse_tree_statistics import (
     SparseTreeLaw,
     SparseTreeLawComparison,
