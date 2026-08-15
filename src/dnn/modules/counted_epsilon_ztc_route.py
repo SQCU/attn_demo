@@ -1376,6 +1376,12 @@ def publish_counted_selected_route(
 ) -> None:
     """Publish all selected carrier rows in one scale-parallel transaction."""
 
+    source_scale_ids = source_scale_ids[: workspace.row_capacity]
+    source_document_ids = source_document_ids[: workspace.row_capacity]
+    source_ordinals = source_ordinals[: workspace.row_capacity]
+    selected_successor_masks = selected_successor_masks[
+        : workspace.row_capacity
+    ]
     sparse_tree_membership_out(
         source_scale_ids,
         source_document_ids,
@@ -1430,8 +1436,12 @@ def publish_counted_selected_route(
     workspace.root_capacities[:document_count].copy_(
         counts[0, :document_count]
     )
-    workspace.status.zero_()
-    workspace.required_row_capacity.copy_(terminal)
+    workspace.status.copy_(
+        source_logical_row_count.gt(workspace.row_capacity).to(torch.int32)
+    )
+    workspace.required_row_capacity.copy_(
+        torch.maximum(terminal, source_logical_row_count)
+    )
     finalize_counted_route(
         workspace,
         document_count=document_count,
