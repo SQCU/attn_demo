@@ -1148,7 +1148,7 @@ def _compile_raster_haar_pass(
     groups = fake_tensor(Int64, (group_capacity + 1,))
     group_control = fake_tensor(Int64, (2,))
     rows_i64 = fake_tensor(Int64, (row_capacity,))
-    rows = fake_tensor(output_dtype, (row_capacity, row_width))
+    rows = fake_tensor(output_dtype, (row_capacity * row_width,))
     scalar_i64 = fake_tensor(Int64, (1,))
     scalar_i32 = fake_tensor(Int32, (1,))
     return cute.compile(
@@ -1206,7 +1206,7 @@ def _compile_packed_haar_document_rms(
     channels: int,
     row_width: int,
 ):
-    values = fake_tensor(dtype, (row_capacity, row_width))
+    values = fake_tensor(dtype, (row_capacity * row_width,))
     groups = fake_tensor(Int64, (group_capacity + 1,))
     sizes = fake_tensor(Int64, (document_capacity, 2))
     levels = fake_tensor(Int64, (document_capacity,))
@@ -1256,8 +1256,8 @@ def _compile_packed_haar_candidates(
     row_width: int,
     morton_input: bool,
 ):
-    input_values = fake_tensor(dtype, (row_capacity, row_width))
-    output_values = fake_tensor(dtype, (output_capacity, row_width))
+    input_values = fake_tensor(dtype, (row_capacity * row_width,))
+    output_values = fake_tensor(dtype, (output_capacity * row_width,))
     groups = fake_tensor(Int64, (group_capacity + 1,))
     sizes = fake_tensor(Int64, (document_capacity, 2))
     levels = fake_tensor(Int64, (document_capacity,))
@@ -1424,7 +1424,7 @@ def raster_haar_significant_keys_out(
         output_scale_ids,
         output_document_ids,
         output_ordinals,
-        output_values,
+        output_values.reshape(-1),
         output_count,
         required_work_capacity,
         status,
@@ -1491,7 +1491,7 @@ def raster_haar_retained_values_out(
         output_scale_ids,
         output_document_ids,
         output_ordinals,
-        output_values,
+        output_values.reshape(-1),
         output_count,
         required_work_capacity,
         status,
@@ -1527,7 +1527,7 @@ def packed_haar_document_rms_out(
     )
     document_square_sums.zero_()
     energy(
-        input_values,
+        input_values.reshape(-1),
         input_group_offsets,
         image_sizes,
         levels,
@@ -1588,7 +1588,7 @@ def packed_haar_candidates_out(
     required_work_capacity.zero_()
     output_count.zero_()
     compiled(
-        input_values,
+        input_values.reshape(-1),
         input_group_offsets,
         image_sizes,
         levels,
@@ -1598,7 +1598,7 @@ def packed_haar_candidates_out(
         output_scale_ids,
         output_document_ids,
         output_ordinals,
-        output_values,
+        output_values.reshape(-1),
         output_count,
         required_work_capacity,
         status,
