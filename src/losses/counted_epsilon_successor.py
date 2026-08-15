@@ -6,7 +6,7 @@ import torch
 import triton
 import triton.language as tl
 
-from src.dnn.modules.sparse_route_join_triton import sparse_route_latent_join
+from src.dnn.modules.sparse_route_latent_join import sparse_route_latent_join
 
 
 @triton.jit

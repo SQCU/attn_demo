@@ -86,15 +86,21 @@ from .sparse_multilod_indices_triton import (
     fill_route_embedding_ids,
     select_transport_route_code,
 )
-from .sparse_route_join_triton import (
+from .sparse_route_address_select_join import (
     SparseRouteAddressSelectJoinWorkspace,
-    SparseRouteJoinWorkspace,
-    SparseRouteTargetJoinWorkspace,
-    SparseRouteTargetJoin,
-    allocate_sparse_route_join_workspace,
     allocate_sparse_route_address_select_join_workspace,
     sparse_route_address_select_join,
+)
+from .sparse_route_join_workspace import (
+    SparseRouteJoinWorkspace,
+    allocate_sparse_route_join_workspace,
+)
+from .sparse_route_latent_join import (
     sparse_route_latent_join,
+)
+from .sparse_route_target_join import (
+    SparseRouteTargetJoin,
+    SparseRouteTargetJoinWorkspace,
     sparse_route_target_join,
 )
 from .spectral_image_tokenizer_config import ContinuousSITConfig

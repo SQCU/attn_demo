@@ -30,7 +30,7 @@ from .counted_epsilon_ztc_field_triton import (
     counted_epsilon_ztc_field_statistics,
 )
 from .epsilon_ztc_field import epsilon_ztc_field_objective
-from src.dnn.modules.sparse_route_join_triton import (
+from src.dnn.modules.sparse_route_latent_join import (
     SparseRouteLatentJoinWorkspace,
     allocate_sparse_route_latent_join_workspace,
 )
