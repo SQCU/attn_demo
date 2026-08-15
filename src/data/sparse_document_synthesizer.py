@@ -2,11 +2,11 @@
 
 from .analytic_sparse_haar import PackedSparseHaarWorkspace
 from .analytic_sparse_haar_triton import execute_sparse_haar_production
-from .sparse_document_scene import PackedSparseDocumentScene
+from .sparse_document_scene import SparseCoefficientSynthesisRequest
 
 
 def synthesize_sparse_document_coefficients(
-    scene: PackedSparseDocumentScene,
+    request: SparseCoefficientSynthesisRequest,
     workspace: PackedSparseHaarWorkspace,
 ) -> None:
     """Publish one ancestor-closed Haar/ZTC tree into ``workspace``.
@@ -16,8 +16,8 @@ def synthesize_sparse_document_coefficients(
     tensor query and never selects a source renderer or viewer.
     """
 
-    geometry = scene.geometry
-    program = scene.program
+    geometry = request.geometry
+    program = request.scene.program
     execute_sparse_haar_production(
         geometry.image_sizes,
         geometry.levels,

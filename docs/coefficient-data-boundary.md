@@ -38,18 +38,19 @@ The data path is split at three numerical boundaries:
 1. `sparse_document_renderer` authors source-specific analytic scene operands
    in flat caller-owned slabs. Complete-story typesetting, negative-space divs,
    chromatic glyph transforms, checker fields, and Dragon programs end here.
-2. `sparse_document_synthesizer` consumes one `PackedSparseDocumentScene` and
-   applies the shared sparse-region scatter, radix segmented reduction, Haar,
-   and ZTC publication. It contains no source- or viewer-specific branch.
+2. `sparse_document_synthesizer` pairs one `PackedSparseDocumentScene` with a
+   `SparseCoefficientSynthesisRequest` containing scale-depth and epsilon
+   operands, then applies the shared sparse-region scatter, radix segmented
+   reduction, Haar, and ZTC publication. It contains no viewer-specific path.
 3. `sparse_document_viewer` consumes counted coefficient rows and evaluates a
    bounded terminal view directly. It cannot feed a raster back into data
    preparation or model execution.
 
-The authored-scene carrier binds coefficient-query geometry to its source
-program once. The active source does not pass those parts separately or unpack
-the synthesizer's tensor ABI itself. The former `sparse_dataset_renderer` and
-`sparse_export` names are compatibility imports only; neither owns an alternate
-implementation.
+The authored scene contains no coefficient-query depth or epsilon. Those first
+appear in the synthesis request, which binds the query to the scene once. The
+active source does not pass those parts separately or unpack the synthesizer's
+tensor ABI itself. The former `sparse_dataset_renderer` and `sparse_export`
+names are compatibility imports only; neither owns an alternate implementation.
 
 The authoritative coefficient publication consists of source-owned slabs for:
 

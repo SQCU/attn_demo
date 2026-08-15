@@ -6,7 +6,6 @@ import math
 
 import torch
 
-from src.data.analytic_field_program import PackedAnalyticSourceProgram
 from src.data.analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
     PackedSparseHaarWorkspace,
@@ -32,7 +31,9 @@ from src.data.sparse_document_renderer import (
     SparseDocumentRendererBinding,
     render_sparse_document_scenes,
 )
-from src.data.sparse_document_scene import PackedSparseDocumentScene
+from src.data.sparse_document_scene import (
+    SparseCoefficientSynthesisRequest,
+)
 from src.data.sparse_document_synthesizer import (
     synthesize_sparse_document_coefficients,
 )
@@ -129,7 +130,7 @@ class StagedAnalyticSparseBatch:
     sample_ids: torch.Tensor
     document_count: int
     maximum_scale_count: int = 0
-    scene: PackedSparseDocumentScene | None = None
+    synthesis_request: SparseCoefficientSynthesisRequest | None = None
     coefficients: PackedSparseHaarCoefficients | None = None
     coefficient_workspace: PackedSparseHaarWorkspace | None = None
     coefficient_document_count: int = 0
@@ -733,7 +734,7 @@ def acquire_batch(
     staged.sample_ids = slot.sample_ids[:document_count]
     staged.document_count = document_count
     staged.maximum_scale_count = 0
-    staged.scene = None
+    staged.synthesis_request = None
     staged.pages = None
     staged.reusing_slot = reusing_slot
     return staged
@@ -843,7 +844,7 @@ def _stage_operands(
                 pages.source_parameter_bytes.view(count, 32),
                 non_blocking=True,
             )
-        render_sparse_document_scenes(
+        authored_scene = render_sparse_document_scenes(
             source.renderer_bindings,
             device_local_ids,
             device_kinds,
@@ -853,6 +854,10 @@ def _stage_operands(
             slot.device_source_family_ids[:count],
             slot.device_integer_values,
             device_offsets,
+            slot.device_float_offsets[: count + 1],
+            source.artifact_float_values,
+            source.artifact_integer_values,
+            source.kind_artifact_descriptors,
             device_parameters,
             slot.device_artifact_ids[:count],
             dragon_kind=DRAGON_KIND,
@@ -955,20 +960,9 @@ def _stage_operands(
             channels=source.channels,
             cells_per_brick=source.cells_per_brick,
         )
-        program = PackedAnalyticSourceProgram(
-            document_kind_ids=device_kinds,
-            document_artifact_ids=slot.device_artifact_ids[:count],
-            document_float_values=device_parameters.view(-1),
-            document_float_offsets=slot.device_float_offsets[: count + 1],
-            document_integer_values=slot.device_integer_values,
-            document_integer_offsets=device_offsets,
-            artifact_float_values=source.artifact_float_values,
-            artifact_integer_values=source.artifact_integer_values,
-            kind_artifact_descriptors=source.kind_artifact_descriptors,
-        )
-        staged.scene = PackedSparseDocumentScene(
+        staged.synthesis_request = SparseCoefficientSynthesisRequest(
             geometry=geometry,
-            program=program,
+            scene=authored_scene,
         )
         if (
             staged.coefficients is None
@@ -1008,9 +1002,9 @@ def _launch_production(
     staged: StagedAnalyticSparseBatch,
 ) -> None:
     slot = source.slots[staged.slot_index]
-    scene = staged.scene
+    request = staged.synthesis_request
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        synthesize_sparse_document_coefficients(scene, slot.workspace)
+        synthesize_sparse_document_coefficients(request, slot.workspace)
         slot.host_status.copy_(slot.workspace.status, non_blocking=True)
         slot.host_logical_row_count.copy_(
             slot.workspace.logical_row_count, non_blocking=True
@@ -1161,7 +1155,7 @@ def _publish_sampled_epsilon_support(
     """
 
     workspace = slot.workspace
-    geometry = staged.scene.geometry
+    geometry = staged.synthesis_request.geometry
     documents = staged.document_count
     scales = staged.maximum_scale_count
     _reserve_pruned_publication_arena(source, slot, row_count)
@@ -1271,7 +1265,7 @@ def retire_batch(
                 )
             else:
                 staged.coefficients = bind_sparse_haar_publication(
-                    staged.scene.geometry,
+                    staged.synthesis_request.geometry,
                     slot.workspace,
                     row_count=row_count,
                     rejection_w_own=slot.device_rejection_w_own[
@@ -1344,7 +1338,7 @@ def retire_batch(
                 scale_capacity=current.maximum_scale_count,
             )
         staged.coefficients = bind_sparse_haar_publication(
-            staged.scene.geometry,
+            staged.synthesis_request.geometry,
             slot.workspace,
             rejection_w_own=slot.device_rejection_w_own[
                 : staged.document_count

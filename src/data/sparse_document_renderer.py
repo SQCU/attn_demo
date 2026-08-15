@@ -11,6 +11,9 @@ from dataclasses import dataclass
 
 import torch
 
+from .analytic_field_program import PackedAnalyticSourceProgram
+from .sparse_document_scene import PackedSparseDocumentScene
+
 
 _SCHEMA = torch.library.Library("attn_demo_sparse_renderer", "DEF")
 _RENDERER_SCHEMA = (
@@ -44,12 +47,16 @@ def render_sparse_document_scenes(
     source_family_ids: torch.Tensor,
     document_integer_values: torch.Tensor,
     document_integer_offsets: torch.Tensor,
+    document_float_offsets: torch.Tensor,
+    artifact_float_values: torch.Tensor,
+    artifact_integer_values: torch.Tensor,
+    kind_artifact_descriptors: torch.Tensor,
     output_parameters: torch.Tensor,
     output_artifact_ids: torch.Tensor,
     *,
     dragon_kind: int,
     text_kind: int,
-) -> None:
+) -> PackedSparseDocumentScene:
     """Author packed analytic scenes into caller-owned device arenas."""
 
     for binding in bindings:
@@ -70,6 +77,19 @@ def render_sparse_document_scenes(
             output_parameters,
             output_artifact_ids,
         )
+    return PackedSparseDocumentScene(
+        program=PackedAnalyticSourceProgram(
+            document_kind_ids=document_kind_ids,
+            document_artifact_ids=output_artifact_ids,
+            document_float_values=output_parameters.reshape(-1),
+            document_float_offsets=document_float_offsets,
+            document_integer_values=document_integer_values,
+            document_integer_offsets=document_integer_offsets,
+            artifact_float_values=artifact_float_values,
+            artifact_integer_values=artifact_integer_values,
+            kind_artifact_descriptors=kind_artifact_descriptors,
+        )
+    )
 
 
 __all__ = [

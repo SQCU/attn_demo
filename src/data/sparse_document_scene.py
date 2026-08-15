@@ -8,16 +8,26 @@ from .analytic_sparse_haar import PackedAnalyticFieldGeometry
 
 @dataclass(frozen=True, slots=True)
 class PackedSparseDocumentScene:
-    """One authored ragged document batch, independent of a viewer.
+    """One authored ragged document batch, independent of LOD and viewer."""
 
-    ``program`` contains source-specific analytic operands. ``geometry``
-    contains the coefficient query selected for this batch. Keeping them in a
-    single carrier prevents a source program from being synthesized against
-    geometry authored for a different batch.
-    """
 
-    geometry: PackedAnalyticFieldGeometry
     program: PackedAnalyticSourceProgram
 
 
-__all__ = ["PackedSparseDocumentScene"]
+@dataclass(frozen=True, slots=True)
+class SparseCoefficientSynthesisRequest:
+    """An authored scene paired with one coefficient-space query.
+
+    Scale depth and epsilon belong here rather than in scene authorship. A
+    viewer is still absent: the synthesis result is a counted coefficient
+    publication, not a raster.
+    """
+
+    geometry: PackedAnalyticFieldGeometry
+    scene: PackedSparseDocumentScene
+
+
+__all__ = [
+    "PackedSparseDocumentScene",
+    "SparseCoefficientSynthesisRequest",
+]
