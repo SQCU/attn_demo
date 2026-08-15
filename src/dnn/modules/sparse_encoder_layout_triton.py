@@ -151,6 +151,7 @@ def _route_document_offsets_kernel(
     metadata_document_offsets,
     field_document_offsets,
     DOCUMENTS: tl.constexpr,
+    CONTENT_CAPACITY: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     document = tl.arange(0, BLOCK)
@@ -161,11 +162,11 @@ def _route_document_offsets_kernel(
     ).to(tl.int64)
     inclusive = tl.cumsum(count, axis=0)
     prefix = inclusive - count
-    content = tl.load(
+    content = tl.minimum(tl.load(
         content_offsets + document,
         mask=document <= DOCUMENTS,
         other=0,
-    ).to(tl.int64)
+    ).to(tl.int64), CONTENT_CAPACITY)
     route = content + prefix
     tl.store(route_document_offsets + document, route, mask=document <= DOCUMENTS)
     tl.store(
@@ -492,6 +493,7 @@ def fill_sparse_encoder_prefix_tensors(
         layouts.metadata.document_offsets,
         layouts.field.document_offsets,
         DOCUMENTS=document_count,
+        CONTENT_CAPACITY=content_row_count,
         BLOCK=triton.next_power_of_2(document_count + 1),
     )
     _sparse_encoder_prefix_kernel[

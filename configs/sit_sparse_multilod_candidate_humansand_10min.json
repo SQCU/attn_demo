@@ -57,7 +57,7 @@
     "maximum_training_seconds": 600.0,
     "physical_microbatch": 128,
     "prefetch_depth": 3,
-    "streaming_preembed_expected_rows_per_document": 128,
+    "streaming_preembed_expected_rows_per_document": 256,
     "activation_recomputation": false,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
@@ -80,7 +80,7 @@
       "minimum_rvq_prefix_tokens": 1
     },
     "resolution_curriculum": {
-      "initial_completed_scale_count": 6,
+      "initial_completed_scale_count": 4,
       "admission_fraction": 0.5,
       "minimum_occupied_row_similarity": 0.5,
       "maximum_occupancy_js": 0.05,

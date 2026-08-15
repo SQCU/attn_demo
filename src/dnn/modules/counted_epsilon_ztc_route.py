@@ -9,7 +9,10 @@ import triton
 import triton.language as tl
 
 from quack.sparse_tree_frontier import sparse_tree_frontier_out
-from quack.sparse_tree_publication import sparse_tree_membership_out
+from quack.sparse_tree_publication import (
+    sparse_tree_compact_out,
+    sparse_tree_tile_counts_out,
+)
 
 from src.data.ztc_publication import (
     rejection_mask_from_logits,
@@ -44,7 +47,8 @@ class CountedEpsilonZTCRouteWorkspace:
     next_document_counts: torch.Tensor
     rejection_candidate_counts: torch.Tensor
     selected_scale_major_masks: torch.Tensor
-    publication_survive_flags: torch.Tensor
+    publication_tile_counts: torch.Tensor
+    publication_tile_offsets: torch.Tensor
     publication_scale_document_counts: torch.Tensor
     active_scale_count: torch.Tensor
     route_document_ids: torch.Tensor
@@ -107,12 +111,9 @@ def allocate_counted_epsilon_ztc_route_workspace(
 
     device = reference.device
     rows = (row_capacity,)
-    publication_rows = (row_capacity + 1,)
+    publication_tile_count = max(1, triton.cdiv(reference.shape[0], 256))
     def empty(dtype: torch.dtype) -> torch.Tensor:
         return torch.empty(rows, dtype=dtype, device=device)
-
-    def publication_empty(dtype: torch.dtype) -> torch.Tensor:
-        return torch.empty(publication_rows, dtype=dtype, device=device)
 
     return CountedEpsilonZTCRouteWorkspace(
         row_capacity=row_capacity,
@@ -139,17 +140,22 @@ def allocate_counted_epsilon_ztc_route_workspace(
             device=device,
         ),
         selected_scale_major_masks=empty(torch.uint8),
-        publication_survive_flags=empty(torch.uint8),
+        publication_tile_counts=torch.empty(
+            publication_tile_count, dtype=torch.int64, device=device
+        ),
+        publication_tile_offsets=torch.empty(
+            publication_tile_count, dtype=torch.int64, device=device
+        ),
         publication_scale_document_counts=torch.empty(
             scale_capacity * document_capacity,
             dtype=torch.int64,
             device=device,
         ),
         active_scale_count=torch.empty(1, dtype=torch.int64, device=device),
-        route_document_ids=publication_empty(torch.int64),
-        route_scale_ids=publication_empty(torch.int64),
-        route_ordinals=publication_empty(torch.int64),
-        route_successor_masks=publication_empty(torch.uint8),
+        route_document_ids=empty(torch.int64),
+        route_scale_ids=empty(torch.int64),
+        route_ordinals=empty(torch.int64),
+        route_successor_masks=empty(torch.uint8),
         logical_row_count=torch.zeros((), dtype=torch.int64, device=device),
         scale_offsets=torch.zeros(
             scale_capacity + 1, dtype=torch.int64, device=device
@@ -1376,46 +1382,42 @@ def publish_counted_selected_route(
 ) -> None:
     """Publish all selected carrier rows in one scale-parallel transaction."""
 
-    source_scale_ids = source_scale_ids[: workspace.row_capacity]
-    source_document_ids = source_document_ids[: workspace.row_capacity]
-    source_ordinals = source_ordinals[: workspace.row_capacity]
-    selected_successor_masks = selected_successor_masks[
-        : workspace.row_capacity
-    ]
-    sparse_tree_membership_out(
+    sparse_tree_tile_counts_out(
         source_scale_ids,
         source_document_ids,
         source_ordinals,
         source_logical_row_count,
         selected_successor_masks,
-        workspace.publication_survive_flags,
+        workspace.publication_tile_counts,
     )
-    survive = workspace.publication_survive_flags.to(torch.int64)
-    inclusive_rows = survive.cumsum(0)
-    destinations = torch.where(
-        survive.ne(0),
-        inclusive_rows - 1,
-        torch.full_like(inclusive_rows, workspace.row_capacity),
+    torch.cumsum(
+        workspace.publication_tile_counts,
+        0,
+        out=workspace.publication_tile_offsets,
     )
-    workspace.route_scale_ids.index_copy_(
-        0, destinations, source_scale_ids
+    workspace.publication_tile_offsets.sub_(
+        workspace.publication_tile_counts
     )
-    workspace.route_document_ids.index_copy_(
-        0, destinations, source_document_ids
-    )
-    workspace.route_ordinals.index_copy_(0, destinations, source_ordinals)
-    workspace.route_successor_masks.index_copy_(
-        0, destinations, selected_successor_masks
-    )
-
     group_counts = workspace.publication_scale_document_counts
     group_counts.zero_()
-    group_indices = torch.where(
-        survive.ne(0),
-        source_scale_ids * workspace.document_capacity + source_document_ids,
-        torch.zeros_like(source_scale_ids),
+    sparse_tree_compact_out(
+        source_scale_ids,
+        source_document_ids,
+        source_ordinals,
+        source_logical_row_count,
+        selected_successor_masks,
+        workspace.publication_tile_counts,
+        workspace.publication_tile_offsets,
+        workspace.route_scale_ids,
+        workspace.route_document_ids,
+        workspace.route_ordinals,
+        workspace.route_successor_masks,
+        group_counts,
+        workspace.logical_row_count,
+        workspace.status,
+        workspace.required_row_capacity,
+        document_capacity=workspace.document_capacity,
     )
-    group_counts.scatter_add_(0, group_indices, survive)
     counts = group_counts.view(
         workspace.scale_capacity, workspace.document_capacity
     )
@@ -1432,15 +1434,8 @@ def publish_counted_selected_route(
     )
     terminal = inclusive_groups[scale_count - 1, document_count - 1]
     workspace.scale_offsets[scale_count].copy_(terminal)
-    workspace.logical_row_count.copy_(terminal)
     workspace.root_capacities[:document_count].copy_(
         counts[0, :document_count]
-    )
-    workspace.status.copy_(
-        source_logical_row_count.gt(workspace.row_capacity).to(torch.int32)
-    )
-    workspace.required_row_capacity.copy_(
-        torch.maximum(terminal, source_logical_row_count)
     )
     finalize_counted_route(
         workspace,
