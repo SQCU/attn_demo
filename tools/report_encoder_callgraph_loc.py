@@ -54,6 +54,7 @@ class ClassSymbol:
     name: str
     methods: dict[str, str] = field(default_factory=dict)
     attribute_types: dict[str, str] = field(default_factory=dict)
+    bases: list[str] = field(default_factory=list)
 
 
 def _module_name(path: Path, source_parent: Path) -> str:
@@ -160,6 +161,62 @@ def _collect_symbols(
     return functions, classes
 
 
+def _populate_class_bases(
+    modules: dict[str, SourceModule], classes: dict[str, ClassSymbol]
+) -> None:
+    class_nodes = {
+        f"{module.name}:{statement.name}": statement
+        for module in modules.values()
+        for statement in module.tree.body
+        if isinstance(statement, ast.ClassDef)
+    }
+    for key, class_symbol in classes.items():
+        for base in class_nodes[key].bases:
+            resolved = _annotation_type(base, class_symbol.module, {}, classes)
+            if resolved is not None:
+                class_symbol.bases.append(resolved)
+
+
+def _class_method(
+    class_key: str,
+    method: str,
+    classes: dict[str, ClassSymbol],
+    visited: set[str] | None = None,
+) -> str | None:
+    visited = set() if visited is None else visited
+    if class_key in visited or class_key not in classes:
+        return None
+    visited.add(class_key)
+    symbol = classes[class_key]
+    if method in symbol.methods:
+        return symbol.methods[method]
+    for base in symbol.bases:
+        inherited = _class_method(base, method, classes, visited)
+        if inherited is not None:
+            return inherited
+    return None
+
+
+def _class_attribute_type(
+    class_key: str,
+    attribute: str,
+    classes: dict[str, ClassSymbol],
+    visited: set[str] | None = None,
+) -> str | None:
+    visited = set() if visited is None else visited
+    if class_key in visited or class_key not in classes:
+        return None
+    visited.add(class_key)
+    symbol = classes[class_key]
+    if attribute in symbol.attribute_types:
+        return symbol.attribute_types[attribute]
+    for base in symbol.bases:
+        inherited = _class_attribute_type(base, attribute, classes, visited)
+        if inherited is not None:
+            return inherited
+    return None
+
+
 def _imported_key(
     module: SourceModule,
     name: str,
@@ -254,10 +311,24 @@ def _expression_type(
     functions: dict[str, FunctionSymbol],
     classes: dict[str, ClassSymbol],
 ) -> str | None:
+    if isinstance(expression, ast.IfExp):
+        return _expression_type(
+            expression.body, module, local_types, functions, classes
+        ) or _expression_type(
+            expression.orelse, module, local_types, functions, classes
+        )
     if isinstance(expression, ast.Call):
         if isinstance(expression.func, ast.Name) and expression.func.id == "cast":
             if expression.args:
                 return _annotation_type(expression.args[0], module, functions, classes)
+        if isinstance(expression.func, ast.Attribute) and expression.func.attr in {
+            "to",
+            "train",
+            "eval",
+        }:
+            return _expression_type(
+                expression.func.value, module, local_types, functions, classes
+            )
         resolved = _resolve_callable(
             expression.func,
             module,
@@ -266,7 +337,29 @@ def _expression_type(
             functions,
             classes,
         )
-        return resolved if resolved in classes else None
+        if resolved in classes:
+            return resolved
+        callable_parts = _attribute_parts(expression.func)
+        is_module_container = bool(
+            callable_parts
+            and callable_parts[-1] in {"ModuleList", "Sequential"}
+        )
+        if is_module_container:
+            for candidate in ast.walk(expression):
+                if candidate is expression or not isinstance(candidate, ast.Call):
+                    continue
+                contained = _resolve_callable(
+                    candidate.func,
+                    module,
+                    None,
+                    local_types,
+                    functions,
+                    classes,
+                )
+                if contained in classes:
+                    return contained
+        if resolved in functions:
+            return "module@" + functions[resolved].module.name
     return None
 
 
@@ -277,12 +370,25 @@ def _walk_attribute_type(
 ) -> tuple[str | None, str | None]:
     current_type = initial_type
     for index, attribute in enumerate(attributes):
-        class_symbol = classes.get(current_type)
-        if class_symbol is None:
+        if current_type.startswith("module@"):
+            module_name = current_type.removeprefix("module@")
+            candidates = [
+                symbol_key
+                for class_symbol in classes.values()
+                if class_symbol.module.name == module_name
+                for method_name, symbol_key in class_symbol.methods.items()
+                if method_name == attribute
+            ]
+            if index == len(attributes) - 1 and len(candidates) == 1:
+                return candidates[0], None
             return None, None
-        if index == len(attributes) - 1 and attribute in class_symbol.methods:
-            return class_symbol.methods[attribute], None
-        current_type = class_symbol.attribute_types.get(attribute, "")
+        if index == len(attributes) - 1:
+            method = _class_method(current_type, attribute, classes)
+            if method is not None:
+                return method, None
+        current_type = _class_attribute_type(
+            current_type, attribute, classes
+        ) or ""
         if not current_type:
             return None, None
     return None, current_type
@@ -299,11 +405,12 @@ def _resolve_callable(
     if isinstance(callable_node, ast.Name):
         variable_type = local_types.get(callable_node.id)
         if variable_type is not None:
-            class_symbol = classes.get(variable_type)
-            if class_symbol is not None:
-                return class_symbol.methods.get("forward") or class_symbol.methods.get(
-                    "__call__"
-                )
+            forward = _class_method(variable_type, "forward", classes)
+            if forward is not None:
+                return forward
+            call = _class_method(variable_type, "__call__", classes)
+            if call is not None:
+                return call
         return _imported_key(module, callable_node.id, functions, classes)
     parts = _attribute_parts(callable_node)
     if not parts:
@@ -315,8 +422,9 @@ def _resolve_callable(
         if resolved is not None:
             return resolved
         if final_type in classes:
-            symbol = classes[final_type]
-            return symbol.methods.get("forward") or symbol.methods.get("__call__")
+            return _class_method(
+                final_type, "forward", classes
+            ) or _class_method(final_type, "__call__", classes)
         return None
     variable_type = local_types.get(parts[0])
     if variable_type is not None:
@@ -326,8 +434,9 @@ def _resolve_callable(
         if resolved is not None:
             return resolved
         if final_type in classes:
-            symbol = classes[final_type]
-            return symbol.methods.get("forward") or symbol.methods.get("__call__")
+            return _class_method(
+                final_type, "forward", classes
+            ) or _class_method(final_type, "__call__", classes)
     return _resolve_qualified(parts, module, functions, classes)
 
 
@@ -367,6 +476,31 @@ def _local_types(
                 for target in node.targets:
                     if isinstance(target, ast.Name):
                         result[target.id] = inferred
+        elif isinstance(node, ast.For):
+            target_names = (
+                [part.id for part in node.target.elts if isinstance(part, ast.Name)]
+                if isinstance(node.target, ast.Tuple)
+                else [node.target.id] if isinstance(node.target, ast.Name) else []
+            )
+            iterable_parts = (
+                list(node.iter.args)
+                if isinstance(node.iter, ast.Call)
+                and isinstance(node.iter.func, ast.Name)
+                and node.iter.func.id == "zip"
+                else [node.iter]
+            )
+            for target_name, iterable in zip(target_names, iterable_parts):
+                parts = _attribute_parts(iterable)
+                if parts is None or not parts:
+                    continue
+                if parts[0] == "self" and symbol.owner_class is not None:
+                    _, inferred = _walk_attribute_type(
+                        symbol.owner_class, parts[1:], classes
+                    )
+                else:
+                    inferred = result.get(parts[0])
+                if inferred is not None:
+                    result[target_name] = inferred
     return result
 
 
@@ -571,6 +705,7 @@ def main() -> None:
     paths = _source_files(PROJECT_ROOT, arguments.source_root)
     modules = _parse_modules(paths)
     functions, classes = _collect_symbols(modules)
+    _populate_class_bases(modules, classes)
     _populate_class_attributes(functions, classes)
     _populate_calls(functions, classes)
     entries = arguments.entries or [DEFAULT_ENTRY]
