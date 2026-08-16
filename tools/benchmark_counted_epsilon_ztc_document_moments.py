@@ -8,9 +8,13 @@ import json
 
 import torch
 
-from src.dnn.modules.counted_epsilon_ztc_field_rvq_triton import (
+from src.dnn.modules.counted_epsilon_ztc_rvq_workspace import (
     allocate_counted_epsilon_ztc_field_rvq_workspace,
+)
+from src.dnn.modules.counted_epsilon_ztc_document_moments import (
     counted_epsilon_ztc_document_moments,
+)
+from src.dnn.modules.counted_epsilon_ztc_rvq_documents import (
     prepare_counted_epsilon_ztc_documents,
 )
 

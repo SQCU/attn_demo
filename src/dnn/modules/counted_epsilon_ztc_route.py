@@ -23,7 +23,7 @@ from .epsilon_ztc_mask_logits_triton import (
     CountedEpsilonZTCMaskWorkspace,
     allocate_counted_epsilon_ztc_mask_workspace,
 )
-from .counted_epsilon_ztc_field_rvq_triton import (
+from .counted_epsilon_ztc_rvq_workspace import (
     CountedEpsilonZTCFieldRVQWorkspace,
     allocate_counted_epsilon_ztc_field_rvq_workspace,
 )

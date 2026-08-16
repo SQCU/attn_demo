@@ -14,7 +14,7 @@ from codec.sit_sparse_training_observations import (
     counted_finite_statistics,
     counted_nonfinite_rows_by_scale,
 )
-from src.dnn.modules.counted_epsilon_ztc_field_rvq_triton import (
+from src.dnn.modules.counted_epsilon_ztc_document_fit import (
     counted_epsilon_ztc_document_field_fit,
 )
 from src.losses import sparse_reconstruction_tree_statistics
