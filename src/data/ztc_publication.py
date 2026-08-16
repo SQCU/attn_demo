@@ -208,7 +208,6 @@ def publish_sampled_epsilon_support(
     scale_document_offsets.copy_(plan.scale_document_offsets)
     arena.logical_row_count.copy_(plan.logical_row_count)
     return coefficients._replace(
-        coefficients,
         values=arena.values[:row_count],
         document_ids=arena.document_ids[:row_count],
         scale_ids=arena.scale_ids[:row_count],
