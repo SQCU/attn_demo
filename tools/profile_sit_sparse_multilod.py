@@ -14,6 +14,7 @@ def main() -> None:
     parser = ArgumentParser()
     parser.add_argument("configuration", type=Path)
     parser.add_argument("--row-limit", type=int, default=80)
+    parser.add_argument("--trace", type=Path)
     arguments = parser.parse_args()
     with torch.profiler.profile(
         activities=(
@@ -29,10 +30,18 @@ def main() -> None:
             deployment_path=None,
             island_name=None,
         )
-    print(profile.key_averages().table(
+    averages = profile.key_averages()
+    print(averages.table(
         sort_by="self_cuda_time_total",
         row_limit=arguments.row_limit,
     ))
+    print(averages.table(
+        sort_by="self_cpu_time_total",
+        row_limit=arguments.row_limit,
+    ))
+    if arguments.trace is not None:
+        arguments.trace.parent.mkdir(parents=True, exist_ok=True)
+        profile.export_chrome_trace(str(arguments.trace))
 
 
 if __name__ == "__main__":
