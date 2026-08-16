@@ -98,6 +98,9 @@ class SparseTrainingReporter:
         active_scale_count: int,
         model_row_capacity: int,
         streaming_expected_rows_per_document: int,
+        model_call_memory_baseline_bytes: int,
+        model_call_peak_memory_bytes: int,
+        model_call_peak_memory_delta_bytes: int,
         learning_rate: float,
         a_probability: float,
         b_probability: float,
@@ -498,6 +501,13 @@ class SparseTrainingReporter:
             "streaming_expected_rows_per_document": (
                 streaming_expected_rows_per_document
             ),
+            "model_call_memory_baseline_bytes": (
+                model_call_memory_baseline_bytes
+            ),
+            "model_call_peak_memory_bytes": model_call_peak_memory_bytes,
+            "model_call_peak_memory_delta_bytes": (
+                model_call_peak_memory_delta_bytes
+            ),
             "learning_rate": learning_rate,
             "documents": documents,
             "a_probability": a_probability,
@@ -656,6 +666,15 @@ class SparseTrainingReporter:
             "workspace_row_capacity": context["model_row_capacity"],
             "streaming_preembed_expected_rows_per_document": context[
                 "streaming_expected_rows_per_document"
+            ],
+            "model_call_memory_baseline_bytes": context[
+                "model_call_memory_baseline_bytes"
+            ],
+            "model_call_peak_memory_bytes": context[
+                "model_call_peak_memory_bytes"
+            ],
+            "model_call_peak_memory_delta_bytes": context[
+                "model_call_peak_memory_delta_bytes"
             ],
             "learning_rate": context["learning_rate"],
             "loss": scalar("reconstruction_loss"),
