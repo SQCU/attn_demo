@@ -8,8 +8,10 @@ import triton.language as tl
 
 from .counted_epsilon_ztc_rvq_workspace import (
     CountedEpsilonZTCFieldRVQWorkspace,
-    _rvq_program_count,
 )
+
+
+_POSITION_BACKWARD_PROGRAMS = 512
 
 @triton.jit
 def _position_embedding_forward_kernel(
@@ -120,7 +122,7 @@ class _CountedPositionEmbedding(torch.autograd.Function):
         block = min(256, triton.next_power_of_2(width))
         _position_embedding_forward_kernel[
             (
-                _rvq_program_count(output.shape[0], 1),
+                output.shape[0],
                 triton.cdiv(width, block),
             )
         ](
@@ -161,7 +163,7 @@ class _CountedPositionEmbedding(torch.autograd.Function):
         weight_gradient.zero_()
         _position_embedding_backward_kernel[
             (
-                _rvq_program_count(scale_ids.shape[0], 1),
+                min(_POSITION_BACKWARD_PROGRAMS, scale_ids.shape[0]),
                 triton.cdiv(width, block),
             )
         ](
