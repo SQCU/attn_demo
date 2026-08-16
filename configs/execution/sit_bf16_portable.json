@@ -4,7 +4,7 @@
   "projection_backend": "torch_bf16",
   "coefficient_projection_backend": "torch_bf16_scalar_2of4_ste",
   "training_precision": "configured",
-  "portable_expert_kernel": "torch-grouped-mm",
+  "portable_expert_kernel": "quack_bf16",
   "portable_expert_precision": "bf16",
   "model_execution_mode": "native",
   "attention_backend": "flex",
