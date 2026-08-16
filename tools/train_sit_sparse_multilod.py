@@ -329,8 +329,11 @@ def train(
     )
     model_workspace = None
     loss_workspace = None
-    training_graph = None
     graph_training_update = bool(training["cuda_graph_training_update"])
+    training_graphs = [None for _workspace in token_workspaces]
+    training_graph_pool = (
+        torch.cuda.graph_pool_handle() if graph_training_update else None
+    )
     model_capacity = (
         0,
         0,
@@ -534,6 +537,7 @@ def train(
                 minimum_stream_scale=data_module.minimum_stream_scale,
             )
             token_capacities[slot_index] = required_token_capacity
+            training_graphs[slot_index] = None
         prepared = data_module.prepare_ground_truth_batch(
             coefficients, token_workspaces[slot_index]
         )
@@ -571,7 +575,8 @@ def train(
                 scale_capacity=model_capacity[4],
             )
             loss_workspace = None
-            training_graph = None
+            training_graphs = [None for _workspace in token_workspaces]
+            training_graph_pool = torch.cuda.graph_pool_handle()
         reporter.end_phase("sparse_coefficient_resolution")
         a_probability = sampled_distribution["a_probability"]
         b_probability = sampled_distribution["b_probability"]
@@ -609,6 +614,7 @@ def train(
         report_step = (int(state["steps"]) + 1) % telemetry_interval == 0
         reporter.begin_model_call()
         if graph_training_update:
+            training_graph = training_graphs[slot_index]
             if training_graph is None:
                 training_graph = TensorCudaGraphCall(
                     partial(
@@ -626,8 +632,11 @@ def train(
                         synchronizer=synchronizer,
                     ),
                     (prepared, policy_operands),
+                    resident_operands=True,
+                    pool=training_graph_pool,
                 )
-            update = training_graph.replay((prepared, policy_operands))
+                training_graphs[slot_index] = training_graph
+            update = training_graph.replay_resident()
         else:
             update = sparse_training_forward_backward(
                 (prepared, policy_operands),
