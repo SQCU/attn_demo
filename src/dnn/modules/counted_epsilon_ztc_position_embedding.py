@@ -52,8 +52,8 @@ def _position_embedding_indices_kernel(
     embedding_row = coordinate[None, :] * RADICES * 256 + radix[None, :] * 256 + digit
     tl.store(
         indices + rows[:, None] * BAG_WIDTH + lanes[None, :],
-        embedding_row,
-        mask=row_live[:, None],
+        tl.where(row_live[:, None], embedding_row, 0),
+        mask=(rows < ROW_CAPACITY)[:, None],
     )
 
 
