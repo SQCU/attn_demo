@@ -59,7 +59,7 @@
     "prefetch_depth": 3,
     "streaming_preembed_expected_rows_per_document": 128,
     "streaming_preembed_capacity_factor": 1.5,
-    "activation_recomputation": true,
+    "activation_recomputation": false,
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
     "evaluation_every_training_seconds": 60.0,
