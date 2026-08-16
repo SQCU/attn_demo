@@ -114,7 +114,7 @@ requires-dist = [
     { name = "bitsandbytes", specifier = ">=0.45.1" },
     { name = "cuda-toolkit", extras = ["nvcc"], marker = "sys_platform == 'linux' and extra == 'cuda'", specifier = "==13.0.3" },
     { name = "dc-attention", git = "https://github.com/Dash-Crystal/dc-attention.git?rev=7b22999adbf495541194eb4d2668b860ad264d8a" },
-    { name = "de-fault-transformer", extras = ["quack"], git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=f43e7baec7dcdb217ab75dec0552cded676c6c77" },
+    { name = "de-fault-transformer", extras = ["quack"], git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=8e6dcfbe2988a01a80bdc03fac68bce6c781f847" },
     { name = "encodec", specifier = ">=0.1.1" },
     { name = "ffmpeg", specifier = ">=1.4" },
     { name = "fonttools", specifier = ">=4.50" },
@@ -535,7 +535,7 @@ dependencies = [
 [[package]]
 name = "de-fault-transformer"
 version = "0.1.0"
-source = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=f43e7baec7dcdb217ab75dec0552cded676c6c77#f43e7baec7dcdb217ab75dec0552cded676c6c77" }
+source = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=8e6dcfbe2988a01a80bdc03fac68bce6c781f847#8e6dcfbe2988a01a80bdc03fac68bce6c781f847" }
 dependencies = [
     { name = "affine" },
     { name = "dc-attention" },
