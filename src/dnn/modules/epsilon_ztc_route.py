@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
+from de_fault_transformer.counted_terminal import counted_gather_rows
 
 from src.data.ztc_publication import apply_counted_rejection_budget
 
@@ -15,6 +16,10 @@ from src.data.sparse_multilod import (
 
 from .epsilon_ztc_field_rvq import EpsilonZTCFieldRVQ
 from .epsilon_ztc_field_types import EpsilonZTCFieldRVQCode
+from .epsilon_ztc_field_types import ContinuousEpsilonZTCField
+from .counted_epsilon_ztc_rvq_workspace import (
+    CountedEpsilonZTCFieldRVQWorkspace,
+)
 from .counted_epsilon_ztc_route_workspace import (
     CountedEpsilonZTCRouteWorkspace,
 )
@@ -28,6 +33,9 @@ from .counted_epsilon_ztc_route_supervision import (
 )
 from .counted_epsilon_ztc_route_index_wave import (
     publish_counted_route_index_wave,
+)
+from .counted_epsilon_ztc_route_selected import (
+    publish_counted_selected_route,
 )
 from .epsilon_ztc_mask_logits_triton import fill_counted_epsilon_ztc_argmax_masks
 
@@ -45,8 +53,11 @@ class CountedEpsilonZTCRoute(NamedTuple):
 def execute_stable_counted_epsilon_ztc_route(
     *,
     workspace: CountedEpsilonZTCRouteWorkspace,
+    field_decode_workspace: CountedEpsilonZTCFieldRVQWorkspace,
     rvq: EpsilonZTCFieldRVQ,
     code: EpsilonZTCFieldRVQCode,
+    supervision_field: ContinuousEpsilonZTCField | None,
+    supervision_document_ids: torch.Tensor | None,
     log_relative_epsilon: torch.Tensor,
     field_geometry: torch.Tensor,
     target_route: SparseTreeRoute | None,
@@ -84,136 +95,16 @@ def execute_stable_counted_epsilon_ztc_route(
         if target_log_critical_epsilon is None:
             raise ValueError("training routes require the authoritative field")
         target_count = target_route.logical_row_count
-
-    initialize_counted_route(
-        workspace,
-        field_geometry,
-        document_count=document_count,
-        scale_count=scale_count,
-    )
-    # Training and public decode lower the same field program over the same
-    # generated frontier.  The selection operand alone chooses target masks
-    # or estimator masks during training; it never changes the address space
-    # on which the route operation is defined.
-    for scale in range(scale_count):
         (
-            documents,
-            ordinals,
-            logical_count,
-            row_base,
-            document_offsets,
-        ) = publish_counted_route_index_wave(
-            workspace,
-            scale=scale,
-            document_count=document_count,
-        )
-        with torch.no_grad():
-            decoded_field = rvq.decode_counted(
-                code.token_ids,
-                code.token_document_offsets,
-                code.active_stage_counts,
-                documents,
-                document_offsets,
-                (workspace.route_scale_ids, ordinals),
-                row_base,
-                logical_count,
-                workspace.field_decode,
-            )
-            if training:
-                selected_masks = counted_route_supervision(
-                    decoded_field.log_critical_epsilon,
-                    decoded_field.precision,
-                    workspace.route_scale_ids,
-                    documents,
-                    ordinals,
-                    row_base,
-                    logical_count,
-                    log_relative_epsilon,
-                    field_geometry,
-                    rejection_w_own,
-                    rejection_w_sibling_deviation,
-                    rejection_w_concentration,
-                    rejection_minimum_threshold_scale,
-                    scale_count,
-                    target_documents,
-                    target_scales,
-                    target_ordinals,
-                    target_successor_masks,
-                    target_log_critical_epsilon,
-                    target_count,
-                    estimator_selections,
-                    workspace.mask,
-                )[0]
-            else:
-                selected_masks = workspace.mask.selected_masks
-                fill_counted_epsilon_ztc_argmax_masks(
-                    decoded_field.log_critical_epsilon,
-                    decoded_field.precision,
-                    workspace.route_scale_ids,
-                    documents,
-                    ordinals,
-                    row_base,
-                    logical_count,
-                    log_relative_epsilon,
-                    field_geometry,
-                    rejection_w_own,
-                    rejection_w_sibling_deviation,
-                    rejection_w_concentration,
-                    rejection_minimum_threshold_scale,
-                    scale_count,
-                    selected_masks,
-                )
-            apply_counted_rejection_budget(
-                selected_masks=selected_masks,
-                document_ids=documents,
-                scale_ids=workspace.route_scale_ids,
-                ordinals=ordinals,
-                row_base=row_base,
-                logical_row_count=logical_count,
-                budgets=rejection_budget,
-                tiebreak_seeds=rejection_tiebreak_seed,
-                candidate_counts=workspace.rejection_candidate_counts,
-                budget_minimum_scale=rejection_budget_minimum_scale,
-            )
-        advance_counted_route(
-            workspace,
-            selected_masks,
-            field_geometry,
-            minimum_stream_scale,
-            avoided_row_threshold,
-            scale=scale,
-            scale_count=scale_count,
-            document_count=document_count,
-        )
-    finalize_counted_route(
-        workspace,
-        document_count=document_count,
-        scale_count=scale_count,
-    )
-    if training:
-        field = rvq.decode_counted_sequence(
-            code.token_ids,
-            code.token_document_offsets,
-            code.active_stage_counts,
-            target_execution.content_document_offsets,
-            (
-                target_execution.sequence_scale_ids,
-                target_execution.sequence_ordinals,
-            ),
-            target_execution_logical_terminal,
-            workspace.field_decode,
-        )
-        sequence_documents = workspace.field_decode.document_ids
-        (
-            _,
+            selected_sequence_masks,
             nll_sum,
             correct_count,
             supervised_count,
         ) = counted_route_supervision(
-            field.log_critical_epsilon,
-            field.precision,
+            supervision_field.log_critical_epsilon,
+            supervision_field.precision,
             target_execution.sequence_scale_ids,
-            sequence_documents,
+            supervision_document_ids,
             target_execution.sequence_ordinals,
             target_execution.scale_offsets[:1],
             target_execution_logical_terminal,
@@ -233,7 +124,112 @@ def execute_stable_counted_epsilon_ztc_route(
             estimator_selections,
             workspace.mask,
         )
+        selected_scale_major_masks = counted_gather_rows(
+            selected_sequence_masks[:, None],
+            target_execution.source_to_sequence,
+            target_execution_logical_terminal,
+            target_execution_logical_terminal,
+        )[:, 0]
+        selected_scale_major_masks.bitwise_and_(target_successor_masks)
+        with torch.no_grad():
+            apply_counted_rejection_budget(
+                selected_masks=selected_scale_major_masks,
+                document_ids=target_documents,
+                scale_ids=target_scales,
+                ordinals=target_ordinals,
+                row_base=target_execution.scale_offsets[:1],
+                logical_row_count=target_count,
+                budgets=rejection_budget,
+                tiebreak_seeds=rejection_tiebreak_seed,
+                candidate_counts=workspace.rejection_candidate_counts,
+                budget_minimum_scale=rejection_budget_minimum_scale,
+            )
+            publish_counted_selected_route(
+                workspace,
+                source_document_ids=target_documents,
+                source_scale_ids=target_scales,
+                source_ordinals=target_ordinals,
+                source_logical_row_count=target_count,
+                selected_successor_masks=selected_scale_major_masks,
+                document_count=document_count,
+                scale_count=scale_count,
+            )
     else:
+        initialize_counted_route(
+            workspace,
+            field_geometry,
+            document_count=document_count,
+            scale_count=scale_count,
+        )
+        for scale in range(scale_count):
+            (
+                documents,
+                ordinals,
+                logical_count,
+                row_base,
+                document_offsets,
+            ) = publish_counted_route_index_wave(
+                workspace,
+                scale=scale,
+                document_count=document_count,
+            )
+            with torch.no_grad():
+                decoded_field = rvq.decode_counted(
+                    code.token_ids,
+                    code.token_document_offsets,
+                    code.active_stage_counts,
+                    documents,
+                    document_offsets,
+                    (workspace.route_scale_ids, ordinals),
+                    row_base,
+                    logical_count,
+                    field_decode_workspace,
+                )
+                selected_masks = workspace.mask.selected_masks
+                fill_counted_epsilon_ztc_argmax_masks(
+                    decoded_field.log_critical_epsilon,
+                    decoded_field.precision,
+                    workspace.route_scale_ids,
+                    documents,
+                    ordinals,
+                    row_base,
+                    logical_count,
+                    log_relative_epsilon,
+                    field_geometry,
+                    rejection_w_own,
+                    rejection_w_sibling_deviation,
+                    rejection_w_concentration,
+                    rejection_minimum_threshold_scale,
+                    scale_count,
+                    selected_masks,
+                )
+                apply_counted_rejection_budget(
+                    selected_masks=selected_masks,
+                    document_ids=documents,
+                    scale_ids=workspace.route_scale_ids,
+                    ordinals=ordinals,
+                    row_base=row_base,
+                    logical_row_count=logical_count,
+                    budgets=rejection_budget,
+                    tiebreak_seeds=rejection_tiebreak_seed,
+                    candidate_counts=workspace.rejection_candidate_counts,
+                    budget_minimum_scale=rejection_budget_minimum_scale,
+                )
+            advance_counted_route(
+                workspace,
+                selected_masks,
+                field_geometry,
+                minimum_stream_scale,
+                avoided_row_threshold,
+                scale=scale,
+                scale_count=scale_count,
+                document_count=document_count,
+            )
+        finalize_counted_route(
+            workspace,
+            document_count=document_count,
+            scale_count=scale_count,
+        )
         nll_sum = None
         correct_count = None
         supervised_count = None

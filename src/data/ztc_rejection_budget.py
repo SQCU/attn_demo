@@ -1,106 +1,8 @@
-"""Counted scatter/gather kernels for sampled rejection budgets."""
+"""Exact counted scatter/gather caps for sampled rejection routes."""
+
+from __future__ import annotations
 
 import torch
-import triton
-import triton.language as tl
-
-from .ztc_rejection import REJECTION_TIEBREAK_STREAM, _UNIFORM24_SCALE
-
-@triton.jit
-def _triton_mix_u64(value):
-    value ^= value >> 30
-    value *= tl.full(value.shape, 0xBF58476D1CE4E5B9, tl.uint64)
-    value ^= value >> 27
-    value *= tl.full(value.shape, 0x94D049BB133111EB, tl.uint64)
-    value ^= value >> 31
-    return value
-
-
-@triton.jit
-def _count_rejection_candidates_kernel(
-    selected_masks,
-    document_ids,
-    scale_ids,
-    row_base,
-    logical_row_count,
-    candidate_counts,
-    document_capacity,
-    ROW_CAPACITY: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    terminal = tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    live = row < terminal
-    base = tl.load(row_base)
-    document = tl.load(document_ids + base + row, mask=live, other=0)
-    scale = tl.load(scale_ids + base + row, mask=live, other=0)
-    selected = tl.load(selected_masks + row, mask=live, other=0).to(tl.int32)
-    count = (
-        (selected & 1)
-        + ((selected >> 1) & 1)
-        + ((selected >> 2) & 1)
-        + ((selected >> 3) & 1)
-    )
-    tl.atomic_add(
-        candidate_counts + scale * document_capacity + document,
-        count,
-        mask=live,
-    )
-
-
-@triton.jit
-def _sample_rejection_budget_kernel(
-    selected_masks,
-    document_ids,
-    scale_ids,
-    ordinals,
-    row_base,
-    logical_row_count,
-    budgets,
-    tiebreak_seeds,
-    candidate_counts,
-    document_capacity,
-    budget_minimum_scale,
-    tiebreak_stream,
-    uniform_scale,
-    ROW_CAPACITY: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    terminal = tl.minimum(tl.load(logical_row_count), ROW_CAPACITY)
-    live = row < terminal
-    base = tl.load(row_base)
-    document = tl.load(document_ids + base + row, mask=live, other=0)
-    scale = tl.load(scale_ids + base + row, mask=live, other=0)
-    ordinal = tl.load(ordinals + base + row, mask=live, other=0)
-    selected = tl.load(selected_masks + row, mask=live, other=0).to(tl.int32)
-    budget = tl.load(budgets + document, mask=live, other=-1).to(tl.int64)
-    candidates = tl.load(
-        candidate_counts + scale * document_capacity + document,
-        mask=live,
-        other=1,
-    ).to(tl.float32)
-    probability = tl.minimum(
-        1.0,
-        tl.maximum(budget.to(tl.float32), 0.0) / tl.maximum(candidates, 1.0),
-    )
-    unconstrained = (budget < 0) | (scale + 1 < budget_minimum_scale)
-    seed = tl.load(tiebreak_seeds + document, mask=live, other=0).to(tl.uint64)
-    output = tl.zeros(row.shape, tl.int32)
-    for slot in range(4):
-        child = tl.where(scale == 0, ordinal, ordinal * 4 + slot).to(tl.uint64)
-        counter = (
-            seed
-            ^ child
-            ^ (scale + 1).to(tl.uint64)
-            ^ tiebreak_stream.to(tl.uint64)
-        )
-        draw = ((_triton_mix_u64(counter) >> 40) & 0xFFFFFF).to(tl.float32)
-        draw *= uniform_scale
-        keep = unconstrained | (draw < probability)
-        bit_live = (((selected >> slot) & 1) != 0) & keep
-        output |= bit_live.to(tl.int32) << slot
-    tl.store(selected_masks + row, output, mask=live)
 
 
 def apply_counted_rejection_budget(
@@ -116,42 +18,81 @@ def apply_counted_rejection_budget(
     candidate_counts: torch.Tensor,
     budget_minimum_scale: int,
 ) -> None:
-    """Sample one expected per-scale row budget without sorting or host work."""
+    """Apply one exact external row cap to every document/frontier.
 
-    candidate_counts.zero_()
+    The carrier is already ordered by ``(scale, document, Morton ordinal)``.
+    Flattening its four successor bits therefore gives one segmented sparse
+    edge stream.  A device prefix scan assigns an exact rank in each segment;
+    the stored sampling seed rotates that order without changing cardinality.
+    No coefficient-domain tree, scale loop, sort, or host-visible terminal is
+    constructed.
+    """
+
     row_capacity = selected_masks.shape[0]
     document_capacity = budgets.shape[0]
-    grid = (triton.cdiv(row_capacity, 128),)
-    _count_rejection_candidates_kernel[grid](
-        selected_masks,
-        document_ids,
-        scale_ids,
-        row_base,
-        logical_row_count,
-        candidate_counts,
-        document_capacity,
-        ROW_CAPACITY=row_capacity,
-        BLOCK=128,
+    rows = torch.arange(
+        row_capacity,
+        dtype=torch.int64,
+        device=selected_masks.device,
     )
-    _sample_rejection_budget_kernel[grid](
-        selected_masks,
-        document_ids,
-        scale_ids,
-        ordinals,
-        row_base,
-        logical_row_count,
-        budgets,
-        tiebreak_seeds,
-        candidate_counts,
-        document_capacity,
-        budget_minimum_scale,
-        REJECTION_TIEBREAK_STREAM,
-        _UNIFORM24_SCALE,
-        ROW_CAPACITY=row_capacity,
-        BLOCK=128,
+    live_rows = rows < logical_row_count
+    absolute_rows = (rows + row_base).clamp_max(document_ids.shape[0] - 1)
+    documents = document_ids.index_select(0, absolute_rows)
+    scales = scale_ids.index_select(0, absolute_rows)
+    documents = torch.where(live_rows, documents, torch.zeros_like(documents))
+    scales = torch.where(live_rows, scales, torch.zeros_like(scales))
+
+    child_slots = torch.arange(
+        4,
+        dtype=torch.int64,
+        device=selected_masks.device,
+    )
+    selected = (
+        selected_masks.to(torch.int64)[:, None] >> child_slots[None, :]
+    ).bitwise_and_(1).to(torch.bool)
+    selected.bitwise_and_(live_rows[:, None])
+
+    groups = (
+        scales[:, None] * document_capacity + documents[:, None]
+    ).expand(-1, 4).reshape(-1)
+    flat_selected = selected.reshape(-1)
+    flat_selected_i64 = flat_selected.to(torch.int64)
+
+    candidate_counts.zero_()
+    candidate_counts.scatter_add_(
+        0,
+        groups,
+        flat_selected.to(candidate_counts.dtype),
     )
 
+    inclusive = flat_selected_i64.cumsum(0)
+    previous_groups = torch.roll(groups, 1)
+    boundaries = groups.ne(previous_groups)
+    boundaries[0] = True
+    prefix_before = inclusive - flat_selected_i64
+    segment_bases = torch.where(
+        boundaries,
+        prefix_before,
+        torch.zeros_like(prefix_before),
+    ).cummax(0).values
+    ranks = inclusive - segment_bases - 1
+
+    flat_documents = documents[:, None].expand(-1, 4).reshape(-1)
+    flat_scales = scales[:, None].expand(-1, 4).reshape(-1)
+    totals = candidate_counts.index_select(0, groups).to(torch.int64)
+    safe_totals = totals.clamp_min(1)
+    seeds = tiebreak_seeds.index_select(0, flat_documents)
+    rotations = torch.remainder(seeds ^ (flat_scales + 1), safe_totals)
+    rotated_ranks = torch.remainder(ranks - rotations, safe_totals)
+    caps = budgets.index_select(0, flat_documents)
+    uncapped = caps.lt(0) | (flat_scales + 1 < budget_minimum_scale)
+    kept = flat_selected & (uncapped | rotated_ranks.lt(caps.clamp_min(0)))
+
+    packed = (
+        kept.reshape(row_capacity, 4).to(torch.int64)
+        << child_slots[None, :]
+    ).sum(1).to(selected_masks.dtype)
+    selected_masks.copy_(packed)
 
 
 __all__ = ["apply_counted_rejection_budget"]
-

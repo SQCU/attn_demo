@@ -46,7 +46,7 @@
     "sparse_multilod": {
       "route_prior_pseudocount": 1.0,
       "scale_normalization_fractional_bits": 8,
-      "minimum_stream_scale": 4,
+      "minimum_stream_scale": 1,
       "avoided_row_threshold": 4096
     }
   },

@@ -88,7 +88,7 @@ def allocate_counted_epsilon_ztc_route_workspace(
 
     device = reference.device
     rows = (row_capacity,)
-    publication_tile_count = max(1, triton.cdiv(reference.shape[0], 256))
+    publication_tile_count = max(1, triton.cdiv(reference.shape[0], 8))
     def empty(dtype: torch.dtype) -> torch.Tensor:
         return torch.empty(rows, dtype=dtype, device=device)
 

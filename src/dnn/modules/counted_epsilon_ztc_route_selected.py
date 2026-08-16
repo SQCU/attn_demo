@@ -30,6 +30,7 @@ def publish_counted_selected_route(
         source_ordinals,
         source_logical_row_count,
         selected_successor_masks,
+        workspace.selected_scale_major_masks,
         workspace.publication_tile_counts,
     )
     torch.cumsum(
@@ -48,6 +49,7 @@ def publish_counted_selected_route(
         source_ordinals,
         source_logical_row_count,
         selected_successor_masks,
+        workspace.selected_scale_major_masks,
         workspace.publication_tile_counts,
         workspace.publication_tile_offsets,
         workspace.route_scale_ids,
