@@ -561,6 +561,7 @@ def train(
                 row_capacity=model_capacity[0],
                 teacher_row_capacity=model_capacity[1],
                 decoder_row_capacity=model_capacity[2],
+                field_row_capacity=model_capacity[1],
                 row_width=max(model.config.patch_dimensions),
                 document_capacity=model_capacity[3],
                 scale_capacity=model_capacity[4],

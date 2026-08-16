@@ -58,6 +58,7 @@ def allocate_sparse_multilod_loss_workspace(
     row_capacity: int,
     teacher_row_capacity: int | None = None,
     decoder_row_capacity: int | None = None,
+    field_row_capacity: int | None = None,
     row_width: int,
     document_capacity: int,
     scale_capacity: int,
@@ -78,6 +79,11 @@ def allocate_sparse_multilod_loss_workspace(
         if decoder_row_capacity is None
         else decoder_row_capacity
     )
+    field_row_capacity = (
+        row_capacity
+        if field_row_capacity is None
+        else field_row_capacity
+    )
 
     return SparseMultiLODLossWorkspace(
         coefficient=allocate_counted_coefficient_statistics_workspace(
@@ -92,7 +98,7 @@ def allocate_sparse_multilod_loss_workspace(
         epsilon_ztc_field=(
             allocate_counted_epsilon_ztc_field_loss_workspace(
                 reference,
-                row_capacity=row_capacity,
+                row_capacity=field_row_capacity,
             )
         ),
         relative_epsilons=torch.tensor(
