@@ -67,7 +67,7 @@ from .epsilon_ztc_route import (
     epsilon_ztc_field_positions,
     execute_stable_counted_epsilon_ztc_route,
 )
-from .counted_epsilon_ztc_route import (
+from .counted_epsilon_ztc_route_workspace import (
     CountedEpsilonZTCRouteWorkspace,
     allocate_counted_epsilon_ztc_route_workspace,
 )
