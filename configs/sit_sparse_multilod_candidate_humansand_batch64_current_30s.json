@@ -1,0 +1,26 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_candidate_humansand_10min.json",
+  "name": "sit_sparse_multilod_candidate_humansand_batch64_current_30s",
+  "training": {
+    "maximum_training_seconds": 30.0,
+    "physical_microbatch": 64,
+    "activation_recomputation": false,
+    "cuda_graph_training_update": true,
+    "control_update_every_steps": 4,
+    "telemetry_every_steps": 4,
+    "evaluation_every_training_seconds": 3600.0
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_candidate_humansand_batch64_current_30s",
+    "save_every_training_seconds": 3600.0
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_candidate_humansand_batch64_current_30s/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_candidate_humansand_batch64_current_30s",
+    "intermittent": {
+      "enabled": false
+    }
+  }
+}
