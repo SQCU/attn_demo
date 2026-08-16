@@ -111,6 +111,12 @@ def _publication_wave(
 ) -> None:
     public = workspace.publication
     frontier_tile_count = (workspace.row_capacity + 255) // 256
+    valid_successor_masks = workspace.mask.selected_masks[
+        : workspace.row_capacity
+    ]
+    selected_successor_masks = workspace.selected_scale_major_masks[
+        : workspace.row_capacity
+    ]
     sparse_tree_program_prepare_out(
         public.field_geometry,
         public.active_scale_count,
@@ -127,7 +133,7 @@ def _publication_wave(
         workspace.route_document_ids,
         workspace.route_scale_ids,
         workspace.route_ordinals,
-        workspace.mask.selected_masks,
+        valid_successor_masks,
         workspace.child_capacities,
         public.route_base,
         workspace.status,
@@ -151,7 +157,7 @@ def _publication_wave(
         workspace.sequence_scale_ids,
         workspace.current_document_ids,
         workspace.current_ordinals,
-        workspace.mask.selected_masks,
+        valid_successor_masks,
         workspace.current_count,
         public.estimator_selections,
         public.log_relative_epsilon,
@@ -163,14 +169,14 @@ def _publication_wave(
         public.active_scale_count,
         public.minimum_threshold_scale,
         public.budget_minimum_scale,
-        workspace.selected_scale_major_masks,
+        selected_successor_masks,
         workspace.rejection_candidate_counts,
     )
     sparse_tree_frontier_out(
         workspace.current_ordinals,
         workspace.current_document_ids,
         workspace.current_count,
-        workspace.selected_scale_major_masks,
+        selected_successor_masks,
         workspace.child_capacities,
         workspace.current_scale,
         public.zero,
