@@ -127,6 +127,7 @@ class _PackedCausalBlock(nn.Module):
         self,
         states: torch.Tensor,
         positions: torch.Tensor,
+        position_basis: tuple[torch.Tensor, torch.Tensor] | None,
         block_mask: BlockMask,
         terminal: torch.Tensor,
         route_storage: object,
@@ -172,6 +173,7 @@ class _PackedCausalBlock(nn.Module):
             v=value,
             block_mask=block_mask,
             positions=[positions],
+            position_basis=position_basis,
             preprojected_output_layout="token_major",
         )
         projected = self.attention_output.forward_with_terminal_offset(
@@ -191,6 +193,7 @@ class _PackedCausalBlock(nn.Module):
         self,
         states: torch.Tensor,
         positions: torch.Tensor,
+        position_basis: tuple[torch.Tensor, torch.Tensor] | None,
         block_mask: BlockMask,
         terminal: torch.Tensor,
         route_storage: object,
@@ -198,6 +201,7 @@ class _PackedCausalBlock(nn.Module):
         states, normalized = self._attention_residual(
             states,
             positions,
+            position_basis,
             block_mask,
             terminal,
             route_storage,
@@ -275,6 +279,9 @@ class PackedCausalTransformer(nn.Module):
 
         if len(workspace.route_storages) != len(self.layers):
             raise ValueError("transformer workspace has the wrong layer count")
+        position_basis = self.layers[0].attention.build_position_basis(
+            [positions]
+        )
         for layer, route_storage in zip(
             self.layers,
             workspace.route_storages,
@@ -283,6 +290,7 @@ class PackedCausalTransformer(nn.Module):
             operands = (
                 states,
                 positions,
+                position_basis,
                 block_mask,
                 terminal,
                 route_storage,
