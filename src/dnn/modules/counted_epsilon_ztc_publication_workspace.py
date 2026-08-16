@@ -101,7 +101,7 @@ def allocate_counted_epsilon_ztc_publication_workspace(
             document_capacity, dtype=torch.uint8, device=device
         ),
         remaining_budgets=document_integer(),
-        loop_predicate=torch.zeros(1, dtype=torch.uint8, device=device),
+        loop_predicate=torch.zeros(1, dtype=torch.bool, device=device),
         route_base=scalar_integer(),
         zero=torch.zeros(1, dtype=torch.int64, device=device),
         graph_program=CountedEpsilonZTCPublicationGraph(),
