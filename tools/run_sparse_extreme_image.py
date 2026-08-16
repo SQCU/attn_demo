@@ -120,7 +120,7 @@ def run(configuration_path: Path) -> dict[str, object]:
     )
     _phase("model_workspace_allocated")
     use_ground_truth = torch.zeros(
-        document_capacity, dtype=torch.bool, device=device
+        document_capacity, dtype=torch.uint8, device=device
     )
     rvq_temperatures = torch.zeros(
         document_capacity, dtype=torch.float32, device=device

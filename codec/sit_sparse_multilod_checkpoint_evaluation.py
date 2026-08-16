@@ -266,10 +266,10 @@ def _execute_public_codec(
     except KeyError as error:
         raise ValueError(f"unknown evaluation route mode {route_mode!r}") from error
     a_selections = torch.full(
-        (document_count,), use_a, dtype=torch.bool, device=reference.device
+        (document_count,), use_a, dtype=torch.uint8, device=reference.device
     )
     b_selections = torch.full(
-        (document_count,), use_b, dtype=torch.bool, device=reference.device
+        (document_count,), use_b, dtype=torch.uint8, device=reference.device
     )
     if sampling_temperature <= 0.0:
         raise ValueError("evaluation RVQ sampling temperature must be positive")
