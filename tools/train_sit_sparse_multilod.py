@@ -10,8 +10,6 @@ import sys
 import time
 from typing import cast
 
-os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
-
 import torch
 import torch.distributed as distributed
 
