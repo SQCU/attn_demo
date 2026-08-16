@@ -226,6 +226,30 @@ actual gradient arithmetic rather than measuring tens of forward-equivalents.
 Forward speed alone is not a certificate for this change; the certificate is
 the warmed forward/backward/step pace.
 
+## Compact HumanSand tape receipt
+
+The grouped-expert forward now retains the exact FP4 activation operand needed
+to replay gate/up into one shared disposable backward workspace. It no longer
+retains one E4M3 gate/up carrier per layer or expands that saved carrier to BF16
+before the activation derivative. At hidden width 512 and doubled FFN width
+1408, the persistent gate tape falls from 1,408 bytes to approximately 288
+bytes per routed row per layer, a 79.5% reduction for that tape.
+
+A matched batch-128 allocator run measured the old model-call allocation delta
+at 6.894 GB and the compact-tape delta at 6.078 GB, removing 816 MB at the
+experienced high-water shape. Matched warmed throughput changed from 632.3 to
+644.9 images/s and backward from 60.5 to 58.2 ms/update. At optimizer step 100,
+reconstruction loss was 0.3570 versus 0.3456 and the complete optimization
+objective was 2.7358 versus 2.7360, providing a functional-numerics check in
+addition to the memory receipt.
+
+One HumanSand-related retention defect remains: counted MoE combine saves the
+full BF16 expert-output carrier for router-weight gradients. It is roughly
+another 1 GiB aggregate at the audited capacity. Removing it exactly requires
+the combine and expert projection backward to share the down-projection replay
+tape; merely quantizing the saved output inside combine would introduce a new
+gradient surrogate and is not an acceptable substitute.
+
 ## Exact source locations reviewed
 
 - Layer checkpoint selection and replay:

@@ -402,6 +402,30 @@ update, warmed phase latency, allocator peak above the resident baseline, and
 reconstruction/evaluation outputs. Runtime asserts or a second verifier do not
 substitute for that evidence.
 
+### August 2026 estimator-to-carrier incident
+
+The observed regression was a violation of this composition, not an inherent
+cost of sparse routing. A had been allowed to elaborate topology and increase
+the executed carrier instead of returning a field consumed by an external
+rejection sampler. The expanded physical carrier was then retained by every
+encoder and decoder layer, so HumanSand capacity-shaped tapes amplified the
+semantic error into an out-of-memory failure.
+
+Restoring the exact field -> sampled mask -> existing-carrier compaction flow
+moved the real batch-128 trainer from approximately 73 images/s to the
+500--650 images/s band with exactly one model call per update. On the final
+tiled shared-frontier revision, the warmed median was 645.9 images/s; median
+per-update forward, backward, and optimizer times were 100.0, 57.9, and
+32.0 ms. The same public checkpoint evaluator completed eight stochastic
+public-route draws through the compact RVQ field program and transmitted RNG,
+without a row-address carrier or host scale loop.
+
+This incident fixes the attribution rule for future reviews: estimator quality
+may change which supplied rows survive, but it cannot change the type of the
+estimator, give it allocation authority, or make image depth part of program
+structure. Any implementation that does so is a different algorithm even when
+its class and configuration names still contain `epsilon_ztc`.
+
 Resolution admission consumes only the documents whose A or B selector chose
 the estimator. GT-authored documents remain valid coefficient and field-loss
 training examples, but they are not evidence that a predictor has reproduced
