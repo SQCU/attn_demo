@@ -36,6 +36,7 @@ class CountedEpsilonZTCPublicationWorkspace(NamedTuple):
     estimator_selections: torch.Tensor
     remaining_budgets: torch.Tensor
     loop_predicate: torch.Tensor
+    graph_predicate: torch.Tensor
     route_base: torch.Tensor
     zero: torch.Tensor
     graph_program: CountedEpsilonZTCPublicationGraph
@@ -101,7 +102,8 @@ def allocate_counted_epsilon_ztc_publication_workspace(
             document_capacity, dtype=torch.uint8, device=device
         ),
         remaining_budgets=document_integer(),
-        loop_predicate=torch.zeros(1, dtype=torch.bool, device=device),
+        loop_predicate=torch.zeros(1, dtype=torch.uint8, device=device),
+        graph_predicate=torch.zeros(1, dtype=torch.bool, device=device),
         route_base=scalar_integer(),
         zero=torch.zeros(1, dtype=torch.int64, device=device),
         graph_program=CountedEpsilonZTCPublicationGraph(),

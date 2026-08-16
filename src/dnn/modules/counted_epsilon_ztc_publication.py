@@ -231,14 +231,24 @@ def capture_counted_epsilon_ztc_program(
         graph = workspace.publication.graph_program.graph
         with torch.cuda.graph(graph, capture_error_mode="thread_local"):
             _initialize_publication(workspace)
+            torch.not_equal(
+                workspace.publication.loop_predicate,
+                0,
+                out=workspace.publication.graph_predicate,
+            )
             for _ in range(workspace.scale_capacity):
                 with cuda_graph_device_if(
-                    workspace.publication.loop_predicate
+                    workspace.publication.graph_predicate
                 ):
                     _publication_wave(
                         workspace,
                         field_decode_workspace,
                         rvq,
+                    )
+                    torch.not_equal(
+                        workspace.publication.loop_predicate,
+                        0,
+                        out=workspace.publication.graph_predicate,
                     )
             finalize_counted_route(
                 workspace,
