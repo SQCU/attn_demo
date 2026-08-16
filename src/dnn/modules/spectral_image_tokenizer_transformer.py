@@ -11,7 +11,7 @@ from typing import NamedTuple
 import torch
 from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
-from torch.utils.checkpoint import checkpoint
+from de_fault_transformer.activation_recomputation import transformer_block
 from de_fault_transformer.factorized_projection import ConfiguredProjection
 from de_fault_transformer.ffn import make_ffn
 from de_fault_transformer.counted_terminal import (
@@ -288,23 +288,16 @@ class PackedCausalTransformer(nn.Module):
             workspace.route_storages,
             strict=True,
         ):
-            operands = (
+            states = transformer_block(
+                layer,
                 states,
                 positions,
                 position_basis,
                 block_mask,
                 terminal,
                 route_storage,
-            )
-            states = (
-                checkpoint(
-                    layer,
-                    *operands,
-                    use_reentrant=False,
-                    preserve_rng_state=False,
-                )
-                if self.recompute_layers and torch.is_grad_enabled()
-                else layer(*operands)
+                recompute=self.recompute_layers,
+                preserve_rng_state=False,
             )
         return counted_layer_norm(
             states,
