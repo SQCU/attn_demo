@@ -45,6 +45,7 @@ from codec.sit_sparse_training_optimization import (  # noqa: E402
     optimizer_parameter_groups,
 )
 from codec.sit_sparse_training_runtime import (  # noqa: E402
+    activate_model_execution_stream,
     checkpoint_path,
     distributed_context,
     load_deployment,
@@ -128,6 +129,7 @@ def train(
         data_configuration=configuration["data"],
         device=device,
     )
+    execution_stream = activate_model_execution_stream(device)
     physical = int(training["physical_microbatch"])
     data_module.configure_policy_staging(physical)
     curriculum = ScaleSupportCurriculum.from_configuration(
