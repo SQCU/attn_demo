@@ -117,7 +117,7 @@ def allocate_counted_epsilon_ztc_field_rvq_workspace(
             row_capacity, 4, dtype=torch.float32, device=device
         ),
         fit_statistics=torch.empty(
-            _RVQ_MAX_PROGRAMS,
+            _rvq_program_count(row_capacity, 128),
             2,
             dtype=torch.float32,
             device=device,
