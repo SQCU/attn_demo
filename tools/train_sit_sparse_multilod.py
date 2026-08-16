@@ -650,7 +650,6 @@ def train(
         )
         if adoption is not None:
             optimizer.apply_master_deltas_(adoption.parameter_deltas)
-        synchronizer.zero()
         reporter.end_phase("optimizer")
         reporter.end_model_call()
 
