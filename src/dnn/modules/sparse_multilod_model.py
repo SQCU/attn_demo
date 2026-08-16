@@ -728,7 +728,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
     def _sample_epsilon_ztc_route(
         self,
         workspace: CountedEpsilonZTCRouteWorkspace,
-        supervision_document_ids: torch.Tensor,
         program: EpsilonZTCFieldRVQEncoding,
         target_route: SparseTreeRoute,
         target_execution: SparseTreeExecution,
@@ -752,7 +751,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         return sample_counted_epsilon_ztc_carrier(
             workspace=workspace,
             supervision_field=program.field,
-            supervision_document_ids=supervision_document_ids,
             log_relative_epsilon=log_relative_epsilon,
             target_route=target_route,
             target_execution=target_execution,
@@ -775,7 +773,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
     def _sample_policy_presentation(
         self,
         route_workspace: CountedEpsilonZTCRouteWorkspace,
-        supervision_document_ids: torch.Tensor,
         join_workspace: SparseRouteTargetJoinWorkspace,
         program: EpsilonZTCFieldRVQEncoding,
         target_route: SparseTreeRoute,
@@ -804,7 +801,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
 
         counted = self._sample_epsilon_ztc_route(
             route_workspace,
-            supervision_document_ids,
             program,
             target_route,
             source_execution,
@@ -1116,7 +1112,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         )
         a_route, a_targets = self._sample_policy_presentation(
             workspace.a_route,
-            workspace.a_rvq.document_ids,
             workspace.joins.a_target_join,
             a_program,
             prepared.ground_truth_tree_route,
@@ -1256,7 +1251,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         )
         b_route, b_targets = self._sample_policy_presentation(
             workspace.b_route,
-            workspace.b_rvq.document_ids,
             workspace.joins.b_target_join,
             b_program,
             a_route.route,

@@ -8,6 +8,9 @@ import triton
 from .epsilon_ztc_mask_logits_triton import CountedEpsilonZTCMaskWorkspace
 from .counted_epsilon_ztc_route_supervision_forward import _route_supervision_forward_kernel
 from .counted_epsilon_ztc_route_supervision_backward import _route_supervision_backward_kernel
+from .counted_epsilon_ztc_route_supervision_primitives import (
+    _invert_source_to_sequence_kernel,
+)
 
 class _CountedRouteSupervision(torch.autograd.Function):
     @staticmethod
@@ -15,15 +18,9 @@ class _CountedRouteSupervision(torch.autograd.Function):
         ctx,
         locations,
         precisions,
-        scales,
-        documents,
-        ordinals,
-        row_base,
-        logical_count,
+        source_to_sequence,
         document_log_epsilon,
         target_documents,
-        target_scales,
-        target_ordinals,
         target_log_critical_epsilon,
         target_logical_count,
         workspace,
@@ -37,40 +34,33 @@ class _CountedRouteSupervision(torch.autograd.Function):
         supervised_count = torch.zeros_like(correct_count)
         ctx.mark_non_differentiable(correct_count, supervised_count)
         row_programs = triton.cdiv(location_gradient.shape[0], 128)
+        _invert_source_to_sequence_kernel[(row_programs,)](
+            source_to_sequence,
+            target_logical_count,
+            workspace.sequence_to_source,
+            CARRIER_CAPACITY=location_gradient.shape[0],
+            BLOCK=128,
+        )
         _route_supervision_forward_kernel[(row_programs,)](
             locations,
             precisions,
-            scales,
-            documents,
-            ordinals,
-            row_base,
-            logical_count,
+            workspace.sequence_to_source,
             document_log_epsilon,
             target_documents,
-            target_scales,
-            target_ordinals,
             target_log_critical_epsilon,
             target_logical_count,
             nll_sum,
             correct_count,
             supervised_count,
-            ROW_CAPACITY=location_gradient.shape[0],
-            TARGET_CAPACITY=target_ordinals.shape[0],
-            SEARCH_STEPS=32,
+            CARRIER_CAPACITY=location_gradient.shape[0],
             BLOCK=128,
         )
         ctx.save_for_backward(
             locations,
             precisions,
-            scales,
-            documents,
-            ordinals,
-            row_base,
-            logical_count,
+            workspace.sequence_to_source,
             document_log_epsilon,
             target_documents,
-            target_scales,
-            target_ordinals,
             target_log_critical_epsilon,
             target_logical_count,
         )
@@ -88,47 +78,32 @@ class _CountedRouteSupervision(torch.autograd.Function):
     ):
         operands = ctx.saved_tensors
         locations, precisions = operands[:2]
-        scales, documents, ordinals, row_base, logical_count = operands[2:7]
-        document_log_epsilon = operands[7]
-        target_operands = operands[8:]
-        target_ordinals = target_operands[2]
+        source_to_sequence = operands[2]
+        target_operands = operands[3:]
         row_programs = triton.cdiv(ctx.row_capacity, 128)
         _route_supervision_backward_kernel[(row_programs,)](
             locations,
             precisions,
-            scales,
-            documents,
-            ordinals,
-            row_base,
-            logical_count,
-            document_log_epsilon,
+            source_to_sequence,
             *target_operands,
             nll_gradient,
             ctx.location_gradient,
             ctx.precision_gradient,
-            ROW_CAPACITY=ctx.row_capacity,
-            TARGET_CAPACITY=target_ordinals.shape[0],
-            SEARCH_STEPS=32,
+            CARRIER_CAPACITY=ctx.row_capacity,
             BLOCK=128,
         )
         return (
             ctx.location_gradient,
             ctx.precision_gradient,
-        ) + (None,) * 12
+        ) + (None,) * 6
 
 
 def counted_route_supervision(
     locations: torch.Tensor,
     precisions: torch.Tensor,
-    scales: torch.Tensor,
-    documents: torch.Tensor,
-    ordinals: torch.Tensor,
-    row_base: torch.Tensor,
-    logical_count: torch.Tensor,
+    source_to_sequence: torch.Tensor,
     document_log_epsilon: torch.Tensor,
     target_documents: torch.Tensor,
-    target_scales: torch.Tensor,
-    target_ordinals: torch.Tensor,
     target_log_critical_epsilon: torch.Tensor,
     target_logical_count: torch.Tensor,
     workspace: CountedEpsilonZTCMaskWorkspace,
@@ -138,15 +113,9 @@ def counted_route_supervision(
     return _CountedRouteSupervision.apply(
         locations,
         precisions,
-        scales,
-        documents,
-        ordinals,
-        row_base,
-        logical_count,
+        source_to_sequence,
         document_log_epsilon,
         target_documents,
-        target_scales,
-        target_ordinals,
         target_log_critical_epsilon,
         target_logical_count,
         workspace,

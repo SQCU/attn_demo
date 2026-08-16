@@ -5,6 +5,25 @@ from __future__ import annotations
 import triton
 import triton.language as tl
 
+
+@triton.jit
+def _invert_source_to_sequence_kernel(
+    source_to_sequence,
+    logical_count,
+    sequence_to_source,
+    CARRIER_CAPACITY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    source = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    terminal = tl.minimum(tl.load(logical_count), CARRIER_CAPACITY)
+    live = source < terminal
+    sequence = tl.load(source_to_sequence + source, mask=live, other=0)
+    tl.store(
+        sequence_to_source + sequence,
+        source,
+        mask=live & (sequence < terminal),
+    )
+
 @triton.jit(do_not_specialize=["scale_count"])
 def _initialize_kernel(
     scale_count,
@@ -155,4 +174,9 @@ def _locate_target(
 
 
 
-__all__ = ["_fill_roots_kernel", "_initialize_kernel", "_locate_target"]
+__all__ = [
+    "_fill_roots_kernel",
+    "_initialize_kernel",
+    "_invert_source_to_sequence_kernel",
+    "_locate_target",
+]

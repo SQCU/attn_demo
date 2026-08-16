@@ -82,6 +82,7 @@ class CountedEpsilonZTCMaskWorkspace(NamedTuple):
     """One selected-mask carrier and its gradient slabs."""
 
     selected_masks: torch.Tensor
+    sequence_to_source: torch.Tensor
     location_gradient: torch.Tensor
     precision_gradient: torch.Tensor
 
@@ -96,6 +97,9 @@ def allocate_counted_epsilon_ztc_mask_workspace(
     return CountedEpsilonZTCMaskWorkspace(
         selected_masks=torch.empty(
             row_capacity, dtype=torch.uint8, device=device
+        ),
+        sequence_to_source=torch.empty(
+            row_capacity, dtype=torch.int64, device=device
         ),
         location_gradient=torch.empty(
             row_capacity, 4, dtype=feature_dtype, device=device
