@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
 import torch
 
 
-@dataclass(frozen=True)
-class SpatialCovariance:
+class SpatialCovariance(NamedTuple):
     """One field's centered lag covariance and distances from two nulls."""
 
     covariance: np.ndarray
@@ -19,8 +18,7 @@ class SpatialCovariance:
     spatial_variance: float
 
 
-@dataclass(frozen=True)
-class ReconstructionCovariance:
+class ReconstructionCovariance(NamedTuple):
     """Covariance analyses of a reconstruction and its absolute error."""
 
     reconstruction: SpatialCovariance

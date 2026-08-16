@@ -23,11 +23,10 @@ penalties instead of being mistaken for a contour with zero cost.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from functools import lru_cache
 import math
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Iterable, NamedTuple, Sequence
 
 import numpy as np
 
@@ -64,8 +63,7 @@ LOWER_IS_BETTER = _BASE_LOWER_IS_BETTER | {
 }
 
 
-@dataclass
-class GeometrySlice:
+class GeometrySlice(NamedTuple):
     """One target-defined scalar iso-surface and its reconstruction."""
 
     name: str
@@ -79,8 +77,7 @@ class GeometrySlice:
     statistics: dict[str, float]
 
 
-@dataclass
-class ImageGeometry:
+class ImageGeometry(NamedTuple):
     """Complete SDF/vector evaluation for one reconstruction pair."""
 
     height: int
@@ -203,8 +200,7 @@ class ImageGeometry:
         return max(structure, key=score)
 
 
-@dataclass(frozen=True)
-class TargetGeometrySlice:
+class TargetGeometrySlice(NamedTuple):
     """One reusable target scalar iso-surface."""
 
     name: str
@@ -214,8 +210,7 @@ class TargetGeometrySlice:
     segments: np.ndarray
 
 
-@dataclass(frozen=True)
-class TargetImageGeometry:
+class TargetImageGeometry(NamedTuple):
     """Target-only geometry shared by every reconstruction rate."""
 
     image: np.ndarray
