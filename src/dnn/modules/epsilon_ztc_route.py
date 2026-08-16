@@ -105,10 +105,20 @@ def sample_counted_epsilon_ztc_carrier(
     publication only removes rows from ``target_route``.
     """
 
-    target_documents = target_route.document_ids
-    target_scales = target_route.scale_ids
-    target_ordinals = target_route.ordinals
-    target_successor_masks = target_route.successor_masks
+    carrier_capacity = workspace.row_capacity
+    target_documents = target_route.document_ids[:carrier_capacity]
+    target_scales = target_route.scale_ids[:carrier_capacity]
+    target_ordinals = target_route.ordinals[:carrier_capacity]
+    target_successor_masks = target_route.successor_masks[:carrier_capacity]
+    target_source_to_sequence = target_execution.source_to_sequence[
+        :carrier_capacity
+    ]
+    selected_successor_masks = workspace.selected_scale_major_masks[
+        :carrier_capacity
+    ]
+    target_log_critical_epsilon = target_log_critical_epsilon[
+        :carrier_capacity
+    ]
     target_count = target_route.logical_row_count
     nll_sum, correct_count, supervised_count = counted_route_supervision(
         supervision_field.log_critical_epsilon,
@@ -130,7 +140,7 @@ def sample_counted_epsilon_ztc_carrier(
         sparse_tree_policy_masks_out(
             supervision_field.log_critical_epsilon,
             supervision_field.precision,
-            target_execution.source_to_sequence[: target_scales.shape[0]],
+            target_source_to_sequence,
             target_scales,
             target_documents,
             target_ordinals,
@@ -146,7 +156,7 @@ def sample_counted_epsilon_ztc_carrier(
             active_scale_count,
             minimum_threshold_scale,
             budget_minimum_scale,
-            workspace.selected_scale_major_masks[: target_scales.shape[0]],
+            selected_successor_masks,
             workspace.rejection_candidate_counts,
         )
         publish_counted_selected_route(
@@ -156,7 +166,7 @@ def sample_counted_epsilon_ztc_carrier(
             source_ordinals=target_ordinals,
             source_logical_row_count=target_count,
             selected_successor_masks=(
-                workspace.selected_scale_major_masks[: target_scales.shape[0]]
+                selected_successor_masks
             ),
             document_count=estimator_selections.shape[0],
             scale_count=scale_count,
