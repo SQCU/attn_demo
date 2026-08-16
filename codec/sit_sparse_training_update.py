@@ -5,6 +5,9 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
+from de_fault_transformer.model_execution import (
+    join_model_execution_gradients,
+)
 
 from src.losses import (
     counted_epsilon_successor_losses,
@@ -79,6 +82,7 @@ def sparse_training_forward_backward(
     synchronizer.zero()
     synchronizer.begin_microbatch(final=True)
     optimization_objective.backward()
+    join_model_execution_gradients(model)
     synchronizer.accumulate()
     synchronizer.finish()
     return SparseTrainingUpdate(
