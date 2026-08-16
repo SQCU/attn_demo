@@ -1,14 +1,13 @@
 """Graph-shaped nonzero occupancy over Morton successor sections."""
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
 from src.data.morton import complete_4x4_tile_inverse
 
 
-@dataclass(frozen=True)
-class MortonSuccessorGraph:
+class MortonSuccessorGraph(NamedTuple):
     """One document's occupancy with the same topology as its four-tree.
 
     Section ``d`` has shape ``[4**d, 4]``.  The first axis is the parent
@@ -22,16 +21,14 @@ class MortonSuccessorGraph:
     valid: tuple[torch.Tensor, ...]
 
 
-@dataclass(frozen=True)
-class MortonSuccessorMagnitudeGraph:
+class MortonSuccessorMagnitudeGraph(NamedTuple):
     """Maximum absolute coefficient below every ordered successor edge."""
 
     magnitude: tuple[torch.Tensor, ...]
     valid: tuple[torch.Tensor, ...]
 
 
-@dataclass(frozen=True)
-class MortonSuccessorPrediction:
+class MortonSuccessorPrediction(NamedTuple):
     """Observed and predicted liveness on identical quadtree edges."""
 
     observed: tuple[torch.Tensor, ...]

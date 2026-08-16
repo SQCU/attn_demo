@@ -33,12 +33,12 @@ observation of the gradient actually consumed by that optimizer step.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 import bisect
 import math
 import random
 import sys
 from collections.abc import Iterable, Sequence
+from typing import NamedTuple
 
 import torch
 
@@ -51,7 +51,6 @@ LOG_SCALE_SQUARED_INDEX = 3
 FINITE_INDEX = 4
 
 
-@dataclass(frozen=True)
 class CriticalBatchConfig:
     """All estimator and batch-policy choices that affect an experiment.
 
@@ -59,20 +58,34 @@ class CriticalBatchConfig:
     hidden EMA, warmup, transfer cadence, or batch bound.
     """
 
-    rate_bins: int
-    sketch_coordinates: int
-    sketch_seed: int
-    device_update_interval: int
-    ema_new_weight: float
-    minimum_effective_observations: float
-    minimum_signal_reliability: float
-    target_ratio: float
-    initial_effective_batch: int
-    minimum_effective_batch: int
-    maximum_effective_batch: int
-    maximum_target_change_factor: float
-
-    def __post_init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        rate_bins: int,
+        sketch_coordinates: int,
+        sketch_seed: int,
+        device_update_interval: int,
+        ema_new_weight: float,
+        minimum_effective_observations: float,
+        minimum_signal_reliability: float,
+        target_ratio: float,
+        initial_effective_batch: int,
+        minimum_effective_batch: int,
+        maximum_effective_batch: int,
+        maximum_target_change_factor: float,
+    ) -> None:
+        self.rate_bins = rate_bins
+        self.sketch_coordinates = sketch_coordinates
+        self.sketch_seed = sketch_seed
+        self.device_update_interval = device_update_interval
+        self.ema_new_weight = ema_new_weight
+        self.minimum_effective_observations = minimum_effective_observations
+        self.minimum_signal_reliability = minimum_signal_reliability
+        self.target_ratio = target_ratio
+        self.initial_effective_batch = initial_effective_batch
+        self.minimum_effective_batch = minimum_effective_batch
+        self.maximum_effective_batch = maximum_effective_batch
+        self.maximum_target_change_factor = maximum_target_change_factor
         if self.rate_bins <= 0:
             raise ValueError("rate_bins must be positive")
         if self.sketch_coordinates <= 0:
@@ -119,9 +132,7 @@ class CriticalBatchConfig:
                 "maximum_target_change_factor must be finite and at least 1"
             )
 
-
-@dataclass(frozen=True)
-class GradientPairObservation:
+class GradientPairObservation(NamedTuple):
     """Host representation of one normalized pair of gradient moments.
 
     ``signal``, ``noise``, and ``energy`` are mantissas sharing the physical
@@ -150,15 +161,13 @@ class GradientPairObservation:
         )
 
 
-@dataclass(frozen=True)
-class BufferedGradientPair:
+class BufferedGradientPair(NamedTuple):
     rate_bin: int
     observation: GradientPairObservation
     clipped: bool
 
 
-@dataclass(frozen=True)
-class CriticalBatchReport:
+class CriticalBatchReport(NamedTuple):
     """Serializable report for one independently adapted rate bin."""
 
     rate_bin: int
@@ -178,22 +187,35 @@ class CriticalBatchReport:
     log_gradient_energy: float | None
 
     def as_dict(self) -> dict[str, int | float | bool | None]:
-        return asdict(self)
+        return self._asdict()
 
 
-@dataclass
 class _RateState:
-    target: int
-    accepted: int = 0
-    rejected_clipped: int = 0
-    rejected_nonfinite: int = 0
-    rejected_uninformative: int = 0
-    reference_log_scale: float | None = None
-    signal: float = 0.0
-    signal_absolute: float = 0.0
-    noise: float = 0.0
-    energy: float = 0.0
-    squared_weight_sum: float = 0.0
+    def __init__(
+        self,
+        target: int,
+        accepted: int = 0,
+        rejected_clipped: int = 0,
+        rejected_nonfinite: int = 0,
+        rejected_uninformative: int = 0,
+        reference_log_scale: float | None = None,
+        signal: float = 0.0,
+        signal_absolute: float = 0.0,
+        noise: float = 0.0,
+        energy: float = 0.0,
+        squared_weight_sum: float = 0.0,
+    ) -> None:
+        self.target = target
+        self.accepted = accepted
+        self.rejected_clipped = rejected_clipped
+        self.rejected_nonfinite = rejected_nonfinite
+        self.rejected_uninformative = rejected_uninformative
+        self.reference_log_scale = reference_log_scale
+        self.signal = signal
+        self.signal_absolute = signal_absolute
+        self.noise = noise
+        self.energy = energy
+        self.squared_weight_sum = squared_weight_sum
 
 
 def gradient_pair_statistics(
@@ -679,8 +701,8 @@ class OnlineCriticalBatchEstimator:
 
     def state_dict(self) -> dict:
         return {
-            "config": asdict(self.config),
-            "rate_states": [asdict(state) for state in self._states],
+            "config": self.config.__dict__.copy(),
+            "rate_states": [state.__dict__.copy() for state in self._states],
         }
 
     @classmethod
