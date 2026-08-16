@@ -9,11 +9,18 @@ import triton
 import triton.language as tl
 
 
+_RVQ_MAX_PROGRAMS = 128
 _POSITION_MAX_RADICES = 8
 
 
 def _rvq_program_count(row_capacity: int, block_rows: int) -> int:
-    return max(1, triton.cdiv(row_capacity, block_rows))
+    return max(
+        1,
+        min(
+            _RVQ_MAX_PROGRAMS,
+            triton.cdiv(row_capacity, block_rows),
+        ),
+    )
 
 
 class CountedEpsilonZTCFieldRVQWorkspace(NamedTuple):
@@ -117,7 +124,7 @@ def allocate_counted_epsilon_ztc_field_rvq_workspace(
             row_capacity, 4, dtype=torch.float32, device=device
         ),
         fit_statistics=torch.empty(
-            _rvq_program_count(row_capacity, 128),
+            _RVQ_MAX_PROGRAMS,
             2,
             dtype=torch.float32,
             device=device,
