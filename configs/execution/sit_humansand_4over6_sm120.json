@@ -8,7 +8,7 @@
   "portable_expert_precision": null,
   "model_execution_mode": "native",
   "attention_backend": "flex",
-  "attention_native_kernel_target": "sm120",
+  "attention_native_kernel_target": null,
   "ffn_native_kernel_target": "sm120",
   "row_plan_growth_factor": 1.5,
   "auxiliary_projection_seed_base": 93000
