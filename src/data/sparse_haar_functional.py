@@ -955,7 +955,11 @@ def scatter_sparse_region_haar_contributions(
     """Scatter an epsilon-flat source partition into all ancestor bands."""
 
     combinations = region_document_ids.shape[0] * scale_capacity
-    programs = min(256, triton.cdiv(combinations, 128))
+    # Each contribution is independent until the keyed reduction.  A 256-CTA
+    # cap left only a few warps resident per SM and made every CTA serially
+    # consume a long grid-stride tail.  Publish enough tiles to fill the
+    # device and let the subsequent radix reduction combine equal keys.
+    programs = min(2048, triton.cdiv(combinations, 128))
     _scatter_sparse_region_haar_kernel[(programs,)](
         region_document_ids,
         region_rows,

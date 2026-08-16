@@ -2942,10 +2942,10 @@ def _launch_sparse_region_pass(
 
     documents = image_sizes.shape[0]
     # A (document, root-cell) traversal has no dependency on another root.
-    # Keeping eight DFS stacks in the vector lanes of one CTA reduced the
-    # batch to only a handful of long-running CTAs.  One root per CTA exposes
-    # the independent tree traversals directly to the device scheduler.
-    block = 1
+    # Keep one independent traversal in every lane of a complete warp: using
+    # one CTA per root still allocated a whole warp while executing only one
+    # lane, wasting 31/32 of the issued traversal instructions.
+    block = 32
     programs = triton.cdiv(documents * maximum_root_cells, block)
     _produce_sparse_regions_kernel[(programs,)](
         document_kind_ids,
