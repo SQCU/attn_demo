@@ -221,7 +221,7 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         if output_present.shape != (query_capacity,):
             raise ValueError("target join presence workspace is wrong")
         zero_scalar_kernel[(1,)](selected_count)
-    row_programs = row_program_count(query_capacity)
+        row_programs = row_program_count(query_capacity)
         _target_join_kernel[(row_programs,)](
             query_documents,
             query_scales,
