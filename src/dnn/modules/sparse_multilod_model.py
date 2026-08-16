@@ -206,7 +206,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             device=device,
             dtype=dtype,
         )
-        bind_model_execution_(self)
         self.config = config
         self.sparse_config = sparse_config
         self.register_buffer(
@@ -227,6 +226,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             persistent=False,
         )
+        bind_model_execution_(self)
 
     def _allocate_execution_layout(
         self,

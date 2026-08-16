@@ -14,9 +14,6 @@ from torch.nn.attention.flex_attention import BlockMask
 from torch.utils.checkpoint import checkpoint
 from de_fault_transformer.factorized_projection import ConfiguredProjection
 from de_fault_transformer.ffn import make_ffn
-from de_fault_transformer.human_sand_execution import (
-    HumanSandExecutionWorkspace,
-)
 from de_fault_transformer.counted_terminal import (
     counted_add,
     counted_layer_norm,
@@ -41,7 +38,6 @@ class _PackedSequenceMLP(nn.Module):
         self,
         config: ContinuousSITTransformerConfig,
         *,
-        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -50,7 +46,6 @@ class _PackedSequenceMLP(nn.Module):
             raise ValueError("packed SIT transformer requires sparse MoE FFN")
         self.network = make_ffn(
             config.ffn,
-            human_sand_workspace=human_sand_workspace,
             native_kernel_target=config.ffn_native_kernel_target,
             device=device,
             dtype=dtype,
@@ -77,7 +72,6 @@ class _PackedCausalBlock(nn.Module):
         config: ContinuousSITTransformerConfig,
         *,
         layer_index: int,
-        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -93,7 +87,6 @@ class _PackedCausalBlock(nn.Module):
             3 * config.hidden_dim,
             config.projection,
             seed_offset=layer_index * 2,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -113,7 +106,6 @@ class _PackedCausalBlock(nn.Module):
             config.hidden_dim,
             config.projection,
             seed_offset=layer_index * 2 + 1,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -124,7 +116,6 @@ class _PackedCausalBlock(nn.Module):
         )
         self.mlp = _PackedSequenceMLP(
             config,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -224,7 +215,6 @@ class PackedCausalTransformer(nn.Module):
         self,
         config: ContinuousSITTransformerConfig,
         *,
-        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -234,7 +224,6 @@ class PackedCausalTransformer(nn.Module):
                 _PackedCausalBlock(
                     config,
                     layer_index=layer_index,
-                    human_sand_workspace=human_sand_workspace,
                     device=device,
                     dtype=dtype,
                 )

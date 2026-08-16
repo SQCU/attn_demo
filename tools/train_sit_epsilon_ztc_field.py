@@ -9,7 +9,7 @@ import time
 
 import torch
 from torch import nn
-from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
+from de_fault_transformer.model_execution import bind_model_execution_
 from de_fault_transformer.optimizer import FP32MasterAdamW
 from de_fault_transformer.train import OverlappedGradientAccumulator
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +53,7 @@ class _EpsilonZTCProbeModel(nn.Module):
         self.encoder = encoder
         self.a_estimator = a_estimator
         self.b_estimator = b_estimator
+        bind_model_execution_(self)
 
 
 def _targets(context: dict[str, object], normalization_epsilon: float):
@@ -224,10 +225,8 @@ def train(configuration_path: Path, device_name: str) -> Path:
         model_values,
         patch_dimensions,
     )
-    human_sand_workspace = HumanSandExecutionWorkspace()
     encoder = ContinuousSITEncoder(
         model_config,
-        human_sand_workspace=human_sand_workspace,
         device=device,
         dtype=dtype,
     )
@@ -237,14 +236,12 @@ def train(configuration_path: Path, device_name: str) -> Path:
     a_estimator = EpsilonZTCFieldEstimator(
         estimator_config,
         input_dim=model_config.hidden_dim,
-        human_sand_workspace=human_sand_workspace,
         device=device,
         dtype=dtype,
     )
     b_estimator = EpsilonZTCFieldEstimator(
         estimator_config,
         input_dim=model_config.hidden_dim,
-        human_sand_workspace=human_sand_workspace,
         device=device,
         dtype=dtype,
     )
@@ -487,10 +484,8 @@ def evaluate(
         model_values,
         patch_dimensions,
     )
-    human_sand_workspace = HumanSandExecutionWorkspace()
     encoder = ContinuousSITEncoder(
         model_config,
-        human_sand_workspace=human_sand_workspace,
         device=device,
         dtype=dtype,
     )
@@ -500,16 +495,19 @@ def evaluate(
     a_estimator = EpsilonZTCFieldEstimator(
         estimator_config,
         input_dim=model_config.hidden_dim,
-        human_sand_workspace=human_sand_workspace,
         device=device,
         dtype=dtype,
     )
     b_estimator = EpsilonZTCFieldEstimator(
         estimator_config,
         input_dim=model_config.hidden_dim,
-        human_sand_workspace=human_sand_workspace,
         device=device,
         dtype=dtype,
+    )
+    probe_model = _EpsilonZTCProbeModel(
+        encoder,
+        a_estimator,
+        b_estimator,
     )
     envelope = torch.load(
         checkpoint_source,

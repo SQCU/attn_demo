@@ -11,7 +11,6 @@ from de_fault_transformer.factorized_projection import (
     SharedBasisOutputProjectionBank,
     TiedOutputProjectionBank,
 )
-from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
     PackedLiteralPrefixEmbeddingConfig,
@@ -52,7 +51,6 @@ class ContinuousSITDecoder(nn.Module):
         self,
         config: ContinuousSITConfig,
         *,
-        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -63,7 +61,6 @@ class ContinuousSITDecoder(nn.Module):
             config.hidden_dim,
             config.decoder_backbone.projection,
             seed_offset=10000,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -80,7 +77,6 @@ class ContinuousSITDecoder(nn.Module):
         )
         self.backbone = PackedCausalTransformer(
             config.decoder_backbone,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )

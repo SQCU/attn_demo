@@ -6,7 +6,6 @@ import torch
 from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 from de_fault_transformer.causal_auxiliary_head import CausalSampleableCache
-from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 
 from src.data.epsilon_ztc_field import EpsilonZTCFieldTargets
 from .counted_epsilon_ztc_rvq_workspace import CountedEpsilonZTCFieldRVQWorkspace
@@ -29,7 +28,6 @@ class EpsilonZTCFieldEstimator(nn.Module):
         config: EpsilonZTCFieldEstimatorConfig,
         *,
         input_dim: int,
-        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -37,7 +35,6 @@ class EpsilonZTCFieldEstimator(nn.Module):
         self.head = EpsilonZTCFieldHead(
             config,
             input_dim=input_dim,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -49,7 +46,6 @@ class EpsilonZTCFieldEstimator(nn.Module):
             config.quantizer,
             config.rvq_rate_selector,
             projection=config.contextualizer.projection,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )

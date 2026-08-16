@@ -4,8 +4,8 @@ from typing import NamedTuple
 
 import torch
 from torch import nn
-from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 from de_fault_transformer.integer_metadata_rvq import PackedIntegerDescriptorRows
+from de_fault_transformer.model_execution import bind_model_execution_
 
 from src.data.model_tensor_packets import (
     DecoderExecutionTensorPacket,
@@ -52,16 +52,13 @@ class ReferenceContinuousSpectralImageTokenizer(nn.Module):
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
-        self.human_sand_execution_workspace = HumanSandExecutionWorkspace()
         self.encoder = ContinuousSITEncoder(
             config,
-            human_sand_workspace=self.human_sand_execution_workspace,
             device=device,
             dtype=dtype,
         )
         self.decoder = ContinuousSITDecoder(
             config,
-            human_sand_workspace=self.human_sand_execution_workspace,
             device=device,
             dtype=dtype,
         )
@@ -71,12 +68,12 @@ class ReferenceContinuousSpectralImageTokenizer(nn.Module):
             else EpsilonSuccessorPredictor(
                 config.epsilon_successor,
                 input_dim=config.hidden_dim,
-                human_sand_workspace=self.human_sand_execution_workspace,
                 device=device,
                 dtype=dtype,
             )
         )
         self.config = config
+        bind_model_execution_(self)
 
     def initialize_metadata_rvq_from_rows_(
         self,

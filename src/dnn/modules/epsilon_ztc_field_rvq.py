@@ -11,7 +11,6 @@ from de_fault_transformer.factorized_projection import (
     ConfiguredProjection,
     IndependentProjectionConfig,
 )
-from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 from de_fault_transformer.counted_terminal import (
     counted_bias,
     counted_layer_norm,
@@ -60,7 +59,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
         rate_selector: EpsilonZTCRVQRateConfig | None,
         projection: IndependentProjectionConfig,
         *,
-        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -112,7 +110,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 rht_seed=projection.rht_seed + 20,
             ),
             seed_offset=0,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -125,7 +122,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 rht_seed=projection.rht_seed + 21,
             ),
             seed_offset=0,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -139,7 +135,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 rht_seed=projection.rht_seed + 22,
             ),
             seed_offset=0,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -157,7 +152,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 rht_seed=projection.rht_seed + 23,
             ),
             seed_offset=0,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )

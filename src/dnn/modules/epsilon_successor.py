@@ -11,7 +11,6 @@ from de_fault_transformer.causal_auxiliary_head import (
     CausalAuxiliaryHeadConfig,
 )
 from de_fault_transformer.factorized_projection import ConfiguredProjection
-from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 
 
 class EpsilonSuccessorPredictions(NamedTuple):
@@ -74,14 +73,12 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
         config: CausalAuxiliaryHeadConfig,
         *,
         input_dim: int,
-        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
         self.head = CausalAuxiliaryHead(
             replace(config, input_dim=input_dim),
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -182,7 +179,6 @@ class EpsilonSuccessorPredictor(nn.Module):
         config: EpsilonSuccessorConfig,
         *,
         input_dim: int,
-        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -190,7 +186,6 @@ class EpsilonSuccessorPredictor(nn.Module):
         self.teacher = AdaptedCausalAuxiliaryHead(
             config.teacher,
             input_dim=input_dim,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -200,7 +195,6 @@ class EpsilonSuccessorPredictor(nn.Module):
             else AdaptedCausalAuxiliaryHead(
                 config.student,
                 input_dim=input_dim,
-                human_sand_workspace=human_sand_workspace,
                 device=device,
                 dtype=dtype,
             )
@@ -208,7 +202,6 @@ class EpsilonSuccessorPredictor(nn.Module):
         self.decoder = AdaptedCausalAuxiliaryHead(
             config.decoder,
             input_dim=input_dim,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )

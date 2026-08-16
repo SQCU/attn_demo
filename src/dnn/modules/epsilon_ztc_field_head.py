@@ -12,7 +12,6 @@ from de_fault_transformer.causal_auxiliary_head import (
     CausalSampleableCache,
     CausalSampleableHead,
 )
-from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 from de_fault_transformer.counted_terminal import counted_softplus
 
 from .epsilon_ztc_field_types import (
@@ -30,14 +29,12 @@ class EpsilonZTCFieldHead(nn.Module):
         config: EpsilonZTCFieldEstimatorConfig,
         *,
         input_dim: int,
-        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
         self.contextualizer = CausalSampleableHead(
             replace(config.contextualizer, input_dim=input_dim),
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
