@@ -1,0 +1,16 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_candidate_humansand_batch128_all_estimator_compact_capacity_30s.json",
+  "name": "sit_sparse_multilod_candidate_humansand_batch128_all_estimator_compact_capacity_eager_30s",
+  "training": {
+    "cuda_graph_training_update": false
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_candidate_humansand_batch128_all_estimator_compact_capacity_eager_30s"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_candidate_humansand_batch128_all_estimator_compact_capacity_eager_30s/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_candidate_humansand_batch128_all_estimator_compact_capacity_eager_30s"
+  }
+}
