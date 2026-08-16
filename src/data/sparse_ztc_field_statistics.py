@@ -61,7 +61,7 @@ def _measure_sparse_ztc_critical_edges_kernel(
         coefficient_source_present + row,
         mask=row_live & INDEXED,
         other=True,
-    )
+    ) != 0
     live = row_live & (scale > 0) & (hop < scale)
     child_scale = scale - hop
     fine_hops = tl.minimum(hop, tl.maximum(scale - 1, 0))
