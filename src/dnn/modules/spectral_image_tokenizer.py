@@ -74,6 +74,8 @@ class ReferenceContinuousSpectralImageTokenizer(nn.Module):
         )
         self.config = config
         bind_model_execution_(self)
+        self.encoder.allocate_dense_execution_workspace_(device)
+        self.decoder.allocate_dense_execution_workspace_(device)
 
     def initialize_metadata_rvq_from_rows_(
         self,

@@ -154,12 +154,7 @@ class ContinuousSITEncoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.dense_backbone_workspace = (
-            self.backbone.allocate_execution_workspace(
-                row_capacity=config.encoder_backbone.context_length,
-                device=device,
-            )
-        )
+        self.dense_backbone_workspace = None
         self.latent_projection = ConfiguredProjection(
             config.hidden_dim,
             config.latent_dim,
@@ -169,6 +164,16 @@ class ContinuousSITEncoder(nn.Module):
             dtype=dtype,
         )
         self.config = config
+
+    def allocate_dense_execution_workspace_(
+        self, device: torch.device | str
+    ) -> None:
+        """Bind reference-only dense storage after complete model binding."""
+
+        self.dense_backbone_workspace = self.backbone.allocate_execution_workspace(
+            row_capacity=self.config.encoder_backbone.context_length,
+            device=device,
+        )
 
     def forward(
         self,

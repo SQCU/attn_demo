@@ -80,12 +80,7 @@ class ContinuousSITDecoder(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.dense_backbone_workspace = (
-            self.backbone.allocate_execution_workspace(
-                row_capacity=config.decoder_backbone.context_length,
-                device=device,
-            )
-        )
+        self.dense_backbone_workspace = None
         self.patch_outputs = (
             nn.ModuleList(
                 tuple(
@@ -137,6 +132,16 @@ class ContinuousSITDecoder(nn.Module):
             )
         )
         self.config = config
+
+    def allocate_dense_execution_workspace_(
+        self, device: torch.device | str
+    ) -> None:
+        """Bind reference-only dense storage after complete model binding."""
+
+        self.dense_backbone_workspace = self.backbone.allocate_execution_workspace(
+            row_capacity=self.config.decoder_backbone.context_length,
+            device=device,
+        )
 
     def forward(
         self,
