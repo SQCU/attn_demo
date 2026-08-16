@@ -23,6 +23,8 @@ def _measure_sparse_ztc_critical_edges_kernel(
     coefficient_scale_ids,
     coefficient_ordinals,
     coefficient_values,
+    coefficient_source_positions,
+    coefficient_source_present,
     coefficient_count,
     route_document_ids,
     route_scale_ids,
@@ -33,6 +35,7 @@ def _measure_sparse_ztc_critical_edges_kernel(
     route_capacity,
     scale_capacity,
     ROW_WIDTH: tl.constexpr,
+    INDEXED: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     link = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
@@ -49,6 +52,16 @@ def _measure_sparse_ztc_critical_edges_kernel(
     )
     scale = tl.load(coefficient_scale_ids + row, mask=row_live, other=0)
     ordinal = tl.load(coefficient_ordinals + row, mask=row_live, other=0)
+    source = tl.load(
+        coefficient_source_positions + row,
+        mask=row_live & INDEXED,
+        other=row,
+    )
+    present = tl.load(
+        coefficient_source_present + row,
+        mask=row_live & INDEXED,
+        other=True,
+    )
     live = row_live & (scale > 0) & (hop < scale)
     child_scale = scale - hop
     fine_hops = tl.minimum(hop, tl.maximum(scale - 1, 0))
@@ -66,8 +79,8 @@ def _measure_sparse_ztc_critical_edges_kernel(
         maximum = tl.maximum(
             maximum,
             tl.abs(tl.load(
-                coefficient_values + row * ROW_WIDTH + column,
-                mask=live,
+                coefficient_values + source * ROW_WIDTH + column,
+                mask=live & present,
                 other=0.0,
             ).to(tl.float32)),
         )
@@ -169,6 +182,8 @@ def measure_sparse_ztc_critical_edges(
     document_rms: torch.Tensor,
     log_critical_epsilon: torch.Tensor,
     *,
+    coefficient_source_positions: torch.Tensor | None = None,
+    coefficient_source_present: torch.Tensor | None = None,
     scale_capacity: int,
 ) -> None:
     """Publish exact continuous epsilon targets on retained graph edges."""
@@ -176,6 +191,10 @@ def measure_sparse_ztc_critical_edges(
     log_critical_epsilon.zero_()
     coefficient_capacity = coefficient_document_ids.shape[0]
     link_capacity = coefficient_capacity * scale_capacity
+    indexed = coefficient_source_positions is not None
+    if coefficient_source_positions is None:
+        coefficient_source_positions = coefficient_ordinals
+        coefficient_source_present = coefficient_ordinals
     _measure_sparse_ztc_critical_edges_kernel[(
         triton.cdiv(link_capacity, 128),
     )](
@@ -183,6 +202,8 @@ def measure_sparse_ztc_critical_edges(
         coefficient_scale_ids,
         coefficient_ordinals,
         coefficient_values,
+        coefficient_source_positions,
+        coefficient_source_present,
         coefficient_count,
         route_document_ids,
         route_scale_ids,
@@ -193,6 +214,7 @@ def measure_sparse_ztc_critical_edges(
         route_document_ids.shape[0],
         scale_capacity,
         ROW_WIDTH=coefficient_values.shape[1],
+        INDEXED=indexed,
         BLOCK=128,
     )
     _normalize_sparse_ztc_critical_edges_kernel[(

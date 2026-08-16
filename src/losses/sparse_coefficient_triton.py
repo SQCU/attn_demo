@@ -99,6 +99,8 @@ def allocate_counted_coefficient_statistics_workspace(
 def _coefficient_statistics_kernel(
     prediction,
     target,
+    target_source_positions,
+    target_source_present,
     target_scale_ids,
     target_document_ids,
     target_valid_counts,
@@ -144,9 +146,11 @@ def _coefficient_statistics_kernel(
         document = tl.load(target_document_ids + row).to(tl.int64)
         position = tl.load(prediction_positions + row).to(tl.int64)
         present = tl.load(prediction_present + row).to(tl.int1)
+        target_position = tl.load(target_source_positions + row).to(tl.int64)
+        target_present = tl.load(target_source_present + row).to(tl.int1)
         expected = tl.load(
-            target + row * ROW_WIDTH + coordinates,
-            mask=valid,
+            target + target_position * ROW_WIDTH + coordinates,
+            mask=valid & target_present,
             other=0.0,
         ).to(tl.float32)
         predicted = tl.load(
@@ -309,6 +313,8 @@ def _excess_statistics_kernel(
 def _coefficient_backward_kernel(
     prediction,
     target,
+    target_source_positions,
+    target_source_present,
     target_scale_ids,
     target_document_ids,
     target_valid_counts,
@@ -352,9 +358,11 @@ def _coefficient_backward_kernel(
         document = tl.load(target_document_ids + row).to(tl.int64)
         position = tl.load(prediction_positions + row).to(tl.int64)
         present = tl.load(prediction_present + row).to(tl.int1)
+        target_position = tl.load(target_source_positions + row).to(tl.int64)
+        target_present = tl.load(target_source_present + row).to(tl.int1)
         expected = tl.load(
-            target + row * ROW_WIDTH + coordinates,
-            mask=valid,
+            target + target_position * ROW_WIDTH + coordinates,
+            mask=valid & target_present,
             other=0.0,
         ).to(tl.float32)
         predicted = tl.load(
@@ -524,6 +532,8 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
         prediction_target_present,
         logical_prediction_rows,
         target,
+        target_source_positions,
+        target_source_present,
         target_scale_ids,
         target_document_ids,
         target_valid_counts,
@@ -562,10 +572,12 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
         excess.zero_()
         block = triton.next_power_of_2(row_width)
         _coefficient_statistics_kernel[
-            (_counted_program_count(target.shape[0]),)
+            (_counted_program_count(target_scale_ids.shape[0]),)
         ](
             prediction,
             target,
+            target_source_positions,
+            target_source_present,
             target_scale_ids,
             target_document_ids,
             target_valid_counts,
@@ -586,7 +598,7 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
             SUPPORT_DOCUMENT_STRIDE=epsilon_support.stride(1),
             SUPPORT_EPSILON_STRIDE=epsilon_support.stride(2),
             SUPPORT_FIELD_STRIDE=epsilon_support.stride(3),
-            TARGET_CAPACITY=target.shape[0],
+            TARGET_CAPACITY=target_scale_ids.shape[0],
             ROW_WIDTH=row_width,
             ROW_BLOCK=block,
             EPSILON_COUNT=epsilon_count,
@@ -617,6 +629,8 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
             prediction_target_present,
             logical_prediction_rows,
             target,
+            target_source_positions,
+            target_source_present,
             target_scale_ids,
             target_document_ids,
             target_valid_counts,
@@ -654,6 +668,8 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
             prediction_target_present,
             logical_prediction_rows,
             target,
+            target_source_positions,
+            target_source_present,
             target_scale_ids,
             target_document_ids,
             target_valid_counts,
@@ -687,10 +703,12 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
         )
         block = triton.next_power_of_2(ctx.row_width)
         _coefficient_backward_kernel[
-            (_counted_program_count(target.shape[0]),)
+            (_counted_program_count(target_scale_ids.shape[0]),)
         ](
             prediction,
             target,
+            target_source_positions,
+            target_source_present,
             target_scale_ids,
             target_document_ids,
             target_valid_counts,
@@ -709,7 +727,7 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
             SUPPORT_GRADIENT_DOCUMENT_STRIDE=epsilon_support_gradient.stride(1),
             SUPPORT_GRADIENT_EPSILON_STRIDE=epsilon_support_gradient.stride(2),
             SUPPORT_GRADIENT_FIELD_STRIDE=epsilon_support_gradient.stride(3),
-            TARGET_CAPACITY=target.shape[0],
+            TARGET_CAPACITY=target_scale_ids.shape[0],
             ROW_WIDTH=ctx.row_width,
             ROW_BLOCK=block,
             EPSILON_COUNT=ctx.epsilon_count,
@@ -734,7 +752,7 @@ class _CountedCoefficientStatistics(torch.autograd.Function):
             ROW_BLOCK=block,
             num_warps=1,
         )
-        return (prediction_gradient,) + (None,) * 18
+        return (prediction_gradient,) + (None,) * 20
 
 
 def counted_coefficient_statistics(
@@ -745,6 +763,8 @@ def counted_coefficient_statistics(
     prediction_target_present: torch.Tensor,
     logical_prediction_rows: torch.Tensor,
     target: torch.Tensor,
+    target_source_positions: torch.Tensor,
+    target_source_present: torch.Tensor,
     target_scale_ids: torch.Tensor,
     target_document_ids: torch.Tensor,
     target_valid_counts: torch.Tensor,
@@ -767,6 +787,8 @@ def counted_coefficient_statistics(
         prediction_target_present,
         logical_prediction_rows,
         target,
+        target_source_positions,
+        target_source_present,
         target_scale_ids,
         target_document_ids,
         target_valid_counts,

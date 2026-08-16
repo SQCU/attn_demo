@@ -62,6 +62,8 @@ def allocate_counted_coefficient_projection_workspace(
 @triton.jit
 def _prepare_interval_kernel(
     source_values,
+    value_source_positions,
+    value_source_present,
     valid_counts,
     document_ids,
     scale_ids,
@@ -71,6 +73,7 @@ def _prepare_interval_kernel(
     destination,
     detail_count,
     DETAIL: tl.constexpr,
+    INDEXED: tl.constexpr,
     SCALE_STRIDE: tl.constexpr,
     ROW_CAPACITY: tl.constexpr,
     SOURCE_WIDTH: tl.constexpr,
@@ -90,6 +93,16 @@ def _prepare_interval_kernel(
         rows = start + tl.arange(0, BLOCK_ROWS)
         source_rows = split + rows if DETAIL else rows
         live = rows < count
+        value_rows = tl.load(
+            value_source_positions + source_rows,
+            mask=live & INDEXED,
+            other=source_rows,
+        )
+        value_present = tl.load(
+            value_source_present + source_rows,
+            mask=live & INDEXED,
+            other=True,
+        )
         valid = tl.load(valid_counts + source_rows, mask=live, other=0)
         document = tl.load(document_ids + source_rows, mask=live, other=0)
         scale = tl.load(scale_ids + source_rows, mask=live, other=0)
@@ -100,10 +113,11 @@ def _prepare_interval_kernel(
         )
         values = tl.load(
             source_values
-            + source_rows[:, None] * SOURCE_WIDTH
+            + value_rows[:, None] * SOURCE_WIDTH
             + columns[None, :],
             mask=(
                 live[:, None]
+                & value_present[:, None]
                 & (columns[None, :] < DESTINATION_WIDTH)
                 & (columns[None, :] < valid[:, None])
             ),
@@ -127,6 +141,8 @@ def prepare_counted_coefficient_projection_operands(
     workspace: CountedCoefficientProjectionWorkspace,
     *,
     values: torch.Tensor,
+    value_source_positions: torch.Tensor | None,
+    value_source_present: torch.Tensor | None,
     valid_counts: torch.Tensor,
     document_ids: torch.Tensor,
     scale_ids: torch.Tensor,
@@ -137,6 +153,10 @@ def prepare_counted_coefficient_projection_operands(
     """Pack the two contiguous scale classes into stable projection arenas."""
 
     split_terminal = scale_offsets[1]
+    indexed = value_source_positions is not None
+    if value_source_positions is None:
+        value_source_positions = valid_counts
+        value_source_present = valid_counts
     for detail, destination in (
         (False, workspace.coarse_values),
         (True, workspace.detail_values),
@@ -146,6 +166,8 @@ def prepare_counted_coefficient_projection_operands(
             triton.cdiv(destination.shape[1], 64),
         )](
             values,
+            value_source_positions,
+            value_source_present,
             valid_counts,
             document_ids,
             scale_ids,
@@ -155,6 +177,7 @@ def prepare_counted_coefficient_projection_operands(
             destination,
             workspace.detail_count,
             DETAIL=detail,
+            INDEXED=indexed,
             SCALE_STRIDE=document_scale_input_scales.stride(0),
             ROW_CAPACITY=workspace.row_capacity,
             SOURCE_WIDTH=values.shape[1],

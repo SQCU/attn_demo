@@ -30,6 +30,8 @@ def _accumulate_selected_coefficient_statistics_kernel(
     document_ids,
     scale_ids,
     values,
+    source_positions,
+    source_present,
     valid_counts,
     logical_row_count,
     document_energy,
@@ -44,14 +46,16 @@ def _accumulate_selected_coefficient_statistics_kernel(
     live = (row < row_capacity) & (row < tl.load(logical_row_count))
     document = tl.load(document_ids + row, mask=live, other=0)
     scale = tl.load(scale_ids + row, mask=live, other=0)
+    source = tl.load(source_positions + row, mask=live, other=0)
+    present = tl.load(source_present + row, mask=live, other=False)
     valid = tl.load(valid_counts + row, mask=live, other=0).to(tl.int64)
     squared = tl.zeros(row.shape, tl.float32)
     nonzero = tl.zeros(row.shape, tl.int64)
     for column in range(ROW_WIDTH):
         column_live = live & (column < valid)
         value = tl.load(
-            values + row * ROW_WIDTH + column,
-            mask=column_live,
+            values + source * ROW_WIDTH + column,
+            mask=column_live & present,
             other=0.0,
         ).to(tl.float32)
         squared += value * value
@@ -85,6 +89,8 @@ def selected_sparse_coefficient_statistics(
     document_ids: torch.Tensor,
     scale_ids: torch.Tensor,
     values: torch.Tensor,
+    source_positions: torch.Tensor,
+    source_present: torch.Tensor,
     valid_counts: torch.Tensor,
     logical_row_count: torch.Tensor,
     coefficient_layout_geometry: torch.Tensor,
@@ -115,6 +121,8 @@ def selected_sparse_coefficient_statistics(
         document_ids,
         scale_ids,
         values,
+        source_positions,
+        source_present,
         valid_counts,
         logical_row_count,
         document_energy,

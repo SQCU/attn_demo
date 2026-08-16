@@ -56,6 +56,7 @@ def _latent_join_kernel(
     query_scales,
     query_ordinals,
     logical_query_count,
+    query_to_sequence,
     source_documents,
     source_scales,
     source_ordinals,
@@ -63,6 +64,7 @@ def _latent_join_kernel(
     source_to_sequence,
     source_latents,
     output,
+    QUERY_INDEX_BASE: tl.constexpr,
     SOURCE_INDEX_BASE: tl.constexpr,
     QUERY_CAPACITY: tl.constexpr,
     SOURCE_CAPACITY: tl.constexpr,
@@ -96,13 +98,17 @@ def _latent_join_kernel(
         - SOURCE_INDEX_BASE
     )
     present &= (sequence >= 0) & (sequence < LATENT_CAPACITY)
+    output_row = (
+        tl.load(query_to_sequence + row, mask=live, other=QUERY_INDEX_BASE)
+        - QUERY_INDEX_BASE
+    )
     value = tl.load(
         source_latents + sequence * WIDTH + columns,
         mask=present & (columns < WIDTH),
         other=0.0,
     )
     tl.store(
-        output + row * WIDTH + columns,
+        output + output_row * WIDTH + columns,
         value,
         mask=live & (columns < WIDTH),
     )
@@ -114,6 +120,7 @@ def _latent_join_backward_kernel(
     query_scales,
     query_ordinals,
     logical_query_count,
+    query_to_sequence,
     source_documents,
     source_scales,
     source_ordinals,
@@ -121,6 +128,7 @@ def _latent_join_backward_kernel(
     source_to_sequence,
     output_gradient,
     source_gradient,
+    QUERY_INDEX_BASE: tl.constexpr,
     SOURCE_INDEX_BASE: tl.constexpr,
     QUERY_CAPACITY: tl.constexpr,
     SOURCE_CAPACITY: tl.constexpr,
@@ -156,9 +164,13 @@ def _latent_join_backward_kernel(
         - SOURCE_INDEX_BASE
     )
     present &= (sequence >= 0) & (sequence < LATENT_CAPACITY)
+    output_row = (
+        tl.load(query_to_sequence + row, mask=live, other=QUERY_INDEX_BASE)
+        - QUERY_INDEX_BASE
+    )
     gradient = tl.load(
         output_gradient
-        + row * OUTPUT_GRADIENT_ROW_STRIDE
+        + output_row * OUTPUT_GRADIENT_ROW_STRIDE
         + columns * OUTPUT_GRADIENT_COLUMN_STRIDE,
         mask=present & (columns < WIDTH),
         other=0.0,
@@ -179,6 +191,7 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
         query_scales,
         query_ordinals,
         logical_query_count,
+        query_to_sequence,
         source_documents,
         source_scales,
         source_ordinals,
@@ -186,6 +199,7 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
         source_to_sequence,
         source_latents,
         source_index_base,
+        query_index_base,
         workspace,
     ):
         output = workspace.output
@@ -205,6 +219,7 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             query_scales,
             query_ordinals,
             logical_query_count,
+            query_to_sequence,
             source_documents,
             source_scales,
             source_ordinals,
@@ -212,6 +227,7 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             source_to_sequence,
             source_latents,
             output,
+            QUERY_INDEX_BASE=query_index_base,
             SOURCE_INDEX_BASE=source_index_base,
             QUERY_CAPACITY=query_ordinals.shape[0],
             SOURCE_CAPACITY=source_ordinals.shape[0],
@@ -225,6 +241,7 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             query_scales,
             query_ordinals,
             logical_query_count,
+            query_to_sequence,
             source_documents,
             source_scales,
             source_ordinals,
@@ -232,6 +249,7 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             source_to_sequence,
         )
         ctx.source_index_base = source_index_base
+        ctx.query_index_base = query_index_base
         ctx.workspace = workspace
         return output
 
@@ -242,6 +260,7 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             query_scales,
             query_ordinals,
             logical_query_count,
+            query_to_sequence,
             source_documents,
             source_scales,
             source_ordinals,
@@ -262,6 +281,7 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             query_scales,
             query_ordinals,
             logical_query_count,
+            query_to_sequence,
             source_documents,
             source_scales,
             source_ordinals,
@@ -269,6 +289,7 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             source_to_sequence,
             output_gradient,
             source_gradient,
+            QUERY_INDEX_BASE=ctx.query_index_base,
             SOURCE_INDEX_BASE=ctx.source_index_base,
             QUERY_CAPACITY=query_ordinals.shape[0],
             SOURCE_CAPACITY=source_ordinals.shape[0],
@@ -279,7 +300,7 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             OUTPUT_GRADIENT_COLUMN_STRIDE=output_gradient.stride(1),
             BLOCK=triton.next_power_of_2(source_gradient.shape[1]),
         )
-        return (None,) * 9 + (source_gradient,) + (None,) * 2
+        return (None,) * 10 + (source_gradient,) + (None,) * 3
 
 
 def sparse_route_latent_join(
@@ -288,6 +309,8 @@ def sparse_route_latent_join(
     query_scales: torch.Tensor,
     query_ordinals: torch.Tensor,
     logical_query_count: torch.Tensor,
+    query_to_sequence: torch.Tensor,
+    query_index_base: int,
     source_documents: torch.Tensor,
     source_scales: torch.Tensor,
     source_ordinals: torch.Tensor,
@@ -304,6 +327,7 @@ def sparse_route_latent_join(
         query_scales,
         query_ordinals,
         logical_query_count,
+        query_to_sequence,
         source_documents,
         source_scales,
         source_ordinals,
@@ -311,6 +335,7 @@ def sparse_route_latent_join(
         source_to_sequence,
         source_latents,
         source_index_base,
+        query_index_base,
         workspace,
     )
 

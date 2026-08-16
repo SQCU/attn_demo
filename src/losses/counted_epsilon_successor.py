@@ -206,6 +206,8 @@ def counted_epsilon_successor_losses(
         query_scales=decoder_execution.scale_ids,
         query_ordinals=decoder_execution.ordinals,
         logical_query_count=decoder_execution.logical_row_count,
+        query_to_sequence=decoder_execution.source_to_sequence,
+        query_index_base=decoder_execution.sequence_index_base,
         source_documents=teacher_execution.document_ids,
         source_scales=teacher_execution.scale_ids,
         source_ordinals=teacher_execution.ordinals,

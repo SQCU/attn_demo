@@ -10,16 +10,14 @@ import triton.language as tl
 
 from .sparse_route_join_common import (
     locate_address,
-    row_program_count,
     zero_scalar_kernel,
 )
 
 class SparseRouteTargetJoinWorkspace(NamedTuple):
-    """Storage for one route-selected coefficient document."""
+    """Counted indices selecting one route from the resident coefficient rows."""
 
     query_capacity: int
-    value_width: int
-    values: torch.Tensor
+    source_positions: torch.Tensor
     log_critical_epsilon: torch.Tensor
     valid_counts: torch.Tensor
     present: torch.Tensor
@@ -37,17 +35,14 @@ def allocate_sparse_route_target_join_workspace(
     query_capacity: int,
     document_capacity: int,
     scale_capacity: int,
-    value_width: int,
-    value_dtype: torch.dtype,
 ) -> SparseRouteTargetJoinWorkspace:
-    """Allocate one stable target-join arena outside model forward."""
+    """Allocate one stable index-view arena outside model forward."""
 
     device = reference.device
     return SparseRouteTargetJoinWorkspace(
         query_capacity=query_capacity,
-        value_width=value_width,
-        values=torch.empty(
-            query_capacity, value_width, dtype=value_dtype, device=device
+        source_positions=torch.empty(
+            query_capacity, dtype=torch.int64, device=device
         ),
         log_critical_epsilon=torch.empty(
             query_capacity, 4, dtype=torch.float32, device=device
@@ -79,9 +74,10 @@ def allocate_sparse_route_target_join_workspace(
 
 
 class SparseRouteTargetJoin(NamedTuple):
-    """One authoritative coefficient document selected by a route."""
+    """One counted view into the authoritative coefficient document."""
 
-    values: torch.Tensor
+    source_values: torch.Tensor
+    source_positions: torch.Tensor
     log_critical_epsilon: torch.Tensor
     valid_counts: torch.Tensor
     present: torch.Tensor
@@ -104,23 +100,23 @@ def _target_join_kernel(
     source_scales,
     source_ordinals,
     logical_source_count,
-    source_values,
     source_log_critical_epsilon,
     source_valid_counts,
+    source_source_positions,
+    source_source_present,
     layout_geometry,
-    output_values,
+    output_source_positions,
     output_log_critical_epsilon,
     output_valid_counts,
     output_present,
     selected_count,
     QUERY_CAPACITY: tl.constexpr,
     SOURCE_CAPACITY,
-    ROW_WIDTH: tl.constexpr,
+    COMPOSED: tl.constexpr,
     SEARCH_STEPS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    row = tl.program_id(0)
-    columns = tl.arange(0, BLOCK)
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     count = tl.minimum(tl.load(logical_query_count), QUERY_CAPACITY)
     source_count = tl.minimum(tl.load(logical_source_count), SOURCE_CAPACITY)
     live = row < count
@@ -139,6 +135,17 @@ def _target_join_kernel(
         SEARCH_STEPS,
     )
     present &= live
+    mapped_source = tl.load(
+        source_source_positions + source,
+        mask=present & COMPOSED,
+        other=source,
+    )
+    mapped_present = tl.load(
+        source_source_present + source,
+        mask=present & COMPOSED,
+        other=True,
+    ).to(tl.int1)
+    present &= mapped_present
     geometry = layout_geometry + document * 5
     height = tl.load(geometry, mask=live, other=0)
     width = tl.load(geometry + 1, mask=live, other=0)
@@ -159,27 +166,18 @@ def _target_join_kernel(
         source_valid_counts + source, mask=present, other=0
     )
     valid = tl.where(present, source_valid, absent_source_valid)
-    value = tl.load(
-        source_values + source * ROW_WIDTH + columns,
-        mask=present & (columns < source_valid) & (columns < ROW_WIDTH),
-        other=0.0,
-    )
-    tl.store(
-        output_values + row * ROW_WIDTH + columns,
-        value,
-        mask=live & (columns < ROW_WIDTH),
-    )
-    edge = columns < 4
-    critical = tl.load(
-        source_log_critical_epsilon + source * 4 + columns,
-        mask=present & edge,
-        other=-87.3365447505531,
-    )
-    tl.store(
-        output_log_critical_epsilon + row * 4 + columns,
-        critical,
-        mask=live & edge,
-    )
+    tl.store(output_source_positions + row, mapped_source, mask=live)
+    for edge in range(4):
+        critical = tl.load(
+            source_log_critical_epsilon + source * 4 + edge,
+            mask=present,
+            other=-87.3365447505531,
+        )
+        tl.store(
+            output_log_critical_epsilon + row * 4 + edge,
+            critical,
+            mask=live,
+        )
     tl.store(output_valid_counts + row, valid, mask=live)
     tl.store(output_present + row, present, mask=live)
     tl.atomic_add(selected_count, 1, mask=present)
@@ -197,13 +195,14 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         source_scales,
         source_ordinals,
         logical_source_count,
-        source_values,
         source_log_critical_epsilon,
         source_valid_counts,
+        source_source_positions,
+        source_source_present,
         layout_geometry,
         workspace,
     ):
-        output_values = workspace.values
+        output_source_positions = workspace.source_positions
         output_log_critical_epsilon = workspace.log_critical_epsilon
         output_valid_counts = workspace.valid_counts
         output_present = workspace.present
@@ -211,17 +210,16 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         query_capacity = query_ordinals.shape[0]
         if workspace.query_capacity != query_capacity:
             raise ValueError("target join query capacity does not match")
-        if workspace.value_width != source_values.shape[1]:
-            raise ValueError("target join value width does not match")
-        expected_values = (query_capacity, source_values.shape[1])
-        if output_values.shape != expected_values:
-            raise ValueError("target join value workspace has wrong geometry")
         if output_valid_counts.shape != (query_capacity,):
             raise ValueError("target join valid-count workspace is wrong")
         if output_present.shape != (query_capacity,):
             raise ValueError("target join presence workspace is wrong")
         zero_scalar_kernel[(1,)](selected_count)
-        row_programs = row_program_count(query_capacity)
+        composed = source_source_positions is not None
+        if source_source_positions is None:
+            source_source_positions = source_ordinals
+            source_source_present = source_ordinals
+        row_programs = triton.cdiv(query_capacity, 128)
         _target_join_kernel[(row_programs,)](
             query_documents,
             query_scales,
@@ -231,30 +229,31 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             source_scales,
             source_ordinals,
             logical_source_count,
-            source_values,
             source_log_critical_epsilon,
             source_valid_counts,
+            source_source_positions,
+            source_source_present,
             layout_geometry,
-            output_values,
+            output_source_positions,
             output_log_critical_epsilon,
             output_valid_counts,
             output_present,
             selected_count,
             QUERY_CAPACITY=query_capacity,
             SOURCE_CAPACITY=source_ordinals.shape[0],
-            ROW_WIDTH=source_values.shape[1],
+            COMPOSED=composed,
             SEARCH_STEPS=32,
-            BLOCK=triton.next_power_of_2(source_values.shape[1]),
+            BLOCK=128,
         )
         ctx.mark_non_differentiable(
-            output_values,
+            output_source_positions,
             output_log_critical_epsilon,
             output_valid_counts,
             output_present,
             selected_count,
         )
         return (
-            output_values,
+            output_source_positions,
             output_log_critical_epsilon,
             output_valid_counts,
             output_present,
@@ -270,7 +269,7 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         _present_gradient,
         _selected_count_gradient,
     ):
-        return (None,) * 13
+        return (None,) * 14
 
 
 def sparse_route_target_join(
@@ -286,6 +285,8 @@ def sparse_route_target_join(
     source_values: torch.Tensor,
     source_log_critical_epsilon: torch.Tensor,
     source_valid_counts: torch.Tensor,
+    source_source_positions: torch.Tensor | None,
+    source_source_present: torch.Tensor | None,
     layout_geometry: torch.Tensor,
     workspace: SparseRouteTargetJoinWorkspace,
     scale_count: int,
@@ -301,15 +302,18 @@ def sparse_route_target_join(
         source_scales,
         source_ordinals,
         logical_source_count,
-        source_values,
         source_log_critical_epsilon,
         source_valid_counts,
+        source_source_positions,
+        source_source_present,
         layout_geometry,
         workspace,
     )
     document_count = layout_geometry.shape[0]
     return SparseRouteTargetJoin(
-        *outputs,
+        source_values,
+        outputs[0],
+        *outputs[1:],
         workspace.document_rms[:document_count],
         workspace.scale_squared_sums[:document_count, :scale_count],
         workspace.scale_nonzero_counts[:document_count, :scale_count],

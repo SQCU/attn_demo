@@ -11,7 +11,6 @@ from de_fault_transformer.factorized_projection import (
     SharedBasisInputProjectionBank,
     TiedInputProjectionBank,
 )
-from de_fault_transformer.human_sand_execution import HumanSandExecutionWorkspace
 from de_fault_transformer.integer_metadata_rvq import (
     IntegerMetadataRVQ,
     PackedIntegerDescriptorRows,
@@ -80,7 +79,6 @@ class ContinuousSITEncoder(nn.Module):
         self,
         config: ContinuousSITConfig,
         *,
-        human_sand_workspace: HumanSandExecutionWorkspace,
         device: torch.device | str,
         dtype: torch.dtype,
     ) -> None:
@@ -153,7 +151,6 @@ class ContinuousSITEncoder(nn.Module):
         )
         self.backbone = PackedCausalTransformer(
             config.encoder_backbone,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -168,7 +165,6 @@ class ContinuousSITEncoder(nn.Module):
             config.latent_dim,
             config.encoder_backbone.projection,
             seed_offset=10000,
-            human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
         )
@@ -452,6 +448,8 @@ class ContinuousSITEncoder(nn.Module):
         workspace: CountedCoefficientProjectionWorkspace,
         *,
         values: torch.Tensor,
+        value_source_positions: torch.Tensor | None = None,
+        value_source_present: torch.Tensor | None = None,
         valid_counts: torch.Tensor,
         document_ids: torch.Tensor,
         scale_ids: torch.Tensor,
@@ -466,6 +464,8 @@ class ContinuousSITEncoder(nn.Module):
         operands, terminals = prepare_counted_coefficient_projection_operands(
             workspace,
             values=values,
+            value_source_positions=value_source_positions,
+            value_source_present=value_source_present,
             valid_counts=valid_counts,
             document_ids=document_ids,
             scale_ids=scale_ids,

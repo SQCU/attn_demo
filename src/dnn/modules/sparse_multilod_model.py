@@ -10,9 +10,7 @@ from de_fault_transformer.integer_metadata_rvq import (
     PackedIntegerDescriptorRows,
     PackedIntegerMetadataTokens,
 )
-from de_fault_transformer.human_sand_execution import (
-    HumanSandExecutionWorkspace,
-)
+from de_fault_transformer.model_execution import bind_model_execution_
 from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixEmbeddingResult,
     PackedLiteralPrefixLayout,
@@ -156,16 +154,13 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         dtype: torch.dtype,
     ) -> None:
         super().__init__()
-        self.human_sand_execution_workspace = HumanSandExecutionWorkspace()
         self.encoder = ContinuousSITEncoder(
             config,
-            human_sand_workspace=self.human_sand_execution_workspace,
             device=device,
             dtype=dtype,
         )
         self.decoder = ContinuousSITDecoder(
             config,
-            human_sand_workspace=self.human_sand_execution_workspace,
             device=device,
             dtype=dtype,
         )
@@ -174,7 +169,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             config.hidden_dim,
             config.encoder_backbone.projection,
             seed_offset=30000,
-            human_sand_workspace=self.human_sand_execution_workspace,
             device=device,
             dtype=dtype,
         )
@@ -186,14 +180,12 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         self.a_epsilon_ztc_estimator = EpsilonZTCFieldEstimator(
             config.epsilon_ztc_field,
             input_dim=config.hidden_dim,
-            human_sand_workspace=self.human_sand_execution_workspace,
             device=device,
             dtype=dtype,
         )
         self.b_epsilon_ztc_estimator = EpsilonZTCFieldEstimator(
             config.epsilon_ztc_field,
             input_dim=config.hidden_dim,
-            human_sand_workspace=self.human_sand_execution_workspace,
             device=device,
             dtype=dtype,
         )
@@ -203,7 +195,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             else EpsilonSuccessorPredictor(
                 config.epsilon_successor,
                 input_dim=config.hidden_dim,
-                human_sand_workspace=self.human_sand_execution_workspace,
                 device=device,
                 dtype=dtype,
             )
@@ -215,6 +206,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             device=device,
             dtype=dtype,
         )
+        bind_model_execution_(self)
         self.config = config
         self.sparse_config = sparse_config
         self.register_buffer(
@@ -430,9 +422,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 source_capacity=row_capacity,
                 document_capacity=document_capacity,
                 scale_capacity=scale_capacity,
-                value_width=max(self.config.patch_dimensions),
                 latent_width=self.config.latent_dim,
-                value_dtype=self.encoder.coefficient_projection_dtype,
                 latent_dtype=self.encoder.coefficient_projection_dtype,
             ),
             a_to_b_field_location_join=(
@@ -554,6 +544,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         source_values: torch.Tensor,
         source_log_critical_epsilon: torch.Tensor,
         source_valid_counts: torch.Tensor,
+        source_source_positions: torch.Tensor | None,
+        source_source_present: torch.Tensor | None,
         layout_geometry: torch.Tensor,
         workspace: SparseRouteTargetJoinWorkspace,
         scale_count: int,
@@ -572,6 +564,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             source_values=source_values,
             source_log_critical_epsilon=source_log_critical_epsilon,
             source_valid_counts=source_valid_counts,
+            source_source_positions=source_source_positions,
+            source_source_present=source_source_present,
             layout_geometry=layout_geometry,
             workspace=workspace,
             scale_count=scale_count,
@@ -579,7 +573,9 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         selected_sparse_coefficient_statistics(
             execution.document_ids,
             execution.scale_ids,
-            target.values,
+            target.source_values,
+            target.source_positions,
+            target.present,
             target.valid_counts,
             execution.logical_row_count,
             layout_geometry,
@@ -593,7 +589,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             execution.document_ids,
             execution.scale_ids,
             execution.ordinals,
-            target.values,
+            target.source_values,
             execution.logical_row_count,
             execution.document_ids,
             execution.scale_ids,
@@ -601,6 +597,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             execution.logical_row_count,
             target.document_rms,
             target.log_critical_epsilon,
+            coefficient_source_positions=target.source_positions,
+            coefficient_source_present=target.present,
             scale_capacity=scale_count,
         )
         return target
@@ -758,6 +756,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         source_values: torch.Tensor,
         source_log_critical_epsilon: torch.Tensor,
         source_valid_counts: torch.Tensor,
+        source_source_positions: torch.Tensor | None,
+        source_source_present: torch.Tensor | None,
         log_relative_epsilon: torch.Tensor,
         rejection_w_own: torch.Tensor,
         rejection_w_sibling_deviation: torch.Tensor,
@@ -801,6 +801,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             source_values,
             source_log_critical_epsilon,
             source_valid_counts,
+            source_source_positions,
+            source_source_present,
             layout_geometry,
             join_workspace,
             scale_count,
@@ -1096,6 +1098,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ground_truth.values,
             ground_truth.log_critical_epsilon,
             ground_truth.valid_counts,
+            None,
+            None,
             prepared.log_relative_epsilon,
             prepared.rejection_w_own,
             prepared.rejection_w_sibling_deviation,
@@ -1117,7 +1121,9 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         )
         a_rows = self.encoder.project_counted_sparse_rows(
             workspace.a_projection,
-            values=a_targets.values,
+            values=a_targets.source_values,
+            value_source_positions=a_targets.source_positions,
+            value_source_present=a_targets.present,
             valid_counts=a_targets.valid_counts,
             document_ids=a_route.execution.document_ids,
             scale_ids=a_route.execution.scale_ids,
@@ -1230,9 +1236,11 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             a_route.route,
             a_route.execution,
             a_layout.content_logical_terminal,
-            a_targets.values,
+            a_targets.source_values,
             a_targets.log_critical_epsilon,
             a_targets.valid_counts,
+            a_targets.source_positions,
+            a_targets.present,
             prepared.log_relative_epsilon,
             prepared.rejection_w_own,
             prepared.rejection_w_sibling_deviation,
@@ -1246,11 +1254,13 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             estimator_selections=sparsity_operands.b_estimator_selections,
             scale_count=geometry.scale_count,
         )
-        b_scale_major_latents = sparse_route_latent_join(
+        b_content_latents = sparse_route_latent_join(
             query_documents=b_route.execution.document_ids,
             query_scales=b_route.execution.scale_ids,
             query_ordinals=b_route.execution.ordinals,
             logical_query_count=b_route.execution.logical_row_count,
+            query_to_sequence=b_route.execution.source_to_sequence,
+            query_index_base=b_route.execution.sequence_index_base,
             source_documents=a_route.execution.document_ids,
             source_scales=a_route.execution.scale_ids,
             source_ordinals=a_route.execution.ordinals,
@@ -1260,16 +1270,11 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             source_index_base=a_route.execution.sequence_index_base,
             workspace=workspace.joins.a_to_b_latent_join,
         )
-        b_content_latents = counted_scatter_rows(
-            b_scale_major_latents,
-            b_route.execution.source_to_sequence,
-            b_route.execution.logical_row_count,
-            output_rows=b_scale_major_latents.shape[0],
-        )
         on_policy_targets = SparseMultiLODOnPolicyTargets(
             route=b_route.route,
             execution=b_route.execution,
-            values=b_targets.values,
+            source_values=b_targets.source_values,
+            source_positions=b_targets.source_positions,
             valid_counts=b_targets.valid_counts,
             present=b_targets.present,
             selected_ground_truth_row_count=b_targets.selected_count,

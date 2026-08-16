@@ -88,7 +88,8 @@ class SparseMultiLODEncoding(NamedTuple):
 class SparseMultiLODGeometryHeader(NamedTuple):
     """Device-resident exact task extents, never predicted by the DNN."""
 
-    values: torch.Tensor
+    source_values: torch.Tensor
+    source_positions: torch.Tensor
     scale_count: int
 
     @property

@@ -30,9 +30,7 @@ def allocate_sparse_route_join_workspace(
     source_capacity: int,
     document_capacity: int,
     scale_capacity: int,
-    value_width: int,
     latent_width: int,
-    value_dtype: torch.dtype,
     latent_dtype: torch.dtype,
 ) -> SparseRouteJoinWorkspace:
     """Allocate the two GT joins and one A-to-B join for a model call."""
@@ -41,8 +39,6 @@ def allocate_sparse_route_join_workspace(
         query_capacity=query_capacity,
         document_capacity=document_capacity,
         scale_capacity=scale_capacity,
-        value_width=value_width,
-        value_dtype=value_dtype,
     )
     return SparseRouteJoinWorkspace(
         a_target_join=allocate_sparse_route_target_join_workspace(
