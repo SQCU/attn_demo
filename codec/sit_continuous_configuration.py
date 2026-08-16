@@ -118,6 +118,11 @@ def _transformer_config_from_mapping(
             if config["attention_native_kernel_target"] is None
             else str(config["attention_native_kernel_target"])
         ),
+        rope_native_kernel_target=(
+            None
+            if config["rope_native_kernel_target"] is None
+            else str(config["rope_native_kernel_target"])
+        ),
         ffn_native_kernel_target=(
             None
             if config["ffn_native_kernel_target"] is None
@@ -173,6 +178,11 @@ def _causal_auxiliary_head_config_from_mapping(
             if config["native_kernel_target"] is None
             else str(config["native_kernel_target"])
         ),
+        rope_native_kernel_target=(
+            None
+            if config["rope_native_kernel_target"] is None
+            else str(config["rope_native_kernel_target"])
+        ),
     )
 
 
@@ -207,6 +217,11 @@ def epsilon_ztc_field_config_from_mapping(
             None
             if config["native_kernel_target"] is None
             else str(config["native_kernel_target"])
+        ),
+        rope_native_kernel_target=(
+            None
+            if config["rope_native_kernel_target"] is None
+            else str(config["rope_native_kernel_target"])
         ),
     )
     rate_values = config["rvq_rate_selector"]

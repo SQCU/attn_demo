@@ -51,11 +51,13 @@ def _apply_head_projection(
     backend: str,
     seed: int,
     attention_native_kernel_target: str | None,
+    rope_native_kernel_target: str | None,
     attention_backend: str,
     row_plan_growth_factor: float,
 ) -> None:
     head["attention_backend"] = attention_backend
     head["native_kernel_target"] = attention_native_kernel_target
+    head["rope_native_kernel_target"] = rope_native_kernel_target
     head["projection"] = _projection(
         backend,
         seed=seed,
@@ -110,6 +112,7 @@ def apply_execution_recipe(
         "model_execution_mode",
         "attention_backend",
         "attention_native_kernel_target",
+        "rope_native_kernel_target",
         "ffn_native_kernel_target",
         "row_plan_growth_factor",
         "auxiliary_projection_seed_base",
@@ -131,6 +134,10 @@ def apply_execution_recipe(
     attention_target_value = recipe["attention_native_kernel_target"]
     attention_native_target = (
         None if attention_target_value is None else str(attention_target_value)
+    )
+    rope_target_value = recipe["rope_native_kernel_target"]
+    rope_native_target = (
+        None if rope_target_value is None else str(rope_target_value)
     )
     ffn_target_value = recipe["ffn_native_kernel_target"]
     ffn_native_target = (
@@ -155,6 +162,7 @@ def apply_execution_recipe(
             raise TypeError(f"{name} must be a mapping")
         backbone["attention_backend"] = attention_backend
         backbone["attention_native_kernel_target"] = attention_native_target
+        backbone["rope_native_kernel_target"] = rope_native_target
         backbone["ffn_native_kernel_target"] = ffn_native_target
         projection = backbone["projection"]
         if not isinstance(projection, MutableMapping):
@@ -182,6 +190,7 @@ def apply_execution_recipe(
             backend=projection_backend,
             seed=seed_base + 1000,
             attention_native_kernel_target=attention_native_target,
+            rope_native_kernel_target=rope_native_target,
             attention_backend=attention_backend,
             row_plan_growth_factor=row_growth,
         )
@@ -196,6 +205,7 @@ def apply_execution_recipe(
                     backend=projection_backend,
                     seed=seed_base + 2000 + offset * 100,
                     attention_native_kernel_target=attention_native_target,
+                    rope_native_kernel_target=rope_native_target,
                     attention_backend=attention_backend,
                     row_plan_growth_factor=row_growth,
                 )

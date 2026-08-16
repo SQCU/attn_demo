@@ -30,6 +30,7 @@ class ContinuousSITTransformerConfig(NamedTuple):
     context_length: int
     attention_backend: str
     attention_native_kernel_target: str | None
+    rope_native_kernel_target: str | None
     ffn_native_kernel_target: str | None
     rope_dims: tuple[int, ...]
     rope_kind: str
