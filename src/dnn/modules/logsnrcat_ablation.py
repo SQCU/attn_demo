@@ -33,7 +33,6 @@ coefficient/patch embeddings, binary FSQ, sparse subspace allocation, residual
 composition, and paired output heads.
 """
 
-from dataclasses import dataclass
 from typing import NamedTuple
 
 import torch
@@ -76,8 +75,7 @@ class LogSNRCatBitstream(NamedTuple):
     active_dimensions: int
 
 
-@dataclass(frozen=True, slots=True)
-class LogSNRCatAblationConfig:
+class LogSNRCatAblationConfig(NamedTuple):
     """Capacity shared by the reference-order and Morton-causal ablations."""
 
     patch_side: int

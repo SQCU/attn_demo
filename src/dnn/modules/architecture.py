@@ -8,8 +8,8 @@ docstring from an executed constructor and import linting alone cannot catch
 from __future__ import annotations
 
 import ast
-from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 
 APPROVED_RUNTIME_EXPORTS = frozenset(
@@ -113,8 +113,7 @@ FORBIDDEN_ARCHITECTURE_FRAGMENTS = frozenset(
 )
 
 
-@dataclass(frozen=True)
-class CompositionOnlyPolicy:
+class CompositionOnlyPolicy(NamedTuple):
     """Imports and constructors permitted in thin codec compositions."""
 
     allowed_import_roots: frozenset[str] = frozenset(
@@ -142,8 +141,7 @@ class CompositionOnlyPolicy:
     allow_direct_tensor_algebra: bool = False
 
 
-@dataclass(frozen=True)
-class CompositionViolation:
+class CompositionViolation(NamedTuple):
     line: int
     column: int
     message: str

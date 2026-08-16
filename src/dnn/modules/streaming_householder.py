@@ -24,7 +24,6 @@ consumed.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
 from typing import NamedTuple
 
 import torch
@@ -32,8 +31,7 @@ import torch
 from .reversible import ReversibleModule
 
 
-@dataclass(frozen=True)
-class HouseholderTilePlan:
+class HouseholderTilePlan(NamedTuple):
     """Explicit workspace bounds for streamed reflector application.
 
     ``value_rows`` bounds the number of flattened operand rows handled
@@ -48,18 +46,6 @@ class HouseholderTilePlan:
     value_rows: int
     coordinates: int
     reflectors: int
-
-    def __post_init__(self) -> None:
-        for name, value in (
-            ("value_rows", self.value_rows),
-            ("coordinates", self.coordinates),
-            ("reflectors", self.reflectors),
-        ):
-            if isinstance(value, bool) or not isinstance(value, int):
-                raise TypeError(f"Householder tile {name} must be an integer")
-            if value <= 0:
-                raise ValueError(f"Householder tile {name} must be positive")
-
 
 class HouseholderMatrixTile(NamedTuple):
     """One materialized tile of a streamed Householder product."""

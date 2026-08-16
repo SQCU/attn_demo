@@ -1,6 +1,6 @@
 """Literal Morton-prefix token documents."""
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
@@ -10,8 +10,7 @@ from .coefficients import (
 )
 
 
-@dataclass(frozen=True)
-class PackedTokenPrefixes:
+class PackedTokenPrefixes(NamedTuple):
     """Selected token prefixes paired with streamed reconstruction targets."""
 
     values: torch.Tensor

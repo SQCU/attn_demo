@@ -8,9 +8,9 @@ makes coarse-token cost an experimental quantity.
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from functools import lru_cache
 import math
+from typing import NamedTuple
 
 import torch
 
@@ -26,8 +26,7 @@ from .morton import plane_order
 import wavelets
 
 
-@dataclass(frozen=True)
-class SpectralPatchFraming:
+class SpectralPatchFraming(NamedTuple):
     """Public geometry for one packed scale-major token sequence."""
 
     document_offsets: torch.Tensor
@@ -44,8 +43,7 @@ class SpectralPatchFraming:
     patchification: str
 
 
-@dataclass(frozen=True)
-class SpectralDecoderGeometry:
+class SpectralDecoderGeometry(NamedTuple):
     """Coefficient output geometry reconstructed from literal metadata.
 
     Unlike :class:`SpectralPatchFraming`, this type contains neither source
@@ -66,8 +64,7 @@ class SpectralDecoderGeometry:
     patchification: str
 
 
-@dataclass(frozen=True)
-class PackedSpectralPatches:
+class PackedSpectralPatches(NamedTuple):
     """Scale-separated raw patches plus their common sequence framing."""
 
     scale_values: tuple[torch.Tensor, ...]
