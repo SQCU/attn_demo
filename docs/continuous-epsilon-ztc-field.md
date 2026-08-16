@@ -296,6 +296,111 @@ receive missed/excess support and coefficient gradients. Deeper detail is
 withheld by data-resolution admission, not by silently replacing early model
 decisions with ground truth.
 
+## Estimation, sampling, publication, and scheduling are separate verbs
+
+The executable contract is the following composition:
+
+```text
+source carrier
+  -> shallow coefficient projection
+  -> estimator(states, coordinates, epsilon) = continuous field
+  -> RVQ(field) = sampled compact field program
+  -> sample(field PDF, RNG, cap operands) = successor selections
+  -> compact(source carrier, selections) = executed carrier
+  -> [field-program prefix, executed content rows]
+  -> ordinary causal transformer
+```
+
+The estimator is a tensor function. It returns field locations, precisions,
+and an RVQ program. It does not request coefficients, generate Morton
+addresses, advance a scale frontier, choose a capacity, allocate a workspace,
+or replay a model call. In particular, the phrase “A requests a child” is an
+implementation error: the task sampler consumes A's returned probability law
+and the data scheduler may subsequently consume the sampled mask.
+
+For training, the coefficient source has already supplied one finite sparse
+carrier. The A and B policy operation may only delete rows or successor edges
+from that carrier. It cannot increase its logical row count. A is evaluated on
+the shallow embeddings of that carrier; B is evaluated on the corresponding
+encoder residual rows. Both sites call the same estimator, RVQ, sampler, and
+carrier compaction functions. Their names denote graph positions and loss
+relationships, not different module types or execution algorithms.
+
+For an image whose potential depth is too large to supply in one carrier, the
+outer data scheduler may repeat a bounded transaction:
+
+```text
+load one existing coarse/frontier carrier
+  -> project it in parallel
+  -> evaluate A in parallel
+  -> sample A's returned field
+  -> use the sampled addresses as operands to the next sparse source fetch
+```
+
+This is not permission to place traversal inside A. The scheduler owns the
+decision to fetch another carrier; A remains the same pure estimator call at
+every iteration. The eager and streamed cases differ only in how much existing
+source carrier is presented per transaction. The crossover is an external
+bandwidth/latency decision, not a model branch.
+
+Public decoding has no source coefficient carrier. It therefore has one
+distinct publication boundary which elaborates the compact field program into
+an address carrier. Parent selection is the only genuine sequential
+dependency: a selected child address cannot exist before its parent selection.
+One fixed device-controlled loop consequently composes the ordinary RVQ field
+evaluation, shared sampler, and shared parallel frontier append once per live
+frontier. Depth is a device predicate. It is never a Python loop, host launch
+count, compilation key, private RVQ evaluator, or alternate decoder.
+
+All remaining control belongs outside the network forward:
+
+- the task distribution chooses epsilon, A/B sampling probability, RVQ
+  temperature, RVQ prefix dropout, RNG counter/seed, and rejection budget;
+- the data module stages those choices as device tensor operands with the
+  corresponding coefficient carrier;
+- the source scheduler chooses eager versus incremental carrier presentation;
+- the workspace owner chooses a finite physical high-water capacity from the
+  presented batch, independently of the inexpressible dense image domain;
+- the model consumes those operands exactly once and returns values and counted
+  carriers. It does not synchronize status to the host or grow-and-replay its
+  own NFE.
+
+The field program is in-channel metadata. Its embedded RVQ indices precede the
+coefficient or latent rows in the same causal sequence, allowing ordinary
+self-attention to observe the sampled support description. It is not a side
+channel, callback, exception stream, or hidden routing object.
+
+### Bandwidth and memory invariants
+
+The scientific task is only implemented when its physical program preserves
+all of these properties:
+
+- one configured physical batch causes one encoder/decoder NFE and one
+  backward; scale count and sparse row count never split it into serial model
+  calls;
+- no host/Python loop visits documents, scales, coefficient rows, experts, or
+  RVQ stages in the hot path;
+- image depth and device tensor pointers do not specialize kernels or CUDA
+  graphs;
+- A/B sampling performs work proportional to the supplied sparse carrier and
+  cannot materialize the rejected address domain;
+- executed transformer rows are bounded by the sampled subset and its external
+  cap, never by estimator confidence or speculative dense capacity;
+- HumanSand forwards and backwards retain compressed numerical tapes for the
+  counted execution carrier. They do not retain BF16 capacity-shaped inputs,
+  gate/up fields, expert outputs, or zero suffixes across layers;
+- reporting, checkpoint publication, and evaluation consume asynchronous
+  arrivals outside the synchronous training step.
+
+These are not optional optimizations. Violating them changes the algorithm:
+it turns a context-sparsity estimator into a tree interpreter, makes sparse
+images allocate as dense ones, or adds extra full weight streams through extra
+NFEs. The end-to-end proof object is therefore the ordinary trainer itself:
+matched dense-limit losses, sampled route statistics, one model call per
+update, warmed phase latency, allocator peak above the resident baseline, and
+reconstruction/evaluation outputs. Runtime asserts or a second verifier do not
+substitute for that evidence.
+
 Resolution admission consumes only the documents whose A or B selector chose
 the estimator. GT-authored documents remain valid coefficient and field-loss
 training examples, but they are not evidence that a predictor has reproduced
@@ -314,8 +419,9 @@ model call. A second device operand selects the learned RVQ sampling temperature
 and active prefix length. Estimator-authored evaluation and deployment routes
 sample the learned code law at positive temperature. These operands change route
 values, not the encoder or decoder graph, kernel shapes, or NFE count. The
-compact B field program is therefore the complete public route transport; there
-is no second route codec, RNG side payload, or correction transport.
+compact B field program plus its two-word counter/seed sample operand is
+therefore the complete public route transport. There is no per-row address
+metadata, second route codec, or correction transport.
 
 ## Physical numerics have one authority
 
