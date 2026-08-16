@@ -7,23 +7,21 @@ axes.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
 import wavelets
 
 
-@dataclass(frozen=True)
-class PackedPlane:
+class PackedPlane(NamedTuple):
     """Document-major flat values and their unrelated two-dimensional shapes."""
 
     values: torch.Tensor
     shapes: tuple[tuple[int, int], ...]
 
 
-@dataclass(frozen=True)
-class PackedSubbands:
+class PackedSubbands(NamedTuple):
     """A packed ragged multiresolution coefficient hierarchy."""
 
     levels: int

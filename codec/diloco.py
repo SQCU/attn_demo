@@ -14,12 +14,11 @@ is a ``torch.compile`` boundary.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
 import socket
 import struct
 import threading
 import time
-from typing import Literal
+from typing import Literal, NamedTuple
 
 import torch
 import torch.distributed as distributed
@@ -33,8 +32,7 @@ _DTYPE_FLOAT32 = 2
 _HEADER = struct.Struct("!8sIIIIQQQQQ")
 
 
-@dataclass(frozen=True, slots=True)
-class DiLoCoDeltaMetadata:
+class DiLoCoDeltaMetadata(NamedTuple):
     base_generation: int
     inner_step_begin: int
     inner_step_end: int
@@ -42,8 +40,7 @@ class DiLoCoDeltaMetadata:
     terminal: bool = False
 
 
-@dataclass(frozen=True, slots=True)
-class PeerDelta:
+class PeerDelta(NamedTuple):
     values: torch.Tensor
     ready: torch.cuda.Event
     local_metadata: DiLoCoDeltaMetadata
@@ -51,16 +48,14 @@ class PeerDelta:
     exchange_seconds: float
 
 
-@dataclass(frozen=True, slots=True)
-class DiLoCoAdoption:
+class DiLoCoAdoption(NamedTuple):
     """One outer optimizer delta plus leader-only telemetry."""
 
     parameter_deltas: tuple[torch.Tensor, ...]
     telemetry: dict[str, object] | None
 
 
-@dataclass(frozen=True, slots=True)
-class _Frame:
+class _Frame(NamedTuple):
     kind: int
     dtype_code: int
     island_id: int
@@ -93,8 +88,7 @@ class _Frame:
         return cls(*fields[1:])
 
 
-@dataclass(slots=True)
-class _PendingDelta:
+class _PendingDelta(NamedTuple):
     metadata: DiLoCoDeltaMetadata
     ready: torch.cuda.Event
 
