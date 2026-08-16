@@ -113,8 +113,8 @@ viz = [
 requires-dist = [
     { name = "bitsandbytes", specifier = ">=0.45.1" },
     { name = "cuda-toolkit", extras = ["nvcc"], marker = "sys_platform == 'linux' and extra == 'cuda'", specifier = "==13.0.3" },
-    { name = "dc-attention", git = "https://github.com/Dash-Crystal/dc-attention.git?rev=81085c3e72e14a029651d0d3170350edf2571c49" },
-    { name = "de-fault-transformer", extras = ["quack"], git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=884dbf03e860dde872a618dd63d698231c065feb" },
+    { name = "dc-attention", git = "https://github.com/Dash-Crystal/dc-attention.git?rev=c120eb3ecc685cbb5d552c002c6804c04be90cd3" },
+    { name = "de-fault-transformer", extras = ["quack"], git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=b7f62240fc5ce7dba1be434652c0b3251c68e390" },
     { name = "encodec", specifier = ">=0.1.1" },
     { name = "ffmpeg", specifier = ">=1.4" },
     { name = "fonttools", specifier = ">=4.50" },
@@ -524,7 +524,7 @@ wheels = [
 [[package]]
 name = "dc-attention"
 version = "0.1.0"
-source = { git = "https://github.com/Dash-Crystal/dc-attention.git?rev=81085c3e72e14a029651d0d3170350edf2571c49#81085c3e72e14a029651d0d3170350edf2571c49" }
+source = { git = "https://github.com/Dash-Crystal/dc-attention.git?rev=c120eb3ecc685cbb5d552c002c6804c04be90cd3#c120eb3ecc685cbb5d552c002c6804c04be90cd3" }
 dependencies = [
     { name = "numpy" },
     { name = "pyelftools" },
@@ -535,7 +535,7 @@ dependencies = [
 [[package]]
 name = "de-fault-transformer"
 version = "0.1.0"
-source = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=884dbf03e860dde872a618dd63d698231c065feb#884dbf03e860dde872a618dd63d698231c065feb" }
+source = { git = "https://github.com/Dash-Crystal/de-fault-transformer.git?rev=b7f62240fc5ce7dba1be434652c0b3251c68e390#b7f62240fc5ce7dba1be434652c0b3251c68e390" }
 dependencies = [
     { name = "affine" },
     { name = "dc-attention" },
