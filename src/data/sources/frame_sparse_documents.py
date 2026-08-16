@@ -8,7 +8,6 @@ Haar/ZTC functional owns every subsequent operation.
 
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 import math
 
 import torch
@@ -39,87 +38,31 @@ FRAME_KIND = 3
 PROVENANCE_WIDTH = 16
 
 
-@dataclass(slots=True)
 class _FrameSlot:
-    sample_ids: torch.Tensor
-    host_source_artifact_ids: torch.Tensor
-    host_raster_values: torch.Tensor
-    host_raster_offsets: torch.Tensor
-    host_image_sizes: torch.Tensor
-    host_levels: torch.Tensor
-    raster_values: torch.Tensor
-    raster_offsets: torch.Tensor
-    image_sizes: torch.Tensor
-    levels: torch.Tensor
-    active_document_count: torch.Tensor
-    active_scale_count: torch.Tensor
-    device_sample_ids: torch.Tensor
-    relative_epsilon: torch.Tensor
-    analysis_relative_epsilon: torch.Tensor
-    log_relative_epsilon: torch.Tensor
-    rejection_w_own: torch.Tensor
-    rejection_w_sibling_deviation: torch.Tensor
-    rejection_w_concentration: torch.Tensor
-    rejection_budget: torch.Tensor
-    rejection_tiebreak_seed: torch.Tensor
-    source_artifact_ids: torch.Tensor
-    provenance: torch.Tensor
-    provenance_offsets: torch.Tensor
-    support_document_ids: torch.Tensor
-    support_bounds: torch.Tensor
-    source_kind_ids: torch.Tensor
-    work_group_counts: torch.Tensor
-    work_group_offsets: torch.Tensor
-    active_group_control: torch.Tensor
-    workspace: PackedSparseHaarWorkspace
-    sampled: SampledEpsilonPublicationArena
-    host_status: torch.Tensor
-    host_logical_row_count: torch.Tensor
-    host_required_row_capacity: torch.Tensor
-    host_required_work_capacity: torch.Tensor
-    completion: torch.cuda.Event
-    reuse: torch.cuda.Event
-    document_capacity: int
-    raster_capacity: int
-    acquired: bool
+    """Private storage whose sole schema is the allocator invocation."""
+
+    def __init__(self, **storage: object) -> None:
+        self.__dict__ = storage
 
 
-@dataclass(slots=True)
 class StagedFrameSparseBatch:
-    slot_index: int
-    sample_ids: torch.Tensor
-    document_count: int
-    maximum_scale_count: int = 0
-    coefficients: PackedSparseHaarCoefficients | None = None
-    reusing_slot: bool = False
+    def __init__(
+        self,
+        slot_index: int,
+        sample_ids: torch.Tensor,
+        document_count: int,
+    ) -> None:
+        self.slot_index = slot_index
+        self.sample_ids = sample_ids
+        self.document_count = document_count
+        self.maximum_scale_count = 0
+        self.coefficients: PackedSparseHaarCoefficients | None = None
+        self.reusing_slot = False
 
 
-@dataclass(slots=True)
 class FrameSparseDocumentsSource:
-    device: torch.device
-    stream: torch.cuda.Stream
-    slots: tuple[_FrameSlot, _FrameSlot]
-    stages: tuple[StagedFrameSparseBatch, StagedFrameSparseBatch]
-    next_slot: int
-    decoder_pool: ThreadPoolExecutor
-    frame_paths: tuple[str, ...]
-    target_coarsest_dimension: int
-    minimum_levels: int
-    channels: int
-    cells_per_brick: int
-    dtype: torch.dtype
-    input_scale: float
-    epsilon_sampling_seed: int
-    epsilon_anchor_probability: float
-    epsilon_minimum_log2: float
-    epsilon_maximum_log2: float
-    epsilon_anchors: torch.Tensor
-    rejection_family: RejectionFamilyConfiguration
-    initial_row_capacity: int
-    initial_work_capacity: int
-    initial_document_capacity: int
-    initial_scale_capacity: int
-    initial_raster_value_capacity: int
+    def __init__(self, **state: object) -> None:
+        self.__dict__ = state
 
     def acquire_batch(self, document_count: int) -> StagedFrameSparseBatch:
         return acquire_batch(self, document_count)
