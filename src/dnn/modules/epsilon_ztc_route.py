@@ -106,7 +106,7 @@ def sample_counted_epsilon_ztc_carrier(
     """
 
     carrier_capacity = min(
-        workspace.row_capacity,
+        workspace.source_row_capacity,
         target_route.document_ids.shape[0],
         target_route.scale_ids.shape[0],
         target_route.ordinals.shape[0],

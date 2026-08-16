@@ -314,28 +314,38 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         reference: torch.Tensor,
         *,
         row_capacity: int,
+        a_row_capacity: int | None = None,
+        b_row_capacity: int | None = None,
         document_capacity: int,
         scale_capacity: int,
     ) -> SparseMultiLODExecutionWorkspace:
-        """Allocate one reusable high-water arena for the complete NFE."""
+        """Allocate source, post-A, and post-B capacity buckets for one NFE."""
 
         field_config = self.config.epsilon_ztc_field
+        source_row_capacity = row_capacity
+        a_row_capacity = (
+            source_row_capacity
+            if a_row_capacity is None
+            else a_row_capacity
+        )
+        b_row_capacity = (
+            a_row_capacity
+            if b_row_capacity is None
+            else b_row_capacity
+        )
         route_arguments = dict(
-            row_capacity=row_capacity,
             document_capacity=document_capacity,
             scale_capacity=scale_capacity,
             stage_count=field_config.rvq_stage_count,
             feature_dtype=self.encoder.coefficient_projection_dtype,
         )
         projection_arguments = dict(
-            row_capacity=row_capacity,
             coarse_width=self.config.patch_dimensions[0],
             detail_width=self.config.patch_dimensions[1],
             projected_width=self.config.hidden_dim,
             dtype=self.encoder.coefficient_projection_dtype,
         )
         rvq_arguments = dict(
-            row_capacity=row_capacity,
             document_capacity=document_capacity,
             latent_dim=field_config.rvq_document_latent_dim,
             stage_count=field_config.rvq_stage_count,
@@ -344,48 +354,59 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         )
         ground_truth_layout = self._allocate_execution_layout(
             reference,
-            row_capacity=row_capacity,
+            row_capacity=source_row_capacity,
             document_capacity=document_capacity,
             backbone_context_length=self.encoder.backbone.config.context_length,
             field_context_length=self.a_epsilon_ztc_estimator.context_length,
         )
         a_layout = self._allocate_execution_layout(
             reference,
-            row_capacity=row_capacity,
+            row_capacity=a_row_capacity,
             document_capacity=document_capacity,
             backbone_context_length=self.encoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )
         b_layout = self._allocate_execution_layout(
             reference,
-            row_capacity=row_capacity,
+            row_capacity=b_row_capacity,
             document_capacity=document_capacity,
             backbone_context_length=self.decoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )
-        packed_row_capacity = a_layout.metadata_prefix.local_ordinals.shape[0]
+        encoder_packed_row_capacity = (
+            a_layout.metadata_prefix.local_ordinals.shape[0]
+        )
+        decoder_packed_row_capacity = (
+            b_layout.metadata_prefix.local_ordinals.shape[0]
+        )
         workspace = SparseMultiLODExecutionWorkspace(
             a_route=allocate_counted_epsilon_ztc_route_workspace(
                 reference,
+                source_row_capacity=source_row_capacity,
+                row_capacity=a_row_capacity,
                 **route_arguments,
             ),
             b_route=allocate_counted_epsilon_ztc_route_workspace(
                 reference,
+                source_row_capacity=a_row_capacity,
+                row_capacity=b_row_capacity,
                 **route_arguments,
             ),
             ground_truth_projection=(
                 allocate_counted_coefficient_projection_workspace(
                     reference,
+                    row_capacity=source_row_capacity,
                     **projection_arguments,
                 )
             ),
             a_projection=allocate_counted_coefficient_projection_workspace(
                 reference,
+                row_capacity=a_row_capacity,
                 **projection_arguments,
             ),
             decoder_projection=allocate_counted_coefficient_output_workspace(
                 reference,
-                row_capacity=row_capacity,
+                row_capacity=b_row_capacity,
                 hidden_dim=self.config.hidden_dim,
                 coarse_width=self.config.patch_dimensions[0],
                 detail_width=self.config.patch_dimensions[1],
@@ -393,25 +414,28 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             a_rvq=allocate_counted_epsilon_ztc_field_rvq_workspace(
                 reference,
+                row_capacity=source_row_capacity,
                 **rvq_arguments,
             ),
             b_rvq=allocate_counted_epsilon_ztc_field_rvq_workspace(
                 reference,
+                row_capacity=a_row_capacity,
                 **rvq_arguments,
             ),
             route_field_decode=allocate_counted_epsilon_ztc_field_rvq_workspace(
                 reference,
+                row_capacity=b_row_capacity,
                 **rvq_arguments,
             ),
             ground_truth_layout=ground_truth_layout,
             a_layout=a_layout,
             b_layout=b_layout,
             encoder_backbone=self.encoder.backbone.allocate_execution_workspace(
-                row_capacity=packed_row_capacity,
+                row_capacity=encoder_packed_row_capacity,
                 device=reference.device,
             ),
             decoder_backbone=self.decoder.backbone.allocate_execution_workspace(
-                row_capacity=packed_row_capacity,
+                row_capacity=decoder_packed_row_capacity,
                 device=reference.device,
             ),
             indices=allocate_sparse_multilod_index_workspace(
@@ -423,8 +447,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             joins=allocate_sparse_route_join_workspace(
                 reference,
-                query_capacity=row_capacity,
-                source_capacity=row_capacity,
+                a_query_capacity=a_row_capacity,
+                b_query_capacity=b_row_capacity,
                 document_capacity=document_capacity,
                 scale_capacity=scale_capacity,
                 latent_width=self.config.latent_dim,
@@ -433,8 +457,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             a_to_b_field_location_join=(
                 allocate_sparse_route_address_select_join_workspace(
                     reference,
-                    query_capacity=row_capacity,
-                    source_capacity=row_capacity,
+                    query_capacity=a_row_capacity,
+                    source_capacity=source_row_capacity,
                     width=4,
                     dtype=torch.float32,
                 )
@@ -442,8 +466,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             a_to_b_field_precision_join=(
                 allocate_sparse_route_address_select_join_workspace(
                     reference,
-                    query_capacity=row_capacity,
-                    source_capacity=row_capacity,
+                    query_capacity=a_row_capacity,
+                    source_capacity=source_row_capacity,
                     width=4,
                     dtype=torch.float32,
                 )

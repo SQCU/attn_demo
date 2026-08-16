@@ -19,6 +19,7 @@ from .counted_epsilon_ztc_publication_workspace import (
 class CountedEpsilonZTCRouteWorkspace(NamedTuple):
     """Two closure-wave arenas and one scale-major tensor-index slab."""
 
+    source_row_capacity: int
     row_capacity: int
     document_capacity: int
     scale_capacity: int
@@ -87,27 +88,42 @@ def allocate_counted_epsilon_ztc_route_workspace(
     reference: torch.Tensor,
     *,
     row_capacity: int,
+    source_row_capacity: int | None = None,
     document_capacity: int,
     scale_capacity: int,
     stage_count: int,
     feature_dtype: torch.dtype,
 ) -> CountedEpsilonZTCRouteWorkspace:
-    """Allocate one reusable Kcap route arena; Kcap is not a task limit."""
+    """Allocate one reusable source-to-output counted compaction arena."""
 
     device = reference.device
-    rows = (row_capacity,)
-    publication_tile_count = max(1, (row_capacity + 7) // 8)
-    def empty(dtype: torch.dtype) -> torch.Tensor:
-        return torch.empty(rows, dtype=dtype, device=device)
+    source_row_capacity = (
+        row_capacity
+        if source_row_capacity is None
+        else source_row_capacity
+    )
+    output_rows = (row_capacity,)
+    shared_rows = (max(source_row_capacity, row_capacity),)
+    publication_tile_count = max(
+        1,
+        (source_row_capacity + 7) // 8,
+        (row_capacity + 255) // 256,
+    )
+    def empty_output(dtype: torch.dtype) -> torch.Tensor:
+        return torch.empty(output_rows, dtype=dtype, device=device)
+
+    def empty_shared(dtype: torch.dtype) -> torch.Tensor:
+        return torch.empty(shared_rows, dtype=dtype, device=device)
 
     return CountedEpsilonZTCRouteWorkspace(
+        source_row_capacity=source_row_capacity,
         row_capacity=row_capacity,
         document_capacity=document_capacity,
         scale_capacity=scale_capacity,
-        current_document_ids=empty(torch.int64),
-        current_ordinals=empty(torch.int64),
-        next_document_ids=empty(torch.int64),
-        next_ordinals=empty(torch.int64),
+        current_document_ids=empty_output(torch.int64),
+        current_ordinals=empty_output(torch.int64),
+        next_document_ids=empty_output(torch.int64),
+        next_ordinals=empty_output(torch.int64),
         current_count=torch.zeros(1, dtype=torch.int64, device=device),
         next_count=torch.zeros(1, dtype=torch.int64, device=device),
         current_document_offsets=torch.zeros(
@@ -124,8 +140,10 @@ def allocate_counted_epsilon_ztc_route_workspace(
             dtype=torch.int64,
             device=device,
         ),
-        selected_scale_major_masks=empty(torch.uint8),
-        publication_survive_flags=empty(torch.uint8),
+        selected_scale_major_masks=empty_shared(torch.uint8),
+        publication_survive_flags=torch.empty(
+            source_row_capacity, dtype=torch.uint8, device=device
+        ),
         publication_tile_counts=torch.empty(
             publication_tile_count, dtype=torch.int64, device=device
         ),
@@ -138,10 +156,10 @@ def allocate_counted_epsilon_ztc_route_workspace(
             device=device,
         ),
         active_scale_count=torch.empty(1, dtype=torch.int64, device=device),
-        route_document_ids=empty(torch.int64),
-        route_scale_ids=empty(torch.int64),
-        route_ordinals=empty(torch.int64),
-        route_successor_masks=empty(torch.uint8),
+        route_document_ids=empty_output(torch.int64),
+        route_scale_ids=empty_output(torch.int64),
+        route_ordinals=empty_output(torch.int64),
+        route_successor_masks=empty_output(torch.uint8),
         logical_row_count=torch.zeros((), dtype=torch.int64, device=device),
         scale_offsets=torch.zeros(
             scale_capacity + 1, dtype=torch.int64, device=device
@@ -164,9 +182,9 @@ def allocate_counted_epsilon_ztc_route_workspace(
         content_document_offsets=torch.zeros(
             document_capacity + 1, dtype=torch.int64, device=device
         ),
-        source_to_sequence=empty(torch.int64),
-        sequence_scale_ids=empty(torch.int64),
-        sequence_ordinals=empty(torch.int64),
+        source_to_sequence=empty_output(torch.int64),
+        sequence_scale_ids=empty_output(torch.int64),
+        sequence_ordinals=empty_output(torch.int64),
         child_capacities=torch.empty(
             document_capacity, dtype=torch.int64, device=device
         ),
@@ -193,7 +211,7 @@ def allocate_counted_epsilon_ztc_route_workspace(
         ),
         mask=allocate_counted_epsilon_ztc_mask_workspace(
             reference,
-            row_capacity=row_capacity,
+            row_capacity=source_row_capacity,
             feature_dtype=feature_dtype,
         ),
     )
