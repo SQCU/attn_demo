@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 import torch
 from de_fault_transformer.model_execution import (
+    detach_execution_observation,
     join_model_execution_gradients,
 )
 
@@ -85,11 +86,13 @@ def sparse_training_forward_backward(
     join_model_execution_gradients(model)
     synchronizer.accumulate()
     synchronizer.finish()
-    return SparseTrainingUpdate(
-        model_forward,
-        losses,
-        successor_losses,
-        optimization_objective,
+    return detach_execution_observation(
+        SparseTrainingUpdate(
+            model_forward,
+            losses,
+            successor_losses,
+            optimization_objective,
+        )
     )
 
 
