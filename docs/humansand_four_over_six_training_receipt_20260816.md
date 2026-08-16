@@ -6,17 +6,17 @@ on one SM120 accelerator. It preserves the same model, data, estimator,
 activation-recomputation, and training-step geometry as the BF16 positive
 control. Only the configured projection/expert numerical backend differs.
 
-After two warm-up observations, the HumanSand run produced:
+After two warm-up observations, the final pinned HumanSand run produced:
 
-- median 1,042.7 images/s and mean 1,008.1 images/s over 46 observations;
-- median 455.1 ms for the combined model/loss/backward phase;
+- median 1,049.5 images/s and mean 1,015.2 images/s over 48 observations;
+- median 452.0 ms for the combined model/loss/backward phase;
 - median 25.3 ms for the optimizer;
-- median 2.94 ms source production, 4.89 ms staging, and 0.484 ms sparse
+- median 2.84 ms source production, 4.84 ms staging, and 0.482 ms sparse
   coefficient resolution.
 
 The matched BF16 receipt produced median 821.9 images/s and 594.3 ms for the
 combined model/loss/backward phase. HumanSand therefore increased steady image
-bandwidth by 26.9% and reduced that phase latency by 23.4%.
+bandwidth by 27.7% and reduced that phase latency by 23.9%.
 
 The repair responsible for this result is a dataflow correction, not a lane
 count or model specialization:
@@ -32,7 +32,7 @@ count or model specialization:
 5. Weight repacking is an optimizer epilogue and publishes only the orientation
    requested by the next forward.
 
-The remaining gradient-accumulator stream warning is independent of the
-HumanSand numerical ABI and should be removed at model/optimizer graph
-construction. It was present in the successful receipt and is not counted as a
-completed synchronization cleanup.
+The gradient-accumulator stream warning occurs while capturing the second
+resident-slot graph, not on each replay. A shared capture-stream intervention
+was tested and rejected because it caused illegal device access when the second
+slot activated; the resident graphs therefore remain stream-isolated.
