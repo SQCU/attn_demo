@@ -327,9 +327,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             row_capacity=row_capacity,
             document_capacity=document_capacity,
             scale_capacity=scale_capacity,
-            latent_dim=self.config.epsilon_ztc_field.rvq_document_latent_dim,
-            stage_count=self.config.epsilon_ztc_field.rvq_stage_count,
-            codebook_size=self.config.epsilon_ztc_field.rvq_codebook_size,
             feature_dtype=self.encoder.coefficient_projection_dtype,
         )
         projection_arguments = dict(
@@ -402,6 +399,10 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 **rvq_arguments,
             ),
             b_rvq=allocate_counted_epsilon_ztc_field_rvq_workspace(
+                reference,
+                **rvq_arguments,
+            ),
+            route_field_decode=allocate_counted_epsilon_ztc_field_rvq_workspace(
                 reference,
                 **rvq_arguments,
             ),
@@ -694,6 +695,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         self,
         estimator: EpsilonZTCFieldEstimator,
         workspace: CountedEpsilonZTCRouteWorkspace,
+        field_decode_workspace: CountedEpsilonZTCFieldRVQWorkspace,
         program: EpsilonZTCFieldRVQEncoding,
         target_route: SparseTreeRoute,
         target_execution: SparseTreeExecution,
@@ -716,8 +718,10 @@ class ContinuousSpectralImageTokenizer(nn.Module):
 
         return execute_stable_counted_epsilon_ztc_route(
             workspace=workspace,
+            field_decode_workspace=field_decode_workspace,
             rvq=estimator.rvq,
             code=program.code,
+            supervision_field=program.field,
             log_relative_epsilon=log_relative_epsilon,
             field_geometry=field_geometry,
             target_route=target_route,
@@ -745,6 +749,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         self,
         estimator: EpsilonZTCFieldEstimator,
         route_workspace: CountedEpsilonZTCRouteWorkspace,
+        field_decode_workspace: CountedEpsilonZTCFieldRVQWorkspace,
         join_workspace: SparseRouteTargetJoinWorkspace,
         program: EpsilonZTCFieldRVQEncoding,
         target_route: SparseTreeRoute,
@@ -772,6 +777,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         counted = self._sample_epsilon_ztc_route(
             estimator,
             route_workspace,
+            field_decode_workspace,
             program,
             target_route,
             source_execution,
@@ -1081,6 +1087,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         a_route, a_targets = self._sample_policy_presentation(
             self.a_epsilon_ztc_estimator,
             workspace.a_route,
+            workspace.route_field_decode,
             workspace.joins.a_target_join,
             a_program,
             prepared.ground_truth_tree_route,
@@ -1217,6 +1224,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         b_route, b_targets = self._sample_policy_presentation(
             self.b_epsilon_ztc_estimator,
             workspace.b_route,
+            workspace.route_field_decode,
             workspace.joins.b_target_join,
             b_program,
             a_route.route,
@@ -1423,8 +1431,10 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         )
         counted = execute_stable_counted_epsilon_ztc_route(
             workspace=workspace.b_route,
+            field_decode_workspace=workspace.route_field_decode,
             rvq=self.b_epsilon_ztc_estimator.rvq,
             code=sparsity_operand,
+            supervision_field=None,
             log_relative_epsilon=encoding.log_relative_epsilon,
             field_geometry=geometry.values,
             target_route=None,

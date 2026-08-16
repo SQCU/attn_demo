@@ -11,11 +11,6 @@ from .epsilon_ztc_mask_logits_triton import (
     CountedEpsilonZTCMaskWorkspace,
     allocate_counted_epsilon_ztc_mask_workspace,
 )
-from .counted_epsilon_ztc_rvq_workspace import (
-    CountedEpsilonZTCFieldRVQWorkspace,
-    allocate_counted_epsilon_ztc_field_rvq_workspace,
-)
-
 class CountedEpsilonZTCRouteWorkspace(NamedTuple):
     """Two closure-wave arenas and one scale-major tensor-index slab."""
 
@@ -59,7 +54,6 @@ class CountedEpsilonZTCRouteWorkspace(NamedTuple):
     use_streaming: torch.Tensor
     status: torch.Tensor
     required_row_capacity: torch.Tensor
-    field_decode: CountedEpsilonZTCFieldRVQWorkspace
     mask: CountedEpsilonZTCMaskWorkspace
 
 
@@ -88,9 +82,6 @@ def allocate_counted_epsilon_ztc_route_workspace(
     row_capacity: int,
     document_capacity: int,
     scale_capacity: int,
-    latent_dim: int,
-    stage_count: int,
-    codebook_size: int,
     feature_dtype: torch.dtype,
 ) -> CountedEpsilonZTCRouteWorkspace:
     """Allocate one reusable Kcap route arena; Kcap is not a task limit."""
@@ -185,15 +176,6 @@ def allocate_counted_epsilon_ztc_route_workspace(
         status=torch.zeros((), dtype=torch.int32, device=device),
         required_row_capacity=torch.zeros(
             (), dtype=torch.int64, device=device
-        ),
-        field_decode=allocate_counted_epsilon_ztc_field_rvq_workspace(
-            reference,
-            row_capacity=row_capacity,
-            document_capacity=document_capacity,
-            latent_dim=latent_dim,
-            stage_count=stage_count,
-            codebook_size=codebook_size,
-            feature_dtype=feature_dtype,
         ),
         mask=allocate_counted_epsilon_ztc_mask_workspace(
             reference,

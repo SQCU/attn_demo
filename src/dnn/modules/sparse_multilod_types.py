@@ -238,6 +238,7 @@ class SparseMultiLODExecutionWorkspace(NamedTuple):
     decoder_projection: CountedCoefficientOutputWorkspace
     a_rvq: CountedEpsilonZTCFieldRVQWorkspace
     b_rvq: CountedEpsilonZTCFieldRVQWorkspace
+    route_field_decode: CountedEpsilonZTCFieldRVQWorkspace
     ground_truth_layout: SparseMultiLODEncoderExecutionLayout
     a_layout: SparseMultiLODEncoderExecutionLayout
     b_layout: SparseMultiLODEncoderExecutionLayout
