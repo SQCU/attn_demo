@@ -828,7 +828,13 @@ def _cuda(
     output_parameters,
     output_artifact_ids,
 ):
-    block = 128
+    # One story is one independent authoring transaction.  Packing an entire
+    # batch into the vector lanes of one Triton program serialized every
+    # variable-length word, line, glyph, and BVH loop behind a single CTA.
+    # Give each document its own CTA so the accelerator schedules complete
+    # stories in parallel; the kernel body and its output addresses are
+    # otherwise identical.
+    block = 1
     _author_complete_story_kernel[(triton.cdiv(sample_ids.shape[0], block),)](
         sample_ids,
         document_kind_ids,

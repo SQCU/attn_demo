@@ -2941,7 +2941,11 @@ def _launch_sparse_region_pass(
     """Launch one all-renderer region traversal over the packed batch."""
 
     documents = image_sizes.shape[0]
-    block = 8
+    # A (document, root-cell) traversal has no dependency on another root.
+    # Keeping eight DFS stacks in the vector lanes of one CTA reduced the
+    # batch to only a handful of long-running CTAs.  One root per CTA exposes
+    # the independent tree traversals directly to the device scheduler.
+    block = 1
     programs = triton.cdiv(documents * maximum_root_cells, block)
     _produce_sparse_regions_kernel[(programs,)](
         document_kind_ids,
