@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import torch
-from de_fault_transformer.cuda_graph_control import cuda_graph_device_while
+from de_fault_transformer.cuda_graph_control import cuda_graph_device_if
 from quack.sparse_tree_frontier import sparse_tree_frontier_out
 from quack.sparse_tree_policy import sparse_tree_policy_masks_out
 from quack.sparse_tree_program_publication import (
@@ -231,11 +231,15 @@ def capture_counted_epsilon_ztc_program(
         graph = workspace.publication.graph_program.graph
         with torch.cuda.graph(graph, capture_error_mode="thread_local"):
             _initialize_publication(workspace)
-            with cuda_graph_device_while(
-                workspace.publication.loop_predicate
-            ) as continue_while:
-                _publication_wave(workspace, field_decode_workspace, rvq)
-                continue_while(workspace.publication.loop_predicate)
+            for _ in range(workspace.scale_capacity):
+                with cuda_graph_device_if(
+                    workspace.publication.loop_predicate
+                ):
+                    _publication_wave(
+                        workspace,
+                        field_decode_workspace,
+                        rvq,
+                    )
             finalize_counted_route(
                 workspace,
                 document_count=workspace.document_capacity,
@@ -262,10 +266,11 @@ def publish_counted_epsilon_ztc_program(
 ) -> None:
     """Stage one encoding and replay its workspace-owned publication graph.
 
-    Runtime performs no capture and no depth-dependent host work.  The graph's
-    device WHILE repeats only the parent-to-child dependency; every row inside
-    a live frontier is processed in parallel by the shared RVQ, policy, and
-    frontier modules.  The encoding contains no row-address carrier.
+    Runtime performs no capture and no depth-dependent host work.  Capacity-
+    static device IF nodes expose only the live parent-to-child dependencies;
+    every row inside a live frontier is processed in parallel by the shared
+    RVQ, policy, and frontier modules.  The encoding contains no row-address
+    carrier.
     """
 
     with torch.no_grad():
