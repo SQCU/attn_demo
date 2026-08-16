@@ -41,16 +41,33 @@ def epsilon_ztc_log_epsilon_schedule(
         dtype=torch.float32,
         device=device,
     ).log()
+    return sample_epsilon_ztc_log_epsilon_schedule(
+        anchors,
+        continuous_samples=continuous_samples,
+        generator=generator,
+    )
+
+
+def sample_epsilon_ztc_log_epsilon_schedule(
+    log_anchors: torch.Tensor,
+    *,
+    continuous_samples: int,
+    generator: torch.Generator | None = None,
+) -> torch.Tensor:
+    """Append fresh log-uniform coordinates to resident log anchors."""
+
     if continuous_samples <= 0:
-        return anchors
+        return log_anchors
     draws = torch.rand(
         continuous_samples,
         dtype=torch.float32,
-        device=device,
+        device=log_anchors.device,
         generator=generator,
     )
-    continuous = anchors[0] + draws * (anchors[-1] - anchors[0])
-    return torch.cat((anchors, continuous))
+    continuous = log_anchors[0] + draws * (
+        log_anchors[-1] - log_anchors[0]
+    )
+    return torch.cat((log_anchors, continuous))
 
 
 def _weighted_mean(values: torch.Tensor, validity: torch.Tensor) -> torch.Tensor:
@@ -221,4 +238,5 @@ __all__ = [
     "epsilon_ztc_field_losses",
     "epsilon_ztc_field_objective",
     "epsilon_ztc_log_epsilon_schedule",
+    "sample_epsilon_ztc_log_epsilon_schedule",
 ]

@@ -8,7 +8,7 @@ import torch
 
 from src.losses import (
     counted_epsilon_successor_losses,
-    epsilon_ztc_log_epsilon_schedule,
+    sample_epsilon_ztc_log_epsilon_schedule,
     sparse_multilod_losses,
 )
 
@@ -27,11 +27,11 @@ def sparse_training_forward_backward(
     model_workspace,
     loss_workspace,
     loss_configuration,
+    field_log_epsilon_anchors: torch.Tensor,
     accumulation_dtype: torch.dtype,
     successor_configuration,
     successor_log_epsilons,
     synchronizer,
-    device: torch.device,
 ) -> SparseTrainingUpdate:
     """Execute the ordinary sparse model and its configured losses once."""
 
@@ -42,10 +42,9 @@ def sparse_training_forward_backward(
         sparsity_operands=policy_operands,
     )
     field_loss = loss_configuration["epsilon_ztc_field"]
-    field_log_epsilon = epsilon_ztc_log_epsilon_schedule(
-        tuple(float(value) for value in field_loss["anchor_epsilons"]),
+    field_log_epsilon = sample_epsilon_ztc_log_epsilon_schedule(
+        field_log_epsilon_anchors,
         continuous_samples=int(field_loss["continuous_samples_per_step"]),
-        device=device,
     )
     losses = sparse_multilod_losses(
         model_forward,

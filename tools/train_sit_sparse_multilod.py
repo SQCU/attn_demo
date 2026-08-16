@@ -381,6 +381,16 @@ def train(
             device=device,
         )
     )
+    field_log_epsilon_anchors = torch.tensor(
+        tuple(
+            float(value)
+            for value in configuration["loss"]["epsilon_ztc_field"][
+                "anchor_epsilons"
+            ]
+        ),
+        dtype=torch.float32,
+        device=device,
+    ).log()
     evaluation_publisher = SparseTrainingEvaluationPublisher(
         project_root=ROOT,
         configuration=configuration,
@@ -590,13 +600,15 @@ def train(
                         model_workspace=model_workspace,
                         loss_workspace=loss_workspace,
                         loss_configuration=configuration["loss"],
+                        field_log_epsilon_anchors=(
+                            field_log_epsilon_anchors
+                        ),
                         accumulation_dtype=DTYPES[
                             str(configuration["loss"]["accumulation_dtype"])
                         ],
                         successor_configuration=successor_configuration,
                         successor_log_epsilons=successor_log_epsilons,
                         synchronizer=synchronizer,
-                        device=device,
                     ),
                     (prepared, policy_operands),
                 )
@@ -608,13 +620,13 @@ def train(
                 model_workspace=model_workspace,
                 loss_workspace=loss_workspace,
                 loss_configuration=configuration["loss"],
+                field_log_epsilon_anchors=field_log_epsilon_anchors,
                 accumulation_dtype=DTYPES[
                     str(configuration["loss"]["accumulation_dtype"])
                 ],
                 successor_configuration=successor_configuration,
                 successor_log_epsilons=successor_log_epsilons,
                 synchronizer=synchronizer,
-                device=device,
             )
         model_forward = update.model_forward
         losses = update.losses

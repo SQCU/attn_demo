@@ -13,6 +13,7 @@ from .epsilon_ztc_field import (
     epsilon_ztc_field_losses,
     epsilon_ztc_field_objective,
     epsilon_ztc_log_epsilon_schedule,
+    sample_epsilon_ztc_log_epsilon_schedule,
 )
 from .packed_reconstruction import (
     PackedReconstructionLosses,
@@ -54,6 +55,7 @@ __all__ = [
     "epsilon_ztc_field_losses",
     "epsilon_ztc_field_objective",
     "epsilon_ztc_log_epsilon_schedule",
+    "sample_epsilon_ztc_log_epsilon_schedule",
     "multi_rate_reconstruction_loss",
     "multi_rate_reconstruction_losses",
     "packed_document_mean",
