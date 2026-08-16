@@ -16,6 +16,7 @@ from de_fault_transformer.factorized_projection import ConfiguredProjection
 from de_fault_transformer.ffn import make_ffn
 from de_fault_transformer.counted_terminal import (
     counted_add,
+    counted_add_layer_norm,
     counted_layer_norm,
 )
 from dc_attention import ProjectedAttention
@@ -129,7 +130,7 @@ class _PackedCausalBlock(nn.Module):
         block_mask: BlockMask,
         terminal: torch.Tensor,
         route_storage: object,
-    ) -> torch.Tensor:
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         normalized = counted_layer_norm(
             states,
             self.attention_norm.weight,
@@ -177,7 +178,14 @@ class _PackedCausalBlock(nn.Module):
             attended[0],
             terminal,
         )
-        return counted_add(states, projected, terminal)
+        return counted_add_layer_norm(
+            states,
+            projected,
+            self.mlp_norm.weight,
+            self.mlp_norm.bias,
+            self.mlp_norm.eps,
+            terminal,
+        )
 
     def forward(
         self,
@@ -187,19 +195,12 @@ class _PackedCausalBlock(nn.Module):
         terminal: torch.Tensor,
         route_storage: object,
     ) -> torch.Tensor:
-        states = self._attention_residual(
+        states, normalized = self._attention_residual(
             states,
             positions,
             block_mask,
             terminal,
             route_storage,
-        )
-        normalized = counted_layer_norm(
-            states,
-            self.mlp_norm.weight,
-            self.mlp_norm.bias,
-            self.mlp_norm.eps,
-            terminal,
         )
         return counted_add(
             states,
