@@ -367,7 +367,7 @@ def sparse_multilod_losses(
         logical_prediction_rows=decoding.logical_row_count,
         target=policy_targets.source_values,
         target_source_positions=policy_targets.source_positions,
-        target_source_present=policy_targets.present,
+        target_source_present=policy_targets.source_present,
         target_scale_ids=target_execution.scale_ids,
         target_document_ids=target_execution.document_ids,
         target_valid_counts=policy_targets.valid_counts,

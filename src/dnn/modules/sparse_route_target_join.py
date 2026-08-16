@@ -18,6 +18,7 @@ class SparseRouteTargetJoinWorkspace(NamedTuple):
 
     query_capacity: int
     source_positions: torch.Tensor
+    source_present: torch.Tensor
     log_critical_epsilon: torch.Tensor
     valid_counts: torch.Tensor
     present: torch.Tensor
@@ -43,6 +44,9 @@ def allocate_sparse_route_target_join_workspace(
         query_capacity=query_capacity,
         source_positions=torch.empty(
             query_capacity, dtype=torch.int64, device=device
+        ),
+        source_present=torch.empty(
+            query_capacity, dtype=torch.bool, device=device
         ),
         log_critical_epsilon=torch.empty(
             query_capacity, 4, dtype=torch.float32, device=device
@@ -78,6 +82,7 @@ class SparseRouteTargetJoin(NamedTuple):
 
     source_values: torch.Tensor
     source_positions: torch.Tensor
+    source_present: torch.Tensor
     log_critical_epsilon: torch.Tensor
     valid_counts: torch.Tensor
     present: torch.Tensor
@@ -106,6 +111,7 @@ def _target_join_kernel(
     source_source_present,
     layout_geometry,
     output_source_positions,
+    output_source_present,
     output_log_critical_epsilon,
     output_valid_counts,
     output_present,
@@ -145,7 +151,7 @@ def _target_join_kernel(
         mask=present & COMPOSED,
         other=True,
     ).to(tl.int1)
-    present &= mapped_present
+    source_present = present & mapped_present
     geometry = layout_geometry + document * 5
     height = tl.load(geometry, mask=live, other=0)
     width = tl.load(geometry + 1, mask=live, other=0)
@@ -167,6 +173,7 @@ def _target_join_kernel(
     )
     valid = tl.where(present, source_valid, absent_source_valid)
     tl.store(output_source_positions + row, mapped_source, mask=live)
+    tl.store(output_source_present + row, source_present, mask=live)
     for edge in range(4):
         critical = tl.load(
             source_log_critical_epsilon + source * 4 + edge,
@@ -203,6 +210,7 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         workspace,
     ):
         output_source_positions = workspace.source_positions
+        output_source_present = workspace.source_present
         output_log_critical_epsilon = workspace.log_critical_epsilon
         output_valid_counts = workspace.valid_counts
         output_present = workspace.present
@@ -235,6 +243,7 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             source_source_present,
             layout_geometry,
             output_source_positions,
+            output_source_present,
             output_log_critical_epsilon,
             output_valid_counts,
             output_present,
@@ -247,6 +256,7 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         )
         ctx.mark_non_differentiable(
             output_source_positions,
+            output_source_present,
             output_log_critical_epsilon,
             output_valid_counts,
             output_present,
@@ -254,6 +264,7 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         )
         return (
             output_source_positions,
+            output_source_present,
             output_log_critical_epsilon,
             output_valid_counts,
             output_present,
@@ -264,6 +275,7 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
     def backward(
         ctx,
         _value_gradient,
+        _source_present_gradient,
         _field_gradient,
         _valid_count_gradient,
         _present_gradient,
