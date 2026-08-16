@@ -102,7 +102,7 @@ def _prepare_interval_kernel(
             value_source_present + source_rows,
             mask=live & INDEXED,
             other=True,
-        )
+        ) != 0
         valid = tl.load(valid_counts + source_rows, mask=live, other=0)
         document = tl.load(document_ids + source_rows, mask=live, other=0)
         scale = tl.load(scale_ids + source_rows, mask=live, other=0)
