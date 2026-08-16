@@ -21,10 +21,7 @@ from de_fault_transformer.counted_terminal import (
     counted_add,
     counted_layer_norm,
 )
-from dc_attention import (
-    DCAttentionConfig,
-    DCAttentionLayer,
-)
+from dc_attention import ProjectedAttention
 
 from .spectral_image_tokenizer_config import (
     ContinuousSITTransformerConfig,
@@ -100,22 +97,16 @@ class _PackedCausalBlock(nn.Module):
             device=device,
             dtype=dtype,
         )
-        self.attention = DCAttentionLayer(
-            DCAttentionConfig(
-                head_dim=config.hidden_dim // config.num_heads,
-                num_heads=config.num_heads,
-                rope_dims=list(config.rope_dims),
-                mask_types=[],
-                local_window=config.context_length,
-                hidden_dim=None,
-                output_projection=False,
-                ctx_len=config.context_length,
-                attention_backend=config.attention_backend,
-                native_kernel_target=config.attention_native_kernel_target,
-                rope_kind=config.rope_kind,
-                rope_theta=config.rope_theta,
-                rotary_dims=config.rotary_dims,
-            )
+        self.attention = ProjectedAttention(
+            head_dim=config.hidden_dim // config.num_heads,
+            num_heads=config.num_heads,
+            rope_dims=config.rope_dims,
+            context_length=config.context_length,
+            attention_backend=config.attention_backend,
+            native_kernel_target=config.attention_native_kernel_target,
+            rope_kind=config.rope_kind,
+            rope_theta=config.rope_theta,
+            rotary_dims=config.rotary_dims,
         ).to(device=device, dtype=dtype)
         self.attention_output = ConfiguredProjection(
             config.hidden_dim,
