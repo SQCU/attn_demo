@@ -33,6 +33,7 @@ class CountedEpsilonZTCRouteWorkspace(NamedTuple):
     next_document_counts: torch.Tensor
     rejection_candidate_counts: torch.Tensor
     selected_scale_major_masks: torch.Tensor
+    publication_survive_flags: torch.Tensor
     publication_tile_counts: torch.Tensor
     publication_tile_offsets: torch.Tensor
     publication_scale_document_counts: torch.Tensor
@@ -124,6 +125,7 @@ def allocate_counted_epsilon_ztc_route_workspace(
             device=device,
         ),
         selected_scale_major_masks=empty(torch.uint8),
+        publication_survive_flags=empty(torch.uint8),
         publication_tile_counts=torch.empty(
             publication_tile_count, dtype=torch.int64, device=device
         ),
