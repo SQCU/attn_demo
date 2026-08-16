@@ -35,10 +35,6 @@ from codec.sit_sparse_training_capacity import (  # noqa: E402
 from codec.sit_sparse_training_evaluation import (  # noqa: E402
     SparseTrainingEvaluationPublisher,
 )
-from codec.sit_sparse_training_observations import (  # noqa: E402
-    gradient_finite_statistics,
-    parameter_finite_statistics,
-)
 from codec.sit_sparse_training_optimization import (  # noqa: E402
     learning_rate as update_learning_rate,
     optimizer_parameter_groups,
@@ -665,13 +661,6 @@ def train(
                 / gradient_norm.clamp_min(1.0e-12)
             ).clamp_max(1.0)
             torch._foreach_mul_(synchronizer.gradients(), gradient_scale)
-        if report_step:
-            gradient_statistics = gradient_finite_statistics(
-                synchronizer.gradients()
-            )
-            parameter_statistics = parameter_finite_statistics(
-                model.parameters()
-            )
         finite_value = finite.to(torch.int32)
         if world_size > 1 and not diloco_enabled:
             distributed.all_reduce(finite_value, op=distributed.ReduceOp.MIN)
@@ -682,6 +671,10 @@ def train(
             int(state["optimizer_updates"]),
         )
         optimizer.step(found_inf=1 - finite_value)
+        if report_step:
+            gradient_statistics, parameter_statistics = (
+                optimizer.finite_statistics()
+            )
         next_update = int(state["optimizer_updates"]) + 1
         adoption = (
             None if diloco is None else diloco.maybe_exchange(
