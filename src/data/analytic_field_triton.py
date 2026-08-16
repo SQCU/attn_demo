@@ -11,6 +11,7 @@ TEXT_KIND = 2
 TEXT_SOLID_RENDERER = 2
 TEXT_CHECKERBOARD_RENDERER = 3
 TEXT_DRAGON_RENDERER = 4
+MIXED_RENDERER = -1
 DESCRIPTOR_WIDTH = 16
 CHANNELS = 3
 FIELD_STACK_SIZE = 32
@@ -20,6 +21,7 @@ TEXT_KIND_TL = tl.constexpr(TEXT_KIND)
 TEXT_SOLID_RENDERER_TL = tl.constexpr(TEXT_SOLID_RENDERER)
 TEXT_CHECKERBOARD_RENDERER_TL = tl.constexpr(TEXT_CHECKERBOARD_RENDERER)
 TEXT_DRAGON_RENDERER_TL = tl.constexpr(TEXT_DRAGON_RENDERER)
+MIXED_RENDERER_TL = tl.constexpr(MIXED_RENDERER)
 DESCRIPTOR_WIDTH_TL = tl.constexpr(DESCRIPTOR_WIDTH)
 CHANNELS_TL = tl.constexpr(CHANNELS)
 TEXT_GLYPH_TILES_PER_DOCUMENT_TL = tl.constexpr(
@@ -1393,6 +1395,146 @@ def _evaluate_field_node(
 
 
 @triton.jit
+def _select_mixed_renderer_value(
+    renderer_kind,
+    dragon_value,
+    solid_value,
+    checker_value,
+    text_dragon_value,
+):
+    value = tl.where(
+        renderer_kind == DRAGON_KIND_TL,
+        dragon_value,
+        solid_value,
+    )
+    value = tl.where(
+        renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL,
+        checker_value,
+        value,
+    )
+    return tl.where(
+        renderer_kind == TEXT_DRAGON_RENDERER_TL,
+        text_dragon_value,
+        value,
+    )
+
+
+@triton.jit
+def _evaluate_mixed_field_node(
+    renderer_kind,
+    artifact_id,
+    parameter,
+    integer_parameter,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    top,
+    left,
+    size,
+    height,
+    width,
+    active,
+    max_bits,
+):
+    """Evaluate every renderer kind in one mixed-document launch."""
+
+    dragon = _evaluate_field_node(
+        artifact_id,
+        parameter,
+        integer_parameter,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        top,
+        left,
+        size,
+        height,
+        width,
+        active & (renderer_kind == DRAGON_KIND_TL),
+        KIND=DRAGON_KIND_TL,
+        INCLUDE_TEXT=False,
+        max_bits=max_bits,
+    )
+    solid = _evaluate_field_node(
+        artifact_id,
+        parameter,
+        integer_parameter,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        top,
+        left,
+        size,
+        height,
+        width,
+        active & (renderer_kind == TEXT_SOLID_RENDERER_TL),
+        KIND=TEXT_SOLID_RENDERER_TL,
+        INCLUDE_TEXT=True,
+        max_bits=max_bits,
+    )
+    checker = _evaluate_field_node(
+        artifact_id,
+        parameter,
+        integer_parameter,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        top,
+        left,
+        size,
+        height,
+        width,
+        active & (renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL),
+        KIND=TEXT_CHECKERBOARD_RENDERER_TL,
+        INCLUDE_TEXT=True,
+        max_bits=max_bits,
+    )
+    text_dragon = _evaluate_field_node(
+        artifact_id,
+        parameter,
+        integer_parameter,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        top,
+        left,
+        size,
+        height,
+        width,
+        active & (renderer_kind == TEXT_DRAGON_RENDERER_TL),
+        KIND=TEXT_DRAGON_RENDERER_TL,
+        INCLUDE_TEXT=True,
+        max_bits=max_bits,
+    )
+    return (
+        _select_mixed_renderer_value(
+            renderer_kind, dragon[0], solid[0], checker[0], text_dragon[0]
+        ),
+        _select_mixed_renderer_value(
+            renderer_kind, dragon[1], solid[1], checker[1], text_dragon[1]
+        ),
+        _select_mixed_renderer_value(
+            renderer_kind, dragon[2], solid[2], checker[2], text_dragon[2]
+        ),
+        _select_mixed_renderer_value(
+            renderer_kind, dragon[3], solid[3], checker[3], text_dragon[3]
+        ),
+        _select_mixed_renderer_value(
+            renderer_kind, dragon[4], solid[4], checker[4], text_dragon[4]
+        ),
+        _select_mixed_renderer_value(
+            renderer_kind, dragon[5], solid[5], checker[5], text_dragon[5]
+        ),
+        _select_mixed_renderer_value(
+            renderer_kind, dragon[6], solid[6], checker[6], text_dragon[6]
+        ),
+        _select_mixed_renderer_value(
+            renderer_kind, dragon[7], solid[7], checker[7], text_dragon[7]
+        ),
+    )
+
+
+@triton.jit
 def _evaluate_roots_dfs_block(
     document_kind_ids,
     document_artifact_ids,
@@ -2272,7 +2414,9 @@ def _produce_sparse_regions_kernel(
     artifact_id = tl.load(
         document_artifact_ids + document, mask=document_live, other=0
     )
-    if ACTIVE_KIND == DRAGON_KIND_TL:
+    if ACTIVE_KIND == MIXED_RENDERER_TL:
+        document_live &= (kind == DRAGON_KIND_TL) | (kind == TEXT_KIND_TL)
+    elif ACTIVE_KIND == DRAGON_KIND_TL:
         document_live &= kind == DRAGON_KIND_TL
     else:
         document_live &= (
@@ -2323,41 +2467,88 @@ def _produce_sparse_regions_kernel(
         size = _stack_read(size_stack, stack_pointer, stack_slots)
         child = _stack_read(child_stack, stack_pointer, stack_slots)
         entering = active & (child == 0)
-        (
-            resolved,
-            resolved_class,
-            sum0,
-            sum1,
-            sum2,
-            square0,
-            square1,
-            square2,
-        ) = _evaluate_field_node(
-            artifact_id,
-            parameter,
-            integer_parameter,
-            artifact_float_values,
-            artifact_integer_values,
-            descriptors,
-            top,
-            left,
-            size,
-            height,
-            width,
-            entering,
-            KIND=ACTIVE_KIND,
-            INCLUDE_TEXT=ACTIVE_KIND != DRAGON_KIND_TL,
-            max_bits=maximum_morton_bit_count,
-        )
-        variation = _resolved_region_variation_bound(
-            parameter,
-            resolved_class,
-            size,
-            height,
-            width,
-            entering,
-            ACTIVE_KIND=ACTIVE_KIND,
-        )
+        if ACTIVE_KIND == MIXED_RENDERER_TL:
+            renderer_kind = tl.where(
+                kind == DRAGON_KIND_TL,
+                DRAGON_KIND_TL,
+                TEXT_SOLID_RENDERER_TL + (artifact_id & 3),
+            )
+            (
+                resolved,
+                resolved_class,
+                sum0,
+                sum1,
+                sum2,
+                square0,
+                square1,
+                square2,
+            ) = _evaluate_mixed_field_node(
+                renderer_kind,
+                artifact_id,
+                parameter,
+                integer_parameter,
+                artifact_float_values,
+                artifact_integer_values,
+                descriptors,
+                top,
+                left,
+                size,
+                height,
+                width,
+                entering,
+                maximum_morton_bit_count,
+            )
+            variation = _resolved_region_variation_bound(
+                parameter,
+                resolved_class,
+                size,
+                height,
+                width,
+                entering,
+                ACTIVE_KIND=DRAGON_KIND_TL,
+            )
+            variation = tl.where(
+                (renderer_kind == DRAGON_KIND_TL)
+                | (renderer_kind == TEXT_DRAGON_RENDERER_TL),
+                variation,
+                0.0,
+            )
+        else:
+            (
+                resolved,
+                resolved_class,
+                sum0,
+                sum1,
+                sum2,
+                square0,
+                square1,
+                square2,
+            ) = _evaluate_field_node(
+                artifact_id,
+                parameter,
+                integer_parameter,
+                artifact_float_values,
+                artifact_integer_values,
+                descriptors,
+                top,
+                left,
+                size,
+                height,
+                width,
+                entering,
+                KIND=ACTIVE_KIND,
+                INCLUDE_TEXT=ACTIVE_KIND != DRAGON_KIND_TL,
+                max_bits=maximum_morton_bit_count,
+            )
+            variation = _resolved_region_variation_bound(
+                parameter,
+                resolved_class,
+                size,
+                height,
+                width,
+                entering,
+                ACTIVE_KIND=ACTIVE_KIND,
+            )
         threshold = (
             tl.load(document_rms + document, mask=entering, other=0.0)
             * tl.load(relative_epsilon + document, mask=entering, other=0.0)
@@ -2719,6 +2910,74 @@ def _finalize_sparse_region_rms_kernel(
     )
 
 
+def _launch_sparse_region_pass(
+    document_kind_ids,
+    document_artifact_ids,
+    document_float_values,
+    document_float_offsets,
+    document_integer_values,
+    document_integer_offsets,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    image_sizes,
+    levels,
+    relative_epsilon,
+    document_rms,
+    document_energy,
+    region_document_ids,
+    region_rows,
+    region_columns,
+    region_sizes,
+    region_sums,
+    region_count,
+    required_capacity,
+    status,
+    *,
+    maximum_root_cells: int,
+    maximum_morton_bit_count: int,
+    energy_pass: bool,
+) -> None:
+    """Launch one all-renderer region traversal over the packed batch."""
+
+    documents = image_sizes.shape[0]
+    block = 8
+    programs = triton.cdiv(documents * maximum_root_cells, block)
+    _produce_sparse_regions_kernel[(programs,)](
+        document_kind_ids,
+        document_artifact_ids,
+        document_float_values,
+        document_float_offsets,
+        document_integer_values,
+        document_integer_offsets,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        image_sizes,
+        levels,
+        relative_epsilon,
+        document_rms,
+        document_energy,
+        region_document_ids,
+        region_rows,
+        region_columns,
+        region_sizes,
+        region_sums,
+        region_count,
+        required_capacity,
+        status,
+        region_document_ids.shape[0],
+        maximum_root_cells,
+        documents,
+        maximum_morton_bit_count,
+        STACK_SIZE=FIELD_STACK_SIZE,
+        ACTIVE_KIND=MIXED_RENDERER,
+        ENERGY_PASS=energy_pass,
+        BLOCK=block,
+        num_warps=1,
+    )
+
+
 def produce_sparse_analytic_regions(
     document_kind_ids: torch.Tensor,
     document_artifact_ids: torch.Tensor,
@@ -2756,48 +3015,34 @@ def produce_sparse_analytic_regions(
     """Emit one sparse partition shared by every analytic source renderer."""
 
     documents = image_sizes.shape[0]
-    block = 8
-    programs = triton.cdiv(documents * maximum_root_cells, block)
     document_energy.zero_()
-    for active_kind in (
-        DRAGON_KIND,
-        TEXT_SOLID_RENDERER,
-        TEXT_CHECKERBOARD_RENDERER,
-        TEXT_DRAGON_RENDERER,
-    ):
-        _produce_sparse_regions_kernel[(programs,)](
-            document_kind_ids,
-            document_artifact_ids,
-            document_float_values,
-            document_float_offsets,
-            document_integer_values,
-            document_integer_offsets,
-            artifact_float_values,
-            artifact_integer_values,
-            descriptors,
-            image_sizes,
-            levels,
-            relative_epsilon,
-            document_rms,
-            document_energy,
-            region_document_ids,
-            region_rows,
-            region_columns,
-            region_sizes,
-            region_sums,
-            region_count,
-            required_capacity,
-            status,
-            region_document_ids.shape[0],
-            maximum_root_cells,
-            documents,
-            maximum_morton_bit_count,
-            STACK_SIZE=FIELD_STACK_SIZE,
-            ACTIVE_KIND=active_kind,
-            ENERGY_PASS=True,
-            BLOCK=block,
-            num_warps=1,
-        )
+    _launch_sparse_region_pass(
+        document_kind_ids,
+        document_artifact_ids,
+        document_float_values,
+        document_float_offsets,
+        document_integer_values,
+        document_integer_offsets,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        image_sizes,
+        levels,
+        relative_epsilon,
+        document_rms,
+        document_energy,
+        region_document_ids,
+        region_rows,
+        region_columns,
+        region_sizes,
+        region_sums,
+        region_count,
+        required_capacity,
+        status,
+        maximum_root_cells=maximum_root_cells,
+        maximum_morton_bit_count=maximum_morton_bit_count,
+        energy_pass=True,
+    )
     _finalize_sparse_region_rms_kernel[(triton.cdiv(documents, 128),)](
         image_sizes,
         document_energy,
@@ -2806,45 +3051,33 @@ def produce_sparse_analytic_regions(
         BLOCK=128,
     )
     region_count.zero_()
-    for active_kind in (
-        DRAGON_KIND,
-        TEXT_SOLID_RENDERER,
-        TEXT_CHECKERBOARD_RENDERER,
-        TEXT_DRAGON_RENDERER,
-    ):
-        _produce_sparse_regions_kernel[(programs,)](
-            document_kind_ids,
-            document_artifact_ids,
-            document_float_values,
-            document_float_offsets,
-            document_integer_values,
-            document_integer_offsets,
-            artifact_float_values,
-            artifact_integer_values,
-            descriptors,
-            image_sizes,
-            levels,
-            relative_epsilon,
-            document_rms,
-            document_energy,
-            region_document_ids,
-            region_rows,
-            region_columns,
-            region_sizes,
-            region_sums,
-            region_count,
-            required_capacity,
-            status,
-            region_document_ids.shape[0],
-            maximum_root_cells,
-            documents,
-            maximum_morton_bit_count,
-            STACK_SIZE=FIELD_STACK_SIZE,
-            ACTIVE_KIND=active_kind,
-            ENERGY_PASS=False,
-            BLOCK=block,
-            num_warps=1,
-        )
+    _launch_sparse_region_pass(
+        document_kind_ids,
+        document_artifact_ids,
+        document_float_values,
+        document_float_offsets,
+        document_integer_values,
+        document_integer_offsets,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        image_sizes,
+        levels,
+        relative_epsilon,
+        document_rms,
+        document_energy,
+        region_document_ids,
+        region_rows,
+        region_columns,
+        region_sizes,
+        region_sums,
+        region_count,
+        required_capacity,
+        status,
+        maximum_root_cells=maximum_root_cells,
+        maximum_morton_bit_count=maximum_morton_bit_count,
+        energy_pass=False,
+    )
 
 
 def _execute_cuda(
