@@ -646,9 +646,7 @@ def train(
                 successor_log_epsilons=successor_log_epsilons,
                 synchronizer=synchronizer,
             )
-        model_forward = update.model_forward
-        losses = update.losses
-        successor_losses = update.successor_losses
+        observations = update.observations
         optimization_objective = update.optimization_objective
         reporter.end_phase("model_loss_backward")
         reporter.end_model_forward()
@@ -689,10 +687,7 @@ def train(
 
         if control_step:
             control_values, control_documents = curriculum_observation_tensors(
-                coefficients=coefficients,
-                model_forward=model_forward,
-                policy_operands=policy_operands,
-                losses=losses,
+                values=observations.curriculum_values,
                 documents=documents,
                 world_size=world_size,
                 synchronize_ranks=world_size > 1 and not diloco_enabled,
@@ -716,13 +711,11 @@ def train(
         if report_step:
             if not reporter.enqueue(
                 coefficients=coefficients,
-                prepared=prepared,
-                model_forward=model_forward,
-                losses=losses,
-                successor_losses=successor_losses,
-                loss_workspace=loss_workspace,
-                model_workspace=model_workspace,
-                policy_operands=policy_operands,
+                model_values=observations.report_values,
+                target_document_row_counts=(
+                    observations.target_document_row_counts
+                ),
+                successor_enabled=successor_configuration is not None,
                 optimization_objective=optimization_objective,
                 gradient_norm=gradient_norm,
                 finite_value=finite_value,
@@ -753,8 +746,7 @@ def train(
             ):
                 raise RuntimeError("training report arrival backpressured")
 
-        del model_forward
-        del losses
+        del observations
         del gradient_norm
         del finite
         del finite_value

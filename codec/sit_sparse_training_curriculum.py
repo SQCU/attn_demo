@@ -8,68 +8,15 @@ import torch
 import torch.distributed as distributed
 
 from codec.named_tensor_arrival import CudaNamedTensorArrivalPublisher
-from codec.sit_sparse_training_observations import document_scale_counts
-
-
 def curriculum_observation_tensors(
     *,
-    coefficients,
-    model_forward,
-    policy_operands,
-    losses,
+    values,
     documents: int,
     world_size: int,
     synchronize_ranks: bool,
 ):
-    ground_truth_counts = document_scale_counts(
-        coefficients.scale_document_offsets
-    )
-    a_counts = document_scale_counts(
-        model_forward.a_route.scale_document_offsets
-    )
-    b_counts = document_scale_counts(
-        model_forward.b_route.scale_document_offsets
-    )
-    a_authored = policy_operands.a_estimator_selections[:documents].to(
-        torch.int64
-    )
-    b_authored = policy_operands.b_estimator_selections[:documents].to(
-        torch.int64
-    )
-    a_authored_scales = a_authored[:, None]
-    b_authored_scales = b_authored[:, None]
-    route_tokens_by_document = (
-        model_forward.sparsity_operand.token_document_offsets.diff()
-    )
-    metadata_tokens_by_document = (
-        model_forward.encoding.metadata_document_offsets.diff()
-    )
-    values = (
-        ("a_ground_truth_nll", losses.a_target_nll.detach()),
-        ("b_ground_truth_nll", losses.b_route_nll.detach()),
-        ("a_estimator_documents", a_authored.sum().reshape(1)),
-        ("b_estimator_documents", b_authored.sum().reshape(1)),
-        ("a_ground_truth_rows", ground_truth_counts * a_authored_scales),
-        (
-            "a_ground_truth_capacities",
-            coefficients.scale_capacities * a_authored_scales,
-        ),
-        ("b_ground_truth_rows", a_counts * b_authored_scales),
-        (
-            "b_ground_truth_capacities",
-            coefficients.scale_capacities * b_authored_scales,
-        ),
-        ("a_sampled_rows", a_counts * a_authored_scales),
-        ("b_sampled_rows", b_counts * b_authored_scales),
-        ("public_route_tokens", route_tokens_by_document * b_authored),
-        ("metadata_tokens", metadata_tokens_by_document * b_authored),
-        (
-            "geometry_words",
-            b_authored
-            * model_forward.encoding.geometry_word_count
-            // max(documents, 1),
-        ),
-    )
+    """Synchronize compact device observations without revisiting the NFE."""
+
     control_world_size = world_size if synchronize_ranks else 1
     if control_world_size == 1:
         return values, documents

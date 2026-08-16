@@ -15,12 +15,11 @@ from src.losses import (
     sample_epsilon_ztc_log_epsilon_schedule,
     sparse_multilod_losses,
 )
+from codec.sit_sparse_training_observations import sparse_training_observations
 
 
 class SparseTrainingUpdate(NamedTuple):
-    model_forward: object
-    losses: object
-    successor_losses: object | None
+    observations: object
     optimization_objective: torch.Tensor
 
 
@@ -86,11 +85,21 @@ def sparse_training_forward_backward(
     join_model_execution_gradients(model)
     synchronizer.accumulate()
     synchronizer.finish()
+    observations = sparse_training_observations(
+        coefficients=prepared.ground_truth_coefficients,
+        prepared=prepared,
+        model_forward=model_forward,
+        policy_operands=policy_operands,
+        losses=losses,
+        successor_losses=successor_losses,
+        loss_workspace=loss_workspace,
+        model_workspace=model_workspace,
+        documents=prepared.ground_truth_coefficients.document_scale_counts.shape[0],
+        scales=prepared.ground_truth_coefficients.scale_capacities.shape[1],
+    )
     return detach_execution_observation(
         SparseTrainingUpdate(
-            model_forward,
-            losses,
-            successor_losses,
+            observations,
             optimization_objective,
         )
     )
