@@ -56,6 +56,8 @@ def allocate_sparse_multilod_loss_workspace(
     reference: torch.Tensor,
     *,
     row_capacity: int,
+    teacher_row_capacity: int | None = None,
+    decoder_row_capacity: int | None = None,
     row_width: int,
     document_capacity: int,
     scale_capacity: int,
@@ -65,6 +67,17 @@ def allocate_sparse_multilod_loss_workspace(
     prediction_dtype: torch.dtype,
 ) -> SparseMultiLODLossWorkspace:
     """Allocate all Kcap loss storage at the outer capacity boundary."""
+
+    teacher_row_capacity = (
+        row_capacity
+        if teacher_row_capacity is None
+        else teacher_row_capacity
+    )
+    decoder_row_capacity = (
+        row_capacity
+        if decoder_row_capacity is None
+        else decoder_row_capacity
+    )
 
     return SparseMultiLODLossWorkspace(
         coefficient=allocate_counted_coefficient_statistics_workspace(
@@ -127,8 +140,8 @@ def allocate_sparse_multilod_loss_workspace(
         ),
         teacher_to_decoder_successor=allocate_sparse_route_latent_join_workspace(
             reference,
-            query_capacity=row_capacity,
-            source_capacity=row_capacity,
+            query_capacity=decoder_row_capacity,
+            source_capacity=teacher_row_capacity,
             width=len(relative_epsilons) * 16,
             dtype=prediction_dtype,
         ),
