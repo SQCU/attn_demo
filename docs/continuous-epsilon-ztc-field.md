@@ -303,9 +303,9 @@ The executable contract is the following composition:
 ```text
 source carrier
   -> shallow coefficient projection
-  -> estimator(states, coordinates, epsilon) = continuous field
+  -> estimator(states, coordinates) = continuous critical-epsilon field
   -> RVQ(field) = sampled compact field program
-  -> sample(field PDF, RNG, cap operands) = successor selections
+  -> sample(field PDF, epsilon, RNG, cap operands) = successor selections
   -> compact(source carrier, selections) = executed carrier
   -> [field-program prefix, executed content rows]
   -> ordinary causal transformer
@@ -386,9 +386,10 @@ all of these properties:
   cannot materialize the rejected address domain;
 - executed transformer rows are bounded by the sampled subset and its external
   cap, never by estimator confidence or speculative dense capacity;
-- HumanSand forwards and backwards retain compressed numerical tapes for the
-  counted execution carrier. They do not retain BF16 capacity-shaped inputs,
-  gate/up fields, expert outputs, or zero suffixes across layers;
+- HumanSand forwards and backwards retain compressed numerical tapes bounded
+  by the caller's counted high-water carrier. They do not retain BF16
+  capacity-shaped inputs, gate/up fields, or expert outputs across layers, and
+  no arithmetic visits the unused physical suffix;
 - reporting, checkpoint publication, and evaluation consume asynchronous
   arrivals outside the synchronous training step.
 
