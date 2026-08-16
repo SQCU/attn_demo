@@ -391,6 +391,25 @@ def train(
         dtype=torch.float32,
         device=device,
     ).log()
+    loss_accumulation_dtype = DTYPES[
+        str(configuration["loss"]["accumulation_dtype"])
+    ]
+    loss_configuration = dict(configuration["loss"])
+    loss_configuration["scale_weights"] = torch.tensor(
+        tuple(float(value) for value in configuration["loss"]["scale_weights"]),
+        dtype=loss_accumulation_dtype,
+        device=device,
+    )
+    loss_configuration["inactive_leakage_scale_weights"] = torch.tensor(
+        tuple(
+            float(value)
+            for value in configuration["loss"][
+                "inactive_leakage_scale_weights"
+            ]
+        ),
+        dtype=loss_accumulation_dtype,
+        device=device,
+    )
     evaluation_publisher = SparseTrainingEvaluationPublisher(
         project_root=ROOT,
         configuration=configuration,
@@ -599,13 +618,11 @@ def train(
                         model=model,
                         model_workspace=model_workspace,
                         loss_workspace=loss_workspace,
-                        loss_configuration=configuration["loss"],
+                        loss_configuration=loss_configuration,
                         field_log_epsilon_anchors=(
                             field_log_epsilon_anchors
                         ),
-                        accumulation_dtype=DTYPES[
-                            str(configuration["loss"]["accumulation_dtype"])
-                        ],
+                        accumulation_dtype=loss_accumulation_dtype,
                         successor_configuration=successor_configuration,
                         successor_log_epsilons=successor_log_epsilons,
                         synchronizer=synchronizer,
@@ -619,11 +636,9 @@ def train(
                 model=model,
                 model_workspace=model_workspace,
                 loss_workspace=loss_workspace,
-                loss_configuration=configuration["loss"],
+                loss_configuration=loss_configuration,
                 field_log_epsilon_anchors=field_log_epsilon_anchors,
-                accumulation_dtype=DTYPES[
-                    str(configuration["loss"]["accumulation_dtype"])
-                ],
+                accumulation_dtype=loss_accumulation_dtype,
                 successor_configuration=successor_configuration,
                 successor_log_epsilons=successor_log_epsilons,
                 synchronizer=synchronizer,
