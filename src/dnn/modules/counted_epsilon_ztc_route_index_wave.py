@@ -6,7 +6,11 @@ import torch
 import triton
 import triton.language as tl
 
-from .counted_epsilon_ztc_route_workspace import CountedEpsilonZTCRouteWorkspace
+from .counted_epsilon_ztc_route_workspace import (
+    CountedEpsilonZTCRouteWorkspace,
+    counted_route_index_wave,
+)
+
 
 @triton.jit(do_not_specialize=["scale"])
 def _publish_index_wave_kernel(
@@ -104,7 +108,5 @@ def publish_counted_route_index_wave(
             scale, : document_count + 1
         ],
     )
-
-
 
 __all__ = ["publish_counted_route_index_wave"]
