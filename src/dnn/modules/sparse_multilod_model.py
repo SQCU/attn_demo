@@ -1002,7 +1002,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
 
         tokens = prepared.coefficient_tokens
         source_execution = prepared.source_execution
-        streaming_source_execution = prepared.streaming_source_execution
         ground_truth = prepared.ground_truth_coefficients
         geometry = self._geometry_header(prepared)
         metadata = self.encoder.tokenize_metadata_rows(
@@ -1023,7 +1022,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
 
         ground_truth_layout = self._fill_execution_layout(
             workspace.ground_truth_layout,
-            streaming_source_execution,
+            source_execution,
             metadata.document_token_offsets,
             sparsity_operands.a_rvq_active_stage_counts,
         )
@@ -1035,18 +1034,18 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             scale_ids=tokens.scale_ids,
             document_scale_input_scales=tokens.document_scale_input_scales,
             source_to_sequence=(
-                streaming_source_execution.source_to_sequence
+                source_execution.source_to_sequence
             ),
-            scale_offsets=streaming_source_execution.scale_offsets,
+            scale_offsets=source_execution.scale_offsets,
             logical_row_count=ground_truth_layout.content_logical_terminal,
-            source_index_base=streaming_source_execution.sequence_index_base,
+            source_index_base=source_execution.sequence_index_base,
         )
         a_estimate, a_header_states, a_packed_states = (
             self._estimate_epsilon_ztc_program(
                 self.a_epsilon_ztc_estimator,
                 workspace.a_rvq,
                 shallow_ground_truth,
-                streaming_source_execution,
+                source_execution,
                 ground_truth_layout,
                 workspace.indices,
                 sparsity_operands.a_rvq_sampling_temperatures,
@@ -1173,8 +1172,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         )
         a_log_critical_epsilon_target = counted_scatter_rows(
             ground_truth.log_critical_epsilon,
-            streaming_source_execution.source_to_sequence,
-            streaming_source_execution.logical_row_count,
+            source_execution.source_to_sequence,
+            source_execution.logical_row_count,
             output_rows=a_estimate.program.field.log_critical_epsilon.shape[0],
         )
         b_log_critical_epsilon_target = counted_scatter_rows(
@@ -1385,7 +1384,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                     block_mask=ground_truth_layout.field_block_mask,
                     packed_terminal=ground_truth_layout.field_logical_terminal,
                     query_terminal=(
-                        streaming_source_execution.logical_row_count
+                        source_execution.logical_row_count
                     ),
                 ),
                 teacher_successor_sequence=encoder_execution.sequence,
