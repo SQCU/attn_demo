@@ -162,7 +162,7 @@ class SparseTrainingReporter:
         state,
         physical: int,
         active_scale_count: int,
-        model_row_capacity: int,
+        model_row_capacities: tuple[int, int, int],
         streaming_expected_rows_per_document: int,
         learning_rate: float,
         a_probability: float,
@@ -487,6 +487,16 @@ class SparseTrainingReporter:
             ("ground_truth_rows", coefficients.logical_row_count),
             ("a_rows", model_forward.a_route.logical_row_count),
             ("b_rows", model_forward.b_route.logical_row_count),
+            ("a_route_status", model_forward.a_route.status),
+            ("b_route_status", model_forward.b_route.status),
+            (
+                "a_route_required_row_capacity",
+                model_forward.a_route.required_row_capacity,
+            ),
+            (
+                "b_route_required_row_capacity",
+                model_forward.b_route.required_row_capacity,
+            ),
             ("gradient_norm", gradient_norm),
             ("finite_update", finite_value),
             ("finite_since_report", finite_since_report),
@@ -560,7 +570,7 @@ class SparseTrainingReporter:
             "state": dict(state),
             "physical": physical,
             "active_scale_count": active_scale_count,
-            "model_row_capacity": model_row_capacity,
+            "model_row_capacities": model_row_capacities,
             "streaming_expected_rows_per_document": (
                 streaming_expected_rows_per_document
             ),
@@ -747,7 +757,16 @@ class SparseTrainingReporter:
             "optimizer_update_applied": bool(scalar("finite_update")),
             "model_call_documents": context["physical"],
             "active_scale_count": context["active_scale_count"],
-            "workspace_row_capacity": context["model_row_capacity"],
+            "workspace_row_capacity": context["model_row_capacities"][0],
+            "source_workspace_row_capacity": context[
+                "model_row_capacities"
+            ][0],
+            "a_workspace_row_capacity": context[
+                "model_row_capacities"
+            ][1],
+            "b_workspace_row_capacity": context[
+                "model_row_capacities"
+            ][2],
             "streaming_preembed_expected_rows_per_document": context[
                 "streaming_expected_rows_per_document"
             ],
@@ -915,6 +934,14 @@ class SparseTrainingReporter:
             "source_distribution": source_distribution,
             "a_sparse_rows": int(scalar("a_rows")),
             "b_sparse_rows": int(scalar("b_rows")),
+            "a_route_status": int(scalar("a_route_status")),
+            "b_route_status": int(scalar("b_route_status")),
+            "a_route_required_row_capacity": int(
+                scalar("a_route_required_row_capacity")
+            ),
+            "b_route_required_row_capacity": int(
+                scalar("b_route_required_row_capacity")
+            ),
             "executed_vs_ground_truth_scale_js": scalar("executed_scale_js"),
             "executed_to_ground_truth_row_ratio": scalar(
                 "executed_row_ratio"

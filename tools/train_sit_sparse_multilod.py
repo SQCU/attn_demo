@@ -30,6 +30,9 @@ from codec.sit_sparse_training_curriculum import (  # noqa: E402
     SparseCurriculumController,
     curriculum_observation_tensors,
 )
+from codec.sit_sparse_training_capacity import (  # noqa: E402
+    routed_execution_capacities,
+)
 from codec.sit_sparse_training_evaluation import (  # noqa: E402
     SparseTrainingEvaluationPublisher,
 )
@@ -330,6 +333,8 @@ def train(
     loss_workspace = None
     model_capacity = (
         0,
+        0,
+        0,
         physical,
         configured_scale_capacity,
     )
@@ -503,8 +508,15 @@ def train(
         prepared = data_module.prepare_ground_truth_batch(
             coefficients, token_workspaces[slot_index]
         )
+        a_row_capacity, b_row_capacity = routed_execution_capacities(
+            source_row_capacity=rows,
+            document_count=documents,
+            training_configuration=training,
+        )
         required_model_capacity = (
             rows,
+            a_row_capacity,
+            b_row_capacity,
             documents,
             max(scales, configured_scale_capacity),
         )
@@ -516,14 +528,18 @@ def train(
         ):
             model_capacity = (
                 max(required_model_capacity[0], model_capacity[0]),
-                max(documents, model_capacity[1]),
-                max(scales, model_capacity[2]),
+                max(required_model_capacity[1], model_capacity[1]),
+                max(required_model_capacity[2], model_capacity[2]),
+                max(documents, model_capacity[3]),
+                max(scales, model_capacity[4]),
             )
             model_workspace = model.allocate_execution_workspace(
                 coefficients.values,
                 row_capacity=model_capacity[0],
-                document_capacity=model_capacity[1],
-                scale_capacity=model_capacity[2],
+                a_row_capacity=model_capacity[1],
+                b_row_capacity=model_capacity[2],
+                document_capacity=model_capacity[3],
+                scale_capacity=model_capacity[4],
             )
             loss_workspace = None
         reporter.end_phase("sparse_coefficient_resolution")
@@ -544,8 +560,8 @@ def train(
                 coefficients.values,
                 row_capacity=model_capacity[0],
                 row_width=max(model.config.patch_dimensions),
-                document_capacity=model_capacity[1],
-                scale_capacity=model_capacity[2],
+                document_capacity=model_capacity[3],
+                scale_capacity=model_capacity[4],
                 relative_epsilons=tuple(
                     float(value)
                     for value in configuration["loss"]["relative_epsilons"]
@@ -700,7 +716,7 @@ def train(
                 state=state,
                 physical=physical,
                 active_scale_count=curriculum.active_scale_count,
-                model_row_capacity=model_capacity[0],
+                model_row_capacities=model_capacity[:3],
                 streaming_expected_rows_per_document=(
                     streaming_expected_rows_per_document
                 ),
