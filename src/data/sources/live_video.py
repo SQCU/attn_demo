@@ -1,10 +1,10 @@
 """Online video stream ingestion into coefficient-native training documents."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 import queue
 import subprocess
 import threading
+from typing import NamedTuple
 
 import torch
 
@@ -19,21 +19,18 @@ from src.data.haar import analyze_single_scanlines
 from src.data.image_serialization import ImageCoefficientSerialization
 
 
-@dataclass(frozen=True, slots=True)
-class LiveVideoFrameParameters:
+class LiveVideoFrameParameters(NamedTuple):
     stream_identifier: str
     frame_ordinal: int
     request_key: int
 
 
-@dataclass(frozen=True, slots=True)
-class _ReadyFrame:
+class _ReadyFrame(NamedTuple):
     slot: int
     ordinal: int
 
 
-@dataclass(frozen=True, slots=True)
-class _ReaderFailure:
+class _ReaderFailure(NamedTuple):
     error: BaseException
 
 
@@ -106,15 +103,25 @@ class _DecodedFrameRing:
             decoder.terminate()
 
 
-@dataclass(slots=True)
 class LiveVideoSource:
-    ring: _DecodedFrameRing
-    layout: CoefficientLayout
-    device: torch.device
-    dtype: torch.dtype
-    stream_identifier: str
-    pending: list[tuple[torch.cuda.Event, tuple[int, ...]]]
-    pending_lock: threading.Lock
+    def __init__(
+        self,
+        *,
+        ring: _DecodedFrameRing,
+        layout: CoefficientLayout,
+        device: torch.device,
+        dtype: torch.dtype,
+        stream_identifier: str,
+        pending: list[tuple[torch.cuda.Event, tuple[int, ...]]],
+        pending_lock: threading.Lock,
+    ) -> None:
+        self.ring = ring
+        self.layout = layout
+        self.device = device
+        self.dtype = dtype
+        self.stream_identifier = stream_identifier
+        self.pending = pending
+        self.pending_lock = pending_lock
 
 
 def open_source(

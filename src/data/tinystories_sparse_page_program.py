@@ -1,8 +1,8 @@
 """Persistent pinned runtime for exact sparse TinyStories page programs."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 import torch
 
@@ -18,8 +18,7 @@ from .text_sparse_scene import (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class PackedTinyStoriesSparsePages:
+class PackedTinyStoriesSparsePages(NamedTuple):
     """Borrowed sanitized corpus records for the device text renderer."""
 
     record_values: torch.Tensor
@@ -30,13 +29,17 @@ class PackedTinyStoriesSparsePages:
     required_record_byte_capacity: torch.Tensor
     record_capacity_overflow: torch.Tensor
 
-@dataclass(slots=True)
 class _SparsePageSlot:
-    corpus: TinyStoriesCorpusSlot
-    source_parameter_offsets: torch.Tensor
-    document_capacity: int = 0
-    publication: PackedTinyStoriesSparsePages | None = None
-    publication_count: int = 0
+    def __init__(
+        self,
+        corpus: TinyStoriesCorpusSlot,
+        source_parameter_offsets: torch.Tensor,
+    ) -> None:
+        self.corpus = corpus
+        self.source_parameter_offsets = source_parameter_offsets
+        self.document_capacity = 0
+        self.publication: PackedTinyStoriesSparsePages | None = None
+        self.publication_count = 0
 
     def reserve_documents(self, count: int) -> None:
         if count <= self.document_capacity:
@@ -49,21 +52,35 @@ class _SparsePageSlot:
         self.publication = None
 
 
-@dataclass(slots=True)
 class TinyStoriesSparsePageSource:
     """Two independent staging slots over shared mmap-backed artifacts."""
 
-    slots: tuple[_SparsePageSlot, _SparsePageSlot]
-    glyphs: PackedGlyphCoverageSlabs
-    background_styles: torch.Tensor
-    foreground_rgb: torch.Tensor
-    chromatic_delay_pixels: torch.Tensor
-    chromatic_contrast: float
-    sampling_seed: int
-    layout_distribution: TextLayoutDistribution
-    chromatic_probability: float = 1.0
-    background_style_weighted: bool = False
-    background_style_thresholds: torch.Tensor | None = None
+    def __init__(
+        self,
+        *,
+        slots: tuple[_SparsePageSlot, _SparsePageSlot],
+        glyphs: PackedGlyphCoverageSlabs,
+        background_styles: torch.Tensor,
+        foreground_rgb: torch.Tensor,
+        chromatic_delay_pixels: torch.Tensor,
+        chromatic_contrast: float,
+        sampling_seed: int,
+        layout_distribution: TextLayoutDistribution,
+        chromatic_probability: float = 1.0,
+        background_style_weighted: bool = False,
+        background_style_thresholds: torch.Tensor | None = None,
+    ) -> None:
+        self.slots = slots
+        self.glyphs = glyphs
+        self.background_styles = background_styles
+        self.foreground_rgb = foreground_rgb
+        self.chromatic_delay_pixels = chromatic_delay_pixels
+        self.chromatic_contrast = chromatic_contrast
+        self.sampling_seed = sampling_seed
+        self.layout_distribution = layout_distribution
+        self.chromatic_probability = chromatic_probability
+        self.background_style_weighted = background_style_weighted
+        self.background_style_thresholds = background_style_thresholds
 
     def prepare(
         self,

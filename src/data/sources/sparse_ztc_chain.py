@@ -1,7 +1,6 @@
 """Configured coefficient-native source for extreme sparse ZTC images."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
 
 import torch
 
@@ -13,37 +12,64 @@ from src.data.ztc_publication import (
 )
 
 
-@dataclass(slots=True)
 class StagedSparseZTCChainBatch:
-    slot_index: int
-    sample_ids: torch.Tensor
-    document_count: int
-    coefficients: object | None = None
+    def __init__(
+        self,
+        slot_index: int,
+        sample_ids: torch.Tensor,
+        document_count: int,
+    ) -> None:
+        self.slot_index = slot_index
+        self.sample_ids = sample_ids
+        self.document_count = document_count
+        self.coefficients: object | None = None
 
 
-@dataclass(slots=True)
 class _SparseZTCChainSlot:
-    sample_ids: torch.Tensor
-    device_sample_ids: torch.Tensor
-    completion: torch.cuda.Event
-    reuse: torch.cuda.Event
-    acquired: bool = False
+    def __init__(
+        self,
+        *,
+        sample_ids: torch.Tensor,
+        device_sample_ids: torch.Tensor,
+        completion: torch.cuda.Event,
+        reuse: torch.cuda.Event,
+    ) -> None:
+        self.sample_ids = sample_ids
+        self.device_sample_ids = device_sample_ids
+        self.completion = completion
+        self.reuse = reuse
+        self.acquired = False
 
 
-@dataclass(slots=True)
 class SparseZTCChainSource:
     """Two-slot device producer whose storage follows retained tree rows only."""
 
-    device: torch.device
-    stream: torch.cuda.Stream
-    slots: tuple[_SparseZTCChainSlot, _SparseZTCChainSlot]
-    stages: tuple[StagedSparseZTCChainBatch, StagedSparseZTCChainBatch]
-    next_slot: int
-    edge_power: int
-    coarsest_power: int
-    channels: int
-    cells_per_brick: int
-    rejection_family: RejectionFamilyConfiguration
+    def __init__(
+        self,
+        *,
+        device: torch.device,
+        stream: torch.cuda.Stream,
+        slots: tuple[_SparseZTCChainSlot, _SparseZTCChainSlot],
+        stages: tuple[
+            StagedSparseZTCChainBatch, StagedSparseZTCChainBatch
+        ],
+        next_slot: int,
+        edge_power: int,
+        coarsest_power: int,
+        channels: int,
+        cells_per_brick: int,
+        rejection_family: RejectionFamilyConfiguration,
+    ) -> None:
+        self.device = device
+        self.stream = stream
+        self.slots = slots
+        self.stages = stages
+        self.next_slot = next_slot
+        self.edge_power = edge_power
+        self.coarsest_power = coarsest_power
+        self.channels = channels
+        self.cells_per_brick = cells_per_brick
+        self.rejection_family = rejection_family
 
     def acquire_batch(
         self, document_count: int
@@ -107,8 +133,7 @@ class SparseZTCChainSource:
                     budget_bounds=rejection.budget_bounds,
                 )
             )
-            staged.coefficients = replace(
-                coefficients,
+            staged.coefficients = coefficients._replace(
                 rejection_w_own=w_own,
                 rejection_w_sibling_deviation=w_sibling,
                 rejection_w_concentration=w_concentration,

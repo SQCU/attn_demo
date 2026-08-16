@@ -9,7 +9,6 @@ from __future__ import annotations
 from argparse import ArgumentParser
 import ast
 from collections import defaultdict, deque
-from dataclasses import dataclass, field
 import importlib.util
 import math
 from pathlib import Path
@@ -21,40 +20,53 @@ DEFAULT_CALLER = "tools.train_sit_sparse_multilod:train"
 DEFAULT_ENTRY = "codec.sit_capacity_execution:execute_sit_with_capacity_growth"
 
 
-@dataclass(frozen=True)
 class ImportedName:
-    module: str
-    member: str | None = None
+    def __init__(self, module: str, member: str | None = None) -> None:
+        self.module = module
+        self.member = member
 
 
-@dataclass
 class SourceModule:
-    name: str
-    path: Path
-    source: str
-    tree: ast.Module
-    imports: dict[str, ImportedName] = field(default_factory=dict)
+    def __init__(
+        self,
+        name: str,
+        path: Path,
+        source: str,
+        tree: ast.Module,
+    ) -> None:
+        self.name = name
+        self.path = path
+        self.source = source
+        self.tree = tree
+        self.imports: dict[str, ImportedName] = {}
 
 
-@dataclass
 class FunctionSymbol:
-    key: str
-    module: SourceModule
-    qualname: str
-    node: ast.FunctionDef | ast.AsyncFunctionDef
-    owner_class: str | None
-    calls: set[str] = field(default_factory=set)
-    unresolved_calls: set[str] = field(default_factory=set)
+    def __init__(
+        self,
+        key: str,
+        module: SourceModule,
+        qualname: str,
+        node: ast.FunctionDef | ast.AsyncFunctionDef,
+        owner_class: str | None,
+    ) -> None:
+        self.key = key
+        self.module = module
+        self.qualname = qualname
+        self.node = node
+        self.owner_class = owner_class
+        self.calls: set[str] = set()
+        self.unresolved_calls: set[str] = set()
 
 
-@dataclass
 class ClassSymbol:
-    key: str
-    module: SourceModule
-    name: str
-    methods: dict[str, str] = field(default_factory=dict)
-    attribute_types: dict[str, str] = field(default_factory=dict)
-    bases: list[str] = field(default_factory=list)
+    def __init__(self, key: str, module: SourceModule, name: str) -> None:
+        self.key = key
+        self.module = module
+        self.name = name
+        self.methods: dict[str, str] = {}
+        self.attribute_types: dict[str, str] = {}
+        self.bases: list[str] = []
 
 
 def _module_name(path: Path, source_parent: Path) -> str:

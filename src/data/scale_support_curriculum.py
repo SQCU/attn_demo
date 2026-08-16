@@ -1,7 +1,6 @@
 """Ground-truth-sparsity-gated curriculum for completed spectral scales."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 import logging
 import math
 
@@ -9,7 +8,6 @@ import math
 LOGGER = logging.getLogger(__name__)
 
 
-@dataclass(slots=True)
 class ScaleSupportCurriculum:
     """Admit detail only after A and B reproduce the corpus occupancy law.
 
@@ -24,19 +22,34 @@ class ScaleSupportCurriculum:
     configured ground-truth-relative overhead budget.
     """
 
-    active_scale_count: int
-    admission_fraction: float
-    minimum_occupied_row_similarity: float
-    maximum_occupancy_js: float
-    maximum_public_overhead_to_ground_truth_ratio: float
-    ema_new_weight: float
-    minimum_observations: int
-    ema_min_sparsity_ratio: float = 0.0
-    ema_min_occupied_row_similarity: float = 0.0
-    ema_max_occupancy_js: float = 0.0
-    ema_public_overhead_to_ground_truth_ratio: float = 0.0
-    observations: int = 0
-    admissions: int = 0
+    def __init__(
+        self,
+        *,
+        active_scale_count: int,
+        admission_fraction: float,
+        minimum_occupied_row_similarity: float,
+        maximum_occupancy_js: float,
+        maximum_public_overhead_to_ground_truth_ratio: float,
+        ema_new_weight: float,
+        minimum_observations: int,
+    ) -> None:
+        self.active_scale_count = active_scale_count
+        self.admission_fraction = admission_fraction
+        self.minimum_occupied_row_similarity = (
+            minimum_occupied_row_similarity
+        )
+        self.maximum_occupancy_js = maximum_occupancy_js
+        self.maximum_public_overhead_to_ground_truth_ratio = (
+            maximum_public_overhead_to_ground_truth_ratio
+        )
+        self.ema_new_weight = ema_new_weight
+        self.minimum_observations = minimum_observations
+        self.ema_min_sparsity_ratio = 0.0
+        self.ema_min_occupied_row_similarity = 0.0
+        self.ema_max_occupancy_js = 0.0
+        self.ema_public_overhead_to_ground_truth_ratio = 0.0
+        self.observations = 0
+        self.admissions = 0
 
     @classmethod
     def from_configuration(

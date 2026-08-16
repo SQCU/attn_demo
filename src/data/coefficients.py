@@ -1,7 +1,7 @@
 """Typed storage for packed coarse-to-fine Morton coefficient documents."""
 
-from dataclasses import dataclass
 import math
+from typing import NamedTuple
 
 import torch
 
@@ -10,8 +10,7 @@ from src.data.morton import complete_4x4_tile_inverse, plane_order
 import wavelets
 
 
-@dataclass(frozen=True)
-class CoefficientLayout:
+class CoefficientLayout(NamedTuple):
     """Public geometry required to interpret one coefficient document.
 
     ``height`` and ``width`` describe the sampled continuous field and the
@@ -39,8 +38,7 @@ class CoefficientLayout:
         return self.channels * self.cells_per_brick
 
 
-@dataclass(frozen=True)
-class CoefficientDocument:
+class CoefficientDocument(NamedTuple):
     """One model-ready coefficient document."""
 
     bricks: torch.Tensor
@@ -48,8 +46,7 @@ class CoefficientDocument:
     source_parameters: object
 
 
-@dataclass(frozen=True)
-class CoefficientGeometry:
+class CoefficientGeometry(NamedTuple):
     """Public framing required to decode packed coefficient documents.
 
     The geometry contains no sampled field values and no source parameters.
@@ -78,8 +75,7 @@ class CoefficientGeometry:
         )
 
 
-@dataclass(frozen=True)
-class CoefficientBatch:
+class CoefficientBatch(NamedTuple):
     """A heterogeneous training pack with no padded document axis.
 
     ``bricks`` is the concatenation of full or prefix Morton coefficient
@@ -131,8 +127,7 @@ class CoefficientBatch:
         )
 
 
-@dataclass(frozen=True)
-class EncoderCoefficientStream:
+class EncoderCoefficientStream(NamedTuple):
     """Causal Morton prefixes explored by the encoder.
 
     ``document_offsets`` delimit only prefix rows presented to the encoder.
@@ -151,8 +146,7 @@ class EncoderCoefficientStream:
         return len(self.explored_block_counts)
 
 
-@dataclass(frozen=True)
-class EncoderCoefficientExecution:
+class EncoderCoefficientExecution(NamedTuple):
     """Fixed flat storage for one packed ragged encoder context.
 
     Live Morton-prefix rows remain gaplessly concatenated at the beginning of

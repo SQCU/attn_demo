@@ -10,10 +10,10 @@ a training source.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 import glob as globlib
 import json
 from pathlib import Path
+from typing import NamedTuple
 
 from PIL import Image
 import torch
@@ -29,15 +29,13 @@ from src.data.haar import analyze_single_scanlines
 from src.data.image_serialization import ImageCoefficientSerialization
 
 
-@dataclass(frozen=True, slots=True)
-class FrameDirectoryParameters:
+class FrameDirectoryParameters(NamedTuple):
     frame_path: str
     frame_index: int
     request_key: int
 
 
-@dataclass(slots=True)
-class FrameDirectorySource:
+class FrameDirectorySource(NamedTuple):
     frame_paths: tuple[str, ...]
     layout: CoefficientLayout
     device: torch.device

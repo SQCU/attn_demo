@@ -1,7 +1,6 @@
 """One ownership-safe tensor source for mixed open-depth image fields."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
 import math
 
 import torch
@@ -65,121 +64,41 @@ DRAGON_PARAMETER_WIDTH = 27
 PROVENANCE_WIDTH = DRAGON_PARAMETER_WIDTH * 4
 
 
-@dataclass(slots=True)
 class _SourceSlot:
-    sample_ids: torch.Tensor
-    kind_ids: torch.Tensor
-    local_ids: torch.Tensor
-    image_sizes: torch.Tensor
-    levels: torch.Tensor
-    workspace: PackedSparseHaarWorkspace
-    device_sample_ids: torch.Tensor
-    device_local_ids: torch.Tensor
-    device_kind_ids: torch.Tensor
-    device_image_sizes: torch.Tensor
-    device_levels: torch.Tensor
-    device_parameters: torch.Tensor
-    device_source_bytes: torch.Tensor
-    device_source_offsets: torch.Tensor
-    device_source_family_ids: torch.Tensor
-    device_parameter_bytes: torch.Tensor
-    device_float_offsets: torch.Tensor
-    device_integer_values: torch.Tensor
-    device_integer_offsets: torch.Tensor
-    device_artifact_ids: torch.Tensor
-    device_text_identities: torch.Tensor
-    device_provenance: torch.Tensor
-    device_provenance_offsets: torch.Tensor
-    device_text_provenance_offsets: torch.Tensor
-    device_documents: torch.Tensor
-    device_support_bounds: torch.Tensor
-    device_relative_epsilon: torch.Tensor
-    device_analysis_relative_epsilon: torch.Tensor
-    device_log_relative_epsilon: torch.Tensor
-    device_rejection_w_own: torch.Tensor
-    device_rejection_w_sibling_deviation: torch.Tensor
-    device_rejection_w_concentration: torch.Tensor
-    device_rejection_budget: torch.Tensor
-    device_rejection_tiebreak_seed: torch.Tensor
-    pruned_values: torch.Tensor
-    pruned_document_ids: torch.Tensor
-    pruned_scale_ids: torch.Tensor
-    pruned_ordinals: torch.Tensor
-    pruned_valid_counts: torch.Tensor
-    pruned_significant: torch.Tensor
-    pruned_successor_masks: torch.Tensor
-    pruned_log_critical_epsilon: torch.Tensor
-    pruned_logical_row_count: torch.Tensor
-    pruned_scale_offsets: torch.Tensor
-    pruned_scale_document_offsets: torch.Tensor
-    host_status: torch.Tensor
-    host_logical_row_count: torch.Tensor
-    host_required_row_capacity: torch.Tensor
-    host_required_work_capacity: torch.Tensor
-    status_event: torch.cuda.Event
-    reuse_event: torch.cuda.Event
-    document_capacity: int
-    integer_capacity: int
-    acquired: bool
+    """Private storage whose sole schema is the allocator invocation."""
+
+    def __init__(self, **storage: object) -> None:
+        self.__dict__ = storage
 
 
-@dataclass(slots=True)
 class StagedAnalyticSparseBatch:
     """One borrowed source slot from identity fill through consumer release."""
 
-    slot_index: int
-    sample_ids: torch.Tensor
-    document_count: int
-    maximum_scale_count: int = 0
-    synthesis_request: SparseCoefficientSynthesisRequest | None = None
-    coefficients: PackedSparseHaarCoefficients | None = None
-    coefficient_workspace: PackedSparseHaarWorkspace | None = None
-    coefficient_document_count: int = 0
-    coefficient_scale_count: int = 0
-    pages: PackedTinyStoriesSparsePages | None = None
-    reusing_slot: bool = False
+    def __init__(
+        self,
+        *,
+        slot_index: int,
+        sample_ids: torch.Tensor,
+        document_count: int,
+    ) -> None:
+        self.slot_index = slot_index
+        self.sample_ids = sample_ids
+        self.document_count = document_count
+        self.maximum_scale_count = 0
+        self.synthesis_request: SparseCoefficientSynthesisRequest | None = None
+        self.coefficients: PackedSparseHaarCoefficients | None = None
+        self.coefficient_workspace: PackedSparseHaarWorkspace | None = None
+        self.coefficient_document_count = 0
+        self.coefficient_scale_count = 0
+        self.pages: PackedTinyStoriesSparsePages | None = None
+        self.reusing_slot = False
 
 
-@dataclass(slots=True)
 class AnalyticSparseMultiLODSource:
     """Immutable source artifacts plus two independently owned live slots."""
 
-    device: torch.device
-    stream: torch.cuda.Stream
-    slots: tuple[_SourceSlot, _SourceSlot]
-    stages: tuple[StagedAnalyticSparseBatch, StagedAnalyticSparseBatch]
-    next_slot: int
-    member_kind_ids: torch.Tensor
-    member_weights: torch.Tensor
-    geometry_integer_parameters: torch.Tensor
-    geometry_float_parameters: torch.Tensor
-    assignment_seed: int
-    mixture: bool
-    has_dragon_kind: bool
-    has_dragon_artifact: bool
-    dragon_sampling_seed: int
-    dragon_sheet_count: int
-    target_coarsest_dimension: int
-    minimum_levels: int
-    epsilon_sampling_seed: int
-    epsilon_anchor_probability: float
-    epsilon_minimum_log2: float
-    epsilon_maximum_log2: float
-    epsilon_anchors: torch.Tensor
-    rejection_family: RejectionFamilyConfiguration
-    channels: int
-    cells_per_brick: int
-    artifact_float_values: torch.Tensor
-    artifact_integer_values: torch.Tensor
-    kind_artifact_descriptors: torch.Tensor
-    renderer_bindings: tuple[SparseDocumentRendererBinding, ...]
-    text_pages: TinyStoriesSparsePageSource | None
-    initial_row_capacity: int
-    initial_work_capacity: int
-    initial_document_capacity: int
-    initial_scale_capacity: int
-    initial_record_byte_capacity: int
-    initial_page_integer_capacity: int
+    def __init__(self, **state: object) -> None:
+        self.__dict__ = state
 
     def acquire_batch(
         self, document_count: int
@@ -607,8 +526,7 @@ def open_source(
             (artifact_integer, text_renderer.integer_values)
         )
         descriptors[TEXT_KIND, 0] = text_artifact_offset
-        text_renderer = replace(
-            text_renderer,
+        text_renderer = text_renderer._replace(
             integer_values=artifact_integer[text_artifact_offset:],
         )
         renderers.append(text_renderer)
