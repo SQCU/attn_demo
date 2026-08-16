@@ -130,7 +130,7 @@ def sample_counted_epsilon_ztc_carrier(
         sparse_tree_policy_masks_out(
             supervision_field.log_critical_epsilon,
             supervision_field.precision,
-            target_execution.source_to_sequence,
+            target_execution.source_to_sequence[: target_scales.shape[0]],
             target_scales,
             target_documents,
             target_ordinals,
