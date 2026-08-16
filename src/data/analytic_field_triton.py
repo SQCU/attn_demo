@@ -2406,62 +2406,144 @@ def _produce_sparse_regions_kernel(
 ):
     lane = tl.arange(0, BLOCK)
     root_index = (tl.program_id(0) * BLOCK + lane).to(tl.int64)
-    root_stride = maximum_root_cells.to(tl.int64)
-    document = root_index // root_stride
-    root_rank = root_index - document * root_stride
-    document_live = document < documents
-    kind = tl.load(document_kind_ids + document, mask=document_live, other=0)
-    artifact_id = tl.load(
-        document_artifact_ids + document, mask=document_live, other=0
-    )
-    if ACTIVE_KIND == MIXED_RENDERER_TL:
-        document_live &= (kind == DRAGON_KIND_TL) | (kind == TEXT_KIND_TL)
-    elif ACTIVE_KIND == DRAGON_KIND_TL:
-        document_live &= kind == DRAGON_KIND_TL
-    else:
-        document_live &= (
-            (kind == TEXT_KIND_TL)
-            & ((artifact_id & 3) == (ACTIVE_KIND - TEXT_SOLID_RENDERER_TL))
-        )
-    height = tl.load(image_sizes + document * 2, mask=document_live, other=1)
-    width = tl.load(
-        image_sizes + document * 2 + 1, mask=document_live, other=1
-    )
-    level = tl.load(levels + document, mask=document_live, other=0)
-    root_size = 1 << level
-    shape_height = (height + root_size - 1) // root_size
-    shape_width = (width + root_size - 1) // root_size
-    root_live = document_live & (root_rank < shape_height * shape_width)
-    root_row, root_column = _morton_coordinates(
-        root_rank, shape_height, shape_width, maximum_morton_bit_count
-    )
-    root_top = root_row * root_size
-    root_left = root_column * root_size
-    float_offset = tl.load(
-        document_float_offsets + document, mask=root_live, other=0
-    )
-    integer_offset = tl.load(
-        document_integer_offsets + document, mask=root_live, other=0
-    )
-    parameter = document_float_values + float_offset
-    integer_parameter = document_integer_values + integer_offset
+    root_lane_stride = (tl.num_programs(0) * BLOCK).to(tl.int64)
+    root_count = documents.to(tl.int64) * maximum_root_cells.to(tl.int64)
+    root_rank_stride = maximum_root_cells.to(tl.int64)
+    document = tl.zeros(lane.shape, tl.int64)
+    kind = tl.zeros(lane.shape, tl.int64)
+    artifact_id = tl.zeros(lane.shape, tl.int64)
+    height = tl.full(lane.shape, 1, tl.int64)
+    width = tl.full(lane.shape, 1, tl.int64)
+    level = tl.zeros(lane.shape, tl.int64)
+    float_offset = tl.zeros(lane.shape, tl.int64)
+    integer_offset = tl.zeros(lane.shape, tl.int64)
     stack_slots = tl.arange(0, STACK_SIZE)[None, :]
     top_stack = tl.zeros((BLOCK, STACK_SIZE), tl.int64)
     left_stack = tl.zeros((BLOCK, STACK_SIZE), tl.int64)
     size_stack = tl.full((BLOCK, STACK_SIZE), 1, tl.int64)
     child_stack = tl.zeros((BLOCK, STACK_SIZE), tl.int32)
     stack_pointer = tl.zeros((BLOCK,), tl.int32)
-    top_stack = _stack_write(
-        top_stack, stack_pointer, stack_slots, root_top, root_live
-    )
-    left_stack = _stack_write(
-        left_stack, stack_pointer, stack_slots, root_left, root_live
-    )
-    size_stack = _stack_write(
-        size_stack, stack_pointer, stack_slots, root_size, root_live
-    )
-    active = root_live
-    while tl.sum(active.to(tl.int32), axis=0) > 0:
+    active = tl.zeros(lane.shape, tl.int1)
+    remaining = root_index < root_count
+    while tl.sum((active | remaining).to(tl.int32), axis=0) > 0:
+        acquire = ~active & remaining
+        next_document = root_index // root_rank_stride
+        next_root_rank = root_index - next_document * root_rank_stride
+        next_document_live = acquire & (next_document < documents)
+        next_kind = tl.load(
+            document_kind_ids + next_document,
+            mask=next_document_live,
+            other=0,
+        )
+        next_artifact_id = tl.load(
+            document_artifact_ids + next_document,
+            mask=next_document_live,
+            other=0,
+        )
+        if ACTIVE_KIND == MIXED_RENDERER_TL:
+            next_document_live &= (
+                (next_kind == DRAGON_KIND_TL)
+                | (next_kind == TEXT_KIND_TL)
+            )
+        elif ACTIVE_KIND == DRAGON_KIND_TL:
+            next_document_live &= next_kind == DRAGON_KIND_TL
+        else:
+            next_document_live &= (
+                (next_kind == TEXT_KIND_TL)
+                & (
+                    (next_artifact_id & 3)
+                    == (ACTIVE_KIND - TEXT_SOLID_RENDERER_TL)
+                )
+            )
+        next_height = tl.load(
+            image_sizes + next_document * 2,
+            mask=next_document_live,
+            other=1,
+        )
+        next_width = tl.load(
+            image_sizes + next_document * 2 + 1,
+            mask=next_document_live,
+            other=1,
+        )
+        next_level = tl.load(
+            levels + next_document,
+            mask=next_document_live,
+            other=0,
+        )
+        next_root_size = 1 << next_level
+        next_shape_height = (
+            next_height + next_root_size - 1
+        ) // next_root_size
+        next_shape_width = (
+            next_width + next_root_size - 1
+        ) // next_root_size
+        root_live = next_document_live & (
+            next_root_rank < next_shape_height * next_shape_width
+        )
+        next_root_row, next_root_column = _morton_coordinates(
+            next_root_rank,
+            next_shape_height,
+            next_shape_width,
+            maximum_morton_bit_count,
+        )
+        next_root_top = next_root_row * next_root_size
+        next_root_left = next_root_column * next_root_size
+        next_float_offset = tl.load(
+            document_float_offsets + next_document,
+            mask=root_live,
+            other=0,
+        )
+        next_integer_offset = tl.load(
+            document_integer_offsets + next_document,
+            mask=root_live,
+            other=0,
+        )
+        document = tl.where(acquire, next_document, document)
+        kind = tl.where(acquire, next_kind, kind)
+        artifact_id = tl.where(acquire, next_artifact_id, artifact_id)
+        height = tl.where(acquire, next_height, height)
+        width = tl.where(acquire, next_width, width)
+        level = tl.where(acquire, next_level, level)
+        float_offset = tl.where(acquire, next_float_offset, float_offset)
+        integer_offset = tl.where(
+            acquire, next_integer_offset, integer_offset
+        )
+        stack_pointer = tl.where(acquire, 0, stack_pointer)
+        top_stack = _stack_write(
+            top_stack,
+            stack_pointer,
+            stack_slots,
+            next_root_top,
+            root_live,
+        )
+        left_stack = _stack_write(
+            left_stack,
+            stack_pointer,
+            stack_slots,
+            next_root_left,
+            root_live,
+        )
+        size_stack = _stack_write(
+            size_stack,
+            stack_pointer,
+            stack_slots,
+            next_root_size,
+            root_live,
+        )
+        child_stack = _stack_write(
+            child_stack,
+            stack_pointer,
+            stack_slots,
+            tl.zeros(lane.shape, tl.int32),
+            root_live,
+        )
+        active |= root_live
+        skipped = acquire & ~root_live
+        root_index = tl.where(
+            skipped, root_index + root_lane_stride, root_index
+        )
+        parameter = document_float_values + float_offset
+        integer_parameter = document_integer_values + integer_offset
         top = _stack_read(top_stack, stack_pointer, stack_slots)
         left = _stack_read(left_stack, stack_pointer, stack_slots)
         size = _stack_read(size_stack, stack_pointer, stack_slots)
@@ -2594,7 +2676,8 @@ def _produce_sparse_regions_kernel(
                 mask=tl.sum((emit & ~stored).to(tl.int32), axis=0) != 0,
             )
         at_root = stack_pointer == 0
-        active &= ~(terminal & at_root)
+        terminal_root = terminal & at_root
+        active &= ~terminal_root
         stack_pointer = tl.where(
             terminal & ~at_root, stack_pointer - 1, stack_pointer
         )
@@ -2624,6 +2707,11 @@ def _produce_sparse_regions_kernel(
             child + 1,
             split,
         )
+        finished = terminal_root | completed_root | overflow
+        root_index = tl.where(
+            finished, root_index + root_lane_stride, root_index
+        )
+        remaining = root_index < root_count
         child_size = size // 2
         child_top = top + ((child & 2) != 0).to(tl.int64) * child_size
         child_left = left + ((child & 1) != 0).to(tl.int64) * child_size
@@ -2942,11 +3030,15 @@ def _launch_sparse_region_pass(
 
     documents = image_sizes.shape[0]
     # A (document, root-cell) traversal has no dependency on another root.
-    # Keep one independent traversal in every lane of a complete warp: using
-    # one CTA per root still allocated a whole warp while executing only one
-    # lane, wasting 31/32 of the issued traversal instructions.
+    # Keep a bounded resident grid and let every lane immediately advance to
+    # its next strided root when its current DFS completes.  This preserves a
+    # static launch geometry while preventing short roots from idling behind
+    # the longest root assigned to their warp.
     block = 32
-    programs = triton.cdiv(documents * maximum_root_cells, block)
+    programs = min(
+        512,
+        triton.cdiv(documents * maximum_root_cells, block),
+    )
     _produce_sparse_regions_kernel[(programs,)](
         document_kind_ids,
         document_artifact_ids,
