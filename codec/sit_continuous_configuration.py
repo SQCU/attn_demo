@@ -317,6 +317,7 @@ def continuous_sit_config_from_mapping(
         codebook_initial_span=float(
             metadata_values["codebook_initial_span"]
         ),
+        emit_exact_residual=bool(metadata_values["emit_exact_residual"]),
     )
     epsilon_successor_values = config["epsilon_successor"]
     epsilon_successor = (

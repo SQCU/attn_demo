@@ -1042,9 +1042,11 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         metadata = self.encoder.tokenize_metadata_rows(
             prepared.metadata_rvq_rows
         )
-        decoded_metadata_rows = self.encoder.metadata_rvq.decode(
-            metadata.token_ids,
-            metadata.document_token_offsets,
+        decoded_metadata_rows = PackedIntegerDescriptorRows(
+            values=metadata.decoded_values,
+            document_row_offsets=(
+                prepared.metadata_rvq_rows.document_row_offsets
+            ),
         )
         fill_field_geometry_log2(workspace.indices, ground_truth.field_geometry)
         document_scale_input_scales = sparse_scale_input_scales_from_metadata_rows(
