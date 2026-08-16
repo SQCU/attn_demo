@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import torch
-import torch.nn.functional as functional
 import triton
 import triton.language as tl
+from de_fault_transformer.counted_terminal import counted_embedding_bag
 
 from .counted_epsilon_ztc_rvq_workspace import (
     CountedEpsilonZTCFieldRVQWorkspace,
@@ -22,7 +22,6 @@ def _position_embedding_indices_kernel(
     address_row_base,
     logical_row_count,
     indices,
-    offsets,
     ROW_CAPACITY: tl.constexpr,
     RADICES: tl.constexpr,
     ROW_BLOCK: tl.constexpr,
@@ -33,13 +32,6 @@ def _position_embedding_indices_kernel(
         tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
         ROW_CAPACITY,
     )
-    offset_live = rows <= ROW_CAPACITY
-    tl.store(
-        offsets + rows,
-        tl.minimum(rows.to(tl.int64), terminal) * BAG_WIDTH,
-        mask=offset_live,
-    )
-
     row_live = rows < terminal
     base = tl.load(address_row_base).to(tl.int64)
     scales = tl.load(scale_ids + base + rows, mask=row_live, other=0).to(tl.int64)
@@ -70,8 +62,7 @@ def counted_epsilon_ztc_field_position_embedding(
     """Apply the ordinary embedding bag to device-counted Morton bytes."""
 
     bag_width = 2 * radix_count
-    indices = workspace.position_indices
-    offsets = workspace.position_offsets
+    indices = workspace.position_indices.view(workspace.row_capacity, bag_width)
     _position_embedding_indices_kernel[
         (triton.cdiv(workspace.row_capacity + 1, _INDEX_ROWS_PER_PROGRAM),)
     ](
@@ -80,20 +71,18 @@ def counted_epsilon_ztc_field_position_embedding(
         address_row_base,
         logical_row_count,
         indices,
-        offsets,
         ROW_CAPACITY=workspace.row_capacity,
         RADICES=radix_count,
         ROW_BLOCK=_INDEX_ROWS_PER_PROGRAM,
         BAG_WIDTH=bag_width,
         num_warps=4,
     )
-    return functional.embedding_bag(
+    return counted_embedding_bag(
         indices,
         embedding.weight,
-        offsets,
-        mode="sum",
-        include_last_offset=True,
-    ) * bag_width**-0.5
+        logical_row_count,
+        output_scale=bag_width**-0.5,
+    )
 
 
 __all__ = ["counted_epsilon_ztc_field_position_embedding"]
