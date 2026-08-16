@@ -22,6 +22,7 @@ def _position_embedding_indices_kernel(
     address_row_base,
     logical_row_count,
     indices,
+    offset2bag,
     ROW_CAPACITY: tl.constexpr,
     RADICES: tl.constexpr,
     ROW_BLOCK: tl.constexpr,
@@ -42,9 +43,15 @@ def _position_embedding_indices_kernel(
     values = tl.where(coordinate[None, :] == 0, scales[:, None], morton[:, None])
     digit = (values >> (8 * radix[None, :])) & 255
     embedding_row = coordinate[None, :] * RADICES * 256 + radix[None, :] * 256 + digit
+    padding_index = 2 * RADICES * 256
     tl.store(
         indices + rows[:, None] * BAG_WIDTH + lanes[None, :],
-        tl.where(row_live[:, None], embedding_row, 0),
+        tl.where(row_live[:, None], embedding_row, padding_index),
+        mask=(rows < ROW_CAPACITY)[:, None],
+    )
+    tl.store(
+        offset2bag + rows[:, None] * BAG_WIDTH + lanes[None, :],
+        rows[:, None],
         mask=(rows < ROW_CAPACITY)[:, None],
     )
 
@@ -63,6 +70,7 @@ def counted_epsilon_ztc_field_position_embedding(
 
     bag_width = 2 * radix_count
     indices = workspace.position_indices.view(workspace.row_capacity, bag_width)
+    offset2bag = workspace.position_offset2bag
     _position_embedding_indices_kernel[
         (triton.cdiv(workspace.row_capacity + 1, _INDEX_ROWS_PER_PROGRAM),)
     ](
@@ -71,6 +79,7 @@ def counted_epsilon_ztc_field_position_embedding(
         address_row_base,
         logical_row_count,
         indices,
+        offset2bag,
         ROW_CAPACITY=workspace.row_capacity,
         RADICES=radix_count,
         ROW_BLOCK=_INDEX_ROWS_PER_PROGRAM,
@@ -81,6 +90,9 @@ def counted_epsilon_ztc_field_position_embedding(
         indices,
         embedding.weight,
         logical_row_count,
+        offset2bag,
+        workspace.position_empty_bag_metadata,
+        padding_index=embedding.num_embeddings,
         output_scale=bag_width**-0.5,
     )
 

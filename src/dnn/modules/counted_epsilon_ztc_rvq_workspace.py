@@ -38,6 +38,8 @@ class CountedEpsilonZTCFieldRVQWorkspace(NamedTuple):
     source_vectors: torch.Tensor
     source_projection_input: torch.Tensor
     position_indices: torch.Tensor
+    position_offset2bag: torch.Tensor
+    position_empty_bag_metadata: torch.Tensor
     position_features: torch.Tensor
     document_moment_sums: torch.Tensor
     program_contributions: torch.Tensor
@@ -98,7 +100,17 @@ def allocate_counted_epsilon_ztc_field_rvq_workspace(
         ),
         position_indices=torch.empty(
             row_capacity * 2 * position_radix_count,
-            dtype=torch.int64,
+            dtype=torch.int32,
+            device=device,
+        ),
+        position_offset2bag=torch.empty(
+            row_capacity * 2 * position_radix_count,
+            dtype=torch.int32,
+            device=device,
+        ),
+        position_empty_bag_metadata=torch.empty(
+            0,
+            dtype=torch.int32,
             device=device,
         ),
         position_features=torch.empty(
