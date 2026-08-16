@@ -134,6 +134,7 @@ def stage_source(
         rvq_prefix_dropout_probability=rvq_prefix_dropout_probability,
         minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
         maximum_rvq_prefix_tokens=maximum_rvq_prefix_tokens,
+        active_scale_count=scale_count,
         rng_counter=policy_rng_counter,
         seed=policy_seed,
     )

@@ -26,12 +26,6 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     build_codec,
     load_configuration,
 )
-from codec.sit_configuration_io import (  # noqa: E402
-    streaming_preembed_row_capacity,
-)
-from codec.sit_capacity_execution import (  # noqa: E402
-    execute_sit_with_capacity_growth,
-)
 from codec.sit_sparse_training_curriculum import (  # noqa: E402
     SparseCurriculumController,
     curriculum_observation_tensors,
@@ -335,7 +329,7 @@ def train(
     model_workspace = None
     loss_workspace = None
     model_capacity = (
-        streaming_preembed_row_capacity(training, physical),
+        0,
         physical,
         configured_scale_capacity,
     )
@@ -510,7 +504,7 @@ def train(
             coefficients, token_workspaces[slot_index]
         )
         required_model_capacity = (
-            streaming_preembed_row_capacity(training, documents),
+            rows,
             documents,
             max(scales, configured_scale_capacity),
         )
@@ -537,25 +531,12 @@ def train(
         b_probability = sampled_distribution["b_probability"]
         policy_operands = data_module.staged_sparsity_operands(current[2])
         reporter.end_phase("policy_operands")
-        model_forward, model_workspace, executed_row_capacity = (
-            execute_sit_with_capacity_growth(
-                model,
-                prepared,
-                policy_operands,
-                initial_row_capacity=model_capacity[0],
-                document_capacity=model_capacity[1],
-                scale_capacity=model_capacity[2],
-                workspace=model_workspace,
-            )
+        model_forward = model(
+            prepared,
+            workspace=model_workspace,
+            sparsity_operands=policy_operands,
         )
         reporter.end_phase("model_forward")
-        if executed_row_capacity != model_capacity[0]:
-            model_capacity = (
-                executed_row_capacity,
-                model_capacity[1],
-                model_capacity[2],
-            )
-            loss_workspace = None
         if loss_workspace is None:
             loss_workspace = allocate_sparse_multilod_loss_workspace(
                 coefficients.values,

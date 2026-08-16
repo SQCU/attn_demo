@@ -145,6 +145,19 @@ def run(configuration_path: Path) -> dict[str, object]:
                 rvq_stage_counts,
                 torch.zeros(2, dtype=torch.int64, device=device),
                 torch.zeros(2, dtype=torch.int64, device=device),
+                torch.tensor(
+                    (scale_capacity,), dtype=torch.int64, device=device
+                ),
+                torch.tensor(
+                    (prepared.rejection_minimum_threshold_scale,),
+                    dtype=torch.int64,
+                    device=device,
+                ),
+                torch.tensor(
+                    (prepared.rejection_budget_minimum_scale,),
+                    dtype=torch.int64,
+                    device=device,
+                ),
             ),
         )
     torch.cuda.synchronize(device)

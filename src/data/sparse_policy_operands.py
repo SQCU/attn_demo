@@ -26,6 +26,9 @@ class SparsityOperands(NamedTuple):
     b_rvq_active_stage_counts: torch.Tensor
     a_rvq_rng_state: torch.Tensor
     b_rvq_rng_state: torch.Tensor
+    active_scale_count: torch.Tensor
+    minimum_threshold_scale: torch.Tensor
+    budget_minimum_scale: torch.Tensor
 
 
 class SparsePolicyOperandArena(NamedTuple):
@@ -89,6 +92,13 @@ def allocate_sparse_policy_operand_arena(
         ),
         a_rvq_rng_state=torch.empty(2, dtype=torch.int64, device=device),
         b_rvq_rng_state=torch.empty(2, dtype=torch.int64, device=device),
+        active_scale_count=torch.empty(1, dtype=torch.int64, device=device),
+        minimum_threshold_scale=torch.empty(
+            1, dtype=torch.int64, device=device
+        ),
+        budget_minimum_scale=torch.empty(
+            1, dtype=torch.int64, device=device
+        ),
     )
     return SparsePolicyOperandArena(
         document_capacity=document_capacity,
@@ -97,13 +107,13 @@ def allocate_sparse_policy_operand_arena(
             4, dtype=torch.float32, device="cpu", pin_memory=True
         ),
         host_integer_controls=torch.empty(
-            5, dtype=torch.int64, device="cpu", pin_memory=True
+            8, dtype=torch.int64, device="cpu", pin_memory=True
         ),
         device_float_controls=torch.empty(
             4, dtype=torch.float32, device=device
         ),
         device_integer_controls=torch.empty(
-            5, dtype=torch.int64, device=device
+            8, dtype=torch.int64, device=device
         ),
     )
 
@@ -118,6 +128,9 @@ def stage_sparse_policy_operand_arena(
     rvq_prefix_dropout_probability: float,
     minimum_rvq_prefix_tokens: int,
     maximum_rvq_prefix_tokens: int,
+    active_scale_count: int,
+    minimum_threshold_scale: int,
+    budget_minimum_scale: int,
     rng_counter: int,
     seed: int,
 ) -> None:
@@ -132,6 +145,9 @@ def stage_sparse_policy_operand_arena(
     arena.host_integer_controls[2] = maximum_rvq_prefix_tokens
     arena.host_integer_controls[3] = rng_counter
     arena.host_integer_controls[4] = seed
+    arena.host_integer_controls[5] = active_scale_count
+    arena.host_integer_controls[6] = minimum_threshold_scale
+    arena.host_integer_controls[7] = budget_minimum_scale
     arena.device_float_controls.copy_(
         arena.host_float_controls, non_blocking=True
     )
@@ -149,6 +165,9 @@ def stage_sparse_policy_operand_arena(
         arena.operands.b_rvq_active_stage_counts,
         arena.operands.a_rvq_rng_state,
         arena.operands.b_rvq_rng_state,
+        arena.operands.active_scale_count,
+        arena.operands.minimum_threshold_scale,
+        arena.operands.budget_minimum_scale,
     )
 
 

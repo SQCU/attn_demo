@@ -71,6 +71,7 @@ class SparseMultiLODEncoding(NamedTuple):
     rejection_w_concentration: torch.Tensor
     rejection_budget: torch.Tensor
     rejection_tiebreak_seed: torch.Tensor
+    route_rng_state: torch.Tensor
     rejection_minimum_threshold_scale: int
     rejection_budget_minimum_scale: int
     content_latents: torch.Tensor

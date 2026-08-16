@@ -302,6 +302,17 @@ def _execute_public_codec(
             dtype=torch.int64,
             device=reference.device,
         ),
+        torch.tensor((scale_count,), dtype=torch.int64, device=reference.device),
+        torch.tensor(
+            (prepared.rejection_minimum_threshold_scale,),
+            dtype=torch.int64,
+            device=reference.device,
+        ),
+        torch.tensor(
+            (prepared.rejection_budget_minimum_scale,),
+            dtype=torch.int64,
+            device=reference.device,
+        ),
     )
     forward, _, row_capacity = execute_sit_with_capacity_growth(
         model,

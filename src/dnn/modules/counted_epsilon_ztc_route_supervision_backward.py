@@ -23,7 +23,6 @@ def _route_supervision_backward_kernel(
     target_documents,
     target_scales,
     target_ordinals,
-    target_successor_masks,
     target_log_critical_epsilon,
     target_logical_count,
     output_gradient,

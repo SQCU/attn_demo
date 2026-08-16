@@ -370,6 +370,7 @@ class SparseMultiLODDataModule:
         rvq_prefix_dropout_probability: float,
         minimum_rvq_prefix_tokens: int,
         maximum_rvq_prefix_tokens: int,
+        active_scale_count: int,
         rng_counter: int,
         seed: int,
     ) -> None:
@@ -389,6 +390,13 @@ class SparseMultiLODDataModule:
                 ),
                 minimum_rvq_prefix_tokens=minimum_rvq_prefix_tokens,
                 maximum_rvq_prefix_tokens=maximum_rvq_prefix_tokens,
+                active_scale_count=active_scale_count,
+                minimum_threshold_scale=(
+                    self.rejection_configuration.minimum_threshold_scale
+                ),
+                budget_minimum_scale=(
+                    self.rejection_configuration.budget_minimum_scale
+                ),
                 rng_counter=rng_counter,
                 seed=seed,
             )

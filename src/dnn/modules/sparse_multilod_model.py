@@ -64,8 +64,9 @@ from .epsilon_successor import (
 from .epsilon_ztc_route import (
     CountedEpsilonZTCRoute,
     epsilon_ztc_field_positions,
-    execute_stable_counted_epsilon_ztc_route,
+    sample_counted_epsilon_ztc_carrier,
 )
+from .epsilon_ztc_public_route import decode_counted_epsilon_ztc_public_route
 from .counted_epsilon_ztc_route_workspace import (
     CountedEpsilonZTCRouteWorkspace,
     allocate_counted_epsilon_ztc_route_workspace,
@@ -691,9 +692,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
 
     def _sample_epsilon_ztc_route(
         self,
-        estimator: EpsilonZTCFieldEstimator,
         workspace: CountedEpsilonZTCRouteWorkspace,
-        field_decode_workspace: CountedEpsilonZTCFieldRVQWorkspace,
         supervision_document_ids: torch.Tensor,
         program: EpsilonZTCFieldRVQEncoding,
         target_route: SparseTreeRoute,
@@ -705,25 +704,21 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         rejection_w_sibling_deviation: torch.Tensor,
         rejection_w_concentration: torch.Tensor,
         rejection_budget: torch.Tensor,
-        rejection_tiebreak_seed: torch.Tensor,
-        rejection_minimum_threshold_scale: int,
-        rejection_budget_minimum_scale: int,
+        rejection_rng_state: torch.Tensor,
+        active_scale_count: torch.Tensor,
+        minimum_threshold_scale: torch.Tensor,
+        budget_minimum_scale: torch.Tensor,
         *,
-        field_geometry: torch.Tensor,
         estimator_selections: torch.Tensor,
         scale_count: int,
     ) -> CountedEpsilonZTCRoute:
         """Execute the identical stable categorical route program for A or B."""
 
-        return execute_stable_counted_epsilon_ztc_route(
+        return sample_counted_epsilon_ztc_carrier(
             workspace=workspace,
-            field_decode_workspace=field_decode_workspace,
-            rvq=estimator.rvq,
-            code=program.code,
             supervision_field=program.field,
             supervision_document_ids=supervision_document_ids,
             log_relative_epsilon=log_relative_epsilon,
-            field_geometry=field_geometry,
             target_route=target_route,
             target_execution=target_execution,
             target_execution_logical_terminal=(
@@ -735,21 +730,16 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             rejection_w_sibling_deviation=rejection_w_sibling_deviation,
             rejection_w_concentration=rejection_w_concentration,
             rejection_budget=rejection_budget,
-            rejection_tiebreak_seed=rejection_tiebreak_seed,
-            minimum_stream_scale=self.minimum_stream_scale,
-            avoided_row_threshold=self.avoided_row_threshold,
-            rejection_minimum_threshold_scale=(
-                rejection_minimum_threshold_scale
-            ),
-            rejection_budget_minimum_scale=rejection_budget_minimum_scale,
+            rejection_rng_state=rejection_rng_state,
+            active_scale_count=active_scale_count,
+            minimum_threshold_scale=minimum_threshold_scale,
+            budget_minimum_scale=budget_minimum_scale,
             scale_count=scale_count,
         )
 
     def _sample_policy_presentation(
         self,
-        estimator: EpsilonZTCFieldEstimator,
         route_workspace: CountedEpsilonZTCRouteWorkspace,
-        field_decode_workspace: CountedEpsilonZTCFieldRVQWorkspace,
         supervision_document_ids: torch.Tensor,
         join_workspace: SparseRouteTargetJoinWorkspace,
         program: EpsilonZTCFieldRVQEncoding,
@@ -766,11 +756,11 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         rejection_w_sibling_deviation: torch.Tensor,
         rejection_w_concentration: torch.Tensor,
         rejection_budget: torch.Tensor,
-        rejection_tiebreak_seed: torch.Tensor,
-        rejection_minimum_threshold_scale: int,
-        rejection_budget_minimum_scale: int,
+        rejection_rng_state: torch.Tensor,
+        active_scale_count: torch.Tensor,
+        minimum_threshold_scale: torch.Tensor,
+        budget_minimum_scale: torch.Tensor,
         *,
-        field_geometry: torch.Tensor,
         layout_geometry: torch.Tensor,
         estimator_selections: torch.Tensor,
         scale_count: int,
@@ -778,9 +768,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         """Derive execution and value targets from one sampled ZTC program."""
 
         counted = self._sample_epsilon_ztc_route(
-            estimator,
             route_workspace,
-            field_decode_workspace,
             supervision_document_ids,
             program,
             target_route,
@@ -792,10 +780,10 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             rejection_w_sibling_deviation,
             rejection_w_concentration,
             rejection_budget,
-            rejection_tiebreak_seed,
-            rejection_minimum_threshold_scale,
-            rejection_budget_minimum_scale,
-            field_geometry=field_geometry,
+            rejection_rng_state,
+            active_scale_count,
+            minimum_threshold_scale,
+            budget_minimum_scale,
             estimator_selections=estimator_selections,
             scale_count=scale_count,
         )
@@ -1091,9 +1079,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ],
         )
         a_route, a_targets = self._sample_policy_presentation(
-            self.a_epsilon_ztc_estimator,
             workspace.a_route,
-            workspace.route_field_decode,
             workspace.a_rvq.document_ids,
             workspace.joins.a_target_join,
             a_program,
@@ -1110,10 +1096,10 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             prepared.rejection_w_sibling_deviation,
             prepared.rejection_w_concentration,
             prepared.rejection_budget,
-            prepared.rejection_tiebreak_seed,
-            prepared.rejection_minimum_threshold_scale,
-            prepared.rejection_budget_minimum_scale,
-            field_geometry=ground_truth.field_geometry,
+            sparsity_operands.a_rvq_rng_state,
+            sparsity_operands.active_scale_count,
+            sparsity_operands.minimum_threshold_scale,
+            sparsity_operands.budget_minimum_scale,
             layout_geometry=ground_truth.coefficient_layout_geometry,
             estimator_selections=sparsity_operands.a_estimator_selections,
             scale_count=geometry.scale_count,
@@ -1233,9 +1219,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
         )
         b_route, b_targets = self._sample_policy_presentation(
-            self.b_epsilon_ztc_estimator,
             workspace.b_route,
-            workspace.route_field_decode,
             workspace.b_rvq.document_ids,
             workspace.joins.b_target_join,
             b_program,
@@ -1252,10 +1236,10 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             prepared.rejection_w_sibling_deviation,
             prepared.rejection_w_concentration,
             prepared.rejection_budget,
-            prepared.rejection_tiebreak_seed,
-            prepared.rejection_minimum_threshold_scale,
-            prepared.rejection_budget_minimum_scale,
-            field_geometry=ground_truth.field_geometry,
+            sparsity_operands.b_rvq_rng_state,
+            sparsity_operands.active_scale_count,
+            sparsity_operands.minimum_threshold_scale,
+            sparsity_operands.budget_minimum_scale,
             layout_geometry=ground_truth.coefficient_layout_geometry,
             estimator_selections=sparsity_operands.b_estimator_selections,
             scale_count=geometry.scale_count,
@@ -1321,6 +1305,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 + prepared.rejection_w_concentration.numel()
                 + prepared.rejection_budget.numel()
                 + prepared.rejection_tiebreak_seed.numel()
+                + sparsity_operands.b_rvq_rng_state.numel()
                 + 2
             ),
             log_relative_epsilon=prepared.log_relative_epsilon,
@@ -1331,6 +1316,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             rejection_w_concentration=prepared.rejection_w_concentration,
             rejection_budget=prepared.rejection_budget,
             rejection_tiebreak_seed=prepared.rejection_tiebreak_seed,
+            route_rng_state=sparsity_operands.b_rvq_rng_state,
             rejection_minimum_threshold_scale=(
                 prepared.rejection_minimum_threshold_scale
             ),
@@ -1441,20 +1427,13 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             fractional_bits=self.sparse_config.scale_normalization_fractional_bits,
             workspace=workspace.scale_decode,
         )
-        counted = execute_stable_counted_epsilon_ztc_route(
+        counted = decode_counted_epsilon_ztc_public_route(
             workspace=workspace.b_route,
             field_decode_workspace=workspace.route_field_decode,
             rvq=self.b_epsilon_ztc_estimator.rvq,
             code=sparsity_operand,
-            supervision_field=None,
-            supervision_document_ids=None,
             log_relative_epsilon=encoding.log_relative_epsilon,
             field_geometry=geometry.values,
-            target_route=None,
-            target_execution=None,
-            target_execution_logical_terminal=None,
-            target_log_critical_epsilon=None,
-            estimator_selections=None,
             rejection_w_own=encoding.rejection_w_own,
             rejection_w_sibling_deviation=(
                 encoding.rejection_w_sibling_deviation

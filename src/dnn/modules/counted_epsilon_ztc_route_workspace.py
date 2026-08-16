@@ -113,7 +113,7 @@ def allocate_counted_epsilon_ztc_route_workspace(
         ),
         rejection_candidate_counts=torch.zeros(
             scale_capacity * document_capacity,
-            dtype=torch.int32,
+            dtype=torch.int64,
             device=device,
         ),
         selected_scale_major_masks=empty(torch.uint8),
