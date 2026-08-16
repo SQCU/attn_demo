@@ -67,6 +67,9 @@ from .epsilon_ztc_route import (
     sample_counted_epsilon_ztc_carrier,
 )
 from .epsilon_ztc_public_route import decode_counted_epsilon_ztc_public_route
+from .counted_epsilon_ztc_publication import (
+    capture_counted_epsilon_ztc_program,
+)
 from .counted_epsilon_ztc_route_workspace import (
     CountedEpsilonZTCRouteWorkspace,
     allocate_counted_epsilon_ztc_route_workspace,
@@ -316,10 +319,12 @@ class ContinuousSpectralImageTokenizer(nn.Module):
     ) -> SparseMultiLODExecutionWorkspace:
         """Allocate one reusable high-water arena for the complete NFE."""
 
+        field_config = self.config.epsilon_ztc_field
         route_arguments = dict(
             row_capacity=row_capacity,
             document_capacity=document_capacity,
             scale_capacity=scale_capacity,
+            stage_count=field_config.rvq_stage_count,
             feature_dtype=self.encoder.coefficient_projection_dtype,
         )
         projection_arguments = dict(
@@ -329,7 +334,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             projected_width=self.config.hidden_dim,
             dtype=self.encoder.coefficient_projection_dtype,
         )
-        field_config = self.config.epsilon_ztc_field
         rvq_arguments = dict(
             row_capacity=row_capacity,
             document_capacity=document_capacity,
@@ -360,7 +364,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )
         packed_row_capacity = a_layout.metadata_prefix.local_ordinals.shape[0]
-        return SparseMultiLODExecutionWorkspace(
+        workspace = SparseMultiLODExecutionWorkspace(
             a_route=allocate_counted_epsilon_ztc_route_workspace(
                 reference,
                 **route_arguments,
@@ -454,6 +458,12 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 descriptor_dtype=self.encoder.coefficient_projection_dtype,
             ),
         )
+        capture_counted_epsilon_ztc_program(
+            workspace.b_route,
+            workspace.route_field_decode,
+            self.b_epsilon_ztc_estimator.rvq,
+        )
+        return workspace
 
     def initialize_route_estimators_from_field_targets_(
         self,
@@ -1439,9 +1449,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             rejection_w_concentration=encoding.rejection_w_concentration,
             rejection_budget=encoding.rejection_budget,
-            rejection_tiebreak_seed=encoding.rejection_tiebreak_seed,
-            minimum_stream_scale=self.minimum_stream_scale,
-            avoided_row_threshold=self.avoided_row_threshold,
+            route_rng_state=encoding.route_rng_state,
             rejection_minimum_threshold_scale=(
                 encoding.rejection_minimum_threshold_scale
             ),
