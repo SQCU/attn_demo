@@ -55,7 +55,7 @@
   },
   "training": {
     "maximum_training_seconds": 600.0,
-    "physical_microbatch": 128,
+    "physical_microbatch": 256,
     "prefetch_depth": 3,
     "streaming_preembed_expected_rows_per_document": 128,
     "streaming_preembed_capacity_factor": 1.5,
