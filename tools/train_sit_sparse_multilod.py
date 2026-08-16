@@ -330,9 +330,6 @@ def train(
     training_graph_pool = (
         torch.cuda.graph_pool_handle() if graph_training_update else None
     )
-    training_graph_stream = (
-        torch.cuda.Stream(device=device) if graph_training_update else None
-    )
     model_capacity = (
         0,
         0,
@@ -633,7 +630,6 @@ def train(
                     (prepared, policy_operands),
                     resident_operands=True,
                     pool=training_graph_pool,
-                    execution_stream=training_graph_stream,
                 )
                 training_graphs[slot_index] = training_graph
             update = training_graph.replay_resident()
