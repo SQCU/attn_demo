@@ -32,6 +32,10 @@ class SparseTrainingReporter:
         "_gradient_parameter_names",
         "_model",
         "_model_call_memory_baseline_bytes",
+        "_model_forward_live_memory_bytes",
+        "_model_forward_live_memory_delta_bytes",
+        "_model_forward_peak_memory_bytes",
+        "_model_forward_peak_memory_delta_bytes",
         "_model_call_peak_memory_bytes",
         "_model_call_peak_memory_delta_bytes",
         "_phase_trace",
@@ -71,6 +75,10 @@ class SparseTrainingReporter:
         self._report_started.record()
         self._report_images = 0
         self._model_call_memory_baseline_bytes = 0
+        self._model_forward_live_memory_bytes = 0
+        self._model_forward_live_memory_delta_bytes = 0
+        self._model_forward_peak_memory_bytes = 0
+        self._model_forward_peak_memory_delta_bytes = 0
         self._model_call_peak_memory_bytes = 0
         self._model_call_peak_memory_delta_bytes = 0
         self._current_model_call_memory_baseline_bytes = 0
@@ -90,6 +98,29 @@ class SparseTrainingReporter:
         baseline = torch.cuda.memory_allocated(self._device)
         self._current_model_call_memory_baseline_bytes = baseline
         torch.cuda.reset_peak_memory_stats(self._device)
+
+    def end_model_forward(self) -> None:
+        """Record forward-live and forward-peak allocator bytes."""
+
+        baseline = self._current_model_call_memory_baseline_bytes
+        live = torch.cuda.memory_allocated(self._device)
+        peak = torch.cuda.max_memory_allocated(self._device)
+        self._model_forward_live_memory_bytes = max(
+            self._model_forward_live_memory_bytes,
+            live,
+        )
+        self._model_forward_live_memory_delta_bytes = max(
+            self._model_forward_live_memory_delta_bytes,
+            max(0, live - baseline),
+        )
+        self._model_forward_peak_memory_bytes = max(
+            self._model_forward_peak_memory_bytes,
+            peak,
+        )
+        self._model_forward_peak_memory_delta_bytes = max(
+            self._model_forward_peak_memory_delta_bytes,
+            max(0, peak - baseline),
+        )
 
     def end_model_call(self) -> None:
         """Accumulate peak live bytes without synchronizing the device."""
@@ -536,6 +567,18 @@ class SparseTrainingReporter:
             "model_call_memory_baseline_bytes": (
                 self._model_call_memory_baseline_bytes
             ),
+            "model_forward_live_memory_bytes": (
+                self._model_forward_live_memory_bytes
+            ),
+            "model_forward_live_memory_delta_bytes": (
+                self._model_forward_live_memory_delta_bytes
+            ),
+            "model_forward_peak_memory_bytes": (
+                self._model_forward_peak_memory_bytes
+            ),
+            "model_forward_peak_memory_delta_bytes": (
+                self._model_forward_peak_memory_delta_bytes
+            ),
             "model_call_peak_memory_bytes": (
                 self._model_call_peak_memory_bytes
             ),
@@ -567,6 +610,10 @@ class SparseTrainingReporter:
         self._report_started.record()
         self._report_images = 0
         self._model_call_memory_baseline_bytes = 0
+        self._model_forward_live_memory_bytes = 0
+        self._model_forward_live_memory_delta_bytes = 0
+        self._model_forward_peak_memory_bytes = 0
+        self._model_forward_peak_memory_delta_bytes = 0
         self._model_call_peak_memory_bytes = 0
         self._model_call_peak_memory_delta_bytes = 0
         finite_since_report.fill_(1)
@@ -706,6 +753,18 @@ class SparseTrainingReporter:
             ],
             "model_call_memory_baseline_bytes": context[
                 "model_call_memory_baseline_bytes"
+            ],
+            "model_forward_live_memory_bytes": context[
+                "model_forward_live_memory_bytes"
+            ],
+            "model_forward_live_memory_delta_bytes": context[
+                "model_forward_live_memory_delta_bytes"
+            ],
+            "model_forward_peak_memory_bytes": context[
+                "model_forward_peak_memory_bytes"
+            ],
+            "model_forward_peak_memory_delta_bytes": context[
+                "model_forward_peak_memory_delta_bytes"
             ],
             "model_call_peak_memory_bytes": context[
                 "model_call_peak_memory_bytes"

@@ -538,6 +538,7 @@ def train(
             sparsity_operands=policy_operands,
         )
         reporter.end_phase("model_forward")
+        reporter.end_model_forward()
         if loss_workspace is None:
             loss_workspace = allocate_sparse_multilod_loss_workspace(
                 coefficients.values,
