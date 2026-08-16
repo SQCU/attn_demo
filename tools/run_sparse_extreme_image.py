@@ -32,6 +32,28 @@ def _phase(name: str) -> None:
     print(json.dumps({"phase": name}), file=sys.stderr, flush=True)
 
 
+def _unique_tensor_storage_bytes(value: object) -> int:
+    """Count each tensor arena storage once through a nested workspace."""
+
+    seen: set[tuple[str, int]] = set()
+
+    def visit(item: object) -> int:
+        if isinstance(item, torch.Tensor):
+            storage = item.untyped_storage()
+            key = (str(item.device), storage.data_ptr())
+            if key in seen:
+                return 0
+            seen.add(key)
+            return storage.nbytes()
+        if isinstance(item, dict):
+            return sum(visit(entry) for entry in item.values())
+        if isinstance(item, (tuple, list)):
+            return sum(visit(entry) for entry in item)
+        return 0
+
+    return visit(value)
+
+
 def run(configuration_path: Path) -> dict[str, object]:
     _phase("load_configuration")
     configuration = load_configuration(configuration_path)
@@ -81,6 +103,7 @@ def run(configuration_path: Path) -> dict[str, object]:
         token_workspace,
     )
     _phase("data_engine_prepared")
+    before_workspace = torch.cuda.memory_allocated(device)
     workspace = model.allocate_execution_workspace(
         coefficients.values,
         row_capacity=streaming_preembed_row_capacity(
@@ -89,6 +112,11 @@ def run(configuration_path: Path) -> dict[str, object]:
         ),
         document_capacity=document_capacity,
         scale_capacity=scale_capacity,
+    )
+    after_workspace = torch.cuda.memory_allocated(device)
+    workspace_tensor_storage_bytes = _unique_tensor_storage_bytes(workspace)
+    route_join_tensor_storage_bytes = _unique_tensor_storage_bytes(
+        workspace.joins
     )
     _phase("model_workspace_allocated")
     use_ground_truth = torch.zeros(
@@ -141,6 +169,13 @@ def run(configuration_path: Path) -> dict[str, object]:
             coefficients.logical_row_count.cpu()
         ),
         "input_tensor_storage_bytes": after_input - before_input,
+        "model_workspace_allocation_bytes": (
+            after_workspace - before_workspace
+        ),
+        "model_workspace_tensor_storage_bytes": (
+            workspace_tensor_storage_bytes
+        ),
+        "route_join_tensor_storage_bytes": route_join_tensor_storage_bytes,
         "encoder_latent_shape": list(result.encoding.content_latents.shape),
         "decoder_value_arena_shape": list(result.decoding.values.shape),
         "decoded_logical_rows": int(result.decoding.logical_row_count.cpu()),
