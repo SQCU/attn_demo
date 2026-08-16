@@ -1,6 +1,5 @@
 """One-row/one-token SIT execution over sparse multi-LOD coefficient trees."""
 
-from dataclasses import dataclass
 from typing import NamedTuple, cast
 
 import torch
@@ -129,300 +128,21 @@ from .sparse_encoder_layout_triton import (
 )
 
 
-class SparseMultiLODEncoderExecutionLayout(NamedTuple):
-    """Background-authored prefix placement and causal attention geometry."""
-
-    prefixes: SparseEncoderPrefixLayouts
-    backbone_band: SparseAttentionBandTensors
-    backbone: BlockMask
-    field_band: SparseAttentionBandTensors
-    field_block_mask: BlockMask
-    backbone_context_length: int
-    field_context_length: int
-    route_literal_terminal: torch.Tensor
-    metadata_literal_terminal: torch.Tensor
-    field_literal_terminal: torch.Tensor
-    content_logical_terminal: torch.Tensor
-    route_logical_terminal: torch.Tensor
-    metadata_logical_terminal: torch.Tensor
-    field_logical_terminal: torch.Tensor
-
-    @property
-    def route_prefix(self) -> PackedLiteralPrefixLayout:
-        return self.prefixes.route
-
-    @property
-    def metadata_prefix(self) -> PackedLiteralPrefixLayout:
-        return self.prefixes.metadata
-
-    @property
-    def field_prefix(self) -> PackedLiteralPrefixLayout:
-        return self.prefixes.field
-
-
-class SparseMultiLODEncoding(NamedTuple):
-    """Public metadata and one latent per selected coefficient row."""
-
-    metadata_token_ids: torch.Tensor
-    metadata_document_offsets: torch.Tensor
-    geometry: "SparseMultiLODGeometryHeader"
-    geometry_word_count: int
-    log_relative_epsilon: torch.Tensor
-    rejection_w_own: torch.Tensor
-    rejection_w_sibling_deviation: torch.Tensor
-    rejection_w_concentration: torch.Tensor
-    rejection_budget: torch.Tensor
-    rejection_tiebreak_seed: torch.Tensor
-    rejection_minimum_threshold_scale: int
-    rejection_budget_minimum_scale: int
-    content_latents: torch.Tensor
-    metadata_rvq_fit_loss: torch.Tensor
-    route_fit_loss: torch.Tensor
-    a_route_field_fit_loss: torch.Tensor
-    a_route_latent_fit_loss: torch.Tensor
-    b_route_field_fit_loss: torch.Tensor
-    b_route_latent_fit_loss: torch.Tensor
-    route_accuracy: torch.Tensor
-    a_route_entropy_bits_per_document: torch.Tensor
-    b_route_entropy_bits_per_document: torch.Tensor
-
-
-class SparseMultiLODGeometryHeader(NamedTuple):
-    """Device-resident exact task extents, never predicted by the DNN."""
-
-    values: torch.Tensor
-    scale_count: int
-
-    @property
-    def heights(self) -> torch.Tensor:
-        return self.values[:, 0]
-
-    @property
-    def widths(self) -> torch.Tensor:
-        return self.values[:, 1]
-
-    @property
-    def full_levels(self) -> torch.Tensor:
-        return self.values[:, 2]
-
-    @property
-    def cells_per_brick(self) -> torch.Tensor:
-        return self.values[:, 3]
-
-    @property
-    def admitted_scale_counts(self) -> torch.Tensor:
-        return self.values[:, 4]
-
-    @property
-    def word_count(self) -> int:
-        return self.values.numel()
-
-
-class SparseMultiLODOnPolicyTargets(NamedTuple):
-    """Sparse targets aligned to the B route actually executed by the model.
-
-    Values first pass through A's sampled address join and then B's.  Thus the
-    exact same composed support determines encoder evidence, decoder execution,
-    and coefficient-value supervision. ``present`` identifies B rows retained
-    by that composition, and ``selected_ground_truth_row_count`` counts them
-    without constructing a coefficient-capacity mask.
-    """
-
-    route: SparseTreeRoute
-    execution: SparseTreeExecution
-    values: torch.Tensor
-    valid_counts: torch.Tensor
-    present: torch.Tensor
-    selected_ground_truth_row_count: torch.Tensor
-    content_latents: torch.Tensor
-    document_rms: torch.Tensor
-
-
-class SparseMultiLODDecoding(NamedTuple):
-    """Coefficient rows and topology emitted by the learned B route."""
-
-    values: torch.Tensor
-    document_ids: torch.Tensor
-    scale_ids: torch.Tensor
-    ordinals: torch.Tensor
-    logical_row_count: torch.Tensor
-    scale_offsets: torch.Tensor
-    scale_document_offsets: torch.Tensor
-    successor_masks: torch.Tensor
-
-
-class CountedRouteSupervision(NamedTuple):
-    """One sampled policy and its direct GT categorical supervision."""
-
-    nll_sum: torch.Tensor
-    correct_count: torch.Tensor
-    supervised_count: torch.Tensor
-    document_ids: torch.Tensor
-    logical_row_count: torch.Tensor
-    scale_offsets: torch.Tensor
-    scale_document_offsets: torch.Tensor
-    status: torch.Tensor
-    required_row_capacity: torch.Tensor
-
-
-class SparseMultiLODForward(NamedTuple):
-    """The sole public A-to-encoder-to-B-to-decoder operation result."""
-
-    encoding: SparseMultiLODEncoding
-    sparsity_operand: EpsilonZTCFieldRVQCode
-    decoding: SparseMultiLODDecoding
-    a_route: CountedRouteSupervision
-    b_route: CountedRouteSupervision
-    on_policy_targets: SparseMultiLODOnPolicyTargets
-    auxiliary_states: "SparseMultiLODAuxiliaryStates"
-
-
-class SparseMultiLODAuxiliaryStates(NamedTuple):
-    """Existing A/B operands and direct fields retained for training evidence."""
-
-    a_estimator_states: torch.Tensor
-    b_estimator_states: torch.Tensor
-    a_estimator_header_states: torch.Tensor
-    b_estimator_header_states: torch.Tensor
-    a_estimator_packed_states: torch.Tensor
-    b_estimator_packed_states: torch.Tensor
-    a_content_latents: torch.Tensor
-    a_estimate: EpsilonZTCFieldEstimate
-    b_estimate: EpsilonZTCFieldEstimate
-    a_log_critical_epsilon_target: torch.Tensor
-    b_log_critical_epsilon_target: torch.Tensor
-    a_field_document_ids: torch.Tensor
-    a_field_scale_ids: torch.Tensor
-    a_field_ordinals: torch.Tensor
-    b_field_document_ids: torch.Tensor
-    b_field_scale_ids: torch.Tensor
-    b_field_ordinals: torch.Tensor
-    coefficient_layout_geometry: torch.Tensor
-    field_scale_count: int
-    a_field_on_b_execution: ContinuousEpsilonZTCField
-    a_field_logical_row_count: torch.Tensor
-    b_field_logical_row_count: torch.Tensor
-    decoded_document_scale_input_scales: torch.Tensor
-    student_successor_sequence: CountedEpsilonSuccessorSequence
-    teacher_successor_sequence: CountedEpsilonSuccessorSequence
-    decoder_successor_sequence: CountedEpsilonSuccessorSequence
-    student_successor_execution: SparseTreeExecution
-    teacher_successor_execution: SparseTreeExecution
-    decoder_successor_execution: SparseTreeExecution
-    student_successor_target: torch.Tensor
-    teacher_successor_target: torch.Tensor
-    decoder_successor_target: torch.Tensor
-
-
-class _SparseBackboneExecution(NamedTuple):
-    """Counted backbone result and the exact sequence seen by an aux head."""
-
-    content: torch.Tensor
-    sequence: CountedEpsilonSuccessorSequence
-    content_hidden: torch.Tensor
-
-
-class SparseMultiLODDecode(NamedTuple):
-    """One bounded public decode transaction and its replay status."""
-
-    decoding: SparseMultiLODDecoding
-    status: torch.Tensor
-    required_row_capacity: torch.Tensor
-
-
-@dataclass(slots=True)
-class SparseMultiLODExecutionWorkspace:
-    """Caller-owned stable arenas reused by one complete model operation."""
-
-    a_route: CountedEpsilonZTCRouteWorkspace
-    b_route: CountedEpsilonZTCRouteWorkspace
-    ground_truth_projection: CountedCoefficientProjectionWorkspace
-    a_projection: CountedCoefficientProjectionWorkspace
-    decoder_projection: CountedCoefficientOutputWorkspace
-    a_rvq: CountedEpsilonZTCFieldRVQWorkspace
-    b_rvq: CountedEpsilonZTCFieldRVQWorkspace
-    ground_truth_layout: SparseMultiLODEncoderExecutionLayout
-    a_layout: SparseMultiLODEncoderExecutionLayout
-    b_layout: SparseMultiLODEncoderExecutionLayout
-    encoder_backbone: PackedCausalTransformerWorkspace
-    decoder_backbone: PackedCausalTransformerWorkspace
-    indices: SparseMultiLODIndexWorkspace
-    joins: SparseRouteJoinWorkspace
-    a_to_b_field_location_join: SparseRouteAddressSelectJoinWorkspace
-    a_to_b_field_precision_join: SparseRouteAddressSelectJoinWorkspace
-    scale_decode: SparseScaleDecodeWorkspace
-
-
-
-@dataclass(slots=True)
-class SparseMultiLODSITConfig:
-    """Open-depth address and compact public route-code dimensions."""
-
-    route_prior_pseudocount: float
-    scale_normalization_fractional_bits: int
-    minimum_stream_scale: int
-    avoided_row_threshold: int
-
-
-def _pack_causal_route_prefix(
-    route_rows: torch.Tensor,
-    content_rows: torch.Tensor,
-    layout: PackedLiteralPrefixLayout,
-    literal_terminal: torch.Tensor,
-    content_terminal: torch.Tensor,
-) -> PackedLiteralPrefixEmbeddingResult:
-    """Place public route-code rows before the coefficients they govern."""
-
-    values = counted_prefix_interleave(
-        route_rows.to(content_rows.dtype),
-        content_rows,
-        layout.literal_positions,
-        layout.continuous_positions,
-        literal_terminal,
-        content_terminal,
-    )
-    return PackedLiteralPrefixEmbeddingResult(
-        values=values,
-        document_offsets=layout.document_offsets,
-        local_ordinals=layout.local_ordinals,
-        literal_positions=layout.literal_positions,
-        continuous_positions=layout.continuous_positions,
-    )
-
-
-def _prepend_metadata_prefix(
-    metadata_embedding: nn.Module,
-    metadata_token_ids: torch.Tensor,
-    routed: PackedLiteralPrefixEmbeddingResult,
-    layout: PackedLiteralPrefixLayout,
-    composed_content_positions: torch.Tensor,
-    literal_terminal: torch.Tensor,
-    routed_terminal: torch.Tensor,
-    content_terminal: torch.Tensor,
-) -> PackedLiteralPrefixEmbeddingResult:
-    """Compose ``metadata, route code, coefficients`` for every document."""
-
-    packed = metadata_embedding.forward_prepared_counted(
-        metadata_token_ids,
-        routed.values,
-        layout,
-        literal_terminal,
-        routed_terminal,
-    )
-    content_positions = compose_counted_positions(
-        packed.continuous_positions,
-        routed.continuous_positions,
-        content_terminal,
-        composed_content_positions,
-    )
-    return PackedLiteralPrefixEmbeddingResult(
-        values=packed.values,
-        document_offsets=packed.document_offsets,
-        local_ordinals=packed.local_ordinals,
-        literal_positions=packed.literal_positions,
-        continuous_positions=content_positions,
-    )
-
+from .sparse_multilod_types import (
+    CountedRouteSupervision,
+    SparseMultiLODAuxiliaryStates,
+    SparseMultiLODDecode,
+    SparseMultiLODDecoding,
+    SparseMultiLODEncoderExecutionLayout,
+    SparseMultiLODEncoding,
+    SparseMultiLODExecutionWorkspace,
+    SparseMultiLODForward,
+    SparseMultiLODGeometryHeader,
+    SparseMultiLODOnPolicyTargets,
+    SparseMultiLODSITConfig,
+    _SparseBackboneExecution,
+)
+from .sparse_multilod_prefix import pack_causal_route_prefix, prepend_metadata_prefix
 
 class ContinuousSpectralImageTokenizer(nn.Module):
     """SIT whose learned tensor shapes depend on retained rows, never pixels."""
@@ -935,7 +655,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         header_states = self.sparsity_geometry_projection(
             index_workspace.field_geometry_log2
         )
-        packed = _pack_causal_route_prefix(
+        packed = pack_causal_route_prefix(
             header_states,
             states,
             encoder_execution_layout.field_prefix,
@@ -1115,14 +835,14 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             index_workspace,
             index_workspace.a_route_embedding_ids,
         )
-        routed = _pack_causal_route_prefix(
+        routed = pack_causal_route_prefix(
             route_rows,
             content_rows,
             layout.route_prefix,
             layout.route_literal_terminal,
             layout.content_logical_terminal,
         )
-        packed = _prepend_metadata_prefix(
+        packed = prepend_metadata_prefix(
             self.encoder.metadata_embedding,
             metadata.token_ids,
             routed,
@@ -1186,14 +906,14 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             index_workspace,
             index_workspace.b_route_embedding_ids,
         )
-        routed = _pack_causal_route_prefix(
+        routed = pack_causal_route_prefix(
             route_rows,
             content_states,
             layout.route_prefix,
             layout.route_literal_terminal,
             layout.content_logical_terminal,
         )
-        packed = _prepend_metadata_prefix(
+        packed = prepend_metadata_prefix(
             self.decoder.metadata_embedding,
             metadata_token_ids,
             routed,
@@ -1757,20 +1477,5 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         self,
         metadata_rvq_values: torch.Tensor,
     ) -> None:
-        self.encoder.initialize_metadata_rvq_from_rows_(metadata_rvq_values)
 
-
-__all__ = [
-    "CountedRouteSupervision",
-    "ContinuousSpectralImageTokenizer",
-    "SparseMultiLODDecoding",
-    "SparseMultiLODDecode",
-    "SparseMultiLODEncoding",
-    "SparseMultiLODEncoderExecutionLayout",
-    "SparseMultiLODGeometryHeader",
-    "SparseMultiLODForward",
-    "SparseMultiLODAuxiliaryStates",
-    "SparseMultiLODExecutionWorkspace",
-    "SparseMultiLODOnPolicyTargets",
-    "SparseMultiLODSITConfig",
-]
+__all__ = ["ContinuousSpectralImageTokenizer"]

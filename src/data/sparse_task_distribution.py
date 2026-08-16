@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from typing import NamedTuple
 
 
-@dataclass(frozen=True, slots=True)
-class LinearSchedule:
+class LinearSchedule(NamedTuple):
     """One scalar obtained by linearly interpolating configured endpoints."""
 
     initial: float
@@ -36,8 +35,7 @@ class LinearSchedule:
         return self.initial + interpolation * (self.final - self.initial)
 
 
-@dataclass(frozen=True, slots=True)
-class SparseTaskDistribution:
+class SparseTaskDistribution(NamedTuple):
     """The model-side task PDF; source properties remain source-owned."""
 
     rvq_temperature: LinearSchedule

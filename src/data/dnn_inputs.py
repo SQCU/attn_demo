@@ -11,15 +11,14 @@ paged KV-cache descriptor.  Its active-lane tensor is admitted only to
 attention/masking and readback operations; it is never embedded as a feature.
 """
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
 from .field_document_metadata import PackedMetadataTokenPrefix
 
 
-@dataclass(frozen=True)
-class PackedAttentionExecution:
+class PackedAttentionExecution(NamedTuple):
     """Packed attention geometry for one preallocated execution buffer."""
 
     document_offsets: torch.Tensor
@@ -27,8 +26,7 @@ class PackedAttentionExecution:
     active_lanes: torch.Tensor
 
 
-@dataclass(frozen=True)
-class PreparedFieldTokenInput:
+class PreparedFieldTokenInput(NamedTuple):
     """Variable metadata-prefix/content rows consumed by a causal DNN.
 
     Semantic field geometry exists only in ``metadata_token_ids``. Positions,

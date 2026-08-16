@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 import triton
@@ -23,8 +23,7 @@ def _rvq_program_count(row_capacity: int, block_rows: int) -> int:
     )
 
 
-@dataclass(slots=True)
-class CountedEpsilonZTCFieldRVQWorkspace:
+class CountedEpsilonZTCFieldRVQWorkspace(NamedTuple):
     """Caller-owned arenas for one differentiable field-program encode.
 
     A and B must receive distinct workspaces until their shared backward has

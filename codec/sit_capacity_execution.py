@@ -5,8 +5,10 @@ from __future__ import annotations
 import torch
 
 from src.data.sparse_policy_operands import SparsityOperands
-from src.dnn.modules.sparse_multilod_sit import (
+from src.dnn.modules.sparse_multilod_model import (
     ContinuousSpectralImageTokenizer,
+)
+from src.dnn.modules.sparse_multilod_types import (
     SparseMultiLODDecoding,
     SparseMultiLODEncoding,
     SparseMultiLODExecutionWorkspace,

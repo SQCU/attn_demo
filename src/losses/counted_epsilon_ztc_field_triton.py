@@ -1,14 +1,13 @@
 """Counted continuous ε-ZTC supervision over sparse graph rows."""
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 import triton
 import triton.language as tl
 
 
-@dataclass(slots=True)
-class CountedEpsilonZTCFieldLossWorkspace:
+class CountedEpsilonZTCFieldLossWorkspace(NamedTuple):
     """One loss reduction and its four differentiable field carriers."""
 
     statistics: torch.Tensor

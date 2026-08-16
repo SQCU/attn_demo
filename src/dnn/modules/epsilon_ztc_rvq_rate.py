@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 from torch import nn
 
 
-@dataclass(frozen=True, slots=True)
-class EpsilonZTCRVQRateConfig:
+class EpsilonZTCRVQRateConfig(NamedTuple):
     """Configuration for one independently ablatable RVQ rate operation."""
 
     kind: str

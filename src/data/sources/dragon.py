@@ -1,9 +1,9 @@
 """Coefficient-native source for the continuous dragon-view field."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
 import math
 from importlib import import_module
+from typing import NamedTuple
 
 import torch
 
@@ -30,8 +30,7 @@ from src.data.scale_depth_sampling import ScaleDepthSampling
 from src.data.source import sample_maximum_scale_count
 
 
-@dataclass(frozen=True)
-class DragonSource:
+class DragonSource(NamedTuple):
     sheets: dragonviews.DragonSheetPool
     channels: int
     sampling_seed: int

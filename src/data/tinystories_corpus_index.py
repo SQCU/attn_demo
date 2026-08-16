@@ -1,9 +1,9 @@
 """Identity-verified mmap index and persistent pinned TinyStories gather ABI."""
 
-from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
+from typing import NamedTuple
 
 import torch
 
@@ -26,8 +26,7 @@ def _stream_sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-@dataclass(frozen=True, slots=True)
-class PackedTinyStoriesRecordBatch:
+class PackedTinyStoriesRecordBatch(NamedTuple):
     """Borrowed view of one reader-owned persistent pinned ragged arena."""
 
     values: torch.Tensor
@@ -40,8 +39,7 @@ class PackedTinyStoriesRecordBatch:
     required_byte_capacity: torch.Tensor
     capacity_overflow: torch.Tensor
 
-@dataclass(frozen=True, slots=True)
-class TinyStoriesCorpusArtifact:
+class TinyStoriesCorpusArtifact(NamedTuple):
     """Identity-verified mmap tensors shared by every staging slot."""
 
     source_bytes: tuple[torch.Tensor, torch.Tensor]

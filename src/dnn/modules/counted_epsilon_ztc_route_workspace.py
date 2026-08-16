@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 import triton
@@ -16,8 +16,7 @@ from .counted_epsilon_ztc_rvq_workspace import (
     allocate_counted_epsilon_ztc_field_rvq_workspace,
 )
 
-@dataclass(slots=True)
-class CountedEpsilonZTCRouteWorkspace:
+class CountedEpsilonZTCRouteWorkspace(NamedTuple):
     """Two closure-wave arenas and one scale-major tensor-index slab."""
 
     row_capacity: int

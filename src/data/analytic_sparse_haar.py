@@ -1,6 +1,6 @@
 """Capacity-backed tensor ABI for open-depth analytic sparse Haar data."""
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
@@ -9,8 +9,7 @@ from dc_attention.sparse_keyed_segmented_reduce import (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class PackedAnalyticFieldGeometry:
+class PackedAnalyticFieldGeometry(NamedTuple):
     """Exact logical image geometry and source provenance for one batch."""
 
     image_sizes: torch.Tensor
@@ -31,8 +30,7 @@ class PackedAnalyticFieldGeometry:
     cells_per_brick: int
 
 
-@dataclass(frozen=True, slots=True)
-class PackedSparseHaarCoefficients:
+class PackedSparseHaarCoefficients(NamedTuple):
     """One Kcap sparse coefficient publication with a device logical count.
 
     Row-leading tensors retain stable physical addresses and have capacity Kcap.
@@ -78,8 +76,7 @@ class PackedSparseHaarCoefficients:
     cells_per_brick: int
     scale_count: int
 
-@dataclass(slots=True)
-class PackedSparseHaarWorkspace:
+class PackedSparseHaarWorkspace(NamedTuple):
     """Growable high-water arenas for regions, reductions, and publication."""
 
     row_capacity: int

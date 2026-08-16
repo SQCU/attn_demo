@@ -1,9 +1,8 @@
 """One model-owned data module for coefficient spectral autoencoding."""
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
 import math
-from typing import cast
+from typing import NamedTuple, cast
 
 import torch
 from de_fault_transformer.integer_metadata_rvq import (
@@ -160,8 +159,7 @@ def field_document_descriptor_from_coefficient_layout(
     )
 
 
-@dataclass(frozen=True, slots=True)
-class SpectralAutoencodingDataModule:
+class SpectralAutoencodingDataModule(NamedTuple):
     """Prepare one encoder tensor packet and one plain training context."""
 
     source: CoefficientProducer
@@ -228,16 +226,14 @@ class SpectralAutoencodingDataModule:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class ScaleCoefficientLosses:
+class ScaleCoefficientLosses(NamedTuple):
     """Direct coefficient reconstruction loss at every scale frame."""
 
     total: torch.Tensor
     coefficient: torch.Tensor
 
 
-@dataclass(frozen=True, slots=True)
-class ScaleFSQLikelihoodLosses:
+class ScaleFSQLikelihoodLosses(NamedTuple):
     """Factorized finite-scalar likelihood at every coefficient row."""
 
     total: torch.Tensor

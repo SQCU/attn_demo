@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import NamedTuple
 
 import torch
@@ -11,8 +10,7 @@ import triton.language as tl
 
 from .sparse_route_join_common import _locate_address, _zero_scalar_kernel
 
-@dataclass(slots=True)
-class SparseRouteTargetJoinWorkspace:
+class SparseRouteTargetJoinWorkspace(NamedTuple):
     """Storage for one route-selected coefficient document."""
 
     query_capacity: int

@@ -1,6 +1,6 @@
 """Workspace-backed metadata programs and differentiable scale decoding."""
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 import triton
@@ -11,16 +11,14 @@ from triton.language.extra import libdevice
 _METADATA_MAX_PROGRAMS = 128
 
 
-@dataclass(slots=True)
-class SparseNormalizationMetadataWorkspace:
+class SparseNormalizationMetadataWorkspace(NamedTuple):
     document_capacity: int
     descriptor_width: int
     document_row_offsets: torch.Tensor
     physical_values: torch.Tensor
 
 
-@dataclass(slots=True)
-class SparseScaleDecodeWorkspace:
+class SparseScaleDecodeWorkspace(NamedTuple):
     document_capacity: int
     scale_capacity: int
     descriptor_width: int

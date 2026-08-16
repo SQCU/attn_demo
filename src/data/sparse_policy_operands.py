@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import math
 from typing import NamedTuple
 
@@ -29,8 +28,7 @@ class SparsityOperands(NamedTuple):
     b_rvq_rng_state: torch.Tensor
 
 
-@dataclass(slots=True)
-class SparsePolicyOperandArena:
+class SparsePolicyOperandArena(NamedTuple):
     """One double-buffer slot for staged controls and derived operands."""
 
     document_capacity: int

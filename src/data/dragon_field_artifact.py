@@ -1,10 +1,10 @@
 """Identity-checked immutable Dragon field tables for analytic execution."""
 
-from dataclasses import dataclass
 import hashlib
 import json
 from math import prod
 from pathlib import Path
+from typing import NamedTuple
 
 import torch
 
@@ -18,8 +18,7 @@ from native.dragon_field_artifact_spec import (
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@dataclass(frozen=True, slots=True)
-class DragonFieldArtifact:
+class DragonFieldArtifact(NamedTuple):
     """One device-resident table slab and its source-kind descriptor."""
 
     float_values: torch.Tensor

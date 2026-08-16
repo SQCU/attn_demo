@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 import triton
@@ -78,8 +78,7 @@ def _forward_kernel(
         start += ROW_PROGRAMS * BLOCK
 
 
-@dataclass(slots=True)
-class CountedEpsilonZTCMaskWorkspace:
+class CountedEpsilonZTCMaskWorkspace(NamedTuple):
     """One selected-mask carrier and its gradient slabs."""
 
     selected_masks: torch.Tensor

@@ -1,7 +1,7 @@
 """Authoritative coefficient basis and serialization for image codec tasks."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import wavelets
 
@@ -16,8 +16,7 @@ from .coefficients import (
 from .haar import haar_idwt2
 
 
-@dataclass(frozen=True, slots=True)
-class ImageCoefficientSerialization:
+class ImageCoefficientSerialization(NamedTuple):
     """One image basis and physical Morton brick format.
 
     Fixed-depth codecs declare ``levels``.  Open-depth codecs declare

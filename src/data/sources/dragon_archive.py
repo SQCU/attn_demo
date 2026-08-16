@@ -1,9 +1,9 @@
 """Resident coefficient archive for procedural dragon field documents."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from glob import glob
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 import torch
@@ -18,8 +18,7 @@ from src.data.resident_coefficient_archive import (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class _DragonArchiveRecord:
+class _DragonArchiveRecord(NamedTuple):
     part: int
     row: int
     sample_key: int
@@ -35,8 +34,7 @@ class _DragonArchiveRecord:
     source_parameters: torch.Tensor
 
 
-@dataclass(frozen=True, slots=True)
-class DragonArchiveSource:
+class DragonArchiveSource(NamedTuple):
     parts: tuple[Path, ...]
     resident_parts: tuple[ResidentCoefficientPart, ...]
     records: tuple[_DragonArchiveRecord, ...]

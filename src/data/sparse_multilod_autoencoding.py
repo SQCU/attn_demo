@@ -1,7 +1,6 @@
 """Data-module boundary for row-sparse spectral autoencoding."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import NamedTuple, cast
 
 import torch
@@ -262,24 +261,37 @@ def prepare_sparse_multilod_batch(
     )
 
 
-@dataclass(slots=True)
 class SparseMultiLODDataModule:
     """Bind device sample identities to one flat sparse tensor publication."""
 
-    source: (
-        AnalyticSparseMultiLODSource
-        | FrameSparseDocumentsSource
-        | SparseZTCChainSource
-    )
-    serialization: ImageCoefficientSerialization
-    metadata_descriptor_width: int
-    scale_normalization_fractional_bits: int
-    minimum_stream_scale: int
-    rejection_configuration: RejectionFamilyConfiguration
-    policy_arenas: tuple[
-        SparsePolicyOperandArena, SparsePolicyOperandArena
-    ] | None
-    policy_events: tuple[torch.cuda.Event, torch.cuda.Event] | None
+    def __init__(
+        self,
+        *,
+        source: (
+            AnalyticSparseMultiLODSource
+            | FrameSparseDocumentsSource
+            | SparseZTCChainSource
+        ),
+        serialization: ImageCoefficientSerialization,
+        metadata_descriptor_width: int,
+        scale_normalization_fractional_bits: int,
+        minimum_stream_scale: int,
+        rejection_configuration: RejectionFamilyConfiguration,
+    ) -> None:
+        self.source = source
+        self.serialization = serialization
+        self.metadata_descriptor_width = metadata_descriptor_width
+        self.scale_normalization_fractional_bits = (
+            scale_normalization_fractional_bits
+        )
+        self.minimum_stream_scale = minimum_stream_scale
+        self.rejection_configuration = rejection_configuration
+        self.policy_arenas: tuple[
+            SparsePolicyOperandArena, SparsePolicyOperandArena
+        ] | None = None
+        self.policy_events: tuple[
+            torch.cuda.Event, torch.cuda.Event
+        ] | None = None
 
     def configure_policy_staging(self, document_capacity: int) -> None:
         """Allocate the two policy slots paired with the source slots."""
@@ -503,8 +515,6 @@ def open_sparse_multilod_data_module(
         ),
         minimum_stream_scale=minimum_stream_scale,
         rejection_configuration=rejection_configuration,
-        policy_arenas=None,
-        policy_events=None,
     )
 
 

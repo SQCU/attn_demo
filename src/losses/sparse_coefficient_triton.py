@@ -1,6 +1,6 @@
 """Counted flat sparse reconstruction statistics and exact gradients."""
 
-from dataclasses import dataclass
+from typing import NamedTuple
 from typing import NamedTuple
 
 import torch
@@ -24,8 +24,7 @@ class CountedCoefficientStatistics(NamedTuple):
     excess_square_by_scale: torch.Tensor
 
 
-@dataclass(slots=True)
-class CountedCoefficientStatisticsWorkspace:
+class CountedCoefficientStatisticsWorkspace(NamedTuple):
     """Caller-owned joins, reductions, and counted prediction gradient.
 
     One workspace may back one outstanding autograd invocation. Overlapping

@@ -1,6 +1,6 @@
 """Configuration for the continuous Morton-causal spectral tokenizer."""
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
@@ -19,8 +19,7 @@ from .epsilon_successor import EpsilonSuccessorConfig
 from .epsilon_ztc_field_types import EpsilonZTCFieldEstimatorConfig
 
 
-@dataclass(frozen=True, slots=True)
-class ContinuousSITTransformerConfig:
+class ContinuousSITTransformerConfig(NamedTuple):
     """ViT-VQGAN small transformer dimensions used by SIT."""
 
     num_layers: int
@@ -40,8 +39,7 @@ class ContinuousSITTransformerConfig:
     ffn: FFNConfig
 
 
-@dataclass(frozen=True, slots=True)
-class ContinuousSITConfig:
+class ContinuousSITConfig(NamedTuple):
     """Paper-scale patch capacity with a continuous center sequence."""
 
     scale_count: int | None

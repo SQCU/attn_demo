@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 import triton
 import triton.language as tl
 
 
-@dataclass(slots=True)
-class CountedCoefficientProjectionWorkspace:
+class CountedCoefficientProjectionWorkspace(NamedTuple):
     """Two semantic scale-class arenas and their device terminals."""
 
     row_capacity: int

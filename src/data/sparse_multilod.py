@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import NamedTuple
 
 import torch
@@ -17,8 +16,7 @@ from .sparse_metadata_triton import (
 )
 
 
-@dataclass(slots=True)
-class SparseCoefficientTokenBatch:
+class SparseCoefficientTokenBatch(NamedTuple):
     """One flat physical coefficient row per DNN content token."""
 
     values: torch.Tensor
@@ -44,8 +42,7 @@ class SparseCoefficientTokenBatch:
         return self.values.shape[0]
 
 
-@dataclass(slots=True)
-class SparseCoefficientTokenWorkspace:
+class SparseCoefficientTokenWorkspace(NamedTuple):
     """Caller-owned counted placement and normalization arenas."""
 
     row_capacity: int
@@ -73,8 +70,7 @@ class SparseCoefficientTokenWorkspace:
     normalization_metadata: SparseNormalizationMetadataWorkspace
 
 
-@dataclass(slots=True)
-class SparseTreeRoute:
+class SparseTreeRoute(NamedTuple):
     """One flat exact breadth-first successor program."""
 
     successor_masks: torch.Tensor
@@ -87,8 +83,7 @@ class SparseTreeRoute:
     root_capacities: torch.Tensor
 
 
-@dataclass(slots=True)
-class SparseTreeExecution:
+class SparseTreeExecution(NamedTuple):
     """One flat learned-route execution and document-major sequence geometry."""
 
     document_ids: torch.Tensor

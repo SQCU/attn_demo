@@ -135,9 +135,11 @@ from .spectral_image_tokenizer import (
     ContinuousSITOutput,
     ReferenceContinuousSpectralImageTokenizer,
 )
-from .sparse_multilod_sit import (
-    CountedRouteSupervision,
+from .sparse_multilod_model import (
     ContinuousSpectralImageTokenizer,
+)
+from .sparse_multilod_types import (
+    CountedRouteSupervision,
     SparseMultiLODDecode,
     SparseMultiLODDecoding,
     SparseMultiLODEncoderExecutionLayout,

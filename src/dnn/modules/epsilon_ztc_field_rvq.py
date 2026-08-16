@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 import torch
 import torch.nn.functional as functional
 from torch import nn
@@ -106,7 +104,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self.position_hidden_projection = ConfiguredProjection(
             document_latent_dim,
             document_latent_dim * 2,
-            replace(
+            projection._replace(
                 projection,
                 seed=projection.seed + 20,
                 rht_seed=projection.rht_seed + 20,
@@ -119,7 +117,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self.position_output_projection = ConfiguredProjection(
             document_latent_dim * 2,
             document_latent_dim,
-            replace(
+            projection._replace(
                 projection,
                 seed=projection.seed + 21,
                 rht_seed=projection.rht_seed + 21,
@@ -132,7 +130,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self.document_source_projection = ConfiguredProjection(
             8,
             document_latent_dim,
-            replace(
+            projection._replace(
                 projection,
                 bias=False,
                 seed=projection.seed + 22,
@@ -151,7 +149,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self.document_projection = ConfiguredProjection(
             document_latent_dim,
             document_latent_dim,
-            replace(
+            projection._replace(
                 projection,
                 seed=projection.seed + 23,
                 rht_seed=projection.rht_seed + 23,

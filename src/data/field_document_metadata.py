@@ -44,7 +44,6 @@ execution data and never become token features. Source sampling parameters are
 neither: they remain provenance and never enter a decoder.
 """
 
-from dataclasses import dataclass
 from enum import IntEnum
 from typing import NamedTuple
 
@@ -66,8 +65,7 @@ class FieldMetadataRowTag(IntEnum):
     RELATION = 6
 
 
-@dataclass(frozen=True, slots=True)
-class FieldMetadataRow:
+class FieldMetadataRow(NamedTuple):
     """One self-delimiting integer row before metadata tokenization."""
 
     tag: int
@@ -78,8 +76,7 @@ class FieldMetadataRow:
         return (int(self.tag), *self.values)
 
 
-@dataclass(frozen=True, slots=True)
-class SpatialDomainDescriptor:
+class SpatialDomainDescriptor(NamedTuple):
     """One sampled domain with arbitrary dimensionality and exact extents."""
 
     identifier: int
@@ -88,8 +85,7 @@ class SpatialDomainDescriptor:
     parameters: tuple[int, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
-class ChannelGroupDescriptor:
+class ChannelGroupDescriptor(NamedTuple):
     """A semantically related group of channels sampled on one domain."""
 
     identifier: int
@@ -100,8 +96,7 @@ class ChannelGroupDescriptor:
     parameters: tuple[int, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
-class FieldSerializationDescriptor:
+class FieldSerializationDescriptor(NamedTuple):
     """Basis, ordering, hierarchy, and block geometry for a channel group."""
 
     identifier: int
@@ -114,8 +109,7 @@ class FieldSerializationDescriptor:
     parameters: tuple[int, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
-class FieldStreamDescriptor:
+class FieldStreamDescriptor(NamedTuple):
     """One rate/extent declaration coupled to a particular serialization."""
 
     identifier: int
@@ -125,8 +119,7 @@ class FieldStreamDescriptor:
     parameters: tuple[int, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
-class FieldRelationDescriptor:
+class FieldRelationDescriptor(NamedTuple):
     """A directed semantic relation between two channel groups."""
 
     source_channel_group_identifier: int
@@ -135,8 +128,7 @@ class FieldRelationDescriptor:
     parameters: tuple[int, ...] = ()
 
 
-@dataclass(frozen=True, slots=True)
-class FieldDocumentDescriptor:
+class FieldDocumentDescriptor(NamedTuple):
     """Source-independent public description of one field document."""
 
     format_identifier: int

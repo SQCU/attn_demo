@@ -1,8 +1,8 @@
 """Deterministic image geometry with unbounded dyadic depth support."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 import math
+from typing import NamedTuple
 
 
 MASK64 = (1 << 64) - 1
@@ -15,8 +15,7 @@ def _mix64(value: int) -> int:
     return (value ^ (value >> 31)) & MASK64
 
 
-@dataclass(frozen=True, slots=True)
-class SampledDyadicImageGeometry:
+class SampledDyadicImageGeometry(NamedTuple):
     """One exact layout draw before channel and transform typing."""
 
     height: int
@@ -28,8 +27,7 @@ class SampledDyadicImageGeometry:
         return self.levels + 1
 
 
-@dataclass(frozen=True, slots=True)
-class OpenDyadicImageGeometry:
+class OpenDyadicImageGeometry(NamedTuple):
     """Sample mixed depths without naming a largest image resolution.
 
     With an online frontier, half of draws use the newest admitted depth and

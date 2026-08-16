@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 import triton
@@ -15,8 +15,7 @@ from .sparse_route_join_common import (
     _zero_matrix_kernel,
 )
 
-@dataclass(slots=True)
-class SparseRouteAddressSelectJoinWorkspace:
+class SparseRouteAddressSelectJoinWorkspace(NamedTuple):
     """One live differentiable address-select join arena.
 
     A location, A precision, B location, and B precision joins coexist until

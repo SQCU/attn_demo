@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 import triton
 import triton.language as tl
 
 
-@dataclass(slots=True)
-class CountedCoefficientOutputWorkspace:
+class CountedCoefficientOutputWorkspace(NamedTuple):
     row_capacity: int
     coarse_hidden: torch.Tensor
     detail_hidden: torch.Tensor

@@ -1,9 +1,9 @@
 """Identity-verified sparse glyph coverage and exact BASIC shaping tensors."""
 
-from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
+from typing import NamedTuple
 
 import torch
 
@@ -29,8 +29,7 @@ _DTYPES = {
 }
 
 
-@dataclass(frozen=True, slots=True)
-class PackedGlyphCoverageSlabs:
+class PackedGlyphCoverageSlabs(NamedTuple):
     """Mmap-backed tensors consumed directly by the native text program."""
 
     font_sizes: torch.Tensor

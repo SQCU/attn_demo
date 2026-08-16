@@ -1,9 +1,9 @@
 """Dynamic import boundary for coefficient-producing data sources."""
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
 from importlib import import_module
 from functools import partial
+from typing import NamedTuple
 
 import torch
 
@@ -13,8 +13,7 @@ from src.data.image_serialization import ImageCoefficientSerialization
 CoefficientProducer = Callable[[tuple[object, ...]], CoefficientBatch]
 
 
-@dataclass(frozen=True, slots=True)
-class CoefficientSampleKey:
+class CoefficientSampleKey(NamedTuple):
     """One source identity plus an optional admitted hierarchy frontier.
 
     The key remains opaque to the shared loader. Procedural image sources use

@@ -1,6 +1,5 @@
 """Reusable epsilon-conditioned successor prediction attachment."""
 
-from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 import torch
@@ -57,8 +56,7 @@ class IndependentEpsilonSuccessorPredictions(NamedTuple):
     decoder_logits: torch.Tensor
 
 
-@dataclass(frozen=True, slots=True)
-class EpsilonSuccessorConfig:
+class EpsilonSuccessorConfig(NamedTuple):
     """Independent configurations for the online teacher and early student."""
 
     teacher: CausalAuxiliaryHeadConfig
@@ -81,7 +79,7 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
     ) -> None:
         super().__init__()
         self.head = CausalAuxiliaryHead(
-            replace(config, input_dim=input_dim),
+            config._replace(input_dim=input_dim),
             human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,

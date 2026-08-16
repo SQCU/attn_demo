@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-
 import torch
 import torch.nn.functional as functional
 from torch import nn
@@ -36,7 +34,7 @@ class EpsilonZTCFieldHead(nn.Module):
     ) -> None:
         super().__init__()
         self.contextualizer = CausalSampleableHead(
-            replace(config.contextualizer, input_dim=input_dim),
+            config.contextualizer._replace(input_dim=input_dim),
             human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,

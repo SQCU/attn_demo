@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 import triton
@@ -16,8 +16,7 @@ from .sparse_route_join_common import (
     _zero_scalar_kernel,
 )
 
-@dataclass(slots=True)
-class SparseRouteLatentJoinWorkspace:
+class SparseRouteLatentJoinWorkspace(NamedTuple):
     """One live differentiable A-to-B latent join arena."""
 
     query_capacity: int

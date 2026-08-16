@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import NamedTuple
 
 import torch
@@ -88,8 +87,7 @@ class EpsilonZTCFieldRVQEncoding(NamedTuple):
         )
 
 
-@dataclass(frozen=True, slots=True)
-class EpsilonZTCFieldEstimatorConfig:
+class EpsilonZTCFieldEstimatorConfig(NamedTuple):
     """The sole architecture and transport authority for every ε-ZTC site."""
 
     contextualizer: CausalAuxiliaryHeadConfig

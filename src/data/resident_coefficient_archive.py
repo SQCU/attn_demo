@@ -1,6 +1,6 @@
 """Resident pinned publication for self-described coefficient archives."""
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
 import torch
@@ -12,13 +12,11 @@ from .coefficients import (
 )
 
 
-@dataclass(frozen=True, slots=True)
-class ResidentCoefficientPart:
+class ResidentCoefficientPart(NamedTuple):
     values: torch.Tensor
 
 
-@dataclass(frozen=True, slots=True)
-class ResidentCoefficientSpan:
+class ResidentCoefficientSpan(NamedTuple):
     part: int
     start: int
     stop: int

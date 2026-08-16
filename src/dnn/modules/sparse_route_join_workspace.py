@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
@@ -15,8 +15,7 @@ from .sparse_route_target_join import (
     allocate_sparse_route_target_join_workspace,
 )
 
-@dataclass(slots=True)
-class SparseRouteJoinWorkspace:
+class SparseRouteJoinWorkspace(NamedTuple):
     """Caller-owned arenas for the three joins in one A/B model call."""
 
     a_target_join: SparseRouteTargetJoinWorkspace

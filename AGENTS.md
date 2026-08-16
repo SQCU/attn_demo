@@ -22,6 +22,14 @@ guards, or conditional validation inserted into network code.
 
 ## Architecture admission gate
 
+Dataclasses are not admitted. They duplicate operand/configuration authority
+across field declarations, constructors, allocators, and consumers while
+presenting that duplication as validation. Immutable tensor products use one
+``NamedTuple`` definition; stateful storage is owned by the one module or
+allocator that constructs it. Do not introduce ``dataclasses.dataclass``,
+``dataclasses.replace``, or generated dataclass serialization anywhere in the
+repository.
+
 The reference architecture admits inductive bias only at these boundaries:
 
 - the encoder embedding with respect to Morton coding;

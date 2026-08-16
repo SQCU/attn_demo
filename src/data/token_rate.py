@@ -1,13 +1,12 @@
 """Configured token-rate tasks for packed coefficient documents."""
 
-from dataclasses import dataclass
 import math
+from typing import NamedTuple
 
 import torch
 
 
-@dataclass(frozen=True, slots=True)
-class LogUniformTokenRate:
+class LogUniformTokenRate(NamedTuple):
     """A reproducible variable-rate document task in payload-byte units."""
 
     minimum_tokens_per_document: int

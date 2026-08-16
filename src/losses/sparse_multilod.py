@@ -1,7 +1,6 @@
 """Coefficient-native objectives for exact row-sparse multi-LOD SIT."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import NamedTuple
 
 import torch
@@ -36,8 +35,7 @@ from src.dnn.modules.sparse_route_latent_join import (
 )
 
 
-@dataclass(slots=True)
-class SparseMultiLODLossWorkspace:
+class SparseMultiLODLossWorkspace(NamedTuple):
     """Caller-owned counted reconstruction and report carriers."""
 
     coefficient: CountedCoefficientStatisticsWorkspace

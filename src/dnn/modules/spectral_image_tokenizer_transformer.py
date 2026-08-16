@@ -6,7 +6,7 @@ and routed sparse-MoE FFN. The scale-major sequence is strictly causal, and
 positions inside every scale are Morton ordered by the data module.
 """
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 from torch import nn
@@ -31,8 +31,7 @@ from .spectral_image_tokenizer_config import (
 )
 
 
-@dataclass(slots=True)
-class PackedCausalTransformerWorkspace:
+class PackedCausalTransformerWorkspace(NamedTuple):
     """One caller-owned native MoE route carrier per transformer layer."""
 
     route_storages: tuple[object, ...]

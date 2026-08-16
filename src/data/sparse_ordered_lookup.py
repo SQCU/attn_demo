@@ -1,6 +1,6 @@
 """Triton lexicographic joins over stable-capacity sparse row slabs."""
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 import triton
@@ -11,8 +11,7 @@ _LOOKUP_BLOCK = 128
 _LOOKUP_MAX_PROGRAMS = 128
 
 
-@dataclass(slots=True)
-class SparseOrderedLookupWorkspace:
+class SparseOrderedLookupWorkspace(NamedTuple):
     """Caller-owned output storage for one capacity-sized ordered join.
 
     Only the device-terminal prefix is rewritten by each invocation. Consumers

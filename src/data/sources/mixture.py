@@ -1,7 +1,7 @@
 """Source-owned deterministic mixture of coefficient document producers."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
@@ -20,22 +20,19 @@ from src.data.source import (
 from src.data.configuration import load_data_source_configuration
 
 
-@dataclass(frozen=True, slots=True)
-class MixtureMember:
+class MixtureMember(NamedTuple):
     name: str
     weight: int
     producer: CoefficientProducer
 
 
-@dataclass(frozen=True, slots=True)
-class CoefficientMixtureSource:
+class CoefficientMixtureSource(NamedTuple):
     members: tuple[MixtureMember, ...]
     total_weight: int
     assignment_seed: int
 
 
-@dataclass(frozen=True, slots=True)
-class MixtureSourceParameters:
+class MixtureSourceParameters(NamedTuple):
     """Opaque source provenance retained only in the training context."""
 
     mixture_member: str

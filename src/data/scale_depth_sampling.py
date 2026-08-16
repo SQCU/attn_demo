@@ -1,12 +1,11 @@
 """Source-owned hierarchy depth derived from sampled field geometry."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 import math
+from typing import NamedTuple
 
 
-@dataclass(frozen=True, slots=True)
-class ScaleDepthSampling:
+class ScaleDepthSampling(NamedTuple):
     """Map spatial geometry to its natural dyadic hierarchy depth.
 
     ``target_coarsest_dimension`` names the desired largest dimension of the

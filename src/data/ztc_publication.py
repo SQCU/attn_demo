@@ -22,7 +22,7 @@ operands; they do not parse member configurations or define another policy.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import torch
 import triton
@@ -47,8 +47,7 @@ _UNIFORM24_SCALE = 1.0 / 16777216.0
 _UNBOUNDED_BUDGET = 1 << 62
 
 
-@dataclass(frozen=True, slots=True)
-class RejectionFamilyConfiguration:
+class RejectionFamilyConfiguration(NamedTuple):
     """One dataset-owned field-to-route sampling configuration.
 
     ``minimum_threshold_scale`` protects the coarse prefix from the field-logit
@@ -66,8 +65,7 @@ class RejectionFamilyConfiguration:
     budget_bounds: tuple[int, int] | None
 
 
-@dataclass(frozen=True, slots=True)
-class SampledEpsilonPublicationArena:
+class SampledEpsilonPublicationArena(NamedTuple):
     """Caller-owned storage for one sampled subtree publication."""
 
     values: torch.Tensor
@@ -97,7 +95,7 @@ def _weight_bounds(value: object, name: str) -> tuple[float, float]:
 def parse_rejection_family(section: object) -> RejectionFamilyConfiguration:
     """Parse the selected dataset configuration's sole route authority."""
 
-    values = section if isinstance(section, Mapping) else vars(section)
+    values = section if isinstance(section, Mapping) else section._asdict()
     budget = values["budget"]
     if budget is None:
         budget_bounds = None
@@ -580,8 +578,7 @@ def sibling_rejection_scores(
     )
 
 
-@dataclass(slots=True)
-class SampledEpsilonPublicationPlan:
+class SampledEpsilonPublicationPlan(NamedTuple):
     """One arena's publication decision, ready for storage arrangement.
 
     ``destinations`` maps every arena row to its stable compacted
@@ -736,7 +733,7 @@ def publish_sampled_epsilon_support(
     scale_offsets.copy_(plan.scale_offsets)
     scale_document_offsets.copy_(plan.scale_document_offsets)
     arena.logical_row_count.copy_(plan.logical_row_count)
-    return replace(
+    return coefficients._replace(
         coefficients,
         values=arena.values[:row_count],
         document_ids=arena.document_ids[:row_count],

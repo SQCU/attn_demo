@@ -8,13 +8,12 @@ output allocation, so its caller can use stable high-water workspace pointers
 during CUDA graph capture.
 """
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
 
-@dataclass(frozen=True, slots=True)
-class PackedAnalyticSourceProgram:
+class PackedAnalyticSourceProgram(NamedTuple):
     """All document and source-kind operands for one mixed field program.
 
     ``kind_artifact_descriptors[kind]`` contains source-defined offsets and

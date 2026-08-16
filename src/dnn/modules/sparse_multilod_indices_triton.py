@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 import triton
 import triton.language as tl
 
 
-@dataclass(slots=True)
-class SparseMultiLODIndexWorkspace:
+class SparseMultiLODIndexWorkspace(NamedTuple):
     document_capacity: int
     route_stage_count: int
     scale_capacity: int

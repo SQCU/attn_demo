@@ -7,7 +7,7 @@ document synthesizer and terminal viewer modules respectively.
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from typing import NamedTuple
 
 import torch
 
@@ -29,8 +29,7 @@ for _name in ("text", "dragon", "solid", "checkerboard"):
     _SCHEMA.define(_name + _RENDERER_SCHEMA)
 
 
-@dataclass(frozen=True, slots=True)
-class SparseDocumentRendererBinding:
+class SparseDocumentRendererBinding(NamedTuple):
     operation: Callable[..., None]
     float_values: torch.Tensor
     integer_values: torch.Tensor

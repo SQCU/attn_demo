@@ -9,10 +9,10 @@ not made a hidden support or energy-threshold decision.
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from glob import glob
 from pathlib import Path
 import re
+from typing import NamedTuple
 
 import numpy as np
 import torch
@@ -34,8 +34,7 @@ STORY_SEPARATOR = "<|endoftext|>"
 MINIMUM_STORY_CHARACTERS = 20
 
 
-@dataclass(frozen=True)
-class TinyStoriesFieldParameters:
+class TinyStoriesFieldParameters(NamedTuple):
     """Reference semantics accompanying one coefficient document."""
 
     story_index: int
@@ -46,8 +45,7 @@ class TinyStoriesFieldParameters:
     render_parameters_json: str | None
 
 
-@dataclass(frozen=True)
-class _ArchiveRecord:
+class _ArchiveRecord(NamedTuple):
     part: int
     row: int
     story_index: int
@@ -65,8 +63,7 @@ class _ArchiveRecord:
     coefficient_stop: int
 
 
-@dataclass(frozen=True)
-class TinyStoriesFieldSource:
+class TinyStoriesFieldSource(NamedTuple):
     parts: tuple[Path, ...]
     records: tuple[_ArchiveRecord, ...]
     stories: tuple[str, ...]
