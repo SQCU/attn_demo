@@ -483,12 +483,19 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 descriptor_dtype=self.encoder.coefficient_projection_dtype,
             ),
         )
+        return workspace
+
+    def prepare_decode_workspace(
+        self,
+        workspace: SparseMultiLODExecutionWorkspace,
+    ) -> None:
+        """Compile the public decode program outside training execution."""
+
         capture_counted_epsilon_ztc_program(
             workspace.b_route,
             workspace.route_field_decode,
             self.b_epsilon_ztc_estimator.rvq,
         )
-        return workspace
 
     def initialize_route_estimators_from_field_targets_(
         self,

@@ -86,6 +86,7 @@ def decode_sit_with_capacity_growth(
             document_capacity=document_capacity,
             scale_capacity=scale_capacity,
         )
+        model.prepare_decode_workspace(workspace)
         public = model.decode(
             sparsity_operand,
             encoding,
