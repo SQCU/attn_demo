@@ -110,6 +110,7 @@ def _publication_wave(
     rvq: EpsilonZTCFieldRVQ,
 ) -> None:
     public = workspace.publication
+    frontier_tile_count = (workspace.row_capacity + 255) // 256
     sparse_tree_program_prepare_out(
         public.field_geometry,
         public.active_scale_count,
@@ -185,6 +186,8 @@ def _publication_wave(
         workspace.avoided_row_count,
         workspace.overflow_count,
         workspace.use_streaming,
+        workspace.publication_tile_counts[:frontier_tile_count],
+        workspace.publication_tile_offsets[:frontier_tile_count],
     )
     sparse_tree_program_finish_out(
         workspace.next_document_ids,

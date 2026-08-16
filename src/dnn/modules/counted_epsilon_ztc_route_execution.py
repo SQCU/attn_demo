@@ -80,6 +80,7 @@ def advance_counted_route(
     """Publish one address wave and compact selected child addresses."""
 
     row_capacity = workspace.row_capacity
+    frontier_tile_count = (row_capacity + 255) // 256
     if scale & 1:
         current_documents = workspace.next_document_ids
         current_ordinals = workspace.next_ordinals
@@ -137,6 +138,8 @@ def advance_counted_route(
         workspace.avoided_row_count,
         workspace.overflow_count,
         workspace.use_streaming,
+        workspace.publication_tile_counts[:frontier_tile_count],
+        workspace.publication_tile_offsets[:frontier_tile_count],
     )
     _finish_scale_kernel[(1,)](
         scale,

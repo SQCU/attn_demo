@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
-import triton
 
 from .epsilon_ztc_mask_logits_triton import (
     CountedEpsilonZTCMaskWorkspace,
@@ -96,7 +95,7 @@ def allocate_counted_epsilon_ztc_route_workspace(
 
     device = reference.device
     rows = (row_capacity,)
-    publication_tile_count = max(1, triton.cdiv(reference.shape[0], 8))
+    publication_tile_count = max(1, (row_capacity + 7) // 8)
     def empty(dtype: torch.dtype) -> torch.Tensor:
         return torch.empty(rows, dtype=dtype, device=device)
 
