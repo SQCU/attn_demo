@@ -1477,5 +1477,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         self,
         metadata_rvq_values: torch.Tensor,
     ) -> None:
+        self.encoder.initialize_metadata_rvq_from_rows_(metadata_rvq_values)
 
 __all__ = ["ContinuousSpectralImageTokenizer"]
