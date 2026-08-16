@@ -1,0 +1,93 @@
+"""One sparse SIT model/loss/backward tensor program."""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+import torch
+
+from src.losses import (
+    counted_epsilon_successor_losses,
+    epsilon_ztc_log_epsilon_schedule,
+    sparse_multilod_losses,
+)
+
+
+class SparseTrainingUpdate(NamedTuple):
+    model_forward: object
+    losses: object
+    successor_losses: object | None
+    optimization_objective: torch.Tensor
+
+
+def sparse_training_forward_backward(
+    operands,
+    *,
+    model,
+    model_workspace,
+    loss_workspace,
+    loss_configuration,
+    accumulation_dtype: torch.dtype,
+    successor_configuration,
+    successor_log_epsilons,
+    synchronizer,
+    device: torch.device,
+) -> SparseTrainingUpdate:
+    """Execute the ordinary sparse model and its configured losses once."""
+
+    prepared, policy_operands = operands
+    model_forward = model(
+        prepared,
+        workspace=model_workspace,
+        sparsity_operands=policy_operands,
+    )
+    field_loss = loss_configuration["epsilon_ztc_field"]
+    field_log_epsilon = epsilon_ztc_log_epsilon_schedule(
+        tuple(float(value) for value in field_loss["anchor_epsilons"]),
+        continuous_samples=int(field_loss["continuous_samples_per_step"]),
+        device=device,
+    )
+    losses = sparse_multilod_losses(
+        model_forward,
+        prepared,
+        configuration=loss_configuration,
+        workspace=loss_workspace,
+        metadata_rvq_weight=model.config.metadata_rvq_fit_loss_weight,
+        field_log_epsilon=field_log_epsilon,
+        accumulation_dtype=accumulation_dtype,
+    )
+    successor_losses = None
+    if successor_configuration is not None:
+        successor_predictions = model.predict_epsilon_successors(
+            model_forward,
+            successor_log_epsilons,
+        )
+        successor_losses = counted_epsilon_successor_losses(
+            successor_predictions,
+            model_forward.auxiliary_states,
+            successor_log_epsilons,
+            teacher_weight=float(successor_configuration["teacher_weight"]),
+            student_weight=float(successor_configuration["student_weight"]),
+            decoder_weight=float(successor_configuration["decoder_weight"]),
+            information_gap_weight=float(
+                successor_configuration["information_gap_weight"]
+            ),
+            workspace=loss_workspace,
+        )
+    optimization_objective = losses.total + (
+        0.0 if successor_losses is None else successor_losses.total
+    )
+    synchronizer.zero()
+    synchronizer.begin_microbatch(final=True)
+    optimization_objective.backward()
+    synchronizer.accumulate()
+    synchronizer.finish()
+    return SparseTrainingUpdate(
+        model_forward,
+        losses,
+        successor_losses,
+        optimization_objective,
+    )
+
+
+__all__ = ["SparseTrainingUpdate", "sparse_training_forward_backward"]
