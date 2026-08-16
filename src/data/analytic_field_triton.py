@@ -2942,10 +2942,11 @@ def _launch_sparse_region_pass(
 
     documents = image_sizes.shape[0]
     # A (document, root-cell) traversal has no dependency on another root.
-    # Keep one independent traversal in every lane of a complete warp: using
-    # one CTA per root still allocated a whole warp while executing only one
-    # lane, wasting 31/32 of the issued traversal instructions.
-    block = 32
+    # Keep one independent traversal in every lane of two complete warps:
+    # using one CTA per root allocated a whole warp while executing one lane,
+    # and a single-warp CTA still left the second resident issue partition
+    # empty for this low-shared-memory traversal.
+    block = 64
     programs = triton.cdiv(documents * maximum_root_cells, block)
     _produce_sparse_regions_kernel[(programs,)](
         document_kind_ids,
@@ -2978,7 +2979,7 @@ def _launch_sparse_region_pass(
         ACTIVE_KIND=MIXED_RENDERER,
         ENERGY_PASS=energy_pass,
         BLOCK=block,
-        num_warps=1,
+        num_warps=2,
     )
 
 
