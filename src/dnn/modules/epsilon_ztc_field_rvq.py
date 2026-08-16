@@ -176,12 +176,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
         if quantizer not in ("learned_residual_vq", "finite_scalar_residual"):
             raise ValueError(f"unknown epsilon-ZTC field quantizer {quantizer!r}")
         nn.init.normal_(
-            self.atom_codes,
-            mean=0.0,
-            std=0.01 * document_latent_dim**-0.5,
-        )
-        nn.init.normal_(self.atom_biases, mean=0.0, std=0.01)
-        nn.init.normal_(
             self.position_embeddings.weight,
             mean=0.0,
             std=document_latent_dim**-0.5,
@@ -203,26 +197,79 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 code_index = codes.expand(stage_count, codebook_size, index_bits)
                 self.route_codes[stage_index, code_index, dimensions] = (
                     signs.expand(stage_count, codebook_size, index_bits)
-                    * (stages.to(torch.float32) + 1.0).rsqrt()
+                    * torch.pow(
+                        stages.new_tensor(0.5, dtype=torch.float32),
+                        stages.to(torch.float32),
+                    )
                 )
             else:
-                self.route_codes.bernoulli_(0.5).mul_(2.0).sub_(1.0)
+                self.route_codes.normal_()
+                self.route_codes.div_(
+                    self.route_codes.norm(dim=-1, keepdim=True).clamp_min(1.0e-12)
+                )
                 self.route_codes.mul_(
-                    torch.arange(
-                        1,
-                        stage_count + 1,
-                        dtype=torch.float32,
-                        device=device,
-                    ).rsqrt()[:, None, None]
+                    document_latent_dim**0.5
+                    * torch.pow(
+                        self.route_codes.new_tensor(0.5),
+                        torch.arange(
+                            stage_count,
+                            dtype=torch.float32,
+                            device=device,
+                        ),
+                    )[:, None, None]
                 )
-                self.route_codes.add_(
-                    torch.randn_like(self.route_codes) * 0.01
-                )
+            self.route_codes[:, 0].zero_()
         self.stage_count = stage_count
         self.codebook_size = codebook_size
         self.index_bits = index_bits
         self.quantizer = quantizer
         self.rate_selector = epsilon_ztc_rvq_rate_selector(rate_selector)
+        self._initialize_progressive_atoms_(0.01)
+
+    def _initialize_progressive_atoms_(
+        self,
+        residual_scale: float | torch.Tensor,
+    ) -> None:
+        """Align decoder atoms to selector codes around an exact identity code."""
+
+        with torch.no_grad():
+            directions = self.route_codes / self.route_codes.norm(
+                dim=-1,
+                keepdim=True,
+            ).clamp_min(1.0e-12)
+            stage_scale = torch.pow(
+                directions.new_tensor(0.5),
+                torch.arange(
+                    self.stage_count,
+                    dtype=torch.float32,
+                    device=directions.device,
+                ),
+            )
+            scale = torch.as_tensor(
+                residual_scale,
+                dtype=directions.dtype,
+                device=directions.device,
+            )
+            for coordinate in range(8):
+                self.atom_codes[:, :, coordinate].copy_(
+                    torch.roll(
+                        directions,
+                        shifts=coordinate * 7,
+                        dims=-1,
+                    )
+                    * (scale * stage_scale[:, None, None])
+                )
+            bias_dimensions = torch.arange(
+                8,
+                dtype=torch.int64,
+                device=directions.device,
+            ).remainder(directions.shape[-1])
+            self.atom_biases.copy_(
+                directions.index_select(-1, bias_dimensions)
+                * (scale * stage_scale[:, None, None])
+            )
+            self.atom_codes[:, 0].zero_()
+            self.atom_biases[:, 0].zero_()
 
     @staticmethod
     def _document_ids(
@@ -675,8 +722,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             spread = log_critical_epsilon[row_validity].float().std().clamp_min(
                 1.0e-3
             )
-            self.atom_biases.normal_()
-            self.atom_biases.mul_(spread * 0.01)
+        self._initialize_progressive_atoms_(spread * 0.01)
 
     def initialize_from_field_(self, field_vector: torch.Tensor) -> None:
         """Make the short program reproduce one measured field at step zero."""
