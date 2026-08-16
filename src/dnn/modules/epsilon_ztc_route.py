@@ -105,7 +105,15 @@ def sample_counted_epsilon_ztc_carrier(
     publication only removes rows from ``target_route``.
     """
 
-    carrier_capacity = workspace.row_capacity
+    carrier_capacity = min(
+        workspace.row_capacity,
+        target_route.document_ids.shape[0],
+        target_route.scale_ids.shape[0],
+        target_route.ordinals.shape[0],
+        target_route.successor_masks.shape[0],
+        target_execution.source_to_sequence.shape[0],
+        target_log_critical_epsilon.shape[0],
+    )
     target_documents = target_route.document_ids[:carrier_capacity]
     target_scales = target_route.scale_ids[:carrier_capacity]
     target_ordinals = target_route.ordinals[:carrier_capacity]
