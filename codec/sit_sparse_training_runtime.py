@@ -32,18 +32,6 @@ def distributed_context(configuration):
     return rank, world_size, local_rank, device
 
 
-def activate_model_execution_stream(
-    device: torch.device,
-) -> torch.cuda.Stream:
-    """Make model work preempt independently staged source-production tiles."""
-
-    producer = torch.cuda.current_stream(device)
-    execution = torch.cuda.Stream(device=device, priority=-1)
-    execution.wait_stream(producer)
-    torch.cuda.set_stream(execution)
-    return execution
-
-
 def load_deployment(path: Path | None, island_name: str | None):
     if path is None:
         return None
@@ -158,7 +146,6 @@ def retire_source(data_module, staged):
 
 
 __all__ = [
-    "activate_model_execution_stream",
     "checkpoint_path",
     "distributed_context",
     "load_deployment",
