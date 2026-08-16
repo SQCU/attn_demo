@@ -59,6 +59,7 @@ def main() -> None:
         latent_dim=arguments.width,
         stage_count=6,
         codebook_size=256,
+        position_radix_count=8,
         feature_dtype=torch.bfloat16,
     )
     bounded_offsets, document_ids = prepare_counted_epsilon_ztc_documents(

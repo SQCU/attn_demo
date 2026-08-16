@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import torch
+import torch.nn.functional as functional
 import triton
 import triton.language as tl
 
@@ -11,200 +12,88 @@ from .counted_epsilon_ztc_rvq_workspace import (
 )
 
 
-_POSITION_BACKWARD_PROGRAMS = 512
+_INDEX_ROWS_PER_PROGRAM = 64
+
 
 @triton.jit
-def _position_embedding_forward_kernel(
+def _position_embedding_indices_kernel(
     scale_ids,
     ordinals,
     address_row_base,
-    weight,
     logical_row_count,
-    output,
+    indices,
+    offsets,
     ROW_CAPACITY: tl.constexpr,
-    WIDTH: tl.constexpr,
     RADICES: tl.constexpr,
-    BLOCK: tl.constexpr,
+    ROW_BLOCK: tl.constexpr,
+    BAG_WIDTH: tl.constexpr,
 ):
+    rows = tl.program_id(0) * ROW_BLOCK + tl.arange(0, ROW_BLOCK)
     terminal = tl.minimum(
         tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
         ROW_CAPACITY,
     )
-    base = tl.load(address_row_base)
-    row = tl.program_id(0)
-    row_step = tl.num_programs(0)
-    columns = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
-    column_live = columns < WIDTH
-    while row < terminal:
-        accum = tl.zeros((BLOCK,), tl.float32)
-        for coordinate in range(2):
-            coordinate_values = scale_ids if coordinate == 0 else ordinals
-            value = tl.load(coordinate_values + base + row)
-            value = value.to(tl.int64)
-            for radix in range(RADICES):
-                digit = (value >> (8 * radix)) & 255
-                index = coordinate * RADICES * 256 + radix * 256 + digit
-                accum += tl.load(
-                    weight + index * WIDTH + columns,
-                    mask=column_live,
-                    other=0.0,
-                )
-        tl.store(
-            output + row * WIDTH + columns,
-            accum * (2 * RADICES) ** -0.5,
-            mask=column_live,
-        )
-        row += row_step
-
-
-@triton.jit
-def _position_embedding_backward_kernel(
-    scale_ids,
-    ordinals,
-    address_row_base,
-    output_gradient,
-    logical_row_count,
-    weight_gradient,
-    ROW_CAPACITY: tl.constexpr,
-    WIDTH: tl.constexpr,
-    RADICES: tl.constexpr,
-    GRADIENT_ROW_STRIDE: tl.constexpr,
-    GRADIENT_COLUMN_STRIDE: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    terminal = tl.minimum(
-        tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
-        ROW_CAPACITY,
+    offset_live = rows <= ROW_CAPACITY
+    tl.store(
+        offsets + rows,
+        tl.minimum(rows.to(tl.int64), terminal) * BAG_WIDTH,
+        mask=offset_live,
     )
-    base = tl.load(address_row_base)
-    row = tl.program_id(0)
-    row_step = tl.num_programs(0)
-    columns = tl.program_id(1) * BLOCK + tl.arange(0, BLOCK)
-    column_live = columns < WIDTH
-    while row < terminal:
-        gradient = tl.load(
-            output_gradient
-            + row * GRADIENT_ROW_STRIDE
-            + columns * GRADIENT_COLUMN_STRIDE,
-            mask=column_live,
-            other=0.0,
-        ).to(tl.float32) * (2 * RADICES) ** -0.5
-        for coordinate in range(2):
-            coordinate_values = scale_ids if coordinate == 0 else ordinals
-            value = tl.load(coordinate_values + base + row)
-            value = value.to(tl.int64)
-            for radix in range(RADICES):
-                digit = (value >> (8 * radix)) & 255
-                index = coordinate * RADICES * 256 + radix * 256 + digit
-                tl.atomic_add(
-                    weight_gradient + index * WIDTH + columns,
-                    gradient,
-                    mask=column_live,
-                )
-        row += row_step
 
-
-class _CountedPositionEmbedding(torch.autograd.Function):
-    @staticmethod
-    def forward(
-        ctx,
-        scale_ids,
-        ordinals,
-        address_row_base,
-        weight,
-        logical_row_count,
-        workspace,
-        radix_count,
-    ):
-        output = workspace.position_embeddings
-        weight_gradient = workspace.position_weight_gradient
-        width = weight.shape[1]
-        block = min(256, triton.next_power_of_2(width))
-        _position_embedding_forward_kernel[
-            (
-                output.shape[0],
-                triton.cdiv(width, block),
-            )
-        ](
-            scale_ids,
-            ordinals,
-            address_row_base,
-            weight,
-            logical_row_count,
-            output,
-            ROW_CAPACITY=output.shape[0],
-            WIDTH=width,
-            RADICES=radix_count,
-            BLOCK=block,
-        )
-        ctx.save_for_backward(
-            scale_ids,
-            ordinals,
-            address_row_base,
-            logical_row_count,
-            weight_gradient,
-        )
-        ctx.weight_shape = weight.shape
-        ctx.radix_count = radix_count
-        return output
-
-    @staticmethod
-    def backward(ctx, output_gradient):
-        (
-            scale_ids,
-            ordinals,
-            address_row_base,
-            logical_row_count,
-            weight_gradient,
-        ) = ctx.saved_tensors
-        width = ctx.weight_shape[1]
-        block = min(256, triton.next_power_of_2(width))
-        weight_gradient = weight_gradient[: ctx.weight_shape[0]]
-        weight_gradient.zero_()
-        _position_embedding_backward_kernel[
-            (
-                min(_POSITION_BACKWARD_PROGRAMS, scale_ids.shape[0]),
-                triton.cdiv(width, block),
-            )
-        ](
-            scale_ids,
-            ordinals,
-            address_row_base,
-            output_gradient,
-            logical_row_count,
-            weight_gradient,
-            ROW_CAPACITY=scale_ids.shape[0],
-            WIDTH=width,
-            RADICES=ctx.radix_count,
-            GRADIENT_ROW_STRIDE=output_gradient.stride(0),
-            GRADIENT_COLUMN_STRIDE=output_gradient.stride(1),
-            BLOCK=block,
-        )
-        return None, None, None, weight_gradient, None, None, None
+    row_live = rows < terminal
+    base = tl.load(address_row_base).to(tl.int64)
+    scales = tl.load(scale_ids + base + rows, mask=row_live, other=0).to(tl.int64)
+    morton = tl.load(ordinals + base + rows, mask=row_live, other=0).to(tl.int64)
+    lanes = tl.arange(0, BAG_WIDTH)
+    coordinate = lanes // RADICES
+    radix = lanes % RADICES
+    values = tl.where(coordinate[None, :] == 0, scales[:, None], morton[:, None])
+    digit = (values >> (8 * radix[None, :])) & 255
+    embedding_row = coordinate[None, :] * RADICES * 256 + radix[None, :] * 256 + digit
+    tl.store(
+        indices + rows[:, None] * BAG_WIDTH + lanes[None, :],
+        embedding_row,
+        mask=row_live[:, None],
+    )
 
 
 def counted_epsilon_ztc_field_position_embedding(
     scale_ids: torch.Tensor,
     ordinals: torch.Tensor,
     address_row_base: torch.Tensor,
-    weight: torch.Tensor,
+    embedding: torch.nn.EmbeddingBag,
     logical_row_count: torch.Tensor,
     workspace: CountedEpsilonZTCFieldRVQWorkspace,
     *,
     radix_count: int,
 ) -> torch.Tensor:
-    """Embed exact scale/Morton pairs without reading the Kcap tail."""
+    """Apply the ordinary embedding bag to device-counted Morton bytes."""
 
-    return _CountedPositionEmbedding.apply(
+    bag_width = 2 * radix_count
+    indices = workspace.position_indices
+    offsets = workspace.position_offsets
+    _position_embedding_indices_kernel[
+        (triton.cdiv(workspace.row_capacity + 1, _INDEX_ROWS_PER_PROGRAM),)
+    ](
         scale_ids,
         ordinals,
         address_row_base,
-        weight,
         logical_row_count,
-        workspace,
-        radix_count,
+        indices,
+        offsets,
+        ROW_CAPACITY=workspace.row_capacity,
+        RADICES=radix_count,
+        ROW_BLOCK=_INDEX_ROWS_PER_PROGRAM,
+        BAG_WIDTH=bag_width,
+        num_warps=4,
     )
-
+    return functional.embedding_bag(
+        indices,
+        embedding.weight,
+        offsets,
+        mode="sum",
+        include_last_offset=True,
+    ) * bag_width**-0.5
 
 
 __all__ = ["counted_epsilon_ztc_field_position_embedding"]

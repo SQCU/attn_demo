@@ -350,6 +350,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             latent_dim=field_config.rvq_document_latent_dim,
             stage_count=field_config.rvq_stage_count,
             codebook_size=field_config.rvq_codebook_size,
+            position_radix_count=(field_config.rvq_index_bits + 7) // 8,
             feature_dtype=self.encoder.coefficient_projection_dtype,
         )
         ground_truth_layout = self._allocate_execution_layout(

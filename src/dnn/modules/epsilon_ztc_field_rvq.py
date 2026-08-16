@@ -330,7 +330,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             positions[0],
             positions[1],
             address_row_base,
-            self.position_embeddings.weight,
+            self.position_embeddings,
             logical_row_count,
             workspace,
             radix_count=self.position_radix_count,

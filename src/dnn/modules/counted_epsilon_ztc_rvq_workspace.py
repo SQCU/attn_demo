@@ -10,9 +10,6 @@ import triton.language as tl
 
 
 _RVQ_MAX_PROGRAMS = 128
-_POSITION_MAX_RADICES = 8
-
-
 def _rvq_program_count(row_capacity: int, block_rows: int) -> int:
     return max(
         1,
@@ -40,7 +37,8 @@ class CountedEpsilonZTCFieldRVQWorkspace(NamedTuple):
     document_ids: torch.Tensor
     source_vectors: torch.Tensor
     source_projection_input: torch.Tensor
-    position_embeddings: torch.Tensor
+    position_indices: torch.Tensor
+    position_offsets: torch.Tensor
     position_features: torch.Tensor
     document_moment_sums: torch.Tensor
     program_contributions: torch.Tensor
@@ -55,7 +53,6 @@ class CountedEpsilonZTCFieldRVQWorkspace(NamedTuple):
     entropy_bits_per_document: torch.Tensor
     field_location_gradient: torch.Tensor
     field_precision_gradient: torch.Tensor
-    position_weight_gradient: torch.Tensor
     position_feature_gradient: torch.Tensor
     source_projection_input_gradient: torch.Tensor
     document_source_gradient: torch.Tensor
@@ -76,6 +73,7 @@ def allocate_counted_epsilon_ztc_field_rvq_workspace(
     latent_dim: int,
     stage_count: int,
     codebook_size: int,
+    position_radix_count: int,
     feature_dtype: torch.dtype,
 ) -> CountedEpsilonZTCFieldRVQWorkspace:
     """Allocate one stable RVQ encode arena outside the model forward."""
@@ -99,8 +97,15 @@ def allocate_counted_epsilon_ztc_field_rvq_workspace(
         source_projection_input=torch.empty(
             row_capacity, 8, dtype=feature_dtype, device=device
         ),
-        position_embeddings=torch.empty(
-            row_capacity, latent_dim, dtype=feature_dtype, device=device
+        position_indices=torch.empty(
+            row_capacity * 2 * position_radix_count,
+            dtype=torch.int64,
+            device=device,
+        ),
+        position_offsets=torch.empty(
+            row_capacity + 1,
+            dtype=torch.int64,
+            device=device,
         ),
         position_features=torch.empty(
             row_capacity, latent_dim, dtype=feature_dtype, device=device
@@ -147,12 +152,6 @@ def allocate_counted_epsilon_ztc_field_rvq_workspace(
         ),
         field_precision_gradient=torch.empty(
             row_capacity, 4, dtype=torch.float32, device=device
-        ),
-        position_weight_gradient=torch.empty(
-            2 * _POSITION_MAX_RADICES * 256,
-            latent_dim,
-            dtype=feature_dtype,
-            device=device,
         ),
         position_feature_gradient=torch.empty(
             row_capacity, latent_dim, dtype=feature_dtype, device=device
