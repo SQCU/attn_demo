@@ -1,5 +1,6 @@
 """Reusable epsilon-conditioned successor prediction attachment."""
 
+from dataclasses import replace
 from typing import NamedTuple
 
 import torch
@@ -79,7 +80,7 @@ class AdaptedCausalAuxiliaryHead(nn.Module):
     ) -> None:
         super().__init__()
         self.head = CausalAuxiliaryHead(
-            config._replace(input_dim=input_dim),
+            replace(config, input_dim=input_dim),
             human_sand_workspace=human_sand_workspace,
             device=device,
             dtype=dtype,
