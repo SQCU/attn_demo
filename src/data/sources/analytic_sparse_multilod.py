@@ -1018,7 +1018,7 @@ def _reserve_pruned_publication_arena(
     ):
         return
     slot.reuse_event.synchronize()
-    capacity = max(row_count, workspace.row_capacity) + 1
+    capacity = max(row_count + 1, slot.pruned_values.shape[0])
     device = source.device
     with torch.cuda.device(device), torch.cuda.stream(source.stream):
         slot.pruned_values = torch.empty(
