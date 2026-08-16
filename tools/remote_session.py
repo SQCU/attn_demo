@@ -19,10 +19,9 @@ connection delays evidence collection and nothing else.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 import shlex
 import subprocess
-from typing import Any, Optional, Sequence
+from typing import Any, NamedTuple, Optional, Sequence
 
 
 _IDENTITY_PATH = "/etc/machine-id"
@@ -41,8 +40,7 @@ class IslandUnreachable(RuntimeError):
     """No candidate transport answered as the expected machine."""
 
 
-@dataclass(frozen=True, slots=True)
-class RemoteJob:
+class RemoteJob(NamedTuple):
     """A detached unit of remote work, addressable across reconnections."""
 
     island: str
