@@ -420,6 +420,13 @@ per-update forward, backward, and optimizer times were 100.0, 57.9, and
 public-route draws through the compact RVQ field program and transmitted RNG,
 without a row-address carrier or host scale loop.
 
+The complementary HumanSand tape repair retained compact FP4 operands for
+both gate/up and exact down-output replay. The final matched model-call
+allocation delta was 5.621 GB, versus 6.894 GB before the two tape repairs,
+while the one-NFE trainer remained at 633.4 images/s. This is a measured 1.273
+GB reduction, not an order-of-magnitude claim: framework attention and counted
+normalized-state carriers now dominate the remaining activation inventory.
+
 This incident fixes the attribution rule for future reviews: estimator quality
 may change which supplied rows survive, but it cannot change the type of the
 estimator, give it allocation authority, or make image depth part of program

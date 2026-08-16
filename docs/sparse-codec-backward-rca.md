@@ -243,12 +243,32 @@ reconstruction loss was 0.3570 versus 0.3456 and the complete optimization
 objective was 2.7358 versus 2.7360, providing a functional-numerics check in
 addition to the memory receipt.
 
-One HumanSand-related retention defect remains: counted MoE combine saves the
-full BF16 expert-output carrier for router-weight gradients. It is roughly
-another 1 GiB aggregate at the audited capacity. Removing it exactly requires
-the combine and expert projection backward to share the down-projection replay
-tape; merely quantizing the saved output inside combine would introduce a new
-gradient surrogate and is not an acceptable substitute.
+The counted MoE combine now shares the expert program's exact down-projection
+replay. Forward retains the compact FP4 down-input tape instead of a BF16
+expert-output carrier. Backward reconstructs the same BF16 down output into the
+single model-owned disposable workspace, applies the ordinary public counted
+combine derivative, and continues through the ordinary expert derivative. It
+does not quantize the router-weight gradient or retain one replay result per
+layer.
+
+At the measured routed carrier of 50,118 rows, removing the BF16 combine save
+removes 51,320,832 bytes per layer and adds a 19,894,368-byte exact FP4 replay
+tape, saving 31,426,464 bytes per layer or 502,823,424 bytes across sixteen
+equal-capacity layers. The matched end-to-end receipt measured the model-call
+allocation delta at 5.621 GB, down from 6.078 GB, while warmed throughput
+remained in the same band at 633.4 images/s. Median per-update forward and
+backward times were approximately 101.0 and 60.3 ms.
+
+The remaining saved-carrier inventory is no longer an unidentified HumanSand
+BF16 tape. At the same carrier geometry, each transformer layer retains
+approximately 158.0 MB in framework Flex/RoPE attention operands, 77.4 MB in
+three counted normalized states and their statistics, 68.8 MB in the four
+compact expert tapes, 14.4 MB in QKV/output projection tapes, and 0.8 MB in
+router logits. Across sixteen layers these named carriers account for about
+5.11 GB, with the two final counted norms adding about 51.7 MB. A further
+order-of-magnitude activation reduction therefore requires a shared native
+attention replay/derivative and removal or compression of redundant normalized
+state retention; it cannot come from finding another hidden BF16 expert tape.
 
 ## Exact source locations reviewed
 
