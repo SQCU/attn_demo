@@ -384,9 +384,6 @@ def train(
         island_id=island_id,
         device=device,
     )
-    report_model_call_memory_baseline_bytes = 0
-    report_model_call_peak_memory_bytes = 0
-    report_model_call_peak_memory_delta_bytes = 0
 
     if checkpoint is None:
         evaluation_publisher.enqueue("initial_evaluation")
@@ -534,8 +531,7 @@ def train(
         b_probability = sampled_distribution["b_probability"]
         policy_operands = data_module.staged_sparsity_operands(current[2])
         reporter.end_phase("policy_operands")
-        model_call_memory_baseline_bytes = torch.cuda.memory_allocated(device)
-        torch.cuda.reset_peak_memory_stats(device)
+        reporter.begin_model_call()
         model_forward = model(
             prepared,
             workspace=model_workspace,
@@ -655,23 +651,7 @@ def train(
             optimizer.apply_master_deltas_(adoption.parameter_deltas)
         synchronizer.zero()
         reporter.end_phase("optimizer")
-        model_call_peak_memory_bytes = torch.cuda.max_memory_allocated(device)
-        model_call_peak_memory_delta_bytes = max(
-            0,
-            model_call_peak_memory_bytes - model_call_memory_baseline_bytes,
-        )
-        report_model_call_memory_baseline_bytes = max(
-            report_model_call_memory_baseline_bytes,
-            model_call_memory_baseline_bytes,
-        )
-        report_model_call_peak_memory_bytes = max(
-            report_model_call_peak_memory_bytes,
-            model_call_peak_memory_bytes,
-        )
-        report_model_call_peak_memory_delta_bytes = max(
-            report_model_call_peak_memory_delta_bytes,
-            model_call_peak_memory_delta_bytes,
-        )
+        reporter.end_model_call()
 
         if control_step:
             control_values, control_documents = curriculum_observation_tensors(
@@ -724,15 +704,6 @@ def train(
                 streaming_expected_rows_per_document=(
                     streaming_expected_rows_per_document
                 ),
-                model_call_memory_baseline_bytes=(
-                    report_model_call_memory_baseline_bytes
-                ),
-                model_call_peak_memory_bytes=(
-                    report_model_call_peak_memory_bytes
-                ),
-                model_call_peak_memory_delta_bytes=(
-                    report_model_call_peak_memory_delta_bytes
-                ),
                 learning_rate=learning_rate,
                 a_probability=a_probability,
                 b_probability=b_probability,
@@ -747,9 +718,6 @@ def train(
                 ),
             ):
                 raise RuntimeError("training report arrival backpressured")
-            report_model_call_memory_baseline_bytes = 0
-            report_model_call_peak_memory_bytes = 0
-            report_model_call_peak_memory_delta_bytes = 0
 
         del model_forward
         del losses

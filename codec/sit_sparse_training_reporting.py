@@ -25,10 +25,15 @@ class SparseTrainingReporter:
 
     __slots__ = (
         "_data_module",
+        "_current_model_call_memory_baseline_bytes",
+        "_device",
         "_executor",
         "_futures",
         "_gradient_parameter_names",
         "_model",
+        "_model_call_memory_baseline_bytes",
+        "_model_call_peak_memory_bytes",
+        "_model_call_peak_memory_delta_bytes",
         "_phase_trace",
         "_publisher",
         "_report_images",
@@ -52,6 +57,7 @@ class SparseTrainingReporter:
             "a" if append else "w", encoding="utf-8"
         )
         self._publisher = CudaNamedTensorArrivalPublisher(device, dtype)
+        self._device = device
         self._executor = ThreadPoolExecutor(
             max_workers=1,
             thread_name_prefix="sit-training-reporter",
@@ -64,6 +70,10 @@ class SparseTrainingReporter:
         self._report_started = torch.cuda.Event(enable_timing=True)
         self._report_started.record()
         self._report_images = 0
+        self._model_call_memory_baseline_bytes = 0
+        self._model_call_peak_memory_bytes = 0
+        self._model_call_peak_memory_delta_bytes = 0
+        self._current_model_call_memory_baseline_bytes = 0
 
     def begin_step(self) -> None:
         self._phase_trace.begin()
@@ -73,6 +83,31 @@ class SparseTrainingReporter:
 
     def add_images(self, count: int) -> None:
         self._report_images += count
+
+    def begin_model_call(self) -> None:
+        """Begin allocator accounting for one complete training transaction."""
+
+        baseline = torch.cuda.memory_allocated(self._device)
+        self._current_model_call_memory_baseline_bytes = baseline
+        torch.cuda.reset_peak_memory_stats(self._device)
+
+    def end_model_call(self) -> None:
+        """Accumulate peak live bytes without synchronizing the device."""
+
+        baseline = self._current_model_call_memory_baseline_bytes
+        peak = torch.cuda.max_memory_allocated(self._device)
+        self._model_call_memory_baseline_bytes = max(
+            self._model_call_memory_baseline_bytes,
+            baseline,
+        )
+        self._model_call_peak_memory_bytes = max(
+            self._model_call_peak_memory_bytes,
+            peak,
+        )
+        self._model_call_peak_memory_delta_bytes = max(
+            self._model_call_peak_memory_delta_bytes,
+            max(0, peak - baseline),
+        )
 
     def enqueue(
         self,
@@ -98,9 +133,6 @@ class SparseTrainingReporter:
         active_scale_count: int,
         model_row_capacity: int,
         streaming_expected_rows_per_document: int,
-        model_call_memory_baseline_bytes: int,
-        model_call_peak_memory_bytes: int,
-        model_call_peak_memory_delta_bytes: int,
         learning_rate: float,
         a_probability: float,
         b_probability: float,
@@ -502,11 +534,13 @@ class SparseTrainingReporter:
                 streaming_expected_rows_per_document
             ),
             "model_call_memory_baseline_bytes": (
-                model_call_memory_baseline_bytes
+                self._model_call_memory_baseline_bytes
             ),
-            "model_call_peak_memory_bytes": model_call_peak_memory_bytes,
+            "model_call_peak_memory_bytes": (
+                self._model_call_peak_memory_bytes
+            ),
             "model_call_peak_memory_delta_bytes": (
-                model_call_peak_memory_delta_bytes
+                self._model_call_peak_memory_delta_bytes
             ),
             "learning_rate": learning_rate,
             "documents": documents,
@@ -532,6 +566,9 @@ class SparseTrainingReporter:
         self._report_started = torch.cuda.Event(enable_timing=True)
         self._report_started.record()
         self._report_images = 0
+        self._model_call_memory_baseline_bytes = 0
+        self._model_call_peak_memory_bytes = 0
+        self._model_call_peak_memory_delta_bytes = 0
         finite_since_report.fill_(1)
         return True
 
