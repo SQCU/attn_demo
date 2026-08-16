@@ -424,8 +424,23 @@ The complementary HumanSand tape repair retained compact FP4 operands for
 both gate/up and exact down-output replay. The final matched model-call
 allocation delta was 5.621 GB, versus 6.894 GB before the two tape repairs,
 while the one-NFE trainer remained at 633.4 images/s. This is a measured 1.273
-GB reduction, not an order-of-magnitude claim: framework attention and counted
-normalized-state carriers now dominate the remaining activation inventory.
+GB reduction before replay. Exact whole-transformer-block replay then retained
+only the counted block boundary and recomputed the identical LayerNorm,
+HumanSand, RoPE/Flex-attention, and expert operations during backward. In a
+matched batch-128 receipt, live allocations at the end of forward fell from
+4.659 GiB to 0.676 GiB while throughput remained 571.6 images/s. Relative to
+the original 6.894 GiB HumanSand forward-retention receipt, this is a 10.2x
+reduction in live activation state. Forward latency was unchanged at about
+101 ms; backward increased from 59.6 to 82.1 ms. The larger 1.998 GiB complete
+training-transaction peak also includes loss workspaces, gradients, and the
+optimizer and is therefore not an activation-memory measurement.
+
+Replay initially failed because the HumanSand workspace accessor returned its
+entire grow-only arena. A later preflight enlarged that arena, so checkpoint
+replay saw the same storage pointer with different tensor metadata. The repair
+returns a zero-copy view of exactly the requested byte extent. This stabilizes
+the ordinary public block forward under replay without adding an alternate
+kernel, numerical path, or model definition.
 
 This incident fixes the attribution rule for future reviews: estimator quality
 may change which supplied rows survive, but it cannot change the type of the

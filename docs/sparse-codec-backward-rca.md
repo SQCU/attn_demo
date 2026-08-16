@@ -259,16 +259,32 @@ allocation delta at 5.621 GB, down from 6.078 GB, while warmed throughput
 remained in the same band at 633.4 images/s. Median per-update forward and
 backward times were approximately 101.0 and 60.3 ms.
 
-The remaining saved-carrier inventory is no longer an unidentified HumanSand
-BF16 tape. At the same carrier geometry, each transformer layer retains
-approximately 158.0 MB in framework Flex/RoPE attention operands, 77.4 MB in
-three counted normalized states and their statistics, 68.8 MB in the four
-compact expert tapes, 14.4 MB in QKV/output projection tapes, and 0.8 MB in
-router logits. Across sixteen layers these named carriers account for about
-5.11 GB, with the two final counted norms adding about 51.7 MB. A further
-order-of-magnitude activation reduction therefore requires a shared native
-attention replay/derivative and removal or compression of redundant normalized
-state retention; it cannot come from finding another hidden BF16 expert tape.
+The remaining no-replay saved-carrier inventory is no longer an unidentified
+HumanSand BF16 tape. At the same carrier geometry, each transformer layer
+retains approximately 158.0 MB in framework Flex/RoPE attention operands, 77.4
+MB in three counted normalized states and their statistics, 68.8 MB in the
+four compact expert tapes, 14.4 MB in QKV/output projection tapes, and 0.8 MB
+in router logits. Across sixteen layers these named carriers account for about
+5.11 GB, with the two final counted norms adding about 51.7 MB.
+
+The exact public remedy is already the ordinary whole-block forward under
+non-reentrant checkpoint replay. It retains one 25,660,416-byte counted block
+boundary per layer instead of every internal carrier, and recreates those
+internal values by calling the same block during backward. HumanSand forward
+rounding is deterministic RNE; its stochastic gradient quantization is invoked
+only once during backward, so replay does not alter forward numerics. The
+workspace accessor was repaired to return a stable zero-copy view of the
+requested byte extent rather than the complete grow-only arena, which removed
+the tensor-metadata mismatch that had prevented replay.
+
+In the matched batch-128 allocator receipt, no-replay forward-live allocation
+was 4.659 GiB and replay forward-live allocation was 0.676 GiB. Relative to the
+original pre-repair 6.894 GiB HumanSand retention, replay is a 10.2x reduction.
+Warmed throughput was 635.6 images/s without replay and 571.6 images/s with
+replay; forward stayed at about 101 ms/update while backward moved from 59.6
+to 82.1 ms/update. The complete replay transaction peaked 1.998 GiB above its
+resident baseline because gradients, loss workspaces, and optimizer execution
+occur after the forward activation receipt.
 
 ## Exact source locations reviewed
 

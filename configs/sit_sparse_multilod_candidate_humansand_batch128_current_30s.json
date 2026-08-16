@@ -4,6 +4,7 @@
   "training": {
     "maximum_training_seconds": 30.0,
     "physical_microbatch": 128,
+    "activation_recomputation": false,
     "control_update_every_steps": 4,
     "telemetry_every_steps": 4,
     "evaluation_every_training_seconds": 3600.0
