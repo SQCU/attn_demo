@@ -712,79 +712,6 @@ def _author_complete_story_kernel(
         )
         leaf += filling_leaves.to(tl.int64)
         filling_leaves = active & ~overflow & (leaf < leaf_capacity)
-    parent = leaf_capacity - 1
-    building_tree = active & ~overflow & (parent >= 1)
-    while tl.sum(building_tree.to(tl.int32), axis=0) > 0:
-        node = base + tree_offset + parent * BVH_WIDTH_TL
-        left_child = base + tree_offset + parent * 2 * BVH_WIDTH_TL
-        right_child = left_child + BVH_WIDTH_TL
-        tl.store(
-            output_integers + node,
-            tl.minimum(
-                tl.load(
-                    output_integers + left_child,
-                    mask=building_tree,
-                    other=1 << 30,
-                ),
-                tl.load(
-                    output_integers + right_child,
-                    mask=building_tree,
-                    other=1 << 30,
-                ),
-            ),
-            mask=building_tree,
-        )
-        tl.store(
-            output_integers + node + 1,
-            tl.minimum(
-                tl.load(
-                    output_integers + left_child + 1,
-                    mask=building_tree,
-                    other=1 << 30,
-                ),
-                tl.load(
-                    output_integers + right_child + 1,
-                    mask=building_tree,
-                    other=1 << 30,
-                ),
-            ),
-            mask=building_tree,
-        )
-        tl.store(
-            output_integers + node + 2,
-            tl.maximum(
-                tl.load(
-                    output_integers + left_child + 2,
-                    mask=building_tree,
-                    other=-(1 << 30),
-                ),
-                tl.load(
-                    output_integers + right_child + 2,
-                    mask=building_tree,
-                    other=-(1 << 30),
-                ),
-            ),
-            mask=building_tree,
-        )
-        tl.store(
-            output_integers + node + 3,
-            tl.maximum(
-                tl.load(
-                    output_integers + left_child + 3,
-                    mask=building_tree,
-                    other=-(1 << 30),
-                ),
-                tl.load(
-                    output_integers + right_child + 3,
-                    mask=building_tree,
-                    other=-(1 << 30),
-                ),
-            ),
-            mask=building_tree,
-        )
-        parent -= building_tree.to(tl.int64)
-        building_tree = active & ~overflow & (parent >= 1)
-
     tl.store(output_integers + base, background, mask=active)
     tl.store(output_integers + base + 1, foreground, mask=active)
     tl.store(output_integers + base + 2, glyph_count, mask=active)
@@ -809,6 +736,115 @@ def _author_complete_story_kernel(
     tl.store(output_integers + base + 13, text_x * 65536, mask=active)
     tl.store(output_integers + base + 14, text_y * 65536, mask=active)
     tl.store(output_artifact_ids + document, style * 4 + background, mask=active)
+
+
+@triton.jit
+def _build_text_bvh_parents_kernel(
+    kind_ids,
+    output_integers,
+    output_offsets,
+    documents: tl.constexpr,
+    text_kind: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    """Reduce all independent nodes of each BVH level in parallel."""
+
+    document = tl.program_id(0)
+    document_live = document < documents
+    active = document_live & (
+        tl.load(kind_ids + document, mask=document_live, other=0) == text_kind
+    )
+    base = tl.load(output_offsets + document, mask=active, other=0)
+    overflow = tl.load(
+        output_integers + base + 11, mask=active, other=1
+    )
+    leaf_capacity = tl.load(
+        output_integers + base + 5, mask=active, other=1
+    )
+    tree_offset = tl.load(
+        output_integers + base + 6, mask=active, other=0
+    )
+    active &= overflow == 0
+    lane = tl.arange(0, BLOCK)
+    level_width = leaf_capacity // 2
+    while level_width > 0:
+        rank = lane
+        reducing = active & (rank < level_width)
+        while tl.sum(reducing.to(tl.int32), axis=0) > 0:
+            parent = level_width + rank
+            node = base + tree_offset + parent * BVH_WIDTH_TL
+            left_child = base + tree_offset + parent * 2 * BVH_WIDTH_TL
+            right_child = left_child + BVH_WIDTH_TL
+            tl.store(
+                output_integers + node,
+                tl.minimum(
+                    tl.load(
+                        output_integers + left_child,
+                        mask=reducing,
+                        other=1 << 30,
+                    ),
+                    tl.load(
+                        output_integers + right_child,
+                        mask=reducing,
+                        other=1 << 30,
+                    ),
+                ),
+                mask=reducing,
+            )
+            tl.store(
+                output_integers + node + 1,
+                tl.minimum(
+                    tl.load(
+                        output_integers + left_child + 1,
+                        mask=reducing,
+                        other=1 << 30,
+                    ),
+                    tl.load(
+                        output_integers + right_child + 1,
+                        mask=reducing,
+                        other=1 << 30,
+                    ),
+                ),
+                mask=reducing,
+            )
+            tl.store(
+                output_integers + node + 2,
+                tl.maximum(
+                    tl.load(
+                        output_integers + left_child + 2,
+                        mask=reducing,
+                        other=-(1 << 30),
+                    ),
+                    tl.load(
+                        output_integers + right_child + 2,
+                        mask=reducing,
+                        other=-(1 << 30),
+                    ),
+                ),
+                mask=reducing,
+            )
+            tl.store(
+                output_integers + node + 3,
+                tl.maximum(
+                    tl.load(
+                        output_integers + left_child + 3,
+                        mask=reducing,
+                        other=-(1 << 30),
+                    ),
+                    tl.load(
+                        output_integers + right_child + 3,
+                        mask=reducing,
+                        other=-(1 << 30),
+                    ),
+                ),
+                mask=reducing,
+            )
+            rank += BLOCK
+            reducing = active & (rank < level_width)
+        # Parents at the next level consume values written by every warp in
+        # this CTA.  No inter-document or inter-CTA dependency exists.
+        tl.debug_barrier()
+        level_width //= 2
 
 
 def _cuda(
@@ -852,6 +888,15 @@ def _cuda(
         text_kind=text_kind,
         block=block,
         num_warps=1,
+    )
+    _build_text_bvh_parents_kernel[(sample_ids.shape[0],)](
+        document_kind_ids,
+        document_integer_values,
+        document_integer_offsets,
+        documents=sample_ids.shape[0],
+        text_kind=text_kind,
+        BLOCK=256,
+        num_warps=8,
     )
 
 
