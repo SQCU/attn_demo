@@ -959,7 +959,7 @@ def scatter_sparse_region_haar_contributions(
     # cap left only a few warps resident per SM and made every CTA serially
     # consume a long grid-stride tail.  Publish enough tiles to fill the
     # device and let the subsequent radix reduction combine equal keys.
-    programs = min(4096, triton.cdiv(combinations, 128))
+    programs = min(2048, triton.cdiv(combinations, 128))
     _scatter_sparse_region_haar_kernel[(programs,)](
         region_document_ids,
         region_rows,
