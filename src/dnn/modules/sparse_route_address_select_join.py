@@ -9,10 +9,9 @@ import triton
 import triton.language as tl
 
 from .sparse_route_join_common import (
-    _JOIN_MAX_PROGRAMS,
-    _locate_address,
-    _row_program_count,
-    _zero_matrix_kernel,
+    locate_address,
+    row_program_count,
+    zero_matrix_kernel,
 )
 
 class SparseRouteAddressSelectJoinWorkspace(NamedTuple):
@@ -93,7 +92,7 @@ def _address_select_join_kernel(
     scale = tl.load(query_scales + base + row, mask=live, other=0)
     document = tl.load(query_documents + base + row, mask=live, other=0)
     ordinal = tl.load(query_ordinals + base + row, mask=live, other=0)
-    source, present = _locate_address(
+    source, present = locate_address(
         scale,
         document,
         ordinal,
@@ -164,7 +163,7 @@ def _address_select_join_backward_kernel(
     scale = tl.load(query_scales + base + row, mask=live, other=0)
     document = tl.load(query_documents + base + row, mask=live, other=0)
     ordinal = tl.load(query_ordinals + base + row, mask=live, other=0)
-    source, present = _locate_address(
+    source, present = locate_address(
         scale,
         document,
         ordinal,
@@ -232,7 +231,7 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             raise ValueError("address join query gradient has wrong geometry")
         if workspace.source_gradient.shape != source_values.shape:
             raise ValueError("address join source gradient has wrong geometry")
-        row_programs = _row_program_count(query_values.shape[0])
+        row_programs = row_program_count(query_values.shape[0])
         _address_select_join_kernel[(row_programs,)](
             query_scales,
             query_documents,
@@ -286,8 +285,8 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             source_to_sequence,
         ) = ctx.saved_tensors
         workspace = ctx.workspace
-        source_programs = _row_program_count(workspace.source_gradient.shape[0])
-        _zero_matrix_kernel[(source_programs,)](
+        source_programs = row_program_count(workspace.source_gradient.shape[0])
+        zero_matrix_kernel[(source_programs,)](
             workspace.source_gradient,
             ROWS=workspace.source_gradient.shape[0],
             WIDTH=workspace.source_gradient.shape[1],
@@ -295,8 +294,8 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
                 workspace.source_gradient.shape[1]
             ),
         )
-        row_programs = _row_program_count(workspace.query_gradient.shape[0])
-        _zero_matrix_kernel[(row_programs,)](
+        row_programs = row_program_count(workspace.query_gradient.shape[0])
+        zero_matrix_kernel[(row_programs,)](
             workspace.query_gradient,
             ROWS=workspace.query_gradient.shape[0],
             WIDTH=workspace.query_gradient.shape[1],

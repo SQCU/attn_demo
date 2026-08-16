@@ -5,15 +5,13 @@ from __future__ import annotations
 import triton
 import triton.language as tl
 
-_JOIN_MAX_PROGRAMS = 128
-
-def _row_program_count(row_capacity: int) -> int:
+def row_program_count(row_capacity: int) -> int:
     return max(1, row_capacity)
 
 
 
 @triton.jit
-def _locate_address(
+def locate_address(
     query_scale,
     query_document,
     query_ordinal,
@@ -67,7 +65,7 @@ def _locate_address(
 
 
 @triton.jit
-def _zero_matrix_kernel(
+def zero_matrix_kernel(
     values,
     ROWS: tl.constexpr,
     WIDTH: tl.constexpr,
@@ -83,15 +81,14 @@ def _zero_matrix_kernel(
 
 
 @triton.jit
-def _zero_scalar_kernel(value):
+def zero_scalar_kernel(value):
     tl.store(value, 0)
 
 
 
 __all__ = [
-    "_JOIN_MAX_PROGRAMS",
-    "_locate_address",
-    "_row_program_count",
-    "_zero_matrix_kernel",
-    "_zero_scalar_kernel",
+    "locate_address",
+    "row_program_count",
+    "zero_matrix_kernel",
+    "zero_scalar_kernel",
 ]

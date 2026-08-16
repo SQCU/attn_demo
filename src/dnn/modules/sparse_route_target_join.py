@@ -8,7 +8,11 @@ import torch
 import triton
 import triton.language as tl
 
-from .sparse_route_join_common import _locate_address, _zero_scalar_kernel
+from .sparse_route_join_common import (
+    locate_address,
+    row_program_count,
+    zero_scalar_kernel,
+)
 
 class SparseRouteTargetJoinWorkspace(NamedTuple):
     """Storage for one route-selected coefficient document."""
@@ -123,7 +127,7 @@ def _target_join_kernel(
     document = tl.load(query_documents + row, mask=live, other=0)
     scale = tl.load(query_scales + row, mask=live, other=0)
     ordinal = tl.load(query_ordinals + row, mask=live, other=0)
-    source, present = _locate_address(
+    source, present = locate_address(
         scale,
         document,
         ordinal,
@@ -216,8 +220,8 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             raise ValueError("target join valid-count workspace is wrong")
         if output_present.shape != (query_capacity,):
             raise ValueError("target join presence workspace is wrong")
-        _zero_scalar_kernel[(1,)](selected_count)
-        row_programs = _row_program_count(query_capacity)
+        zero_scalar_kernel[(1,)](selected_count)
+    row_programs = row_program_count(query_capacity)
         _target_join_kernel[(row_programs,)](
             query_documents,
             query_scales,

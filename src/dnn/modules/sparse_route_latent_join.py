@@ -9,11 +9,10 @@ import triton
 import triton.language as tl
 
 from .sparse_route_join_common import (
-    _JOIN_MAX_PROGRAMS,
-    _locate_address,
-    _row_program_count,
-    _zero_matrix_kernel,
-    _zero_scalar_kernel,
+    locate_address,
+    row_program_count,
+    zero_matrix_kernel,
+    zero_scalar_kernel,
 )
 
 class SparseRouteLatentJoinWorkspace(NamedTuple):
@@ -80,7 +79,7 @@ def _latent_join_kernel(
     query_document = tl.load(query_documents + row, mask=live, other=0)
     query_scale = tl.load(query_scales + row, mask=live, other=0)
     query_ordinal = tl.load(query_ordinals + row, mask=live, other=0)
-    source, present = _locate_address(
+    source, present = locate_address(
         query_scale,
         query_document,
         query_ordinal,
@@ -140,7 +139,7 @@ def _latent_join_backward_kernel(
     query_document = tl.load(query_documents + row, mask=live, other=0)
     query_scale = tl.load(query_scales + row, mask=live, other=0)
     query_ordinal = tl.load(query_ordinals + row, mask=live, other=0)
-    source, present = _locate_address(
+    source, present = locate_address(
         query_scale,
         query_document,
         query_ordinal,
@@ -200,7 +199,7 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             raise ValueError("latent join output workspace has wrong geometry")
         if workspace.source_gradient.shape != source_latents.shape:
             raise ValueError("latent join gradient workspace has wrong geometry")
-        row_programs = _row_program_count(query_ordinals.shape[0])
+        row_programs = row_program_count(query_ordinals.shape[0])
         _latent_join_kernel[(row_programs,)](
             query_documents,
             query_scales,
@@ -250,14 +249,14 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             source_to_sequence,
         ) = ctx.saved_tensors
         source_gradient = ctx.workspace.source_gradient
-        source_programs = _row_program_count(source_gradient.shape[0])
-        _zero_matrix_kernel[(source_programs,)](
+        source_programs = row_program_count(source_gradient.shape[0])
+        zero_matrix_kernel[(source_programs,)](
             source_gradient,
             ROWS=source_gradient.shape[0],
             WIDTH=source_gradient.shape[1],
             BLOCK=triton.next_power_of_2(source_gradient.shape[1]),
         )
-        row_programs = _row_program_count(query_ordinals.shape[0])
+        row_programs = row_program_count(query_ordinals.shape[0])
         _latent_join_backward_kernel[(row_programs,)](
             query_documents,
             query_scales,
