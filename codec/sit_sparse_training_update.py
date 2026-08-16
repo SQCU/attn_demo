@@ -80,13 +80,10 @@ def sparse_training_forward_backward(
         0.0 if successor_losses is None else successor_losses.total
     )
     synchronizer.zero()
-    gradients = torch.autograd.grad(
-        optimization_objective,
-        synchronizer.parameters,
-        allow_unused=True,
-    )
+    synchronizer.begin_microbatch(final=True)
+    optimization_objective.backward()
     join_model_execution_gradients(model)
-    synchronizer.accumulate_gradients(gradients, final=True)
+    synchronizer.accumulate()
     synchronizer.finish()
     observations = sparse_training_observations(
         coefficients=prepared.ground_truth_coefficients,
