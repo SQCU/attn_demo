@@ -187,7 +187,10 @@ def _target_join_kernel(
         )
     tl.store(output_valid_counts + row, valid, mask=live)
     tl.store(output_present + row, present, mask=live)
-    tl.atomic_add(selected_count, 1, mask=present)
+    tl.atomic_add(
+        selected_count,
+        tl.sum(present.to(tl.int64), axis=0),
+    )
 
 
 class _SparseRouteTargetJoin(torch.autograd.Function):
