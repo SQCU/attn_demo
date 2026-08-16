@@ -51,17 +51,17 @@ from .epsilon_successor import (
     EpsilonSuccessorSequence,
     EpsilonSuccessorSequencePrediction,
 )
-from .epsilon_ztc_field import (
+from .epsilon_ztc_field_types import (
     ContinuousEpsilonZTCField,
     EpsilonZTCFieldEstimate,
-    EpsilonZTCFieldEstimator,
     EpsilonZTCFieldEstimatorConfig,
-    EpsilonZTCFieldRVQ,
     EpsilonZTCFieldRVQCode,
     EpsilonZTCFieldRVQEncoding,
     PackedEpsilonZTCSequence,
-    epsilon_ztc_mask_logits,
 )
+from .epsilon_ztc_field_rvq import EpsilonZTCFieldRVQ
+from .epsilon_ztc_field_estimator import EpsilonZTCFieldEstimator
+from .epsilon_ztc_field_logits import epsilon_ztc_mask_logits
 from .epsilon_ztc_rvq_rate import (
     EpsilonZTCRVQRateConfig,
     EpsilonZTCRVQRateSelector,

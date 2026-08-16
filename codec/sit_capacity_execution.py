@@ -12,7 +12,7 @@ from src.dnn.modules.sparse_multilod_sit import (
     SparseMultiLODExecutionWorkspace,
     SparseMultiLODForward,
 )
-from src.dnn.modules.epsilon_ztc_field import EpsilonZTCFieldRVQCode
+from src.dnn.modules.epsilon_ztc_field_types import EpsilonZTCFieldRVQCode
 
 
 def execute_sit_with_capacity_growth(

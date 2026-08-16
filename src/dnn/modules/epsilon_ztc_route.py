@@ -13,7 +13,8 @@ from src.data.sparse_multilod import (
     SparseTreeRoute,
 )
 
-from .epsilon_ztc_field import EpsilonZTCFieldRVQ, EpsilonZTCFieldRVQCode
+from .epsilon_ztc_field_rvq import EpsilonZTCFieldRVQ
+from .epsilon_ztc_field_types import EpsilonZTCFieldRVQCode
 from .counted_epsilon_ztc_route_workspace import (
     CountedEpsilonZTCRouteWorkspace,
 )

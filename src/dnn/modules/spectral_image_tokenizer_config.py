@@ -16,7 +16,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 from src.data.image_serialization import ImageCoefficientSerialization
 
 from .epsilon_successor import EpsilonSuccessorConfig
-from .epsilon_ztc_field import EpsilonZTCFieldEstimatorConfig
+from .epsilon_ztc_field_types import EpsilonZTCFieldEstimatorConfig
 
 
 @dataclass(frozen=True, slots=True)

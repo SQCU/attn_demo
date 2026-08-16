@@ -46,16 +46,18 @@ from src.data.sparse_metadata_triton import (
     allocate_sparse_scale_decode_workspace,
 )
 
-from .epsilon_ztc_field import (
+from .counted_epsilon_ztc_rvq_workspace import (
     CountedEpsilonZTCFieldRVQWorkspace,
+    allocate_counted_epsilon_ztc_field_rvq_workspace,
+)
+from .epsilon_ztc_field_types import (
     ContinuousEpsilonZTCField,
     EpsilonZTCFieldRVQCode,
     EpsilonZTCFieldRVQEncoding,
     EpsilonZTCFieldEstimate,
-    EpsilonZTCFieldEstimator,
     PackedEpsilonZTCSequence,
-    allocate_counted_epsilon_ztc_field_rvq_workspace,
 )
+from .epsilon_ztc_field_estimator import EpsilonZTCFieldEstimator
 from src.data.epsilon_ztc_field import EpsilonZTCFieldTargets
 from .epsilon_successor import (
     CountedEpsilonSuccessorSequence,
