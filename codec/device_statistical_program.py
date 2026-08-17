@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-import math
 from typing import NamedTuple
 
 import torch
@@ -64,23 +63,12 @@ def evaluate_device_statistical_relation(
         dtype=torch.float32,
         device=targets.values.device,
     )
-    direction_count = int(configuration["geometry_directions"])
-    angles = (
-        torch.arange(
-            direction_count,
-            dtype=torch.float32,
-            device=targets.values.device,
-        )
-        * (2.0 * math.pi / direction_count)
-    )
-    directions = torch.stack((angles.cos(), angles.sin()), dim=-1)
     geometry = measure_device_geometry_relation(
         targets,
         reconstructions,
         field_projection=projection,
         descriptor_names=descriptor_names,
         level_fractions=level_fractions,
-        hull_directions=directions,
     )
     return DeviceStatisticalEvaluation(image=image, geometry=geometry)
 

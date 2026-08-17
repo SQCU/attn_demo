@@ -162,46 +162,6 @@ def _covariance_tile(
     )
 
 
-def _hull_tile(
-    target: tuple[float, ...],
-    reconstruction: tuple[float, ...],
-    *,
-    side: int,
-) -> Image.Image:
-    tile = Image.new("RGB", (side, side), (14, 14, 16))
-    draw = ImageDraw.Draw(tile)
-    center = side / 2
-    radius = 0.42 * side
-
-    def polygon(values: tuple[float, ...]):
-        count = len(values)
-        return [
-            (
-                center
-                + radius
-                * (0.5 + 0.5 * value)
-                * math.cos(2.0 * math.pi * index / count),
-                center
-                + radius
-                * (0.5 + 0.5 * value)
-                * math.sin(2.0 * math.pi * index / count),
-            )
-            for index, value in enumerate(values)
-        ]
-
-    target_points = polygon(target)
-    reconstruction_points = polygon(reconstruction)
-    draw.line((*target_points, target_points[0]), fill=(85, 255, 255), width=2)
-    draw.line(
-        (*reconstruction_points, reconstruction_points[0]),
-        fill=(255, 85, 255),
-        width=2,
-    )
-    draw.rectangle((0, 0, side, 18), fill=(0, 0, 0))
-    draw.text((4, 3), "convex support: input cyan / recon magenta", fill=(238,) * 3)
-    return tile
-
-
 def _write_evidence(
     destination: Path,
     *,
@@ -214,8 +174,6 @@ def _write_evidence(
     reconstruction_histogram: tuple[float, ...],
     reconstruction_covariance: tuple[float, ...],
     error_covariance: tuple[float, ...],
-    target_hull: tuple[float, ...],
-    reconstruction_hull: tuple[float, ...],
     covariance_width: int,
     histogram_bins: int,
     side: int,
@@ -251,7 +209,6 @@ def _write_evidence(
             side=side,
             label="absolute-error covariance",
         ),
-        _hull_tile(target_hull, reconstruction_hull, side=side),
     )
     header_height = 30
     canvas = Image.new(
@@ -353,15 +310,9 @@ def consume_device_evaluation(
     error_covariances = columns[
         "image/absolute_error_normalized_covariance"
     ]
-    target_hulls = columns["geometry/target_hull_support"]
-    reconstruction_hulls = columns[
-        "geometry/reconstruction_hull_support"
-    ]
     bins_per_document = 3 * histogram_bins
     covariance_width = 2 * covariance_lag_radius + 1
     covariance_values = covariance_width * covariance_width
-    directions = evaluation.geometry.target_hull_support.shape[-1]
-    hull_row_stride = descriptors * levels * directions
 
     def render(host_images: torch.Tensor) -> list[dict[str, object]]:
         selected_rate_count = len(evidence_rate_indices)
@@ -372,16 +323,6 @@ def consume_device_evaluation(
                 sample_keys[:evidence_documents]
             ):
                 histogram_row = (rate_index * documents + document)
-                hull_row = (
-                    (rate_index * documents + document) * hull_row_stride
-                    + (evidence_descriptor_index * levels + evidence_level_index)
-                    * directions
-                )
-                target_hull_row = (
-                    (rate_index * documents + document) * hull_row_stride
-                    + (evidence_descriptor_index * levels + evidence_level_index)
-                    * directions
-                )
                 name = f"view_{document}_complete_content_scales_{rate}_evidence.png"
                 _write_evidence(
                     output / name,
@@ -407,12 +348,6 @@ def consume_device_evaluation(
                     error_covariance=error_covariances[
                         histogram_row * covariance_values :
                         (histogram_row + 1) * covariance_values
-                    ],
-                    target_hull=target_hulls[
-                        target_hull_row : target_hull_row + directions
-                    ],
-                    reconstruction_hull=reconstruction_hulls[
-                        hull_row : hull_row + directions
                     ],
                     covariance_width=covariance_width,
                     histogram_bins=histogram_bins,

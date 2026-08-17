@@ -25,8 +25,6 @@ class DeviceGeometryMeasurementRelation(NamedTuple):
     reconstruction_fields: torch.Tensor
     target_thresholds: torch.Tensor
     reconstruction_thresholds: torch.Tensor
-    target_hull_support: torch.Tensor
-    reconstruction_hull_support: torch.Tensor
 
 
 def _validity(image_sizes: torch.Tensor, side: int) -> torch.Tensor:
@@ -76,9 +74,7 @@ def _describe(
     fields: torch.Tensor,
     valid: torch.Tensor,
     thresholds: torch.Tensor,
-    directions: torch.Tensor,
 ) -> tuple[
-    torch.Tensor,
     torch.Tensor,
     torch.Tensor,
     torch.Tensor,
@@ -110,15 +106,6 @@ def _describe(
     covariance_yy = (weights * centered_y.square()).sum(
         dim=(-2, -1)
     ) / mass
-    projections = (
-        directions[:, 0, None, None] * x
-        + directions[:, 1, None, None] * y
-    )
-    hull_support = torch.where(
-        masks[..., None, :, :],
-        projections,
-        torch.full_like(projections, -2.0),
-    ).amax(dim=(-2, -1))
     boundary = (
         (masks[..., 1:, :] != masks[..., :-1, :])
         .to(torch.float32)
@@ -137,7 +124,7 @@ def _describe(
         ),
         dim=-1,
     )
-    return masks, mass, boundary, moments, hull_support
+    return masks, mass, boundary, moments
 
 
 def _coordinate_columns(
@@ -199,7 +186,6 @@ def measure_device_geometry_relation(
     field_projection: torch.Tensor,
     descriptor_names: tuple[str, ...],
     level_fractions: torch.Tensor,
-    hull_directions: torch.Tensor,
 ) -> DeviceGeometryMeasurementRelation:
     """Describe and compare every rate/control through one device program."""
 
@@ -212,12 +198,12 @@ def measure_device_geometry_relation(
     target_thresholds = _thresholds(target_fields, level_fractions)
     candidate_thresholds = _thresholds(candidate_fields, level_fractions)
     target_description = _describe(
-        target_fields, valid, target_thresholds, hull_directions
+        target_fields, valid, target_thresholds
     )
     candidate_description = _describe(
-        candidate_fields, valid, candidate_thresholds, hull_directions
+        candidate_fields, valid, candidate_thresholds
     )
-    target_mask, target_mass, target_boundary, target_moments, target_hull = (
+    target_mask, target_mass, target_boundary, target_moments = (
         target_description
     )
     (
@@ -225,13 +211,11 @@ def measure_device_geometry_relation(
         candidate_mass,
         candidate_boundary,
         candidate_moments,
-        candidate_hull,
     ) = candidate_description
     target_mask = target_mask.expand(candidate_mask.shape[0], -1, -1, -1, -1, -1)
     target_mass = target_mass.expand_as(candidate_mass)
     target_boundary = target_boundary.expand_as(candidate_boundary)
     target_moments = target_moments.expand_as(candidate_moments)
-    target_hull = target_hull.expand_as(candidate_hull)
     union = (target_mask | candidate_mask).to(torch.float32).sum(
         dim=(-2, -1)
     )
@@ -259,9 +243,6 @@ def measure_device_geometry_relation(
         "spatial_covariance_error": (
             candidate_moments[..., 2:] - target_moments[..., 2:]
         ).square().sum(dim=-1).sqrt(),
-        "convex_hull_support_error": (
-            candidate_hull - target_hull
-        ).abs().mean(dim=-1),
     }
     rates = reconstructions.values.shape[0]
     controls = len(control_names)
@@ -295,8 +276,6 @@ def measure_device_geometry_relation(
         reconstruction_fields=candidate_fields,
         target_thresholds=target_thresholds,
         reconstruction_thresholds=candidate_thresholds,
-        target_hull_support=target_hull,
-        reconstruction_hull_support=candidate_hull,
     )
 
 

@@ -144,14 +144,6 @@ class CudaDeviceEvaluationPublisher:
                 "image/absolute_error_normalized_covariance",
                 evaluation.image.absolute_error_normalized_covariance,
             ),
-            (
-                "geometry/target_hull_support",
-                evaluation.geometry.target_hull_support,
-            ),
-            (
-                "geometry/reconstruction_hull_support",
-                evaluation.geometry.reconstruction_hull_support,
-            ),
         )
         column_arrival = self._columns.publish(
             metric_values,
