@@ -6,7 +6,7 @@
     "intraop_threads_by_local_rank": [16]
   },
   "training": {
-    "route_nll_ema_new_weight": 0.25
+    "epsilon_ztc_target_nll_ema_new_weight": 0.25
   },
   "checkpoint": {
     "directory": "runs/sit_sparse_quality_shot19a_onpolicy_ema025_10min"

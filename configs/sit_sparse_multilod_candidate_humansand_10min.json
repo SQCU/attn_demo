@@ -64,7 +64,7 @@
     "control_update_every_steps": 8,
     "telemetry_every_steps": 16,
     "evaluation_every_training_seconds": 60.0,
-    "route_nll_ema_new_weight": 0.1,
+    "epsilon_ztc_target_nll_ema_new_weight": 0.1,
     "task_data_distribution": {
       "rvq_temperature": {
         "initial": 1.0,

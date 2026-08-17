@@ -68,7 +68,9 @@ class SparseCurriculumController:
         return True
 
     def _apply(self, values, documents: int, scales: int) -> None:
-        ema_weight = float(self._training["route_nll_ema_new_weight"])
+        ema_weight = float(
+            self._training["epsilon_ztc_target_nll_ema_new_weight"]
+        )
         self._state["a_ground_truth_nll_ema"] = (
             (1.0 - ema_weight)
             * float(self._state["a_ground_truth_nll_ema"])
