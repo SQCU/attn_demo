@@ -577,6 +577,7 @@ def evaluate(
         for name in (
             "total",
             "b_target_nll",
+            "a_distillation_nll",
             "a_target_nll",
             "b_accuracy",
             "a_accuracy",
