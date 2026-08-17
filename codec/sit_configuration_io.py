@@ -2,7 +2,6 @@
 
 from collections.abc import Mapping
 import json
-import math
 from pathlib import Path
 
 
@@ -19,19 +18,6 @@ def merge_configuration(
             else value
         )
     return merged
-
-
-def streaming_preembed_row_capacity(
-    training: Mapping[str, object],
-    document_count: int,
-) -> int:
-    """Compose one aggregate arena from expected rows and document count."""
-
-    return math.ceil(
-        int(document_count)
-        * int(training["streaming_preembed_expected_rows_per_document"])
-        * float(training["streaming_preembed_capacity_factor"])
-    )
 
 
 def load_configuration(path: Path) -> dict[str, object]:
@@ -90,5 +76,4 @@ __all__ = [
     "load_configuration",
     "merge_configuration",
     "select_configuration_fold",
-    "streaming_preembed_row_capacity",
 ]

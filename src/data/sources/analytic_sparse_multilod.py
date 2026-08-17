@@ -10,7 +10,7 @@ from src.data.analytic_sparse_haar import (
     PackedSparseHaarWorkspace,
     PackedSparseHaarCoefficients,
     allocate_sparse_haar_workspace,
-    bind_sparse_haar_publication,
+    bind_sparse_haar_producer_arena,
 )
 from src.data.analytic_source_operands_triton import (
     finalize_mixed_source_operands,
@@ -49,9 +49,11 @@ from src.data.tinystories_sparse_page_program import (
 )
 from src.data.ztc_publication import (
     RejectionFamilyConfiguration,
-    SampledEpsilonPublicationArena,
+    allocate_sampled_epsilon_publication_arena,
+    compact_sampled_epsilon_publication,
     draw_rejection_operands,
     publish_sampled_epsilon_support,
+    reserve_sampled_epsilon_publication_arena,
 )
 
 
@@ -354,24 +356,11 @@ def _empty_slot(
         device_rejection_tiebreak_seed=torch.empty(
             documents, dtype=torch.int64, device=device
         ),
-        pruned_values=torch.empty(0, 0, dtype=torch.float32, device=device),
-        pruned_document_ids=torch.empty(0, dtype=torch.int64, device=device),
-        pruned_scale_ids=torch.empty(0, dtype=torch.int64, device=device),
-        pruned_ordinals=torch.empty(0, dtype=torch.int64, device=device),
-        pruned_valid_counts=torch.empty(0, dtype=torch.int32, device=device),
-        pruned_significant=torch.empty(0, dtype=torch.bool, device=device),
-        pruned_successor_masks=torch.empty(
-            0, dtype=torch.uint8, device=device
-        ),
-        pruned_log_critical_epsilon=torch.empty(
-            0, 4, dtype=torch.float32, device=device
-        ),
-        pruned_logical_row_count=torch.zeros(
-            (), dtype=torch.int64, device=device
-        ),
-        pruned_scale_offsets=torch.empty(0, dtype=torch.int64, device=device),
-        pruned_scale_document_offsets=torch.empty(
-            0, 0, dtype=torch.int64, device=device
+        sampled=allocate_sampled_epsilon_publication_arena(
+            workspace.values,
+            row_capacity=workspace.row_capacity,
+            scale_capacity=workspace.maximum_scale_count,
+            document_capacity=documents,
         ),
         host_status=torch.empty((), dtype=torch.int32, pin_memory=True),
         host_logical_row_count=torch.empty(
@@ -890,7 +879,7 @@ def _stage_operands(
             or staged.coefficient_document_count != count
             or staged.coefficient_scale_count != scale_count
         ):
-            staged.coefficients = bind_sparse_haar_publication(
+            staged.coefficients = bind_sparse_haar_producer_arena(
                 geometry,
                 slot.workspace,
                 rejection_w_own=slot.device_rejection_w_own[:count],
@@ -923,17 +912,35 @@ def _launch_production(
 ) -> None:
     slot = source.slots[staged.slot_index]
     request = staged.synthesis_request
+    workspace = slot.workspace
+    slot.sampled = reserve_sampled_epsilon_publication_arena(
+        slot.sampled,
+        workspace.values,
+        row_capacity=workspace.row_capacity,
+        scale_capacity=workspace.maximum_scale_count,
+        document_capacity=slot.document_capacity,
+    )
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        synthesize_sparse_document_coefficients(request, slot.workspace)
-        slot.host_status.copy_(slot.workspace.status, non_blocking=True)
+        synthesize_sparse_document_coefficients(request, workspace)
+        staged.coefficients = publish_sampled_epsilon_support(
+            staged.coefficients,
+            slot.sampled,
+            row_count=workspace.row_capacity,
+            document_count=staged.document_count,
+            scale_count=staged.maximum_scale_count,
+            minimum_threshold_scale=(
+                source.rejection_family.minimum_threshold_scale
+            ),
+        )
+        slot.host_status.copy_(workspace.status, non_blocking=True)
         slot.host_logical_row_count.copy_(
-            slot.workspace.logical_row_count, non_blocking=True
+            staged.coefficients.logical_row_count, non_blocking=True
         )
         slot.host_required_row_capacity.copy_(
-            slot.workspace.required_row_capacity, non_blocking=True
+            workspace.required_row_capacity, non_blocking=True
         )
         slot.host_required_work_capacity.copy_(
-            slot.workspace.required_work_capacity, non_blocking=True
+            workspace.required_work_capacity, non_blocking=True
         )
         slot.status_event.record(source.stream)
 
@@ -993,142 +1000,6 @@ def stage_batch(
     _launch_production(source, staged)
 
 
-def _reserve_pruned_publication_arena(
-    source: AnalyticSparseMultiLODSource,
-    slot: _SourceSlot,
-    row_count: int,
-) -> None:
-    """Grow the slot's pruned high-water arena; capacity is never semantics.
-
-    One extra sink row past the retained capacity absorbs every filtered
-    row's compaction write, so membership never needs a data-dependent
-    host synchronization.
-    """
-
-    workspace = slot.workspace
-    width = workspace.values.shape[1]
-    scales = workspace.maximum_scale_count
-    documents = workspace.document_capacity
-    if (
-        slot.pruned_values.shape[0] >= row_count + 1
-        and slot.pruned_values.shape[1] == width
-        and slot.pruned_scale_offsets.shape[0] >= scales + 1
-        and slot.pruned_scale_document_offsets.shape[0] >= scales
-        and slot.pruned_scale_document_offsets.shape[1] >= documents + 1
-    ):
-        return
-    slot.reuse_event.synchronize()
-    capacity = max(row_count + 1, slot.pruned_values.shape[0])
-    device = source.device
-    with torch.cuda.device(device), torch.cuda.stream(source.stream):
-        slot.pruned_values = torch.empty(
-            capacity, width, dtype=workspace.values.dtype, device=device
-        )
-        slot.pruned_document_ids = torch.empty(
-            capacity, dtype=torch.int64, device=device
-        )
-        slot.pruned_scale_ids = torch.empty(
-            capacity, dtype=torch.int64, device=device
-        )
-        slot.pruned_ordinals = torch.empty(
-            capacity, dtype=torch.int64, device=device
-        )
-        slot.pruned_valid_counts = torch.empty(
-            capacity, dtype=torch.int32, device=device
-        )
-        slot.pruned_significant = torch.empty(
-            capacity, dtype=torch.bool, device=device
-        )
-        slot.pruned_successor_masks = torch.empty(
-            capacity, dtype=torch.uint8, device=device
-        )
-        slot.pruned_log_critical_epsilon = torch.empty(
-            capacity, 4, dtype=torch.float32, device=device
-        )
-        slot.pruned_scale_offsets = torch.zeros(
-            scales + 1, dtype=torch.int64, device=device
-        )
-        slot.pruned_scale_document_offsets = torch.zeros(
-            scales, documents + 1, dtype=torch.int64, device=device
-        )
-
-
-def _publish_sampled_epsilon_support(
-    source: AnalyticSparseMultiLODSource,
-    staged: StagedAnalyticSparseBatch,
-    slot: _SourceSlot,
-    row_count: int,
-) -> PackedSparseHaarCoefficients:
-    """Publish the sampled-epsilon-pruned subtree as the model input.
-
-    Production measures the visited ancestor-closed tree at the analysis
-    floor; the shared publication functional
-    (``src.data.ztc_publication``) decides which of those rows a
-    deployment transmit retains at each document's sampled epsilon.
-    This caller only arranges operands and storage: it slices the
-    production arena, scatters surviving rows into the pruned
-    double-buffer with the plan's stable destinations, and binds the
-    published view.  Surviving rows keep their floor-measured
-    critical-edge values (the frontier's negative children are the
-    estimator supervision); only successor masks, membership, offsets,
-    and the device logical row count change.
-    """
-
-    workspace = slot.workspace
-    geometry = staged.synthesis_request.geometry
-    documents = staged.document_count
-    scales = staged.maximum_scale_count
-    _reserve_pruned_publication_arena(source, slot, row_count)
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        reference = bind_sparse_haar_publication(
-            geometry,
-            workspace,
-            row_count=row_count,
-            rejection_w_own=slot.device_rejection_w_own[:documents],
-            rejection_w_sibling_deviation=(
-                slot.device_rejection_w_sibling_deviation[:documents]
-            ),
-            rejection_w_concentration=(
-                slot.device_rejection_w_concentration[:documents]
-            ),
-            rejection_budget=slot.device_rejection_budget[:documents],
-            rejection_tiebreak_seed=(
-                slot.device_rejection_tiebreak_seed[:documents]
-            ),
-            rejection_minimum_threshold_scale=(
-                source.rejection_family.minimum_threshold_scale
-            ),
-            rejection_budget_minimum_scale=(
-                source.rejection_family.budget_minimum_scale
-            ),
-        )
-        publication = publish_sampled_epsilon_support(
-            reference,
-            SampledEpsilonPublicationArena(
-                values=slot.pruned_values,
-                document_ids=slot.pruned_document_ids,
-                scale_ids=slot.pruned_scale_ids,
-                ordinals=slot.pruned_ordinals,
-                valid_counts=slot.pruned_valid_counts,
-                significant=slot.pruned_significant,
-                successor_masks=slot.pruned_successor_masks,
-                log_critical_epsilon=slot.pruned_log_critical_epsilon,
-                logical_row_count=slot.pruned_logical_row_count,
-                scale_offsets=slot.pruned_scale_offsets,
-                scale_document_offsets=slot.pruned_scale_document_offsets,
-            ),
-            row_count=row_count,
-            document_count=documents,
-            scale_count=scales,
-            minimum_threshold_scale=(
-                source.rejection_family.minimum_threshold_scale
-            ),
-        )
-        slot.status_event.record(source.stream)
-    torch.cuda.current_stream(source.device).wait_event(slot.status_event)
-    return publication
-
-
 def retire_batch(
     source: AnalyticSparseMultiLODSource,
     staged: StagedAnalyticSparseBatch,
@@ -1141,43 +1012,10 @@ def retire_batch(
         status = int(slot.host_status)
         if status == 0:
             row_count = int(slot.host_logical_row_count)
-            if row_count > 0:
-                staged.coefficients = _publish_sampled_epsilon_support(
-                    source, staged, slot, row_count
-                )
-            else:
-                staged.coefficients = bind_sparse_haar_publication(
-                    staged.synthesis_request.geometry,
-                    slot.workspace,
-                    row_count=row_count,
-                    rejection_w_own=slot.device_rejection_w_own[
-                        : staged.document_count
-                    ],
-                    rejection_w_sibling_deviation=(
-                        slot.device_rejection_w_sibling_deviation[
-                            : staged.document_count
-                        ]
-                    ),
-                    rejection_w_concentration=(
-                        slot.device_rejection_w_concentration[
-                            : staged.document_count
-                        ]
-                    ),
-                    rejection_budget=slot.device_rejection_budget[
-                        : staged.document_count
-                    ],
-                    rejection_tiebreak_seed=(
-                        slot.device_rejection_tiebreak_seed[
-                            : staged.document_count
-                        ]
-                    ),
-                    rejection_minimum_threshold_scale=(
-                        source.rejection_family.minimum_threshold_scale
-                    ),
-                    rejection_budget_minimum_scale=(
-                        source.rejection_family.budget_minimum_scale
-                    ),
-                )
+            staged.coefficients = compact_sampled_epsilon_publication(
+                staged.coefficients,
+                row_count,
+            )
             return staged.coefficients
         if status & 128:
             with torch.cuda.device(source.device), torch.cuda.stream(
@@ -1217,7 +1055,7 @@ def retire_batch(
                 document_capacity=current.document_capacity,
                 scale_capacity=current.maximum_scale_count,
             )
-        staged.coefficients = bind_sparse_haar_publication(
+        staged.coefficients = bind_sparse_haar_producer_arena(
             staged.synthesis_request.geometry,
             slot.workspace,
             rejection_w_own=slot.device_rejection_w_own[

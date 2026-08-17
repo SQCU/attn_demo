@@ -272,7 +272,7 @@ def allocate_sparse_haar_workspace(
     )
 
 
-def bind_sparse_haar_publication(
+def bind_sparse_haar_producer_arena(
     geometry: PackedAnalyticFieldGeometry,
     workspace: PackedSparseHaarWorkspace,
     row_count: int | None = None,
@@ -285,7 +285,7 @@ def bind_sparse_haar_publication(
     rejection_minimum_threshold_scale: int,
     rejection_budget_minimum_scale: int,
 ) -> PackedSparseHaarCoefficients:
-    """Bind a non-owning typed view over one source-owned workspace.
+    """Bind a private non-owning view over one source-owned padded arena.
 
     The explicit rejection operands retain their native dtypes. In particular,
     row budgets and random streams remain int64 rather than being routed through
@@ -355,5 +355,5 @@ __all__ = [
     "PackedSparseHaarWorkspace",
     "PackedSparseHaarCoefficients",
     "allocate_sparse_haar_workspace",
-    "bind_sparse_haar_publication",
+    "bind_sparse_haar_producer_arena",
 ]

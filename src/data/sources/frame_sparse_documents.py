@@ -18,7 +18,7 @@ from src.data.analytic_sparse_haar import (
     PackedSparseHaarCoefficients,
     PackedSparseHaarWorkspace,
     allocate_sparse_haar_workspace,
-    bind_sparse_haar_publication,
+    bind_sparse_haar_producer_arena,
 )
 from src.data.frame_manifest import load_frame_manifest_paths
 from src.data.image_serialization import ImageCoefficientSerialization
@@ -28,9 +28,11 @@ from src.data.source_epsilon_sampling_triton import (
 from src.data.sparse_frame_transcoder import execute_raster_haar_ingress
 from src.data.ztc_publication import (
     RejectionFamilyConfiguration,
-    SampledEpsilonPublicationArena,
+    allocate_sampled_epsilon_publication_arena,
+    compact_sampled_epsilon_publication,
     draw_rejection_operands,
     publish_sampled_epsilon_support,
+    reserve_sampled_epsilon_publication_arena,
 )
 
 
@@ -115,52 +117,6 @@ def _decode_native_frame(path: str) -> torch.Tensor:
     )
 
 
-def _allocate_sampled_arena(
-    device: torch.device,
-    dtype: torch.dtype,
-    row_capacity: int,
-    row_width: int,
-    scale_capacity: int,
-    document_capacity: int,
-) -> SampledEpsilonPublicationArena:
-    return SampledEpsilonPublicationArena(
-        values=torch.empty(
-            row_capacity + 1, row_width, dtype=dtype, device=device
-        ),
-        document_ids=torch.empty(
-            row_capacity + 1, dtype=torch.int64, device=device
-        ),
-        scale_ids=torch.empty(
-            row_capacity + 1, dtype=torch.int64, device=device
-        ),
-        ordinals=torch.empty(
-            row_capacity + 1, dtype=torch.int64, device=device
-        ),
-        valid_counts=torch.empty(
-            row_capacity + 1, dtype=torch.int32, device=device
-        ),
-        significant=torch.empty(
-            row_capacity + 1, dtype=torch.bool, device=device
-        ),
-        successor_masks=torch.empty(
-            row_capacity + 1, dtype=torch.uint8, device=device
-        ),
-        log_critical_epsilon=torch.empty(
-            row_capacity + 1, 4, dtype=torch.float32, device=device
-        ),
-        logical_row_count=torch.zeros((), dtype=torch.int64, device=device),
-        scale_offsets=torch.zeros(
-            scale_capacity + 1, dtype=torch.int64, device=device
-        ),
-        scale_document_offsets=torch.zeros(
-            scale_capacity,
-            document_capacity + 1,
-            dtype=torch.int64,
-            device=device,
-        ),
-    )
-
-
 def _empty_slot(
     source: FrameSparseDocumentsSource,
     document_capacity: int | None = None,
@@ -242,13 +198,11 @@ def _empty_slot(
         ),
         active_group_control=torch.empty(2, dtype=torch.int64, device=device),
         workspace=workspace,
-        sampled=_allocate_sampled_arena(
-            device,
-            source.dtype,
-            source.initial_row_capacity,
-            row_width,
-            scales,
-            documents,
+        sampled=allocate_sampled_epsilon_publication_arena(
+            workspace.values,
+            row_capacity=source.initial_row_capacity,
+            scale_capacity=scales,
+            document_capacity=documents,
         ),
         host_status=torch.empty((), dtype=torch.int32, pin_memory=True),
         host_logical_row_count=torch.empty((), dtype=torch.int64, pin_memory=True),
@@ -495,31 +449,6 @@ def _reserve_workspace(
     )
 
 
-def _reserve_sampled_arena(
-    source: FrameSparseDocumentsSource,
-    slot: _FrameSlot,
-    row_count: int,
-) -> None:
-    required_rows = row_count + 1
-    sampled = slot.sampled
-    if (
-        sampled.values.shape[0] >= required_rows
-        and sampled.scale_offsets.shape[0]
-        >= slot.workspace.maximum_scale_count + 1
-        and sampled.scale_document_offsets.shape[1]
-        >= slot.document_capacity + 1
-    ):
-        return
-    slot.sampled = _allocate_sampled_arena(
-        source.device,
-        source.dtype,
-        row_count,
-        3 * source.channels * source.cells_per_brick,
-        slot.workspace.maximum_scale_count,
-        slot.document_capacity,
-    )
-
-
 def _bind_and_launch(
     source: FrameSparseDocumentsSource,
     staged: StagedFrameSparseBatch,
@@ -527,7 +456,13 @@ def _bind_and_launch(
 ) -> None:
     count = staged.document_count
     scales = staged.maximum_scale_count
-    _reserve_sampled_arena(source, slot, slot.workspace.row_capacity)
+    slot.sampled = reserve_sampled_epsilon_publication_arena(
+        slot.sampled,
+        slot.workspace.values,
+        row_capacity=slot.workspace.row_capacity,
+        scale_capacity=slot.workspace.maximum_scale_count,
+        document_capacity=slot.document_capacity,
+    )
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
         fill_source_epsilon_schedule(
             slot.device_sample_ids[:count],
@@ -582,7 +517,7 @@ def _bind_and_launch(
             channels=source.channels,
             cells_per_brick=source.cells_per_brick,
         )
-        staged.coefficients = bind_sparse_haar_publication(
+        staged.coefficients = bind_sparse_haar_producer_arena(
             geometry,
             slot.workspace,
             rejection_w_own=slot.rejection_w_own[:count],
@@ -682,16 +617,9 @@ def retire_batch(
         )
         _bind_and_launch(source, staged, slot)
     row_count = int(slot.host_logical_row_count)
-    coefficients = staged.coefficients
-    coefficients = coefficients._replace(
-        values=coefficients.values[:row_count],
-        document_ids=coefficients.document_ids[:row_count],
-        scale_ids=coefficients.scale_ids[:row_count],
-        ordinals=coefficients.ordinals[:row_count],
-        valid_counts=coefficients.valid_counts[:row_count],
-        significant=coefficients.significant[:row_count],
-        successor_masks=coefficients.successor_masks[:row_count],
-        log_critical_epsilon=coefficients.log_critical_epsilon[:row_count],
+    coefficients = compact_sampled_epsilon_publication(
+        staged.coefficients,
+        row_count,
     )
     staged.coefficients = coefficients
     return coefficients

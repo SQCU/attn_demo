@@ -73,6 +73,94 @@ class SampledEpsilonPublicationPlan(NamedTuple):
     document_row_counts: torch.Tensor
 
 
+def allocate_sampled_epsilon_publication_arena(
+    reference: torch.Tensor,
+    *,
+    row_capacity: int,
+    scale_capacity: int,
+    document_capacity: int,
+) -> SampledEpsilonPublicationArena:
+    """Allocate the one private padded arena used by every sparse source."""
+
+    device = reference.device
+    rows = row_capacity + 1
+    return SampledEpsilonPublicationArena(
+        values=torch.empty(
+            rows,
+            reference.shape[1],
+            dtype=reference.dtype,
+            device=device,
+        ),
+        document_ids=torch.empty(rows, dtype=torch.int64, device=device),
+        scale_ids=torch.empty(rows, dtype=torch.int64, device=device),
+        ordinals=torch.empty(rows, dtype=torch.int64, device=device),
+        valid_counts=torch.empty(rows, dtype=torch.int32, device=device),
+        significant=torch.empty(rows, dtype=torch.bool, device=device),
+        successor_masks=torch.empty(rows, dtype=torch.uint8, device=device),
+        log_critical_epsilon=torch.empty(
+            rows, 4, dtype=torch.float32, device=device
+        ),
+        logical_row_count=torch.zeros((), dtype=torch.int64, device=device),
+        scale_offsets=torch.zeros(
+            scale_capacity + 1, dtype=torch.int64, device=device
+        ),
+        scale_document_offsets=torch.zeros(
+            scale_capacity,
+            document_capacity + 1,
+            dtype=torch.int64,
+            device=device,
+        ),
+    )
+
+
+def reserve_sampled_epsilon_publication_arena(
+    arena: SampledEpsilonPublicationArena,
+    reference: torch.Tensor,
+    *,
+    row_capacity: int,
+    scale_capacity: int,
+    document_capacity: int,
+) -> SampledEpsilonPublicationArena:
+    """Return the existing arena or one source-neutral grown replacement."""
+
+    if (
+        arena.values.shape[0] >= row_capacity + 1
+        and arena.values.shape[1:] == reference.shape[1:]
+        and arena.values.dtype == reference.dtype
+        and arena.scale_offsets.shape[0] >= scale_capacity + 1
+        and arena.scale_document_offsets.shape[0] >= scale_capacity
+        and arena.scale_document_offsets.shape[1] >= document_capacity + 1
+    ):
+        return arena
+    return allocate_sampled_epsilon_publication_arena(
+        reference,
+        row_capacity=max(row_capacity, arena.values.shape[0] - 1),
+        scale_capacity=max(scale_capacity, arena.scale_offsets.shape[0] - 1),
+        document_capacity=max(
+            document_capacity,
+            arena.scale_document_offsets.shape[1] - 1,
+        ),
+    )
+
+
+def compact_sampled_epsilon_publication(
+    publication: PackedSparseHaarCoefficients,
+    row_count: int,
+) -> PackedSparseHaarCoefficients:
+    """Return the sole public zero-copy view of a retired counted carrier."""
+
+    return publication._replace(
+        values=publication.values[:row_count],
+        document_ids=publication.document_ids[:row_count],
+        scale_ids=publication.scale_ids[:row_count],
+        ordinals=publication.ordinals[:row_count],
+        valid_counts=publication.valid_counts[:row_count],
+        significant=publication.significant[:row_count],
+        successor_masks=publication.successor_masks[:row_count],
+        log_critical_epsilon=publication.log_critical_epsilon[:row_count],
+    )
+
+
 def plan_sampled_epsilon_publication(
     *,
     document_ids: torch.Tensor,
@@ -246,13 +334,16 @@ __all__ = [
     "RejectionFamilyConfiguration",
     "SampledEpsilonPublicationArena",
     "SampledEpsilonPublicationPlan",
+    "allocate_sampled_epsilon_publication_arena",
     "apply_counted_rejection_budget",
+    "compact_sampled_epsilon_publication",
     "draw_rejection_operands",
     "mix_u64",
     "parent_critical_edges",
     "parse_rejection_family",
     "plan_sampled_epsilon_publication",
     "publish_sampled_epsilon_support",
+    "reserve_sampled_epsilon_publication_arena",
     "rejection_score",
     "rejection_mask_from_logits",
     "rejection_valid_child_mask",

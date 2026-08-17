@@ -21,7 +21,6 @@ from codec.sit_continuous_experiment import (
     build_codec,
     literal_metadata_transport,
 )
-from codec.sit_configuration_io import streaming_preembed_row_capacity
 from codec.sit_capacity_execution import (
     decode_sit_with_capacity_growth,
     execute_sit_with_capacity_growth,
@@ -391,13 +390,7 @@ def evaluate_checkpoint_envelope(
         data_module.stage_coefficient_program(staged, maximum_scale_count)
         references = data_module.retire_coefficient_program(staged)
         document_count = references.document_scale_counts.shape[0]
-        training = cast(
-            Mapping[str, object], configuration["training"]
-        )
-        row_count = max(
-            streaming_preembed_row_capacity(training, document_count),
-            int(references.logical_row_count.detach().cpu()),
-        )
+        row_count = references.values.shape[0]
         scale_count = references.scale_count
         metadata_width = int(
             cast(Mapping[str, object], model_values["metadata_rvq"])[
