@@ -1,12 +1,12 @@
-"""Deterministic evaluation-only frame directory coefficient source.
+"""Deterministic complete-frame directory coefficient source.
 
 Reads decoded still frames listed by a provenance manifest (or a glob),
 selects deterministically by sample key, and coefficientifies each frame
 exactly like the live video source: cover-resize, center crop, Haar
 analysis, Morton-ranked brick packing. The raster exists only
 transiently inside this source; only sparse coefficient documents cross
-the data module boundary. This source backs evaluation arms and is not
-a training source.
+the data module boundary. Population intervals permit title-disjoint field
+fitting and evaluation without changing coefficient semantics.
 """
 
 from collections.abc import Mapping
@@ -36,7 +36,8 @@ class FrameDirectoryParameters(NamedTuple):
 
 
 class FrameDirectorySource(NamedTuple):
-    frame_paths: tuple[str, ...]
+    frame_populations: tuple[tuple[str, ...], ...]
+    population_stride: int | None
     layout: CoefficientLayout
     device: torch.device
     dtype: torch.dtype
@@ -80,14 +81,26 @@ def open_source(
             "frame directory coefficient serialization differs from the "
             "configured model serialization"
         )
-    if "frames_manifest" in values:
-        frame_paths = _manifest_frame_paths(Path(str(values["frames_manifest"])))
+    if "frame_population_manifests" in values:
+        frame_populations = tuple(
+            _manifest_frame_paths(Path(str(path)))
+            for path in values["frame_population_manifests"]
+        )
+        population_stride = int(values["population_stride"])
     else:
-        frame_paths = tuple(sorted(globlib.glob(str(values["frames_glob"]))))
-    if not frame_paths:
+        frame_populations = (
+            (
+                _manifest_frame_paths(Path(str(values["frames_manifest"])))
+                if "frames_manifest" in values
+                else tuple(sorted(globlib.glob(str(values["frames_glob"]))))
+            ),
+        )
+        population_stride = None
+    if not all(frame_populations):
         raise ValueError("frame directory source resolved zero frames")
     return FrameDirectorySource(
-        frame_paths=frame_paths,
+        frame_populations=frame_populations,
+        population_stride=population_stride,
         layout=CoefficientLayout(
             height=height,
             width=width,
@@ -128,8 +141,20 @@ def prepare(
 ) -> CoefficientBatch:
     documents = []
     for sample_key in sample_keys:
-        frame_index = int(sample_key) % len(source.frame_paths)
-        frame_path = source.frame_paths[frame_index]
+        numeric_key = int(sample_key)
+        population_index = (
+            0
+            if source.population_stride is None
+            else (numeric_key // source.population_stride)
+            % len(source.frame_populations)
+        )
+        frame_paths = source.frame_populations[population_index]
+        frame_index = numeric_key % (
+            len(frame_paths)
+            if source.population_stride is None
+            else source.population_stride
+        ) % len(frame_paths)
+        frame_path = frame_paths[frame_index]
         raster = _decode_cover_crop(
             frame_path, source.layout.height, source.layout.width
         ).to(source.device)

@@ -1,0 +1,18 @@
+{
+  "source": "src.data.sources.frame_directory:prepare",
+  "config": {
+    "frame_population_manifests": [
+      "data/raw/cel_media_frames/utena/manifest.json",
+      "data/raw/cel_media_frames/animatrix/manifest.json"
+    ],
+    "population_stride": 1099511627776,
+    "height": 512,
+    "width": 512,
+    "channels": 3,
+    "transform": "haar",
+    "levels": 3,
+    "cells_per_brick": 16,
+    "ordering": "scale_major_morton_minor",
+    "dtype": "float32"
+  }
+}

@@ -25,6 +25,7 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     bind_projection_accelerator_backend,
     load_configuration,
 )
+from codec.sit_configuration_io import merge_configuration  # noqa: E402
 from src.data import (  # noqa: E402
     open_spectral_autoencoding_data_module,
     prepare_epsilon_ztc_field_targets,
@@ -188,8 +189,25 @@ def _record(
     }
 
 
-def train(configuration_path: Path, device_name: str) -> Path:
+def _load_fold_configuration(
+    configuration_path: Path,
+    fold_index: int | None,
+) -> dict[str, object]:
     configuration = load_configuration(configuration_path)
+    folds = configuration.pop("folds", None)
+    return (
+        configuration
+        if fold_index is None
+        else merge_configuration(configuration, folds[fold_index])
+    )
+
+
+def train(
+    configuration_path: Path,
+    device_name: str,
+    fold_index: int | None = None,
+) -> Path:
+    configuration = _load_fold_configuration(configuration_path, fold_index)
     runtime = configuration["runtime"]
     torch.manual_seed(int(runtime["torch_seed"]))
     torch.cuda.manual_seed_all(int(runtime["cuda_seed"]))
@@ -445,10 +463,11 @@ def evaluate(
     configuration_path: Path,
     checkpoint_source: Path,
     device_name: str,
+    fold_index: int | None = None,
 ) -> Path:
     """Measure a fitted field and its public RVQ program on held-out draws."""
 
-    configuration = load_configuration(configuration_path)
+    configuration = _load_fold_configuration(configuration_path, fold_index)
     runtime = configuration["runtime"]
     torch.manual_seed(int(runtime["torch_seed"]))
     torch.cuda.manual_seed_all(int(runtime["cuda_seed"]))
@@ -465,9 +484,14 @@ def evaluate(
         configuration["epsilon_ztc_field"]["projection"],
         device,
     )
+    data_configuration = dict(configuration["data"])
+    if "data_configuration" in configuration["evaluation"]:
+        data_configuration["configuration"] = str(
+            configuration["evaluation"]["data_configuration"]
+        )
     data_module = open_spectral_autoencoding_data_module(
         model_configuration=model_values,
-        data_configuration=configuration["data"],
+        data_configuration=data_configuration,
         device=device,
         model_dtype=dtype,
     )
@@ -633,15 +657,21 @@ def main() -> None:
     parser = ArgumentParser()
     parser.add_argument("configuration", type=Path)
     parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--fold-index", type=int)
     parser.add_argument("--evaluate-checkpoint", type=Path)
     arguments = parser.parse_args()
     if arguments.evaluate_checkpoint is None:
-        train(arguments.configuration, arguments.device)
+        train(
+            arguments.configuration,
+            arguments.device,
+            arguments.fold_index,
+        )
     else:
         evaluate(
             arguments.configuration,
             arguments.evaluate_checkpoint,
             arguments.device,
+            arguments.fold_index,
         )
 
 
