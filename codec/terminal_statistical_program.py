@@ -1,13 +1,17 @@
-"""Compose terminal codec measurements into one retained statistical relation."""
+"""Compose terminal codec measurements into one retained relation."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from typing import NamedTuple
 
 import numpy as np
 
 from codec.export_metrics import GEOMETRY_RECOVERY_NAMES
-from codec.geometry_statistical_program import measure_geometry_relation
+from codec.geometry_statistical_program import (
+    GeometryStatisticalResult,
+    measure_geometry_relation,
+)
 from codec.image_statistical_program import (
     measure_image_controls,
     measure_image_rates,
@@ -15,8 +19,27 @@ from codec.image_statistical_program import (
 from codec.statistical_relation import (
     mean_columns,
     serializable_control_relation,
+    serializable_geometry_relation,
     serializable_relation,
 )
+
+
+class TerminalStatisticalEvaluation(NamedTuple):
+    """Serializable views plus the retained geometry payload relation."""
+
+    report: dict[str, object]
+    geometry: GeometryStatisticalResult
+
+
+def _rounded(
+    values: Mapping[str, float],
+    digits: int,
+) -> dict[str, float]:
+    return {
+        name: round(float(value), digits)
+        for name, value in sorted(values.items())
+        if name != "sdf_svg_slice_count"
+    }
 
 
 def evaluate_statistical_relation(
@@ -26,8 +49,8 @@ def evaluate_statistical_relation(
     sample_keys: Sequence[int],
     rate_values: Sequence[int],
     configuration: Mapping[str, object],
-) -> dict[str, object]:
-    """Measure, retain, derive, then summarize one evaluation relation."""
+) -> TerminalStatisticalEvaluation:
+    """Measure and retain one evaluation relation before terminal folds."""
 
     target_images = tuple(
         np.asarray(target, dtype=np.float32) for target in targets
@@ -44,24 +67,6 @@ def evaluate_statistical_relation(
     eps = float(configuration["image_metric_epsilon"])
     covariance_views = int(configuration["covariance_views"])
     covariance_lag_radius = int(configuration["covariance_lag_radius"])
-    configured_fields = configuration["geometry_field_names"]
-    field_names = (
-        None
-        if configured_fields is None
-        else tuple(str(name) for name in configured_fields)
-    )
-    configured_nulls = configuration["geometry_null_names"]
-    null_names = (
-        None
-        if configured_nulls is None
-        else tuple(str(name) for name in configured_nulls)
-    )
-    texture_radii = tuple(
-        int(value) for value in configuration["geometry_texture_radii"]
-    )
-    level_fractions = tuple(
-        float(value) for value in configuration["geometry_level_fractions"]
-    )
 
     columns, population_rows, conditioning_controls = measure_image_rates(
         target_images,
@@ -80,22 +85,12 @@ def evaluate_statistical_relation(
         covariance_lag_radius=covariance_lag_radius,
         eps=eps,
     )
-    geometry, geometry_controls, geometry_shapes, selected_nulls = (
-        measure_geometry_relation(
-            target_images,
-            reconstruction_rates,
-            geometry_views=int(configuration["geometry_views"]),
-            geometry_side=int(configuration["geometry_side"]),
-            geometry_workers=int(configuration["geometry_workers"]),
-            geometry_directions=int(configuration["geometry_directions"]),
-            geometry_level_fractions=level_fractions,
-            geometry_texture_radii=texture_radii,
-            geometry_field_names=field_names,
-            geometry_null_names=null_names,
-            geometry_eps=float(configuration["geometry_epsilon"]),
-        )
+    geometry = measure_geometry_relation(
+        target_images,
+        reconstruction_rates,
+        sample_keys=sample_keys,
+        configuration=configuration,
     )
-    columns.update(geometry)
 
     channel_mean_histogram = image_controls["per_image_channel_mean"][
         "color_histogram_w1"
@@ -105,12 +100,13 @@ def evaluate_statistical_relation(
         - columns["color_histogram_w1"]
         / np.maximum(channel_mean_histogram[None], eps)
     )
-    wrong_geometry = geometry_controls["wrong_image"]
+    geometry_columns = dict(geometry.document_columns)
+    wrong_geometry = geometry.control_columns["wrong_image"]
     for metric, name in GEOMETRY_RECOVERY_NAMES.items():
-        if metric in columns and metric in wrong_geometry:
-            columns[name] = (
+        if metric in geometry_columns and metric in wrong_geometry:
+            geometry_columns[name] = (
                 1.0
-                - columns[metric]
+                - geometry_columns[metric]
                 / np.maximum(wrong_geometry[metric][None], eps)
             )
 
@@ -119,60 +115,72 @@ def evaluate_statistical_relation(
         row = mean_columns({
             metric: values[rate]
             for metric, values in columns.items()
-            if metric != "sdf_svg_slice_count"
         })
+        row.update(mean_columns({
+            metric: values[rate]
+            for metric, values in geometry_columns.items()
+            if metric != "sdf_svg_slice_count"
+        }))
         row.update(population)
         statistics.append(row)
 
-    controls = {
-        **{
-            f"image/{name}": values
-            for name, values in image_controls.items()
-        },
-        **{
-            f"geometry/{name}": values
-            for name, values in geometry_controls.items()
-        },
-        "target/covariance": covariance_reference,
+    image_relation = serializable_relation(
+        sample_keys=sample_keys,
+        rates=rate_values,
+        columns=columns,
+        rounding_digits=rounding_digits,
+    )
+    image_relation["geometry"] = serializable_geometry_relation(
+        geometry.relation,
+        sample_keys=geometry.sample_keys,
+        rate_values=rate_values,
+        control_names=geometry.control_names,
+        rounding_digits=rounding_digits,
+    )
+    image_relation["geometry_document_view"] = serializable_relation(
+        sample_keys=geometry.sample_keys,
+        rates=rate_values,
+        columns=geometry_columns,
+        rounding_digits=rounding_digits,
+    )
+    control_relations = {
+        "image": serializable_control_relation(
+            sample_keys=sample_keys,
+            controls=image_controls,
+            rounding_digits=rounding_digits,
+        ),
+        "geometry": serializable_control_relation(
+            sample_keys=geometry.sample_keys,
+            controls=geometry.control_columns,
+            rounding_digits=rounding_digits,
+        ),
     }
-
-    def rounded(values: Mapping[str, float]) -> dict[str, float]:
-        return {
-            name: round(float(value), rounding_digits)
-            for name, value in sorted(values.items())
-            if name != "sdf_svg_slice_count"
-        }
-
-    return {
-        "measurement_relation": serializable_relation(
-            sample_keys=sample_keys,
-            rates=rate_values,
-            columns=columns,
-            rounding_digits=rounding_digits,
-        ),
-        "control_relations": serializable_control_relation(
-            sample_keys=sample_keys,
-            controls=controls,
-            rounding_digits=rounding_digits,
-        ),
+    report = {
+        "measurement_relation": image_relation,
+        "control_relations": control_relations,
         "population_statistics_by_rate": [
-            rounded(row) for row in population_rows
+            _rounded(row, rounding_digits) for row in population_rows
         ],
-        "statistics_by_rate": [rounded(row) for row in statistics],
+        "statistics_by_rate": [
+            _rounded(row, rounding_digits) for row in statistics
+        ],
         "histogram_conditioning_controls_by_rate": [
-            rounded(row) for row in conditioning_controls
+            _rounded(row, rounding_digits) for row in conditioning_controls
         ],
         "image_statistic_nulls": {
-            name: rounded(mean_columns(values))
+            name: _rounded(mean_columns(values), rounding_digits)
             for name, values in image_controls.items()
         },
         "geometry_nulls": {
-            name: rounded(mean_columns(values))
-            for name, values in geometry_controls.items()
+            name: _rounded(mean_columns(values), rounding_digits)
+            for name, values in geometry.control_columns.items()
         },
-        "covariance_reference": rounded(mean_columns(covariance_reference)),
+        "covariance_reference": _rounded(
+            mean_columns(covariance_reference),
+            rounding_digits,
+        ),
         "configuration": {
-            "version": 10,
+            "version": 11,
             "input_type": "terminal_cpu_numpy_statistical_relation",
             "colour_views": views,
             "native_shapes": [
@@ -185,25 +193,23 @@ def evaluate_statistical_relation(
             "color_support_divergence": (
                 "target-to-reconstruction occupied-bin KL"
             ),
-            "geometry_texture_radii": list(texture_radii),
-            "geometry_field_names": (
-                None if field_names is None else list(field_names)
-            ),
-            "geometry_null_names": list(selected_nulls),
-            "geometry_views": len(geometry_shapes),
+            "geometry_null_names": list(geometry.control_names),
+            "geometry_views": len(geometry.shapes),
             "geometry_side": int(configuration["geometry_side"]),
-            "geometry_shapes": [list(shape) for shape in geometry_shapes],
+            "geometry_shapes": [list(shape) for shape in geometry.shapes],
             "geometry_transport_directions": int(
                 configuration["geometry_directions"]
             ),
-            "geometry_level_fractions": list(level_fractions),
+            "geometry_level_fractions": list(
+                configuration["geometry_level_fractions"]
+            ),
             "geometry_epsilon": float(configuration["geometry_epsilon"]),
             "covariance_views": min(covariance_views, views),
             "covariance_lag_radius": covariance_lag_radius,
             "rounding_digits": rounding_digits,
         },
     }
+    return TerminalStatisticalEvaluation(report=report, geometry=geometry)
 
 
-__all__ = ["evaluate_statistical_relation"]
-
+__all__ = ["TerminalStatisticalEvaluation", "evaluate_statistical_relation"]

@@ -12,6 +12,8 @@
   "geometry_field_names": null,
   "geometry_null_names": null,
   "geometry_epsilon": 1e-8,
+  "geometry_evidence_descriptor_index": 0,
+  "geometry_evidence_level_index": 1,
   "covariance_views": 8,
   "covariance_lag_radius": 16,
   "evidence_views": 8,

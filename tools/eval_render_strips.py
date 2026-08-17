@@ -14,17 +14,11 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.data.covariance_metrics import reconstruction_covariance          # noqa: E402
-from codec.eval_figures import write_evidence_png                        # noqa: E402
 from codec.sit_evaluation_configuration import (                        # noqa: E402
     resolve_evaluation_configuration,
 )
-from codec.terminal_statistical_program import (                         # noqa: E402
-    evaluate_statistical_relation,
-)
-from src.data.sdf_svg_metrics import (                                  # noqa: E402
-    analyze_image_geometry,
-    write_contour_svg,
+from codec.terminal_codec_evaluation import (                            # noqa: E402
+    evaluate_terminal_reconstructions,
 )
 
 
@@ -201,81 +195,36 @@ def main() -> int:
             "geometry_views": geometry_views,
             "geometry_side": args.geometry_side,
             "geometry_workers": args.geometry_workers,
+            "evidence_views": min(args.renders, views),
         },
     )
-    strict = evaluate_statistical_relation(
-        tuple(targets),
-        (tuple(reconstructions),),
-        sample_keys=tuple(range(views)),
-        rate_values=(reconstruction_panel,),
-        configuration=evaluation_configuration,
-    )
-
     output = Path(args.out)
     output.mkdir(parents=True, exist_ok=True)
-    evidence = []
-    measurement_columns = strict["measurement_relation"]["columns"]
-    for index in range(min(args.renders, views)):
-        geometry = analyze_image_geometry(
-            reconstructions[index],
-            targets[index],
-        )
-        histogram_w1 = float(
-            measurement_columns["color_histogram_w1"][0][index]
-        )
-        covariance = reconstruction_covariance(
-            reconstructions[index],
-            targets[index],
-            lag_radius=16,
-            eps=1e-8,
-        )
-        evidence_name = f"view{index:02d}_evidence.png"
-        svg_name = f"view{index:02d}_sdf_contours.svg"
-        write_evidence_png(
-            output / evidence_name,
-            target=targets[index],
-            reconstruction=reconstructions[index],
-            geometry=geometry,
-            covariance=covariance,
-            color_histogram_w1=histogram_w1,
-            budget=reconstruction_panel,
-            checkpoint_step=-1,
-            context=output.name,
-        )
-        write_contour_svg(
-            output / svg_name,
-            geometry,
-            title=f"{paths[min(index, len(paths) - 1)].name}, panel {reconstruction_panel}",
-        )
-        evidence.append(
-            {
-                "source_strip": str(paths[min(index, len(paths) - 1)]),
-                "evidence_png": evidence_name,
-                "contours_svg": svg_name,
-                "color_histogram_w1": round(histogram_w1, 6),
-                "sdf_svg_transport_distance": round(
-                    geometry.statistics["sdf_svg_transport_distance"],
-                    6,
-                ),
-            }
-        )
+    terminal = evaluate_terminal_reconstructions(
+        targets=tuple(targets),
+        reconstructions_by_rate={
+            reconstruction_panel: tuple(reconstructions),
+        },
+        sample_keys=tuple(range(views)),
+        evaluation_configuration=evaluation_configuration,
+        output=output,
+        checkpoint_name=output.name,
+        checkpoint_step=-1,
+        rate_unit="source_panel",
+    )
 
     report = {
         "source_strips": [str(path) for path in paths],
         "panels": panels,
         "reconstruction_panel": reconstruction_panel,
-        "strict_image_evaluation": {
-            **strict["configuration"],
-            "geometry_nulls": strict["geometry_nulls"],
-            "measurement_relation": strict["measurement_relation"],
-            "control_relations": strict["control_relations"],
-            "evidence": evidence,
-        },
-        "image_statistics": strict["statistics_by_rate"][0],
-        "color_histogram_conditioning_controls": (
-            strict["histogram_conditioning_controls_by_rate"][0]
-        ),
-        "image_statistic_nulls": strict["image_statistic_nulls"],
+        "strict_image_evaluation": terminal["strict_image_evaluation"],
+        "image_statistics": terminal["statistics_by_rate"][
+            str(reconstruction_panel)
+        ],
+        "color_histogram_conditioning_controls": terminal[
+            "histogram_conditioning_controls_by_rate"
+        ][str(reconstruction_panel)],
+        "image_statistic_nulls": terminal["image_statistic_nulls"],
     }
     (output / "eval.json").write_text(json.dumps(report, indent=1) + "\n")
     print(json.dumps(report, indent=1))

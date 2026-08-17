@@ -5,15 +5,18 @@ from pathlib import Path
 
 import numpy as np
 
-from src.data.covariance_metrics import reconstruction_covariance
-from codec.eval_figures import write_evidence_png
-from codec.export_metrics import resize_terminal_image
+from codec.eval_figures import write_contour_svg, write_evidence_png
 from codec.terminal_statistical_program import evaluate_statistical_relation
-from src.data.sdf_svg_metrics import (
-    analyze_prepared_image_geometry,
-    prepare_target_geometry,
-    write_contour_svg,
-)
+from src.data.covariance_metrics import reconstruction_covariance
+from src.data.geometry_relation import select_geometry_row
+
+
+def _segments(
+    values: np.ndarray,
+    offsets: np.ndarray,
+    row: int,
+) -> np.ndarray:
+    return values[offsets[row] : offsets[row + 1]]
 
 
 def evaluate_terminal_reconstructions(
@@ -33,73 +36,32 @@ def evaluate_terminal_reconstructions(
     reconstruction_rows = tuple(
         tuple(reconstructions_by_rate[rate]) for rate in rates
     )
-    rounding_digits = int(evaluation_configuration["rounding_digits"])
-    configured_field_names = evaluation_configuration.get(
-        "geometry_field_names"
-    )
-    geometry_field_names = (
-        None
-        if configured_field_names is None
-        else tuple(str(name) for name in configured_field_names)
-    )
-    strict = evaluate_statistical_relation(
+    evaluation = evaluate_statistical_relation(
         targets,
         reconstruction_rows,
         sample_keys=sample_keys,
         rate_values=rates,
         configuration=evaluation_configuration,
     )
+    strict = evaluation.report
+    geometry = evaluation.geometry.relation
     measurement_columns = strict["measurement_relation"]["columns"]
-
+    rounding_digits = int(evaluation_configuration["rounding_digits"])
     evidence_views = min(
         int(evaluation_configuration["evidence_views"]),
-        len(targets),
+        len(evaluation.geometry.sample_keys),
     )
     evidence_rate_policy = str(
-        evaluation_configuration.get("evidence_rate_policy", "all")
+        evaluation_configuration["evidence_rate_policy"]
     )
     evidence_rates = rates if evidence_rate_policy == "all" else rates[-1:]
-    level_fractions = tuple(
-        float(value)
-        for value in evaluation_configuration["geometry_level_fractions"]
-    )
-    texture_radii = tuple(
-        int(value)
-        for value in evaluation_configuration[
-            "geometry_texture_radii"
-        ]
-    )
-    directions = int(evaluation_configuration["geometry_directions"])
-    geometry_epsilon = float(
-        evaluation_configuration["geometry_epsilon"]
-    )
     evidence_side = int(evaluation_configuration["evidence_side"])
-    geometry_side = int(evaluation_configuration["geometry_side"])
-    prepared_evidence_geometry = []
-    geometry_shapes = []
-    for target in targets[:evidence_views]:
-        geometry_target = target
-        height, width = target.shape[-2:]
-        longest = max(height, width)
-        if longest > geometry_side:
-            scale = geometry_side / longest
-            height = max(1, round(height * scale))
-            width = max(1, round(width * scale))
-            geometry_target = resize_terminal_image(
-                target,
-                height,
-                width,
-            )
-        prepared_evidence_geometry.append(
-            prepare_target_geometry(
-                geometry_target,
-                level_fractions=level_fractions,
-                texture_radii=texture_radii,
-                field_names=geometry_field_names,
-                eps=geometry_epsilon,
-            )
-        )
-        geometry_shapes.append((height, width))
+    descriptor_index = int(
+        evaluation_configuration["geometry_evidence_descriptor_index"]
+    )
+    level_index = int(
+        evaluation_configuration["geometry_evidence_level_index"]
+    )
 
     evidence = []
     for rate in evidence_rates:
@@ -108,21 +70,13 @@ def evaluate_terminal_reconstructions(
         for view in range(evidence_views):
             target = targets[view]
             reconstruction = reconstructions[view]
-            geometry_height, geometry_width = geometry_shapes[view]
-            geometry_reconstruction = reconstruction
-            if reconstruction.shape[-2:] != (
-                geometry_height,
-                geometry_width,
-            ):
-                geometry_reconstruction = resize_terminal_image(
-                    reconstruction,
-                    geometry_height,
-                    geometry_width,
-                )
-            geometry = analyze_prepared_image_geometry(
-                geometry_reconstruction,
-                prepared_evidence_geometry[view],
-                directions=directions,
+            row = select_geometry_row(
+                geometry,
+                rate_index=rate_index,
+                control_index=0,
+                document_index=view,
+                descriptor_index=descriptor_index,
+                level_index=level_index,
             )
             histogram_w1 = float(
                 measurement_columns["color_histogram_w1"][rate_index][view]
@@ -137,19 +91,20 @@ def evaluate_terminal_reconstructions(
                     evaluation_configuration["image_metric_epsilon"]
                 ),
             )
+            transport = float(
+                geometry.metric_columns["sdf_svg_transport_distance"][row]
+            )
             stem = f"view_{view}_{rate_unit}_{rate}"
             evidence_name = f"{stem}_evidence.png"
-            write_svg = bool(
-                evaluation_configuration.get("write_contour_svg", True)
-            )
+            write_svg = bool(evaluation_configuration["write_contour_svg"])
             svg_name = f"{stem}_sdf_contours.svg" if write_svg else None
             write_evidence_png(
                 output / evidence_name,
                 target=target,
                 reconstruction=reconstruction,
-                geometry=geometry,
                 covariance=covariance,
                 color_histogram_w1=histogram_w1,
+                geometry_transport_distance=transport,
                 conditional_color_support_gate_margin=(
                     measurement_columns[
                         "document_color_support_gate_margin"
@@ -157,45 +112,58 @@ def evaluate_terminal_reconstructions(
                 ),
                 budget=rate,
                 checkpoint_step=checkpoint_step,
-                context=(
-                    f"step={checkpoint_step}  {rate_unit}={rate}"
-                ),
+                context=f"step={checkpoint_step}  {rate_unit}={rate}",
                 side=evidence_side,
             )
             if svg_name is not None:
+                height, width = geometry.sdf_shapes[row]
                 write_contour_svg(
                     output / svg_name,
-                    geometry,
+                    width=int(width),
+                    height=int(height),
+                    target_segments=_segments(
+                        geometry.target_segments,
+                        geometry.target_segment_offsets,
+                        row,
+                    ),
+                    reconstruction_segments=_segments(
+                        geometry.reconstruction_segments,
+                        geometry.reconstruction_segment_offsets,
+                        row,
+                    ),
                     title=(
                         f"checkpoint {checkpoint_name}, sample "
                         f"{sample_keys[view]}, {rate} {rate_unit}"
                     ),
                 )
-            evidence.append(
-                {
-                    "view": view,
-                    "sample_key": int(sample_keys[view]),
-                    "rate": int(rate),
-                    "budget": int(rate),
-                    "rate_unit": rate_unit,
-                    "shape": list(target.shape[-2:]),
-                    "evidence_png": evidence_name,
-                    "contours_svg": svg_name,
-                    "color_histogram_w1": round(
-                        histogram_w1,
-                        rounding_digits,
-                    ),
-                    **{
-                        name: round(value, rounding_digits)
-                        for name, value in geometry.statistics.items()
-                        if name.endswith("sdf_svg_transport_distance")
-                    },
-                    **{
-                        name: round(value, rounding_digits)
-                        for name, value in covariance.statistics().items()
-                    },
-                }
-            )
+            evidence.append({
+                "view": view,
+                "sample_key": int(sample_keys[view]),
+                "rate": int(rate),
+                "budget": int(rate),
+                "rate_unit": rate_unit,
+                "shape": list(target.shape[-2:]),
+                "evidence_png": evidence_name,
+                "contours_svg": svg_name,
+                "geometry_relation_row": row,
+                "geometry_descriptor_index": descriptor_index,
+                "geometry_descriptor": geometry.descriptor_names[
+                    descriptor_index
+                ],
+                "geometry_level_index": level_index,
+                "color_histogram_w1": round(
+                    histogram_w1,
+                    rounding_digits,
+                ),
+                "sdf_svg_transport_distance": round(
+                    transport,
+                    rounding_digits,
+                ),
+                **{
+                    name: round(value, rounding_digits)
+                    for name, value in covariance.statistics().items()
+                },
+            })
 
     native_shapes = [list(target.shape[-2:]) for target in targets]
     return {

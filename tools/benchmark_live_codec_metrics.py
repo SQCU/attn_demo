@@ -32,14 +32,14 @@ def _measure(
     evaluation: dict[str, object],
 ) -> tuple[float, dict[str, object]]:
     started = time.perf_counter()
-    report = evaluate_statistical_relation(
+    evaluation = evaluate_statistical_relation(
         targets,
         reconstructions,
         sample_keys=tuple(range(len(targets))),
         rate_values=tuple(range(len(reconstructions))),
         configuration=evaluation,
     )
-    return time.perf_counter() - started, report
+    return time.perf_counter() - started, evaluation.report
 
 
 def main() -> None:

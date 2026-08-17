@@ -10,7 +10,6 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from src.data.covariance_metrics import ReconstructionCovariance
-from src.data.sdf_svg_metrics import ImageGeometry
 from src.data.sparse_document_viewer import (
     compact_rectangular_morton_coordinates,
 )
@@ -138,19 +137,6 @@ def _absolute_error_panel(
     return tile
 
 
-def _sdf_panel(sdf: np.ndarray, side: int, label: str) -> Image.Image:
-    values = np.asarray(sdf, dtype=np.float32)
-    magnitude = np.clip(np.abs(values) * 8.0, 0.0, 1.0)
-    negative = values < 0.0
-    pixels = np.empty((*values.shape, 3), dtype=np.float32)
-    pixels[..., 0] = np.where(negative, 0.15, 0.15 + 0.85 * magnitude)
-    pixels[..., 1] = 0.12 + 0.25 * (1.0 - magnitude)
-    pixels[..., 2] = np.where(negative, 0.15 + 0.85 * magnitude, 0.15)
-    tile, _ = _letterbox(pixels, side)
-    _label(tile, label)
-    return tile
-
-
 def _covariance_panel(
     covariance: np.ndarray,
     side: int,
@@ -168,83 +154,14 @@ def _covariance_panel(
     return tile
 
 
-def _contour_panel(
-    target: np.ndarray,
-    geometry: ImageGeometry,
-    covariance: ReconstructionCovariance,
-    side: int,
-    *,
-    boundary: bool = False,
-    texture: bool = False,
-    texture_envelope: bool = False,
-    texture_region: bool = False,
-    texture_partition: bool = False,
-    texture_structure: bool = False,
-) -> Image.Image:
-    tile, placement = _letterbox(target, side)
-    overlay = Image.new("RGBA", tile.size, (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay)
-    left, top, width, height = placement
-    scale_x = width / geometry.width
-    scale_y = height / geometry.height
-    if texture_structure:
-        representative = geometry.representative_texture_structure_slice()
-    elif texture_partition:
-        representative = geometry.representative_texture_partition_slice()
-    elif texture_region:
-        representative = geometry.representative_texture_region_slice()
-    elif texture_envelope:
-        representative = geometry.representative_texture_envelope_slice()
-    elif texture:
-        representative = geometry.representative_texture_slice()
-    elif boundary:
-        representative = geometry.representative_boundary_slice()
-    else:
-        representative = geometry.representative_slice()
-
-    def draw_segments(segments: np.ndarray, colour: tuple[int, int, int, int]) -> None:
-        for first, second in segments:
-            draw.line(
-                (
-                    left + first[0] * scale_x,
-                    top + first[1] * scale_y,
-                    left + second[0] * scale_x,
-                    top + second[1] * scale_y,
-                ),
-                fill=colour,
-                width=2,
-            )
-
-    draw_segments(representative.target_segments, (40, 255, 255, 245))
-    draw_segments(representative.reconstruction_segments, (255, 45, 255, 245))
-    tile = Image.alpha_composite(tile.convert("RGBA"), overlay).convert("RGB")
-    prefix = (
-        "texture structure "
-        if texture_structure
-        else "texture partition "
-        if texture_partition
-        else "texture region "
-        if texture_region
-        else "texture envelope "
-        if texture_envelope
-        else "texture "
-        if texture
-        else "boundary "
-        if boundary
-        else ""
-    )
-    _label(tile, f"{prefix}SDF->SVG: target cyan / recon magenta")
-    return tile
-
-
 def write_evidence_png(
     destination: str | Path,
     *,
     target: np.ndarray,
     reconstruction: np.ndarray,
-    geometry: ImageGeometry,
     covariance: ReconstructionCovariance,
     color_histogram_w1: float,
+    geometry_transport_distance: float,
     budget: int,
     checkpoint_step: int,
     conditional_color_support_gate_margin: float | None = None,
@@ -316,7 +233,7 @@ def write_evidence_png(
                 else ""
             )
             + "SDF/SVG transport="
-            f"{geometry.statistics['sdf_svg_transport_distance']:.5f}  "
+            f"{geometry_transport_distance:.5f}  "
             + "recon-var="
             f"{covariance.reconstruction.spatial_variance:.5f}  "
             + "|error|-var="
@@ -325,6 +242,59 @@ def write_evidence_png(
         fill=(245, 245, 245),
     )
     canvas.save(destination)
+
+
+def write_contour_svg(
+    destination: str | Path,
+    *,
+    width: int,
+    height: int,
+    target_segments: np.ndarray,
+    reconstruction_segments: np.ndarray,
+    title: str,
+) -> None:
+    """Write contours selected by explicit statistical coordinates."""
+
+    def path(values: np.ndarray) -> str:
+        coordinates = np.rint(values).astype(np.int32, copy=False)
+        return " ".join(
+            f"M{first[0]} {first[1]}L{second[0]} {second[1]}"
+            for first, second in coordinates
+        )
+
+    view_width = 2 * width
+    rows = [
+        (
+            '<svg xmlns="http://www.w3.org/2000/svg" '
+            f'viewBox="0 0 {view_width} {height + 20}" '
+            'shape-rendering="geometricPrecision">'
+        ),
+        f"<title>{title}</title>",
+        f'<rect width="{view_width}" height="{height + 20}" fill="#111"/>',
+        '<text x="4" y="14" fill="#8ff" font-size="11">target</text>',
+        (
+            f'<text x="{width + 4}" y="14" fill="#f8f" '
+            'font-size="11">reconstruction</text>'
+        ),
+        '<g transform="translate(0 20)">',
+    ]
+    if len(target_segments):
+        rows.append(
+            '<path d="'
+            + path(target_segments)
+            + '" fill="none" stroke="#55ffff" stroke-width="0.7"/>'
+        )
+    rows.extend(("</g>", f'<g transform="translate({width} 20)">'))
+    if len(reconstruction_segments):
+        rows.append(
+            '<path d="'
+            + path(reconstruction_segments)
+            + '" fill="none" stroke="#ff55ff" stroke-width="0.7"/>'
+        )
+    rows.extend(("</g>", "</svg>"))
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text("\n".join(rows) + "\n")
 
 
 def evidence_panel_box(

@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 
 import numpy as np
 
+from src.data.geometry_relation import GeometryMeasurementRelation
+
 
 def stack_rate_columns(
     rows: Sequence[Mapping[str, np.ndarray]],
@@ -133,6 +135,51 @@ def serializable_control_relation(
     }
 
 
+def serializable_geometry_relation(
+    relation: GeometryMeasurementRelation,
+    *,
+    sample_keys: Sequence[int],
+    rate_values: Sequence[int],
+    control_names: Sequence[str],
+    rounding_digits: int,
+) -> dict[str, object]:
+    """Serialize raw geometry rows without reducing any coordinate axis."""
+
+    return {
+        "axes": {
+            "sample_keys": [int(value) for value in sample_keys],
+            "rates": [int(value) for value in rate_values],
+            "controls": ["reconstruction", *control_names],
+            "descriptors": list(relation.descriptor_names),
+        },
+        "coordinates": {
+            "rate_index": relation.rate_indices.tolist(),
+            "control_index": relation.control_indices.tolist(),
+            "document_index": relation.document_indices.tolist(),
+            "descriptor_index": relation.descriptor_indices.tolist(),
+            "level_index": relation.level_indices.tolist(),
+        },
+        "columns": {
+            "threshold": np.round(
+                relation.thresholds,
+                rounding_digits,
+            ).tolist(),
+            "target_support": np.round(
+                relation.target_support,
+                rounding_digits,
+            ).tolist(),
+            "reconstruction_support": np.round(
+                relation.reconstruction_support,
+                rounding_digits,
+            ).tolist(),
+            **{
+                name: np.round(values, rounding_digits).tolist()
+                for name, values in sorted(relation.metric_columns.items())
+            },
+        },
+    }
+
+
 def expand_document_subset(
     columns: Mapping[str, np.ndarray],
     *,
@@ -155,6 +202,7 @@ __all__ = [
     "expand_document_subset",
     "mean_columns",
     "serializable_control_relation",
+    "serializable_geometry_relation",
     "serializable_relation",
     "stack_rate_columns",
 ]
