@@ -64,7 +64,8 @@ def evaluate_checkpoint_envelope(
         profile=evaluation_profile,
         overrides=evaluation_overrides,
     )
-    model_values = complete_checkpoint_model_configuration(configuration)
+    data_model_values = complete_checkpoint_model_configuration(configuration)
+    model_values = configuration["model"]
     device = torch.device(device_name)
     torch.cuda.set_device(device)
     sample_keys = tuple(int(value) for value in evaluation["sample_keys"])
@@ -75,7 +76,7 @@ def evaluate_checkpoint_envelope(
             evaluation["data_configuration"]
         )
     data_module = open_spectral_autoencoding_data_module(
-        model_configuration=model_values,
+        model_configuration=data_model_values,
         data_configuration=data_configuration,
         device=device,
         model_dtype=dtype,

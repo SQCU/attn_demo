@@ -4,8 +4,6 @@ from typing import cast
 
 import torch
 
-from codec.sit_continuous import Codec
-from codec.sit_continuous_configuration import continuous_sit_config_from_mapping
 from codec.sit_continuous_experiment import bind_model_accelerator_backends
 from src.data import (
     CoefficientBatch,
@@ -16,10 +14,12 @@ from src.data import (
     prepare_spectral_decoder_execution,
     reconstruct_spectral_patches,
 )
-from src.dnn.modules import (
+from src.dnn.reference_sit import (
     ContinuousSITEncoderForward,
     ContinuousSITEncoding,
     ContinuousSITOutput,
+    ReferenceContinuousSpectralImageTokenizer,
+    reference_sit_config_from_mapping,
 )
 
 
@@ -32,12 +32,12 @@ def build_reference_codec(
     *,
     device: torch.device | str,
     dtype: torch.dtype,
-) -> Codec:
+) -> ReferenceContinuousSpectralImageTokenizer:
     """Construct the frozen fixed-depth oracle for old/new comparisons."""
 
     bind_model_accelerator_backends(model_configuration, device)
-    return Codec(
-        continuous_sit_config_from_mapping(
+    return ReferenceContinuousSpectralImageTokenizer(
+        reference_sit_config_from_mapping(
             model_configuration,
             patch_dimensions,
         ),
@@ -47,7 +47,7 @@ def build_reference_codec(
 
 
 def reconstruct_task(
-    model: Codec,
+    model: ReferenceContinuousSpectralImageTokenizer,
     prepared: PreparedSpectralAutoencoding,
 ) -> tuple[ContinuousSITOutput, SpectralTrainingContext]:
     encoded, output, decoder_context = reconstruct_task_with_auxiliary(
@@ -59,7 +59,7 @@ def reconstruct_task(
 
 
 def reconstruct_task_with_auxiliary(
-    model: Codec,
+    model: ReferenceContinuousSpectralImageTokenizer,
     prepared: PreparedSpectralAutoencoding,
 ) -> tuple[
     ContinuousSITEncoderForward,
@@ -76,7 +76,7 @@ def reconstruct_task_with_auxiliary(
 
 
 def prepare_decoder_execution(
-    model: Codec,
+    model: ReferenceContinuousSpectralImageTokenizer,
     encoding: ContinuousSITEncoding,
 ) -> tuple[PreparedSpectralDecoderExecution, SpectralTrainingContext]:
     decoded_metadata_rows = model.decode_metadata_tokens(encoding)
