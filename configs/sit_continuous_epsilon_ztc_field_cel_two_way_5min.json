@@ -7,10 +7,10 @@
     },
     "decoder_backbone": {
       "rope_native_kernel_target": null
-    },
-    "epsilon_ztc_field": {
-      "rope_native_kernel_target": null
     }
+  },
+  "epsilon_ztc_field": {
+    "rope_native_kernel_target": null
   },
   "data": {
     "configuration": "configs/data/cel_media_frames_haar_levels3_512.json"
