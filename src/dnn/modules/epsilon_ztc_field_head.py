@@ -20,6 +20,7 @@ from .epsilon_ztc_field_types import (
     EpsilonZTCFieldHeadResult,
     EpsilonZTCFieldSample,
 )
+from .epsilon_ztc_field_initialization import epsilon_ztc_target_initial_field
 
 class EpsilonZTCFieldHead(nn.Module):
     """Emit a complete continuous field without receiving epsilon as input."""
@@ -54,10 +55,11 @@ class EpsilonZTCFieldHead(nn.Module):
     ) -> None:
         """Center the field on observed thresholds without erasing features."""
 
-        location = torch.stack(tuple(
-            log_critical_epsilon[validity[:, child], child].median()
-            for child in range(4)
-        )).clamp(-12.0, 4.0)
+        field, _spread = epsilon_ztc_target_initial_field(
+            log_critical_epsilon,
+            validity,
+        )
+        location = field[:4]
         desired_precision = max(4.0 - self.minimum_precision, 1.0e-4)
         raw_precision = torch.log(torch.expm1(
             location.new_tensor(desired_precision)

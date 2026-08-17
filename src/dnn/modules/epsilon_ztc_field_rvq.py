@@ -32,6 +32,7 @@ from .epsilon_ztc_field_types import (
     EpsilonZTCDocumentQuantization,
     EpsilonZTCFieldRVQEncoding,
 )
+from .epsilon_ztc_field_initialization import epsilon_ztc_target_initial_field
 from .epsilon_ztc_rvq_rate import (
     EpsilonZTCRVQRateConfig,
     epsilon_ztc_rvq_rate_selector,
@@ -704,18 +705,12 @@ class EpsilonZTCFieldRVQ(nn.Module):
         log_critical_epsilon: torch.Tensor,
         validity: torch.Tensor,
     ) -> None:
-        row_validity = validity.any(dim=-1)
-        locations = []
-        for child in range(4):
-            observed = log_critical_epsilon[validity[:, child], child]
-            locations.append(observed.median().clamp(-12.0, 4.0))
-        location = torch.stack(tuple(locations))
-        base = torch.cat((location, location.new_full((4,), 4.0).log()))
+        base, spread = epsilon_ztc_target_initial_field(
+            log_critical_epsilon,
+            validity,
+        )
         with torch.no_grad():
             self.base_field.copy_(base)
-            spread = log_critical_epsilon[row_validity].float().std().clamp_min(
-                1.0e-3
-            )
         self._initialize_progressive_atoms_(spread * 0.01)
 
     def initialize_from_field_(self, field_vector: torch.Tensor) -> None:
