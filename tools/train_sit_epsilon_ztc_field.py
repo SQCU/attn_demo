@@ -525,6 +525,15 @@ def evaluate(
         device=device,
         dtype=dtype,
     )
+    initial_metadata_tokens = encoder.tokenize_metadata(initial_tensors)
+    initial_metadata_layout = encoder.prepare_tokenized_metadata_layout(
+        initial_tensors,
+        initial_metadata_tokens,
+    )
+    encoder.allocate_dense_execution_workspace_(
+        initial_metadata_layout.local_ordinals.shape[0],
+        device,
+    )
     estimator_config = epsilon_ztc_field_config_from_mapping(
         configuration["epsilon_ztc_field"]
     )
