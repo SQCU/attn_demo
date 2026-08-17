@@ -12,25 +12,14 @@ from collections.abc import Sequence
 import numpy as np
 from PIL import Image
 
-from codec.collapse_metrics import (
-    color_support_population_statistics,
-    conditional_color_support_measurements,
-    conditional_color_support_statistics,
-)
-from codec.statistical_relation import (
-    expand_document_subset,
-    mean_columns,
-    serializable_control_relation,
-    serializable_relation,
-    stack_rate_columns,
-)
+from codec.collapse_metrics import conditional_color_support_statistics
+from codec.statistical_relation import mean_columns
 from src.data.covariance_metrics import (
     reconstruction_covariance,
     spatial_covariance,
 )
 from src.data.sdf_svg_metrics import (
     evaluate_geometry_batch,
-    evaluate_geometry_ragged,
     mean_geometry_statistics,
 )
 
@@ -59,7 +48,7 @@ HIGHER_IS_BETTER = {
 }
 
 
-_GEOMETRY_RECOVERY_NAMES = {
+GEOMETRY_RECOVERY_NAMES = {
     "sdf_svg_transport_distance": "sdf_svg_recovery_fraction",
     "sdf_svg_contour_transport": "sdf_svg_contour_recovery_fraction",
     "sdf_svg_volume_transport": "sdf_svg_volume_recovery_fraction",
@@ -72,7 +61,7 @@ for _geometry_family in (
     "texture_partition",
     "texture_structure",
 ):
-    _GEOMETRY_RECOVERY_NAMES.update(
+    GEOMETRY_RECOVERY_NAMES.update(
         {
             f"{_geometry_family}_sdf_svg_transport_distance": (
                 f"{_geometry_family}_sdf_svg_recovery_fraction"
@@ -101,14 +90,14 @@ def _histograms(values: np.ndarray, bins: int) -> np.ndarray:
     return output / np.maximum(1.0, output.sum(axis=-1, keepdims=True))
 
 
-def _histogram_w1(left: np.ndarray, right: np.ndarray) -> np.ndarray:
+def histogram_w1(left: np.ndarray, right: np.ndarray) -> np.ndarray:
     bins = left.shape[-1]
     return np.abs(np.cumsum(left - right, axis=-1)).sum(axis=-1).mean(
         axis=-1
     ) / bins
 
 
-def _linear_cka(left: np.ndarray, right: np.ndarray, eps: float) -> float:
+def linear_cka(left: np.ndarray, right: np.ndarray, eps: float) -> float:
     left = left - left.mean(axis=0, keepdims=True)
     right = right - right.mean(axis=0, keepdims=True)
     cross = left.T @ right
@@ -261,7 +250,7 @@ def _resize(values: np.ndarray, height: int, width: int) -> np.ndarray:
     return output
 
 
-def _thumbnail(values: np.ndarray) -> np.ndarray:
+def thumbnail(values: np.ndarray) -> np.ndarray:
     coarse = _resize(
         values,
         min(8, values.shape[-2]),
@@ -321,11 +310,11 @@ def strict_export_statistics(
             histogram_bins,
         )
         paired = float(
-            _histogram_w1(reconstruction_histograms, target_histograms).mean()
+            histogram_w1(reconstruction_histograms, target_histograms).mean()
         )
         shift = max(1, views // 2)
         mismatched = float(
-            _histogram_w1(
+            histogram_w1(
                 reconstruction_histograms,
                 np.roll(target_histograms, shift=shift, axis=0),
             ).mean()
@@ -339,7 +328,7 @@ def strict_export_statistics(
                 "color_histogram_conditioning": (
                     mismatched - paired
                 ) / max(mismatched, eps),
-                "color_histogram_conditioning_cka": _linear_cka(
+                "color_histogram_conditioning_cka": linear_cka(
                     reconstruction_histograms.reshape(views, -1),
                     target_histograms.reshape(views, -1),
                     eps,
@@ -366,7 +355,7 @@ def strict_export_statistics(
         targets.mean(axis=(-2, -1), keepdims=True),
         targets.shape,
     )
-    thumbnail = _thumbnail(targets)
+    thumbnail_values = thumbnail(targets)
     nulls = {
         "per_image_channel_mean": _image_statistics(
             channel_mean,
@@ -374,7 +363,7 @@ def strict_export_statistics(
             eps=eps,
         ),
         "oracle_8x8_thumbnail": _image_statistics(
-            thumbnail,
+            thumbnail_values,
             targets,
             eps=eps,
         ),
@@ -435,7 +424,7 @@ def strict_export_statistics(
                     geometry_targets.shape,
                 ),
                 np.zeros_like(geometry_targets),
-                _thumbnail(geometry_targets),
+                thumbnail(geometry_targets),
             )
         ),
         geometry_targets,
@@ -467,7 +456,7 @@ def strict_export_statistics(
             1.0 - row["color_histogram_w1"]
             / max(channel_mean_histogram, eps)
         )
-        for metric, name in _GEOMETRY_RECOVERY_NAMES.items():
+        for metric, name in GEOMETRY_RECOVERY_NAMES.items():
             if metric in row and metric in wrong_geometry:
                 row[name] = 1.0 - row[metric] / max(
                     wrong_geometry[metric],
@@ -522,7 +511,7 @@ def strict_export_statistics(
     }
 
 
-def _ragged_image_measurements(
+def ragged_image_measurements(
     reconstructions: Sequence[np.ndarray],
     targets: Sequence[np.ndarray],
     *,
@@ -544,7 +533,7 @@ def _ragged_image_measurements(
     }
 
 
-def _ragged_covariance_measurements(
+def ragged_covariance_measurements(
     reconstructions: Sequence[np.ndarray],
     targets: Sequence[np.ndarray],
     *,
@@ -566,7 +555,7 @@ def _ragged_covariance_measurements(
     }
 
 
-def _ragged_target_covariance_measurements(
+def ragged_target_covariance_measurements(
     targets: Sequence[np.ndarray],
     *,
     lag_radius: int,
@@ -593,7 +582,7 @@ def _ragged_target_covariance_measurements(
     }
 
 
-def _ragged_histograms(
+def ragged_histograms(
     values: Sequence[np.ndarray],
     bins: int,
 ) -> np.ndarray:
@@ -628,427 +617,14 @@ def resize_terminal_image(
     return _resize_single(values, height, width)
 
 
-def strict_export_statistics_ragged(
-    targets: Sequence[np.ndarray],
-    reconstructions: Sequence[Sequence[np.ndarray]],
-    *,
-    sample_keys: Sequence[int],
-    rate_values: Sequence[int],
-    histogram_bins: int,
-    geometry_views: int,
-    geometry_side: int,
-    geometry_workers: int,
-    geometry_directions: int,
-    geometry_level_fractions: tuple[float, ...],
-    geometry_texture_radii: tuple[int, ...],
-    geometry_field_names: tuple[str, ...] | None,
-    geometry_null_names: tuple[str, ...] | None,
-    geometry_eps: float,
-    covariance_views: int,
-    covariance_lag_radius: int,
-    eps: float,
-    rounding_digits: int,
-    color_support_acceptance_margin: float = 0.01,
-) -> dict:
-    """Evaluate native-shape terminal CPU exports without stacking images."""
-
-    target_images = tuple(
-        np.asarray(target, dtype=np.float32) for target in targets
-    )
-    reconstruction_rates = tuple(
-        tuple(
-            np.asarray(reconstruction, dtype=np.float32)
-            for reconstruction in rate
-        )
-        for rate in reconstructions
-    )
-    rates = len(reconstruction_rates)
-    views = len(target_images)
-
-    target_histograms = _ragged_histograms(
-        target_images,
-        histogram_bins,
-    )
-    measurement_rows = []
-    statistics = []
-    conditioning_controls = []
-    for rate in range(rates):
-        measurements = _ragged_image_measurements(
-            reconstruction_rates[rate],
-            target_images,
-            eps=eps,
-        )
-        support_measurements = conditional_color_support_measurements(
-            reconstruction_rates[rate],
-            target_images,
-            bins=histogram_bins,
-            eps=eps,
-            acceptance_margin=color_support_acceptance_margin,
-        )
-        measurements.update(support_measurements)
-        support_population = color_support_population_statistics(
-            support_measurements,
-            eps=eps,
-            acceptance_margin=color_support_acceptance_margin,
-        )
-        covariance_take = min(int(covariance_views), views)
-        covariance_measurements = _ragged_covariance_measurements(
-            reconstruction_rates[rate][:covariance_take],
-            target_images[:covariance_take],
-            lag_radius=covariance_lag_radius,
-            eps=eps,
-        )
-        measurements.update(
-            {
-                name: np.pad(
-                    values,
-                    (0, views - covariance_take),
-                    constant_values=np.nan,
-                )
-                for name, values in covariance_measurements.items()
-            }
-        )
-        reconstruction_histograms = _ragged_histograms(
-            reconstruction_rates[rate],
-            histogram_bins,
-        )
-        paired_values = _histogram_w1(
-            reconstruction_histograms,
-            target_histograms,
-        )
-        paired = float(paired_values.mean())
-        shift = max(1, views // 2)
-        mismatched_values = _histogram_w1(
-            reconstruction_histograms,
-            np.roll(target_histograms, shift=shift, axis=0),
-        )
-        mismatched = float(mismatched_values.mean())
-        measurements.update(
-            {
-                "color_histogram_binned_w1": paired_values,
-                "color_histogram_mismatched_w1": mismatched_values,
-                "document_color_histogram_conditioning": (
-                    mismatched_values - paired_values
-                ) / np.maximum(mismatched_values, eps),
-            }
-        )
-        reconstruction_spread = reconstruction_histograms.reshape(
-            views,
-            -1,
-        ).var(axis=0).mean()
-        target_spread = target_histograms.reshape(views, -1).var(axis=0).mean()
-        row = mean_columns(measurements)
-        row.update(support_population)
-        row.update({
-            "color_histogram_conditioning": (
-                mismatched - paired
-            ) / max(mismatched, eps),
-            "color_histogram_conditioning_cka": _linear_cka(
-                reconstruction_histograms.reshape(views, -1),
-                target_histograms.reshape(views, -1),
-                eps,
-            ),
-            "color_histogram_spread_log_error": float(
-                abs(
-                    np.log(
-                        max(reconstruction_spread, eps)
-                        / max(target_spread, eps)
-                    )
-                )
-            ),
-        })
-        measurement_rows.append(measurements)
-        statistics.append(row)
-        conditioning_controls.append(
-            {
-                "color_histogram_binned_w1": paired,
-                "color_histogram_mismatched_w1": mismatched,
-            }
-        )
-
-    measurement_columns = stack_rate_columns(measurement_rows)
-
-    channel_means = tuple(
-        np.broadcast_to(
-            target.mean(axis=(-2, -1), keepdims=True),
-            target.shape,
-        )
-        for target in target_images
-    )
-    thumbnails = tuple(
-        _thumbnail(target[None])[0] for target in target_images
-    )
-    null_measurements = {
-        "per_image_channel_mean": _ragged_image_measurements(
-            channel_means,
-            target_images,
-            eps=eps,
-        ),
-        "oracle_8x8_thumbnail": _ragged_image_measurements(
-            thumbnails,
-            target_images,
-            eps=eps,
-        ),
-    }
-    nulls = {
-        name: mean_columns(columns)
-        for name, columns in null_measurements.items()
-    }
-    covariance_reference_measurements = (
-        _ragged_target_covariance_measurements(
-        target_images[:covariance_take],
-        lag_radius=covariance_lag_radius,
-        eps=eps,
-        )
-    )
-    covariance_reference_measurements = {
-        name: np.pad(
-            values,
-            (0, views - covariance_take),
-            constant_values=np.nan,
-        )
-        for name, values in covariance_reference_measurements.items()
-    }
-    covariance_reference = mean_columns(covariance_reference_measurements)
-
-    take = min(int(geometry_views), views)
-    geometry_targets = []
-    geometry_reconstructions = [[] for _ in range(rates)]
-    for view in range(take):
-        target = target_images[view]
-        height, width = target.shape[-2:]
-        longest = max(height, width)
-        if longest > geometry_side:
-            scale = geometry_side / longest
-            height = max(1, round(height * scale))
-            width = max(1, round(width * scale))
-            target = _resize_single(target, height, width)
-        geometry_targets.append(target)
-        for rate in range(rates):
-            reconstruction = reconstruction_rates[rate][view]
-            if reconstruction.shape[-2:] != (height, width):
-                reconstruction = _resize_single(
-                    reconstruction,
-                    height,
-                    width,
-                )
-            geometry_reconstructions[rate].append(reconstruction)
-
-    geometry_targets = tuple(geometry_targets)
-    geometry_reconstructions_tuple = tuple(
-        tuple(rate) for rate in geometry_reconstructions
-    )
-    geometry_values = evaluate_geometry_ragged(
-        geometry_reconstructions_tuple,
-        geometry_targets,
-        level_fractions=geometry_level_fractions,
-        texture_radii=geometry_texture_radii,
-        field_names=geometry_field_names,
-        directions=geometry_directions,
-        workers=geometry_workers,
-        eps=geometry_eps,
-    )
-    geometry_columns = expand_document_subset(
-        geometry_values,
-        document_count=views,
-    )
-    measurement_columns.update(geometry_columns)
-
-    shift = max(1, take // 2)
-    wrong_images = []
-    for view, target in enumerate(geometry_targets):
-        wrong = geometry_targets[(view + shift) % take]
-        if wrong.shape[-2:] != target.shape[-2:]:
-            wrong = _resize_single(
-                wrong,
-                target.shape[-2],
-                target.shape[-1],
-            )
-        wrong_images.append(wrong)
-    geometry_channel_means = tuple(
-        np.broadcast_to(
-            target.mean(axis=(-2, -1), keepdims=True),
-            target.shape,
-        )
-        for target in geometry_targets
-    )
-    geometry_thumbnails = tuple(
-        _thumbnail(target[None])[0] for target in geometry_targets
-    )
-    geometry_null_candidates = {
-        "wrong_image": tuple(wrong_images),
-        "per_image_channel_mean": geometry_channel_means,
-        "black": tuple(
-            np.zeros_like(target) for target in geometry_targets
-        ),
-        "oracle_8x8_thumbnail": geometry_thumbnails,
-    }
-    selected_geometry_null_names = (
-        tuple(geometry_null_candidates)
-        if geometry_null_names is None
-        else (
-            "wrong_image",
-            *tuple(
-                name
-                for name in geometry_null_names
-                if name != "wrong_image"
-            ),
-        )
-    )
-    geometry_null_values = evaluate_geometry_ragged(
-        tuple(
-            geometry_null_candidates[name]
-            for name in selected_geometry_null_names
-        ),
-        geometry_targets,
-        level_fractions=geometry_level_fractions,
-        texture_radii=geometry_texture_radii,
-        field_names=geometry_field_names,
-        directions=geometry_directions,
-        workers=geometry_workers,
-        eps=geometry_eps,
-    )
-    geometry_null_columns = expand_document_subset(
-        geometry_null_values,
-        document_count=views,
-    )
-    geometry_null_measurements = {
-        control: {
-            metric: values[index]
-            for metric, values in geometry_null_columns.items()
-        }
-        for index, control in enumerate(selected_geometry_null_names)
-    }
-    geometry_null_rows = {
-        name: mean_columns(columns)
-        for name, columns in geometry_null_measurements.items()
-    }
-
-    channel_mean_histogram = null_measurements["per_image_channel_mean"][
-        "color_histogram_w1"
-    ]
-    measurement_columns["color_histogram_recovery_fraction"] = (
-        1.0
-        - measurement_columns["color_histogram_w1"]
-        / np.maximum(channel_mean_histogram[None], eps)
-    )
-    wrong_geometry = geometry_null_measurements["wrong_image"]
-    for metric, name in _GEOMETRY_RECOVERY_NAMES.items():
-        if metric in measurement_columns and metric in wrong_geometry:
-            measurement_columns[name] = (
-                1.0
-                - measurement_columns[metric]
-                / np.maximum(wrong_geometry[metric][None], eps)
-            )
-
-    for rate, row in enumerate(statistics):
-        row.update(
-            {
-                name: value
-                for name, value in mean_columns(
-                    {
-                        metric: values[rate]
-                        for metric, values in measurement_columns.items()
-                    }
-                ).items()
-                if name != "sdf_svg_slice_count"
-            }
-        )
-
-    def rounded(values: dict[str, float]) -> dict[str, float]:
-        return {
-            name: round(float(value), rounding_digits)
-            for name, value in sorted(values.items())
-            if name != "sdf_svg_slice_count"
-        }
-
-    return {
-        "measurement_relation": serializable_relation(
-            sample_keys=sample_keys,
-            rates=rate_values,
-            columns=measurement_columns,
-            rounding_digits=rounding_digits,
-        ),
-        "control_relations": serializable_control_relation(
-            sample_keys=sample_keys,
-            controls={
-                **{
-                    f"image/{name}": columns
-                    for name, columns in null_measurements.items()
-                },
-                **{
-                    f"geometry/{name}": columns
-                    for name, columns in geometry_null_measurements.items()
-                },
-                "target/covariance": covariance_reference_measurements,
-            },
-            rounding_digits=rounding_digits,
-        ),
-        "statistics_by_rate": [rounded(row) for row in statistics],
-        "histogram_conditioning_controls_by_rate": [
-            rounded(row) for row in conditioning_controls
-        ],
-        "image_statistic_nulls": {
-            name: rounded(row)
-            for name, row in nulls.items()
-        },
-        "geometry_nulls": {
-            name: rounded(row)
-            for name, row in geometry_null_rows.items()
-        },
-        "covariance_reference": rounded(covariance_reference),
-        "configuration": {
-            "version": 9,
-            "input_type": "terminal_cpu_numpy_export_ragged",
-            "colour_views": views,
-            "native_shapes": [
-                list(target.shape[-2:]) for target in target_images
-            ],
-            "histogram_bins": histogram_bins,
-            "color_support_space": (
-                "luminance plus joint red-minus-green/blue-minus-green"
-            ),
-            "color_support_divergence": (
-                "target-to-reconstruction occupied-bin KL"
-            ),
-            "color_support_acceptance_margin": (
-                color_support_acceptance_margin
-            ),
-            "image_metric_epsilon": eps,
-            "geometry_texture_radii": list(geometry_texture_radii),
-            "geometry_texture_partition_radii": (
-                "configured plus dyadic through one quarter shorter side"
-            ),
-            "geometry_texture_structure": (
-                "large-window RGB gradient covariance coordinates"
-            ),
-            "geometry_field_names": (
-                None
-                if geometry_field_names is None
-                else list(geometry_field_names)
-            ),
-            "geometry_null_names": list(selected_geometry_null_names),
-            "geometry_views": take,
-            "geometry_side": geometry_side,
-            "geometry_shapes": [
-                list(target.shape[-2:]) for target in geometry_targets
-            ],
-            "geometry_transport_directions": geometry_directions,
-            "geometry_level_fractions": list(
-                geometry_level_fractions
-            ),
-            "geometry_epsilon": geometry_eps,
-            "covariance_views": covariance_take,
-            "covariance_lag_radius": covariance_lag_radius,
-            "covariance_nulls": {
-                "monochrome": "zero centered spatial covariance",
-                "unit_gaussian": (
-                    "unit impulse variance-normalized lag covariance"
-                ),
-            },
-            "rounding_digits": rounding_digits,
-            "ragged_wrong_image_alignment": (
-                "terminal_box_resize_to_paired_target_shape"
-            ),
-        },
-    }
+__all__ = [
+    "GEOMETRY_RECOVERY_NAMES",
+    "histogram_w1",
+    "linear_cka",
+    "ragged_covariance_measurements",
+    "ragged_histograms",
+    "ragged_image_measurements",
+    "ragged_target_covariance_measurements",
+    "resize_terminal_image",
+    "thumbnail",
+]

@@ -7,10 +7,8 @@ import numpy as np
 
 from src.data.covariance_metrics import reconstruction_covariance
 from codec.eval_figures import write_evidence_png
-from codec.export_metrics import (
-    resize_terminal_image,
-    strict_export_statistics_ragged,
-)
+from codec.export_metrics import resize_terminal_image
+from codec.terminal_statistical_program import evaluate_statistical_relation
 from src.data.sdf_svg_metrics import (
     analyze_prepared_image_geometry,
     prepare_target_geometry,
@@ -59,54 +57,12 @@ def evaluate_terminal_reconstructions(
         if configured_field_names is None
         else tuple(str(name) for name in configured_field_names)
     )
-    configured_null_names = evaluation_configuration.get(
-        "geometry_null_names"
-    )
-    geometry_null_names = (
-        None
-        if configured_null_names is None
-        else tuple(str(name) for name in configured_null_names)
-    )
-    strict = strict_export_statistics_ragged(
+    strict = evaluate_statistical_relation(
         targets,
         reconstruction_rows,
         sample_keys=sample_keys,
         rate_values=rates,
-        histogram_bins=int(evaluation_configuration["histogram_bins"]),
-        geometry_views=int(evaluation_configuration["geometry_views"]),
-        geometry_side=int(evaluation_configuration["geometry_side"]),
-        geometry_workers=int(evaluation_configuration["geometry_workers"]),
-        geometry_directions=int(
-            evaluation_configuration["geometry_directions"]
-        ),
-        geometry_level_fractions=tuple(
-            float(value)
-            for value in evaluation_configuration[
-                "geometry_level_fractions"
-            ]
-        ),
-        geometry_texture_radii=tuple(
-            int(value)
-            for value in evaluation_configuration[
-                "geometry_texture_radii"
-            ]
-        ),
-        geometry_field_names=geometry_field_names,
-        geometry_null_names=geometry_null_names,
-        geometry_eps=float(evaluation_configuration["geometry_epsilon"]),
-        covariance_views=int(
-            evaluation_configuration["covariance_views"]
-        ),
-        covariance_lag_radius=int(
-            evaluation_configuration["covariance_lag_radius"]
-        ),
-        eps=float(evaluation_configuration["image_metric_epsilon"]),
-        rounding_digits=rounding_digits,
-        color_support_acceptance_margin=float(
-            evaluation_configuration[
-                "color_support_acceptance_margin"
-            ]
-        ),
+        configuration=evaluation_configuration,
     )
 
     evidence_views = min(

@@ -15,7 +15,9 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from codec.export_metrics import strict_export_statistics_ragged  # noqa: E402
+from codec.terminal_statistical_program import (  # noqa: E402
+    evaluate_statistical_relation,
+)
 from codec.sit_continuous_experiment import (  # noqa: E402
     load_configuration,
 )
@@ -24,55 +26,18 @@ from src.data import open_spectral_autoencoding_data_module  # noqa: E402
 from src.data.export import export_array  # noqa: E402
 
 
-def _metric_arguments(evaluation: dict[str, object]) -> dict[str, object]:
-    configured_fields = evaluation["geometry_field_names"]
-    configured_nulls = evaluation["geometry_null_names"]
-    return {
-        "histogram_bins": int(evaluation["histogram_bins"]),
-        "geometry_views": int(evaluation["geometry_views"]),
-        "geometry_side": int(evaluation["geometry_side"]),
-        "geometry_workers": int(evaluation["geometry_workers"]),
-        "geometry_directions": int(evaluation["geometry_directions"]),
-        "geometry_level_fractions": tuple(
-            float(value)
-            for value in evaluation["geometry_level_fractions"]
-        ),
-        "geometry_texture_radii": tuple(
-            int(value) for value in evaluation["geometry_texture_radii"]
-        ),
-        "geometry_field_names": (
-            None
-            if configured_fields is None
-            else tuple(str(value) for value in configured_fields)
-        ),
-        "geometry_null_names": (
-            None
-            if configured_nulls is None
-            else tuple(str(value) for value in configured_nulls)
-        ),
-        "geometry_eps": float(evaluation["geometry_epsilon"]),
-        "covariance_views": int(evaluation["covariance_views"]),
-        "covariance_lag_radius": int(evaluation["covariance_lag_radius"]),
-        "eps": float(evaluation["image_metric_epsilon"]),
-        "rounding_digits": int(evaluation["rounding_digits"]),
-        "color_support_acceptance_margin": float(
-            evaluation["color_support_acceptance_margin"]
-        ),
-    }
-
-
 def _measure(
     targets: tuple[np.ndarray, ...],
     reconstructions: tuple[tuple[np.ndarray, ...], ...],
     evaluation: dict[str, object],
 ) -> tuple[float, dict[str, object]]:
     started = time.perf_counter()
-    report = strict_export_statistics_ragged(
+    report = evaluate_statistical_relation(
         targets,
         reconstructions,
         sample_keys=tuple(range(len(targets))),
         rate_values=tuple(range(len(reconstructions))),
-        **_metric_arguments(evaluation),
+        configuration=evaluation,
     )
     return time.perf_counter() - started, report
 

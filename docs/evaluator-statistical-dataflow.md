@@ -89,8 +89,8 @@ comparisons first join on sample key and then summarize document-level deltas.
 
 ## Why the present flow is wrong
 
-`strict_export_statistics_ragged` currently performs all of these roles in
-one body:
+The superseded `strict_export_statistics_ragged` performed all of these roles
+in one body:
 
 1. constructs the experimental traversal;
 2. calls leaf metrics;
@@ -111,16 +111,18 @@ the document collection and returns only its preferred report.
 The transcription follows the algebra literally:
 
 ```text
-tabulate_pairs(sample_keys, rates, controls, pair_at)
-measure_pairs(pair_functionals, pairs) -> measurement_columns
-derive_population(population_functionals, measurement_columns)
-summarize_columns(reducer, measurement_columns) -> summary_columns
-select_evidence(selector, measurement_columns) -> evidence_rows
+measure_image_rates(...) -> image measurement columns + population columns
+measure_image_controls(...) -> image null and covariance columns
+measure_geometry_relation(...) -> geometry measurement and null columns
+evaluate_statistical_relation(...) -> retained relation + derived summaries
 ```
 
 The terminal evaluator owns `sample_keys`, so it owns the outer composition.
-Leaf modules export pair functionals. The export-metric module no longer owns
-rate traversal, evidence selection, rounding, or report formatting.
+Leaf modules export pair functionals. `codec/terminal_statistical_program.py`
+composes those functionals from one evaluation configuration;
+`codec/statistical_relation.py` alone supplies column concatenation,
+distribution reduction, and serialization. The export-metric leaf no longer
+owns rate traversal, evidence selection, or report formatting.
 
 ## Resource consequences
 
