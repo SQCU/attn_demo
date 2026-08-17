@@ -141,15 +141,14 @@ def sample_counted_epsilon_ztc_carrier(
     with torch.no_grad():
         document_count = estimator_selections.shape[0]
         workspace.publication.active_document_count.fill_(document_count)
-        budget_selections = sample_weighting.select_budget_documents(
-            estimator_selections,
-            workspace.publication.estimator_selections[:document_count],
-        )
+        active_documents = workspace.publication.active_documents[
+            :document_count
+        ]
         published_budgets = workspace.publication.rejection_budget[
             :document_count
         ]
         sample_weighting.publish_document_budgets(
-            estimator_selections=budget_selections,
+            active_documents=active_documents,
             supplied_budgets=rejection_budget,
             minimum_scale=budget_minimum_scale,
             root_capacities=target_route.root_capacities,
@@ -163,7 +162,7 @@ def sample_counted_epsilon_ztc_carrier(
                 field=supervision_field,
                 source_to_sequence=target_source_to_sequence,
                 estimator_selections=estimator_selections,
-                budget_selections=budget_selections,
+                active_documents=active_documents,
                 document_log_epsilon=log_relative_epsilon,
                 w_own=rejection_w_own,
                 w_sibling_deviation=rejection_w_sibling_deviation,

@@ -227,6 +227,7 @@ def consume_device_evaluation(
     *,
     sample_keys: tuple[int, ...],
     rates: tuple[int, ...],
+    rate_name: str,
     evidence_rate_indices: tuple[int, ...],
     evidence_documents: int,
     metric_side: int,
@@ -349,7 +350,7 @@ def consume_device_evaluation(
                 sample_keys[:evidence_documents]
             ):
                 histogram_row = (rate_index * documents + document)
-                name = f"view_{document}_complete_content_scales_{rate}_evidence.png"
+                name = f"view_{document}_{rate_name}_{rate}_evidence.png"
                 _write_evidence(
                     output / name,
                     target=host_images[0, document],
@@ -379,7 +380,7 @@ def consume_device_evaluation(
                     histogram_bins=histogram_bins,
                     side=evidence_side,
                     header=(
-                        f"step={checkpoint_step} complete_content_scales={rate} "
+                        f"step={checkpoint_step} {rate_name}={rate} "
                         f"sample={sample_key}"
                     ),
                 )
@@ -387,6 +388,7 @@ def consume_device_evaluation(
                     "view": document,
                     "sample_key": sample_key,
                     "rate": rate,
+                    "rate_name": rate_name,
                     "evidence_png": name,
                     "geometry_descriptor_index": evidence_descriptor_index,
                     "geometry_level_index": evidence_level_index,
@@ -398,7 +400,7 @@ def consume_device_evaluation(
         "measurement_relation": {
             "axes": {
                 "sample_keys": list(sample_keys),
-                "scale_depths": list(rates),
+                rate_name: list(rates),
                 "controls": ["reconstruction", *evaluation.image.control_names],
             },
             "columns": image_columns,

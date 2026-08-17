@@ -95,7 +95,7 @@ def _initialize_publication(
         workspace.scale_offsets,
         workspace.scale_counts,
         workspace.scale_document_offsets,
-        public.estimator_selections,
+        public.active_documents,
         public.remaining_budgets,
         public.loop_predicate,
         workspace.current_scale,
@@ -105,10 +105,7 @@ def _initialize_publication(
         workspace.required_row_capacity,
     )
     sample_weighting.publish_document_budgets(
-        estimator_selections=sample_weighting.select_budget_documents(
-            public.estimator_selections,
-            public.estimator_selections,
-        ),
+        active_documents=public.active_documents,
         supplied_budgets=public.rejection_budget,
         minimum_scale=public.budget_minimum_scale,
         root_capacities=workspace.root_capacities,
@@ -170,11 +167,8 @@ def _publication_wave(
         sample_weighting.tree_operands(
             field=decoded_field,
             source_to_sequence=workspace.source_to_sequence,
-            estimator_selections=public.estimator_selections,
-            budget_selections=sample_weighting.select_budget_documents(
-                public.estimator_selections,
-                public.estimator_selections,
-            ),
+            estimator_selections=public.active_documents,
+            active_documents=public.active_documents,
             document_log_epsilon=public.log_relative_epsilon,
             w_own=public.rejection_w_own,
             w_sibling_deviation=public.rejection_w_sibling_deviation,
@@ -231,7 +225,7 @@ def _publication_wave(
         workspace.scale_offsets,
         workspace.scale_document_offsets,
         workspace.logical_row_count,
-        public.estimator_selections,
+        public.active_documents,
         public.remaining_budgets,
         public.budget_minimum_scale,
         workspace.overflow_count,

@@ -238,6 +238,7 @@ def evaluate_checkpoint_envelope(
         device_evaluation,
         sample_keys=sample_keys,
         rates=rates,
+        rate_name="complete_content_scales",
         evidence_rate_indices=evidence_rate_indices,
         evidence_documents=evidence_documents,
         metric_side=metric_side,

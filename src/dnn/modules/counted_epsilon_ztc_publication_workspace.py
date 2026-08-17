@@ -33,7 +33,7 @@ class CountedEpsilonZTCPublicationWorkspace(NamedTuple):
     active_scale_count: torch.Tensor
     minimum_threshold_scale: torch.Tensor
     budget_minimum_scale: torch.Tensor
-    estimator_selections: torch.Tensor
+    active_documents: torch.Tensor
     remaining_budgets: torch.Tensor
     loop_predicate: torch.Tensor
     graph_predicate: torch.Tensor
@@ -98,7 +98,7 @@ def allocate_counted_epsilon_ztc_publication_workspace(
         active_scale_count=scalar_integer(),
         minimum_threshold_scale=scalar_integer(),
         budget_minimum_scale=scalar_integer(),
-        estimator_selections=torch.ones(
+        active_documents=torch.ones(
             document_capacity, dtype=torch.uint8, device=device
         ),
         remaining_budgets=document_integer(),

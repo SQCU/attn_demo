@@ -5,7 +5,6 @@
     "sparse_multilod": {
       "sample_weighting": {
         "function": "log_uniform_count_budget",
-        "budget_selection": "all_documents",
         "count_bounds": {
           "minimum": 64,
           "maximum": 767

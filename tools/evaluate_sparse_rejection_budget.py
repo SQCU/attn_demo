@@ -58,7 +58,6 @@ from src.dnn.modules.epsilon_ztc_route import (  # noqa: E402
     sample_counted_epsilon_ztc_carrier,
 )
 from src.dnn.modules.epsilon_ztc_sample_weighting import (  # noqa: E402
-    ALL_DOCUMENTS,
     EpsilonZTCSampleWeighting,
 )
 from src.terminal_host import (  # noqa: E402
@@ -76,7 +75,6 @@ def _configured_program(
     weighting = EpsilonZTCSampleWeighting(
         sparse.sample_weighting_function,
         sparse.sample_weighting_count_bounds,
-        sparse.sample_weighting_budget_selection,
         device=device,
     )
     training = cast(Mapping[str, object], configuration["training"])
@@ -87,8 +85,6 @@ def _configured_program(
         raise ValueError("rejection-budget evaluation requires count bounds")
     if sparse.sample_weighting_count_bounds[1] >= 768:
         raise ValueError("configured retained-row maximum is not below 768")
-    if sparse.sample_weighting_budget_selection != ALL_DOCUMENTS:
-        raise ValueError("the count budget does not cover every document")
     if distribution.minimum_estimator_sampling_probability < 0.10:
         raise ValueError("the estimator sampling floor is below ten percent")
     return weighting, distribution
@@ -194,7 +190,7 @@ def _sample_source_and_task_distribution(
         active_documents.fill_(count)
         rng_state = policy.operands.a_rvq_rng_state
         weighting.publish_document_budgets(
-            estimator_selections=all_documents[:count],
+            active_documents=all_documents[:count],
             supplied_budgets=supplied_budgets[:count],
             minimum_scale=minimum_scale,
             root_capacities=root_capacities[:count],
@@ -245,6 +241,7 @@ def _sample_representative_route(
     document_count: int,
     scale_count: int,
     metric_side: int,
+    maximum_retained: int,
     seed: int,
     output: Path,
     device: torch.device,
@@ -269,7 +266,7 @@ def _sample_representative_route(
     prepared = data_module.prepare_ground_truth_batch(
         coefficients, token_workspace
     )
-    output_capacity = document_count * 767
+    output_capacity = document_count * maximum_retained
     route_workspace = allocate_counted_epsilon_ztc_route_workspace(
         coefficients.values,
         row_capacity=output_capacity,
@@ -409,7 +406,8 @@ def _sample_representative_route(
         arrivals,
         relation,
         sample_keys=sample_keys,
-        rates=(scale_count,),
+        rates=(maximum_retained,),
+        rate_name="maximum_retained_embeddings",
         evidence_rate_indices=(0,),
         evidence_documents=evidence_documents,
         metric_side=metric_side,
@@ -445,16 +443,18 @@ def _sample_representative_route(
         "field_supervised_count": int(
             terminal_host_scalar(route.supervised_count)
         ),
-        "statistics_by_scale_depth": {
-            str(scale_count): device_report.report["statistics_by_rate"][0]
+        "statistics_by_maximum_retained_embeddings": {
+            str(maximum_retained): device_report.report[
+                "statistics_by_rate"
+            ][0]
         },
-        "distributions_by_scale_depth": {
-            str(scale_count): device_report.report[
+        "distributions_by_maximum_retained_embeddings": {
+            str(maximum_retained): device_report.report[
                 "measurement_relation"
             ]["distributions_by_rate"][0]
         },
-        "geometry_distributions_by_scale_depth": {
-            str(scale_count): device_report.report[
+        "geometry_distributions_by_maximum_retained_embeddings": {
+            str(maximum_retained): device_report.report[
                 "geometry_distributions_by_rate"
             ][0]
         },
@@ -482,6 +482,12 @@ def evaluate(
 ) -> Path:
     configuration = load_configuration(configuration_path)
     weighting, distribution = _configured_program(configuration, device)
+    sparse = sparse_multilod_sit_config_from_mapping(
+        cast(Mapping[str, object], configuration["model"])
+    )
+    maximum_retained = cast(
+        tuple[int, int], sparse.sample_weighting_count_bounds
+    )[1]
     data_module = open_sparse_multilod_autoencoding_data_module(
         model_configuration=cast(
             Mapping[str, object], configuration["model"]
@@ -515,6 +521,7 @@ def evaluate(
         document_count=representative_documents,
         scale_count=scale_count,
         metric_side=metric_side,
+        maximum_retained=maximum_retained,
         seed=20260817,
         output=output,
         device=device,

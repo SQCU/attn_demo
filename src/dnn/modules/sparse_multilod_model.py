@@ -216,7 +216,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         self.sample_weighting = EpsilonZTCSampleWeighting(
             sparse_config.sample_weighting_function,
             sparse_config.sample_weighting_count_bounds,
-            sparse_config.sample_weighting_budget_selection,
             device=device,
         )
         bind_model_execution_(self)
