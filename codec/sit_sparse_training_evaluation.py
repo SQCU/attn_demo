@@ -79,7 +79,7 @@ class SparseTrainingEvaluationPublisher:
                 device=device,
                 after_save=callbacks,
             )
-            if rank == 0 and intermittent_island and callbacks
+            if rank == 0 and intermittent_island
             else None
         )
         self._project_root = project_root

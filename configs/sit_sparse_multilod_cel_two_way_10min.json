@@ -40,7 +40,7 @@
     "sampled_route_draws": 2,
     "route_modes": ["ground_truth", "a_only", "b_only", "public"],
     "intermittent": {
-      "enabled": true,
+      "enabled": false,
       "device": "cuda:0",
       "cuda_visible_devices": "1",
       "profile": "held",

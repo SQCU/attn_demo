@@ -31,6 +31,7 @@ def main() -> None:
         for path in (
             checkpoint_directory / "initial.pt",
             *sorted(checkpoint_directory.glob("step_*.pt")),
+            *sorted(checkpoint_directory.glob("*_evaluation_step_*.pt")),
             checkpoint_directory / "final.pt",
         )
         if path.exists()
