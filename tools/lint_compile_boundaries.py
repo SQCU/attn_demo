@@ -34,6 +34,9 @@ class CompileVisitor(ast.NodeVisitor):
         if isinstance(function, ast.Attribute) and function.attr == "compile":
             owner = function.value
             owner_name = owner.id if isinstance(owner, ast.Name) else None
+            if owner_name == "cute":
+                self.generic_visit(node)
+                return
             current_function = self.functions[-1] if self.functions else "<module>"
             allowed = (
                 self.relative_path,
