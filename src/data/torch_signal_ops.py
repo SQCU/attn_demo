@@ -6,6 +6,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from src.terminal_host import terminal_host_array
+
 
 def gaussian_filter_1d(
     values: np.ndarray,
@@ -30,7 +32,7 @@ def gaussian_filter_1d(
         F.pad(rows, (radius, radius), mode=padding_mode),
         kernel,
     ).reshape(source.shape)
-    return smoothed.movedim(-1, selected_axis).numpy().astype(
+    return terminal_host_array(smoothed.movedim(-1, selected_axis)).astype(
         np.asarray(values).dtype,
         copy=False,
     )
@@ -81,7 +83,11 @@ def short_time_fourier_transform(
     times = torch.arange(spectrum.shape[-1], dtype=torch.float32) * (
         hop / sample_rate
     )
-    return frequencies.numpy(), times.numpy(), spectrum.numpy()
+    return (
+        terminal_host_array(frequencies),
+        terminal_host_array(times),
+        terminal_host_array(spectrum),
+    )
 
 
 __all__ = [
