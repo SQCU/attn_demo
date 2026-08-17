@@ -17,7 +17,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 from de_fault_transformer.packed_literal_prefix import (
     PackedLiteralPrefixEmbedding,
     PackedLiteralPrefixEmbeddingConfig,
-    PackedLiteralPrefixInput,
+    prepare_packed_literal_prefix_layout,
 )
 
 from src.data import EncoderTensorPacket
@@ -275,15 +275,16 @@ class ContinuousSITEncoder(nn.Module):
                 sequence_indices,
                 values,
             )
-        packed = self.metadata_embedding(
-            PackedLiteralPrefixInput(
-                literal_token_ids=metadata_tokens.token_ids,
-                literal_document_offsets=(
-                    metadata_tokens.document_token_offsets
-                ),
-                continuous_rows=content_states,
-                continuous_document_offsets=content_document_offsets,
-            )
+        metadata_layout = prepare_packed_literal_prefix_layout(
+            metadata_tokens.document_token_offsets,
+            content_document_offsets,
+        )
+        packed = self.metadata_embedding.forward_prepared(
+            metadata_tokens.token_ids[
+                : metadata_layout.literal_positions.shape[0]
+            ],
+            content_states,
+            metadata_layout,
         )
         approximation_indices = torch.cat(
             (
@@ -318,7 +319,9 @@ class ContinuousSITEncoder(nn.Module):
             ),
         )
         encoding = ContinuousSITEncoding(
-            metadata_token_ids=metadata_tokens.token_ids,
+            metadata_token_ids=metadata_tokens.token_ids[
+                : packed.literal_positions.shape[0]
+            ],
             metadata_document_offsets=(
                 metadata_tokens.document_token_offsets
             ),
