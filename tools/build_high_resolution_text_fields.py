@@ -93,7 +93,6 @@ def _dragon_background(
         .mul(255.0)
         .to(torch.uint8)
     ).reshape(height, width, 3)
-    )
 
 
 def _sparse_text_mask(
