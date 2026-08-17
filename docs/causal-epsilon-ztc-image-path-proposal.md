@@ -153,6 +153,8 @@ This pilot is deliberately asymmetric and is not reported as the final
 multi-title transfer statistic.  It is sufficient to determine whether field
 loss descends at the expected one-minute scale and whether transfer errors are
 concentrated in predictable line, texture, grain, and codec-artifact bands.
+The completed pilot and its title-held measurements are recorded in
+[`cel-field-two-way-pilot-results.md`](cel-field-two-way-pilot-results.md).
 
 ### A2: autoencoder-free truncation
 
