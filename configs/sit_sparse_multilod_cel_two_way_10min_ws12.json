@@ -1,5 +1,6 @@
 {
   "training_configuration": "configs/sit_sparse_multilod_cel_two_way_10min.json",
+  "fold_index": 0,
   "remote_project_directory": "/home/user/attn_demo",
   "artifact_collection": {
     "interval_seconds": 15,

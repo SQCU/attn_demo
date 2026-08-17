@@ -47,6 +47,9 @@ def main() -> None:
         "--island-name",
         arguments.island,
     ))
+    fold_index = deployment.get("fold_index")
+    if fold_index is not None:
+        command.extend(("--fold-index", str(int(fold_index))))
     if arguments.resume is not None:
         command.extend(("--resume", str(arguments.resume.resolve())))
     os.execv(sys.executable, command)
