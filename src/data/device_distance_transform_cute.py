@@ -111,7 +111,7 @@ def _compile_exact_squared_distance_transform(
     side: int,
 ):
     element_count = image_count * side * side
-    features = fake_tensor(Boolean, (element_count,))
+    features = fake_tensor(Boolean, (element_count,), divisibility=128)
     workspace = fake_tensor(Float32, (element_count,))
     output = fake_tensor(Float32, (element_count,))
     return cute.compile(
