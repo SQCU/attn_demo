@@ -77,8 +77,9 @@ distribution across held-out images and checkpoints of:
 - SDF/SVG contour, filled-volume, boundary, texture-support, envelope, region,
   partition, and structure transport;
 - multiscale gradient energy and gradient cosine;
-- complete-story OCR character, word, and BPE recovery for eligible text
-  renders;
+- the distribution of complete-story OCR parses of reconstructions against
+  OCR parses of their exact input renders: character and word recovery,
+  parsed-length support, and paired-versus-mismatched agreement;
 - reconstruction improvement as more coefficient scales and decoded rows are
   supplied;
 - context conditioning, measured by paired versus deliberately mismatched

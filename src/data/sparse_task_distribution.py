@@ -41,6 +41,8 @@ class SparseTaskDistribution(NamedTuple):
     rvq_temperature: LinearSchedule
     rvq_prefix_dropout_mass: LinearSchedule
     minimum_estimator_sampling_probability: float
+    maximum_a_estimator_sampling_probability: float
+    maximum_b_estimator_sampling_probability: float
     minimum_rvq_prefix_tokens: int
 
     @classmethod
@@ -66,6 +68,30 @@ class SparseTaskDistribution(NamedTuple):
                     ),
                 ),
             ),
+            maximum_a_estimator_sampling_probability=min(
+                1.0,
+                max(
+                    0.0,
+                    float(
+                        configuration.get(
+                            "maximum_a_estimator_sampling_probability",
+                            1.0,
+                        )
+                    ),
+                ),
+            ),
+            maximum_b_estimator_sampling_probability=min(
+                1.0,
+                max(
+                    0.0,
+                    float(
+                        configuration.get(
+                            "maximum_b_estimator_sampling_probability",
+                            1.0,
+                        )
+                    ),
+                ),
+            ),
             minimum_rvq_prefix_tokens=int(
                 configuration["minimum_rvq_prefix_tokens"]
             ),
@@ -84,11 +110,11 @@ class SparseTaskDistribution(NamedTuple):
 
         return {
             "a_probability": min(
-                1.0,
+                self.maximum_a_estimator_sampling_probability,
                 max(floor, min(1.0, max(0.0, float(a_quality)))),
             ),
             "b_probability": min(
-                1.0,
+                self.maximum_b_estimator_sampling_probability,
                 max(floor, min(1.0, max(0.0, float(b_quality)))),
             ),
             "rvq_temperature": max(

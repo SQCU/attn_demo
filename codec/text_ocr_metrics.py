@@ -3,6 +3,7 @@
 from difflib import SequenceMatcher
 from io import BytesIO
 import re
+import statistics
 import subprocess
 
 import numpy as np
@@ -31,6 +32,107 @@ def word_support(reference: str, prediction: str) -> float:
         len(reference_words),
         1,
     )
+
+
+def paired_parse_distribution(
+    references: list[str],
+    predictions: list[str],
+) -> dict[str, object]:
+    """Retain paired OCR agreement and its mismatched-image control."""
+
+    if len(references) != len(predictions):
+        raise ValueError("OCR reference and prediction counts must agree")
+    count = len(references)
+    mismatch_offset = max(count // 2, 1)
+    documents = []
+    for index, (reference, prediction) in enumerate(
+        zip(references, predictions, strict=True)
+    ):
+        mismatch = predictions[(index + mismatch_offset) % count]
+        documents.append({
+            "target_text": reference,
+            "reconstruction_text": prediction,
+            "target_character_count": len(reference),
+            "reconstruction_character_count": len(prediction),
+            "character_recovery": sequence_recovery(reference, prediction),
+            "mismatched_character_recovery": sequence_recovery(
+                reference,
+                mismatch,
+            ),
+            "word_support": word_support(reference, prediction),
+            "mismatched_word_support": word_support(reference, mismatch),
+        })
+
+    def distribution(name: str) -> dict[str, object]:
+        values = [float(document[name]) for document in documents]
+        return {
+            "values": values,
+            "mean": statistics.fmean(values) if values else 0.0,
+            "standard_deviation": (
+                statistics.pstdev(values) if len(values) > 1 else 0.0
+            ),
+            "minimum": min(values) if values else 0.0,
+            "maximum": max(values) if values else 0.0,
+        }
+
+    distributions = {
+        "character_recovery": distribution("character_recovery"),
+        "mismatched_character_recovery": distribution(
+            "mismatched_character_recovery"
+        ),
+        "word_support": distribution("word_support"),
+        "mismatched_word_support": distribution("mismatched_word_support"),
+    }
+    character_recovery = float(distributions["character_recovery"]["mean"])
+    return {
+        "character_recovery": character_recovery,
+        "character_error": 1.0 - character_recovery,
+        "mismatched_character_recovery": float(
+            distributions["mismatched_character_recovery"]["mean"]
+        ),
+        "word_support": float(distributions["word_support"]["mean"]),
+        "mismatched_word_support": float(
+            distributions["mismatched_word_support"]["mean"]
+        ),
+        "distributions": distributions,
+        "target_character_counts": [len(value) for value in references],
+        "reconstruction_character_counts": [
+            len(value) for value in predictions
+        ],
+        "documents": documents,
+    }
+
+
+def paired_image_ocr_distribution(
+    targets,
+    reconstructions,
+    *,
+    executable: str,
+    page_segmentation_mode: int,
+    timeout_seconds: float,
+) -> dict[str, object]:
+    """OCR the exact target/reconstruction arrays and compare their parses."""
+
+    target_texts = []
+    reconstruction_texts = []
+    for target, reconstruction in zip(targets, reconstructions, strict=True):
+        target_texts.append(
+            ocr(
+                terminal_image(target),
+                executable=executable,
+                page_segmentation_mode=page_segmentation_mode,
+                timeout_seconds=timeout_seconds,
+            )
+        )
+        reconstruction_texts.append(
+            ocr(
+                terminal_image(reconstruction),
+                executable=executable,
+                page_segmentation_mode=page_segmentation_mode,
+                timeout_seconds=timeout_seconds,
+            )
+        )
+    return paired_parse_distribution(target_texts, reconstruction_texts)
 
 
 def terminal_image(array: np.ndarray) -> Image.Image:
@@ -72,6 +174,8 @@ def ocr(
 __all__ = [
     "normalized_text",
     "ocr",
+    "paired_image_ocr_distribution",
+    "paired_parse_distribution",
     "sequence_recovery",
     "terminal_image",
     "word_support",
