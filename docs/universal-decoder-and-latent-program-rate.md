@@ -50,6 +50,10 @@ sparse coefficient carrier and A/B context execution
     -> hypersparse hyperresolution image/video tokenization.
 ```
 
+The exact pre-FSQ causal decoder presentation, sparse update integration, and
+unsupervised query-frame task are specified in
+`docs/unsupervised-sparse-delta-flow-decoder.md`.
+
 ## What universal approximation supplies
 
 Classical universal-approximation results show that sufficiently wide neural
