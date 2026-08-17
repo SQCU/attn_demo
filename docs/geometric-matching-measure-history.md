@@ -44,6 +44,26 @@ be summarized by convex hull, component envelope, holes, or rings as the
 comparison requires. The present contour statistic retains none of those
 objects explicitly because it compares unordered boundary-segment measures.
 
+## What the history is for
+
+This lineage is an inventory of implementation strategies and dependencies.
+It does not make stored metric values authoritative and does not create a
+requirement to preserve numerical continuity with an old evaluator.
+
+When a comparison matters, the relevant checkpoints, configurations, and data
+mixtures can be run again through the same selected evaluator code. Stored
+historical scores are not comparison inputs. A metric-version label records
+which implementation once ran; it is not a scientific identity shared by
+different kernels.
+
+The useful historical questions are therefore limited to:
+
+- which executable functionals already exist;
+- which representations and dependencies they consume;
+- which information they return or discard; and
+- which code can be selected, revised, or removed before reevaluating every
+  artifact participating in a new comparison.
+
 ## Committed lineage
 
 ### Before and alongside SDF geometry: raster and edge measures
@@ -144,8 +164,8 @@ This corrected a real blind spot: a visibly aligned but low-contrast boundary
 could fail to cross an absolute target color threshold. Its deliberate cost is
 that amplitude is discarded. A barely visible reconstruction can therefore
 look geometrically good to this family if its normalized edges occupy the
-right places. The color and support metrics must remain coequal for the score
-to be meaningful.
+right places. The result is only interpretable alongside measurements that
+retain color amplitude and support.
 
 ### Metric version 5: multiscale texture support
 
@@ -211,7 +231,7 @@ They still discard phase, carrier identity, many isotropic texture
 differences, component identity, and orientation modulo 180 degrees. A
 thresholded scalar coordinate is again only one projection of image geometry.
 
-### Unversioned SciPy-to-Torch semantic replacement
+### SciPy-to-Torch semantic replacement
 
 Commit `2b97f7de2` on 2026-08-05 removed SciPy while retaining metric version
 9. The replacements were:
@@ -226,9 +246,9 @@ Commit `2b97f7de2` on 2026-08-05 removed SciPy while retaining metric version
 The W1 replacement is an exact empirical one-dimensional computation. The
 distance-transform replacement is not exact: its own documentation calls it
 an estimate, runs a logarithmic jump-flood schedule, and adds two unit-stride
-refinements to reduce survivor error. This changed SDF values and therefore
-SDF L1 without incrementing the metric version. Historical version-9 numbers
-on opposite sides of `2b97f7de2` are not strictly the same ruler.
+refinements to reduce survivor error. It therefore computes a different SDF
+functional from the former SciPy implementation. Any comparison involving
+that choice can rerun the selected implementation on all relevant artifacts.
 
 The replacement also introduced an inefficient CPU execution shape. NumPy
 arrays are repeatedly wrapped as Torch CPU tensors and converted back; the
@@ -339,39 +359,37 @@ for every geometry family. The current source-shape scan identifies these as
 `BEHAVIOR_COSPLAY` and a `NOUN_VERB_SPREADSHEET`; the 1,094-line metric module
 also triggers `MEGAFILE_GRAVITY`.
 
-Those structural findings correspond to a statistical defect, not merely
-style: adding a family duplicates selection and aggregation control, while
-the public document row discards the underlying slice relation. The required
-quotient is one scalar-field program applied to named field operands, with
-the full `[rate, document, field, threshold]` relation retained until a
-terminal summary or evidence selector consumes it.
+Those structural findings expose a statistical limitation, not merely style:
+adding a family duplicates selection and aggregation control, while the public
+document row discards the underlying slice relation. One scalar-field program
+applied to named field operands would allow the caller to retain a
+`[rate, document, field, threshold]` relation until a chosen terminal summary
+or evidence selector consumes it.
 
 ## Interpretation
 
-The useful core should be retained: target-defined common coordinates,
-explicit filled masks, contour/volume/SDF components, wrong-image and collapse
-nulls, per-document distributions, and literal evidence renders. These
-instruments do detect geometric failures that histogram or MSE cannot. One
-calibrated SDF fitter should supersede the current threshold-only mask
-constructor while exposing the same downstream comparison relation.
+The implementation inventory contains independently selectable pieces:
+target-defined common coordinates, explicit filled masks, contour/volume/SDF
+components, wrong-image and collapse nulls, per-document distributions, and
+literal evidence renders. They expose geometric differences that histogram or
+MSE does not represent. A fitted-SDF implementation can be evaluated through
+the same downstream comparison relation without treating the current
+threshold constructor or any stored result as an authority.
 
-The obsolete claims and practices are:
+Claims not supported by the current implementation include:
 
 - calling the current threshold-plus-distance-transform operation a fitted SDF
   or calibrated hull estimator;
 - treating raster edge segments as polygon topology;
-- comparing pre- and post-`2b97f7de2` version-9 SDF values as identical;
 - treating one representative contour as evidence for every field and level;
 - using independently normalized boundary/texture scores without coequal
   color-amplitude measures;
 - interpreting grey-closed support as literal object geometry; and
 - reducing the field/threshold relation inside the leaf evaluator.
 
-The missing fix is an actual fitted SDF relation, not another name for the
-existing threshold masks. It must retain fit family and calibration
-provenance, connected components, rings, holes, and level-set coordinates;
-convex-hull or envelope summaries can then be derived from those objects where
-they answer the desired comparison. For sparse coefficient questions, a
-second and distinct object is needed: the spatial measure induced by the
-explicitly named retained coefficient or route support. Neither should be
-collapsed into the other.
+The current threshold masks are not an actual fitted SDF relation. A fitter may
+return connected components, rings, holes, and level-set coordinates from
+which convex-hull or envelope summaries can be derived. Sparse coefficient or
+route support remains a different possible measurement object from rendered
+image geometry; the evaluator can select and rerun either relation when that
+comparison is posed.
