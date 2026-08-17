@@ -1,7 +1,7 @@
 {
   "terminal_maximum_edge": 1472,
   "histogram_bins": 64,
-  "device_metric_side": 256,
+  "device_metric_side": 128,
   "image_metric_epsilon": 1e-8,
   "color_support_acceptance_margin": 0.01,
   "geometry_views": 8,
