@@ -442,6 +442,75 @@ returns a zero-copy view of exactly the requested byte extent. This stabilizes
 the ordinary public block forward under replay without adding an alternate
 kernel, numerical path, or model definition.
 
+### Training accounting and early-descent contract
+
+The August estimator incident also exposed an experimental-accounting error.
+One 30-second run processed 16,896 images while every gradient norm was
+non-finite and every optimizer call was skipped. The trainer nevertheless
+incremented a host counter named `optimizer_updates`. No estimator can descend
+in a run that applies zero parameter updates, regardless of how many images
+were presented. That result was a failed backward-numerics experiment, not
+evidence for slow epsilon/ZTC learning.
+
+After exact HumanSand dequantization was restored, the unchanged six-stage
+FSQ/RVQ field model descended immediately. In the matched repaired receipt, B
+target NLL fell from 6.163 to 0.758, the A ground-truth diagnostic fell from
+2.740 to 0.574, and the complete field objective fell from 6.637 to 1.496.
+At 5,120 images the corresponding B/A-target/objective values were
+1.915/1.017/2.284; at 10,240 images they were 1.145/0.697/1.641. The empirical
+conclusion is narrow but decisive: the released estimator, continuous epsilon
+schedule, and RVQ representation are learnable on this timescale when an
+optimizer update actually reaches their parameters.
+
+Future training receipts therefore keep six quantities separate:
+
+1. The scientific objective remains the one shared field functional: B is
+   supervised from the exact coefficient field, A is distilled from detached
+   B, and the RVQ fit term keeps its configured weight. No replacement
+   classifier, route loss, or estimator-specific reconstruction objective is
+   introduced.
+2. The scientific ten-minute curriculum starts from the declared two-percent
+   estimator-sampling floor and raises sampling probability from field fit. A
+   100-percent-estimator configuration is a stress ablation, not the candidate
+   training distribution. The recomputation candidate inherits the former
+   configuration directly; recomputation changes only activation retention.
+3. Field supervision is evaluated on every model call from the available
+   coefficient topology. A/B selector operands choose the executed context;
+   they do not gate B target supervision, A distillation, or RVQ fitting. The
+   report records the actual valid edges and epsilon-expanded supervised event
+   counts for A and B.
+4. Image count, NFE/update attempts, genuinely applied optimizer updates, B
+   target NLL, A target diagnostic NLL, A-to-B distillation NLL, and RVQ fit
+   are different axes. At batch 128, 10,000 images are only about 78 update
+   attempts. A moving B can make A-to-B distillation temporarily harder while
+   both A and B improve against ground truth, so the distillation curve is not
+   a substitute for either target diagnostic.
+5. A run with no clear field descent after 5,000--10,000 images is treated as
+   a failed numerical or dataflow experiment first. Its proof object is finite
+   per-parameter gradients, a growing device-owned applied-update counter, and
+   matched BF16/HumanSand gradient behavior. It is not explained away as an
+   intrinsically slow estimator before those facts hold.
+6. Attempted and applied updates are never conflated. The optimizer's device
+   step counter advances only on a finite applied update and is the authority
+   reported as `applied_optimizer_updates`; `optimizer_update_attempts` names
+   NFE/optimizer invocations. Both, together with field values and supervision
+   counts, travel through the existing double-buffered asynchronous arrival.
+   Reporting introduces no hot-loop scalar read or host/device synchronization.
+
+The learning-rate and DiLoCo wall-clock schedules remain attempt-indexed. A
+non-finite attempt therefore consumes experimental wall clock but does not
+advance Adam bias correction or the applied-update counter. Any nonzero skipped
+count invalidates an estimator-learning receipt rather than being silently
+renamed as training progress.
+
+The paired candidate configurations are
+`sit_sparse_multilod_candidate_humansand_recompute_10min.json` and
+`sit_sparse_multilod_candidate_bf16_recompute_10min.json`. They inherit one
+scientific model, data distribution, two-percent sampling floor, objective,
+schedule, batch, and evaluation definition. Only the execution recipe differs,
+so their early field curves and reported estimator-gradient statistics measure
+the HumanSand numerical lowering rather than two different training tasks.
+
 This incident fixes the attribution rule for future reviews: estimator quality
 may change which supplied rows survive, but it cannot change the type of the
 estimator, give it allocation authority, or make image depth part of program

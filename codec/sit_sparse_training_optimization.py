@@ -5,14 +5,14 @@ from __future__ import annotations
 import math
 
 
-def learning_rate(optimizer, configuration, update: int) -> float:
+def learning_rate(optimizer, configuration, update_attempt: int) -> float:
     values = configuration["optimizer"]
     maximum = float(values["learning_rate"])
     total = int(values["onecycle_total_updates"])
     warmup_fraction = float(values["onecycle_pct_start"])
     initial = maximum / float(values["onecycle_div_factor"])
     final = initial / float(values["onecycle_final_div_factor"])
-    coordinate = min(max(update / max(total, 1), 0.0), 1.0)
+    coordinate = min(max(update_attempt / max(total, 1), 0.0), 1.0)
     if coordinate < warmup_fraction:
         progress = coordinate / max(warmup_fraction, 1.0e-12)
         result = initial + 0.5 * (maximum - initial) * (

@@ -145,7 +145,6 @@ def train(
     )
     state = {
         "steps": 0,
-        "optimizer_updates": 0,
         "images_seen": 0,
         "local_images_seen": 0,
         "training_seconds": 0.0,
@@ -165,6 +164,7 @@ def train(
     if checkpoint is not None:
         model.load_state_dict(checkpoint["model_state"], strict=True)
         state = dict(checkpoint["training_state"])
+        state.pop("optimizer_updates", None)
         curriculum = ScaleSupportCurriculum.from_configuration(
             training["resolution_curriculum"],
             state=state["resolution_curriculum"],
@@ -322,6 +322,11 @@ def train(
         model=model,
         data_module=data_module,
         gradient_parameter_names=gradient_parameter_names,
+        initial_applied_optimizer_updates=(
+            0
+            if checkpoint is None
+            else int(checkpoint["optimizer_state"]["step"])
+        ),
     )
     model_workspace = None
     loss_workspace = None
@@ -666,17 +671,17 @@ def train(
         learning_rate = update_learning_rate(
             optimizer,
             configuration,
-            int(state["optimizer_updates"]),
+            int(state["steps"]),
         )
         optimizer.step(found_inf=1 - finite_value)
         if report_step:
             gradient_statistics, parameter_statistics = (
                 optimizer.finite_statistics()
             )
-        next_update = int(state["optimizer_updates"]) + 1
+        next_attempt = int(state["steps"]) + 1
         adoption = (
             None if diloco is None else diloco.maybe_exchange(
-                step_end=next_update,
+                step_end=next_attempt,
                 example_end=int(state["local_images_seen"]) + physical,
             )
         )
@@ -701,8 +706,7 @@ def train(
         if not report_step:
             reporter.end_phase("training_statistics")
 
-        state["steps"] = int(state["steps"]) + 1
-        state["optimizer_updates"] = next_update
+        state["steps"] = next_attempt
         state["images_seen"] = int(state["images_seen"]) + image_stride
         state["local_images_seen"] = int(state["local_images_seen"]) + physical
         state["training_seconds"] = carried_seconds + time.perf_counter() - run_started
@@ -720,6 +724,7 @@ def train(
                 gradient_norm=gradient_norm,
                 finite_value=finite_value,
                 finite_since_report=finite_since_report,
+                applied_optimizer_updates=optimizer.fused_state.step,
                 gradient_statistics=gradient_statistics,
                 parameter_statistics=parameter_statistics,
                 documents=documents,
@@ -789,7 +794,7 @@ def train(
     state["resolution_curriculum"] = curriculum.state_dict()
     if diloco is not None:
         diloco.finish(
-            step_end=int(state["optimizer_updates"]),
+            step_end=int(state["steps"]),
             example_end=int(state["local_images_seen"]),
         )
     final_path = checkpoint_path(ROOT, configuration, "final.pt")

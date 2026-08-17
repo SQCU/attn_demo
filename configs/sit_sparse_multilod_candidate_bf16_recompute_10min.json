@@ -1,0 +1,14 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_candidate_humansand_recompute_10min.json",
+  "execution_recipe_configuration": "configs/execution/sit_bf16_portable.json",
+  "name": "sit_sparse_multilod_candidate_bf16_recompute_10min",
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_candidate_bf16_recompute_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_candidate_bf16_recompute_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_candidate_bf16_recompute_10min"
+  }
+}

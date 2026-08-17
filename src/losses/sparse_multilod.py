@@ -161,13 +161,17 @@ class SparseMultiLODLosses(NamedTuple):
     coefficient: torch.Tensor
     epsilon_ztc_field: torch.Tensor
     coefficient_by_scale: torch.Tensor
-    a_route_nll: torch.Tensor
-    b_route_nll: torch.Tensor
-    a_route_accuracy: torch.Tensor
-    b_route_accuracy: torch.Tensor
-    a_route_perplexity: torch.Tensor
-    b_route_perplexity: torch.Tensor
+    a_distillation_nll: torch.Tensor
+    b_target_nll: torch.Tensor
+    a_target_accuracy: torch.Tensor
+    b_target_accuracy: torch.Tensor
+    a_distillation_perplexity: torch.Tensor
+    b_target_perplexity: torch.Tensor
     a_target_nll: torch.Tensor
+    a_supervised_edge_count: torch.Tensor
+    b_supervised_edge_count: torch.Tensor
+    a_supervised_event_count: torch.Tensor
+    b_supervised_event_count: torch.Tensor
     a_unquantized_accuracy: torch.Tensor
     b_unquantized_accuracy: torch.Tensor
     b_location_mae: torch.Tensor
@@ -514,11 +518,11 @@ def sparse_multilod_losses(
     b_valid_edge_count = field_statistics[10]
     a_event_count = (a_valid_edge_count * epsilon_count).clamp_min(1.0)
     b_event_count = (b_valid_edge_count * epsilon_count).clamp_min(1.0)
-    b_route_nll = field_statistics[0] / b_event_count
-    a_route_nll = field_statistics[1] / b_event_count
+    b_target_nll = field_statistics[0] / b_event_count
+    a_distillation_nll = field_statistics[1] / b_event_count
     a_target_nll = field_statistics[2] / a_event_count
-    b_route_accuracy = field_statistics[3] / b_event_count
-    a_route_accuracy = field_statistics[4] / a_event_count
+    b_target_accuracy = field_statistics[3] / b_event_count
+    a_target_accuracy = field_statistics[4] / a_event_count
     b_unquantized_accuracy = field_statistics[5] / b_event_count
     a_unquantized_accuracy = field_statistics[6] / a_event_count
     b_location_mae = field_statistics[7] / b_valid_edge_count.clamp_min(1.0)
@@ -531,8 +535,8 @@ def sparse_multilod_losses(
     )
     field_configuration = configuration["epsilon_ztc_field"]
     epsilon_ztc_field = epsilon_ztc_field_objective(
-        b_route_nll,
-        a_route_nll,
+        b_target_nll,
+        a_distillation_nll,
         route_fit,
         b_target_weight=float(field_configuration["b_target_weight"]),
         a_distillation_weight=float(
@@ -549,13 +553,17 @@ def sparse_multilod_losses(
         coefficient=coefficient,
         epsilon_ztc_field=epsilon_ztc_field,
         coefficient_by_scale=scale_losses,
-        a_route_nll=a_route_nll,
-        b_route_nll=b_route_nll,
-        a_route_accuracy=a_route_accuracy,
-        b_route_accuracy=b_route_accuracy,
-        a_route_perplexity=a_route_nll.exp(),
-        b_route_perplexity=b_route_nll.exp(),
+        a_distillation_nll=a_distillation_nll,
+        b_target_nll=b_target_nll,
+        a_target_accuracy=a_target_accuracy,
+        b_target_accuracy=b_target_accuracy,
+        a_distillation_perplexity=a_distillation_nll.exp(),
+        b_target_perplexity=b_target_nll.exp(),
         a_target_nll=a_target_nll,
+        a_supervised_edge_count=a_valid_edge_count,
+        b_supervised_edge_count=b_valid_edge_count,
+        a_supervised_event_count=a_valid_edge_count * epsilon_count,
+        b_supervised_event_count=b_valid_edge_count * epsilon_count,
         a_unquantized_accuracy=a_unquantized_accuracy,
         b_unquantized_accuracy=b_unquantized_accuracy,
         b_location_mae=b_location_mae,

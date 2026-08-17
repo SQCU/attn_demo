@@ -20,6 +20,7 @@ class SparseTrainingReporter:
         "_current_model_call_memory_baseline_bytes",
         "_device",
         "_executor",
+        "_field_descent_origin",
         "_futures",
         "_gradient_parameter_names",
         "_model",
@@ -32,6 +33,7 @@ class SparseTrainingReporter:
         "_model_call_peak_memory_delta_bytes",
         "_phase_trace",
         "_publisher",
+        "_previous_applied_optimizer_updates",
         "_report_images",
         "_report_started",
         "_telemetry",
@@ -47,6 +49,7 @@ class SparseTrainingReporter:
         model,
         data_module,
         gradient_parameter_names,
+        initial_applied_optimizer_updates: int,
     ) -> None:
         telemetry_path.parent.mkdir(parents=True, exist_ok=True)
         self._telemetry = telemetry_path.open(
@@ -59,6 +62,10 @@ class SparseTrainingReporter:
             thread_name_prefix="sit-training-reporter",
         )
         self._futures = []
+        self._field_descent_origin = None
+        self._previous_applied_optimizer_updates = (
+            initial_applied_optimizer_updates
+        )
         self._model = model
         self._data_module = data_module
         self._gradient_parameter_names = gradient_parameter_names
@@ -143,6 +150,7 @@ class SparseTrainingReporter:
         gradient_norm,
         finite_value,
         finite_since_report,
+        applied_optimizer_updates,
         gradient_statistics,
         parameter_statistics,
         documents: int,
@@ -180,6 +188,7 @@ class SparseTrainingReporter:
             ("gradient_norm", gradient_norm),
             ("finite_update", finite_value),
             ("finite_since_report", finite_since_report),
+            ("applied_optimizer_updates", applied_optimizer_updates),
             ("gradient_finite_fractions", gradient_fractions),
             ("gradient_nonfinite_counts", gradient_nonfinite),
             ("gradient_finite_absolute_maxima", gradient_maxima),
@@ -314,6 +323,50 @@ class SparseTrainingReporter:
                 ],
             }
 
+        def gradient_group_statistics(parameter_prefix):
+            selected = tuple(
+                (
+                    finite_fraction,
+                    nonfinite_count,
+                    absolute_maximum,
+                )
+                for (
+                    name,
+                    finite_fraction,
+                    nonfinite_count,
+                    absolute_maximum,
+                ) in zip(
+                    self._gradient_parameter_names,
+                    values["gradient_finite_fractions"],
+                    values["gradient_nonfinite_counts"],
+                    values["gradient_finite_absolute_maxima"],
+                    strict=True,
+                )
+                if name.startswith(parameter_prefix)
+            )
+            return {
+                "parameter_tensors": len(selected),
+                "nonzero_parameter_tensors": sum(
+                    absolute_maximum > 0.0
+                    for _finite, _nonfinite, absolute_maximum in selected
+                ),
+                "minimum_finite_fraction": min(
+                    (finite for finite, _nonfinite, _maximum in selected),
+                    default=1.0,
+                ),
+                "nonfinite_coordinates": sum(
+                    int(nonfinite)
+                    for _finite, nonfinite, _maximum in selected
+                ),
+                "absolute_maximum": max(
+                    (
+                        maximum
+                        for _finite, _nonfinite, maximum in selected
+                    ),
+                    default=0.0,
+                ),
+            }
+
         nonfinite_gradient_parameters = {
             name: {
                 "nonfinite_coordinates": int(nonfinite_count),
@@ -376,10 +429,60 @@ class SparseTrainingReporter:
             for name in context["source_statistic_names"]
         }
         sampled_distribution = context["sampled_distribution"]
+        applied_optimizer_updates = int(scalar("applied_optimizer_updates"))
+        applied_optimizer_updates_since_report = (
+            applied_optimizer_updates
+            - self._previous_applied_optimizer_updates
+        )
+        self._previous_applied_optimizer_updates = applied_optimizer_updates
+        field_values = {
+            "b_target_nll": scalar("b_epsilon_ztc_target_nll"),
+            "a_target_nll": scalar("a_epsilon_ztc_target_nll"),
+            "a_distillation_nll": scalar(
+                "a_epsilon_ztc_distillation_nll"
+            ),
+            "rvq_fit_loss": scalar("route_rvq_fit"),
+        }
+        if self._field_descent_origin is None and applied_optimizer_updates > 0:
+            self._field_descent_origin = (
+                int(state["images_seen"]),
+                applied_optimizer_updates,
+                field_values,
+            )
+        field_optimization_window = None
+        if self._field_descent_origin is not None:
+            origin_images, origin_updates, origin_values = (
+                self._field_descent_origin
+            )
+            field_optimization_window = {
+                "images_since_origin": int(state["images_seen"]) - origin_images,
+                "applied_updates_since_origin": (
+                    applied_optimizer_updates - origin_updates
+                ),
+                "metrics": {
+                    name: {
+                        "origin": origin_values[name],
+                        "current": current,
+                        "change": current - origin_values[name],
+                        "fractional_change": (
+                            (current - origin_values[name])
+                            / max(abs(origin_values[name]), 1.0e-12)
+                        ),
+                    }
+                    for name, current in field_values.items()
+                },
+            }
         record = {
             "phase": "training",
             "step": state["steps"],
-            "optimizer_updates": state["optimizer_updates"],
+            "optimizer_update_attempts": state["steps"],
+            "applied_optimizer_updates": applied_optimizer_updates,
+            "applied_optimizer_updates_since_report": (
+                applied_optimizer_updates_since_report
+            ),
+            "skipped_optimizer_update_attempts": (
+                int(state["steps"]) - applied_optimizer_updates
+            ),
             "images_seen": state["images_seen"],
             "local_images_seen": state["local_images_seen"],
             "training_seconds": state["training_seconds"],
@@ -462,14 +565,39 @@ class SparseTrainingReporter:
             "normalized_detail_moment_dispersion": scalar(
                 "normalized_detail_moment_dispersion"
             ),
-            "a_route_nll": scalar("a_route_nll"),
-            "b_route_nll": scalar("b_route_nll"),
-            "a_route_accuracy": scalar("a_route_accuracy"),
-            "b_route_accuracy": scalar("b_route_accuracy"),
-            "a_route_perplexity": scalar("a_route_perplexity"),
-            "b_route_perplexity": scalar("b_route_perplexity"),
+            "a_epsilon_ztc_distillation_nll": scalar(
+                "a_epsilon_ztc_distillation_nll"
+            ),
+            "b_epsilon_ztc_target_nll": scalar(
+                "b_epsilon_ztc_target_nll"
+            ),
+            "a_epsilon_ztc_target_accuracy": scalar(
+                "a_epsilon_ztc_target_accuracy"
+            ),
+            "b_epsilon_ztc_target_accuracy": scalar(
+                "b_epsilon_ztc_target_accuracy"
+            ),
+            "a_epsilon_ztc_distillation_perplexity": scalar(
+                "a_epsilon_ztc_distillation_perplexity"
+            ),
+            "b_epsilon_ztc_target_perplexity": scalar(
+                "b_epsilon_ztc_target_perplexity"
+            ),
             "epsilon_successor": successor,
             "a_epsilon_ztc_target_nll": scalar("a_epsilon_ztc_target_nll"),
+            "a_epsilon_ztc_supervised_edges": int(
+                scalar("a_epsilon_ztc_supervised_edges")
+            ),
+            "b_epsilon_ztc_supervised_edges": int(
+                scalar("b_epsilon_ztc_supervised_edges")
+            ),
+            "a_epsilon_ztc_supervised_events": int(
+                scalar("a_epsilon_ztc_supervised_events")
+            ),
+            "b_epsilon_ztc_supervised_events": int(
+                scalar("b_epsilon_ztc_supervised_events")
+            ),
+            "epsilon_ztc_optimization_window": field_optimization_window,
             "a_epsilon_ztc_unquantized_accuracy": scalar(
                 "a_epsilon_ztc_unquantized_accuracy"
             ),
@@ -482,10 +610,10 @@ class SparseTrainingReporter:
             "a_b_epsilon_ztc_location_mae": scalar(
                 "a_b_epsilon_ztc_location_mae"
             ),
-            "a_ground_truth_route_perplexity_ema": math.exp(
+            "a_epsilon_ztc_target_perplexity_ema": math.exp(
                 min(float(state["a_ground_truth_nll_ema"]), 80.0)
             ),
-            "b_ground_truth_route_perplexity_ema": math.exp(
+            "b_epsilon_ztc_target_perplexity_ema": math.exp(
                 min(float(state["b_ground_truth_nll_ema"]), 80.0)
             ),
             "a_estimator_probability": context["a_probability"],
@@ -602,6 +730,14 @@ class SparseTrainingReporter:
                 "decoded_depth_error"
             ),
             "gradient_norm": scalar("gradient_norm"),
+            "epsilon_ztc_gradient_statistics": {
+                "a": gradient_group_statistics(
+                    "a_epsilon_ztc_estimator."
+                ),
+                "b": gradient_group_statistics(
+                    "b_epsilon_ztc_estimator."
+                ),
+            },
             "nonfinite_gradient_parameters": nonfinite_gradient_parameters,
             "nonfinite_model_parameters": nonfinite_model_parameters,
             "finite_since_report": bool(scalar("finite_since_report")),
