@@ -13,6 +13,11 @@ from collections.abc import Sequence
 import numpy as np
 import torch
 
+from src.terminal_host import (
+    terminal_host_array,
+    terminal_host_scalar,
+)
+
 
 def compact_rectangular_morton_coordinates(
     ranks: np.ndarray,
@@ -208,12 +213,12 @@ def export_sparse_haar_prefix_arrays(
     and resizing the native raster.
     """
 
-    row_count = int(logical_row_count.detach().cpu())
-    host_values = values[:row_count].float().detach().cpu().numpy()
-    host_documents = document_ids[:row_count].detach().cpu().numpy()
-    host_scales = scale_ids[:row_count].detach().cpu().numpy()
-    host_ordinals = ordinals[:row_count].detach().cpu().numpy()
-    geometries = coefficient_layout_geometry.detach().cpu().numpy()
+    row_count = int(terminal_host_scalar(logical_row_count))
+    host_values = terminal_host_array(values[:row_count].float())
+    host_documents = terminal_host_array(document_ids[:row_count])
+    host_scales = terminal_host_array(scale_ids[:row_count])
+    host_ordinals = terminal_host_array(ordinals[:row_count])
+    geometries = terminal_host_array(coefficient_layout_geometry)
     requested = tuple(sorted(set(int(value) for value in complete_scale_counts)))
     exported = {rate: [] for rate in requested}
     for document, geometry in enumerate(geometries):

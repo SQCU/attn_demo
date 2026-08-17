@@ -7,6 +7,8 @@ from typing import NamedTuple
 import numpy as np
 import torch
 
+from src.terminal_host import terminal_host_array
+
 
 class SpatialCovariance(NamedTuple):
     """One field's centered lag covariance and distances from two nulls."""
@@ -103,8 +105,11 @@ def spatial_covariance(
     unit_gaussian = torch.zeros_like(normalized)
     unit_gaussian[center, center] = 1.0
     return SpatialCovariance(
-        covariance=covariance.numpy().astype(np.float32, copy=False),
-        normalized_covariance=normalized.numpy().astype(
+        covariance=terminal_host_array(covariance).astype(
+            np.float32,
+            copy=False,
+        ),
+        normalized_covariance=terminal_host_array(normalized).astype(
             np.float32,
             copy=False,
         ),

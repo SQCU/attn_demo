@@ -9,6 +9,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from src.terminal_host import terminal_host_array
+
 
 def _image_tensor(values: np.ndarray) -> tuple[torch.Tensor, bool]:
     tensor = torch.as_tensor(np.asarray(values), dtype=torch.float32)
@@ -22,7 +24,7 @@ def _image_array(values: torch.Tensor, channel_last: bool) -> np.ndarray:
     tensor = values.squeeze(0)
     if channel_last:
         tensor = tensor.permute(1, 2, 0)
-    return tensor.contiguous().numpy()
+    return terminal_host_array(tensor.contiguous())
 
 
 def uniform_box_filter(
@@ -159,7 +161,7 @@ def euclidean_distance_transform(values: np.ndarray) -> np.ndarray:
             selected[..., None, None].expand(height, width, 1, 2),
         )[..., 0, :]
     distance = torch.sqrt(torch.square(nearest - grid).sum(dim=-1))
-    return distance.numpy().astype(np.float32, copy=False)
+    return terminal_host_array(distance).astype(np.float32, copy=False)
 
 
 def weighted_wasserstein_1d(

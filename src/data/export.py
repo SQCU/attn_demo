@@ -13,6 +13,8 @@ import numpy as np
 from PIL import Image
 import torch
 
+from src.terminal_host import terminal_host_array
+
 from src.data.coefficients import (
     CoefficientBatch,
     CoefficientLayout,
@@ -127,7 +129,7 @@ def export_array(
         dtype=np.float32,
     )
     for row, values in enumerate(coefficient_scanlines(bricks, layout)):
-        output[:, row] = values.float().detach().cpu().numpy()
+        output[:, row] = terminal_host_array(values.float())
     return output
 
 
@@ -250,7 +252,7 @@ def export_morton_chunk_prefix_arrays(
             fields = haar_idwt2(fields, lh, hl, hh)
     else:
         fields = wavelets.waverec2(bands)
-    return fields.detach().cpu().numpy()
+    return terminal_host_array(fields)
 
 
 def encode_png(
