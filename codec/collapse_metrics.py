@@ -139,21 +139,15 @@ def _pair_statistics(
     }
 
 
-def conditional_color_support_statistics(
+def conditional_color_support_measurements(
     reconstructions: Sequence[np.ndarray],
     targets: Sequence[np.ndarray],
     *,
     bins: int,
     eps: float,
     acceptance_margin: float,
-) -> dict[str, float]:
-    """Return support-sensitive colour errors and a black-collapse gate.
-
-    ``conditional_color_support_gate_margin`` is positive only when the
-    reconstruction beats both exact black and a mismatched-input control by
-    ``acceptance_margin``.  ``allblack_or_unconditional_collapse_fraction`` is
-    the fraction of documents that fail either comparison.
-    """
+) -> dict[str, np.ndarray]:
+    """Return one support-sensitive measurement column per document."""
 
     count = len(targets)
     shift = max(1, count // 2)
@@ -188,12 +182,58 @@ def conditional_color_support_statistics(
         mismatched_kl.append(mismatched)
         document_margins.append(joint_margin)
 
-    names = tuple(paired_rows[0])
     output = {
-        name: float(np.mean([row[name] for row in paired_rows]))
-        for name in names
+        name: np.asarray([row[name] for row in paired_rows], dtype=np.float64)
+        for name in paired_rows[0]
     }
-    mean_mismatched = float(np.mean(mismatched_kl))
+    output["mismatched_color_support_kl"] = np.asarray(
+        mismatched_kl,
+        dtype=np.float64,
+    )
+    output["document_color_support_input_conditioning"] = np.asarray(
+        [
+            (mismatched - paired["color_support_kl"])
+            / max(mismatched, paired["color_support_kl"], eps)
+            for paired, mismatched in zip(
+                paired_rows,
+                mismatched_kl,
+                strict=True,
+            )
+        ],
+        dtype=np.float64,
+    )
+    output["document_color_support_gate_margin"] = np.asarray(
+        document_margins,
+        dtype=np.float64,
+    )
+    output["allblack_or_unconditional_collapse"] = (
+        output["document_color_support_gate_margin"] <= 0.0
+    ).astype(np.float64)
+    return output
+
+
+def color_support_population_statistics(
+    measurements: dict[str, np.ndarray],
+    *,
+    eps: float,
+    acceptance_margin: float,
+) -> dict[str, float]:
+    """Return the population view derived from retained document columns."""
+
+    output = {
+        name: float(column.mean())
+        for name, column in measurements.items()
+        if name
+        not in {
+            "document_color_support_input_conditioning",
+            "document_color_support_gate_margin",
+            "allblack_or_unconditional_collapse",
+            "mismatched_color_support_kl",
+        }
+    }
+    mean_mismatched = float(
+        measurements["mismatched_color_support_kl"].mean()
+    )
     aggregate_conditioning = (
         mean_mismatched - output["color_support_kl"]
     ) / max(
@@ -206,7 +246,7 @@ def conditional_color_support_statistics(
             "mismatched_color_support_kl": mean_mismatched,
             "color_support_input_conditioning": aggregate_conditioning,
             "mean_document_color_support_gate_margin": float(
-                np.mean(document_margins)
+                measurements["document_color_support_gate_margin"].mean()
             ),
             "conditional_color_support_gate_margin": float(
                 min(
@@ -216,11 +256,38 @@ def conditional_color_support_statistics(
                 - acceptance_margin
             ),
             "allblack_or_unconditional_collapse_fraction": float(
-                np.mean(np.asarray(document_margins) <= 0.0)
+                measurements["allblack_or_unconditional_collapse"].mean()
             ),
         }
     )
     return output
 
 
-__all__ = ["conditional_color_support_statistics"]
+def conditional_color_support_statistics(
+    reconstructions: Sequence[np.ndarray],
+    targets: Sequence[np.ndarray],
+    *,
+    bins: int,
+    eps: float,
+    acceptance_margin: float,
+) -> dict[str, float]:
+    """Measure documents once, then derive the compatibility population view."""
+
+    return color_support_population_statistics(
+        conditional_color_support_measurements(
+            reconstructions,
+            targets,
+            bins=bins,
+            eps=eps,
+            acceptance_margin=acceptance_margin,
+        ),
+        eps=eps,
+        acceptance_margin=acceptance_margin,
+    )
+
+
+__all__ = [
+    "color_support_population_statistics",
+    "conditional_color_support_measurements",
+    "conditional_color_support_statistics",
+]

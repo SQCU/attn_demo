@@ -70,6 +70,8 @@ def _measure(
     report = strict_export_statistics_ragged(
         targets,
         reconstructions,
+        sample_keys=tuple(range(len(targets))),
+        rate_values=tuple(range(len(reconstructions))),
         **_metric_arguments(evaluation),
     )
     return time.perf_counter() - started, report

@@ -70,6 +70,8 @@ def evaluate_terminal_reconstructions(
     strict = strict_export_statistics_ragged(
         targets,
         reconstruction_rows,
+        sample_keys=sample_keys,
+        rate_values=rates,
         histogram_bins=int(evaluation_configuration["histogram_bins"]),
         geometry_views=int(evaluation_configuration["geometry_views"]),
         geometry_side=int(evaluation_configuration["geometry_side"]),
@@ -256,6 +258,8 @@ def evaluate_terminal_reconstructions(
     native_shapes = [list(target.shape[-2:]) for target in targets]
     return {
         "rates": rates,
+        "measurement_relation": strict["measurement_relation"],
+        "control_relations": strict["control_relations"],
         "statistics_by_rate": {
             str(rate): strict["statistics_by_rate"][index]
             for index, rate in enumerate(rates)
@@ -271,6 +275,8 @@ def evaluate_terminal_reconstructions(
         "strict_image_evaluation": {
             **strict["configuration"],
             "geometry_nulls": strict["geometry_nulls"],
+            "measurement_relation": strict["measurement_relation"],
+            "control_relations": strict["control_relations"],
             "evidence": evidence,
         },
         "native_shapes": native_shapes,

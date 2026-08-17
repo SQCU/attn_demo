@@ -12,7 +12,18 @@ from collections.abc import Sequence
 import numpy as np
 from PIL import Image
 
-from codec.collapse_metrics import conditional_color_support_statistics
+from codec.collapse_metrics import (
+    color_support_population_statistics,
+    conditional_color_support_measurements,
+    conditional_color_support_statistics,
+)
+from codec.statistical_relation import (
+    expand_document_subset,
+    mean_columns,
+    serializable_control_relation,
+    serializable_relation,
+    stack_rate_columns,
+)
 from src.data.covariance_metrics import (
     reconstruction_covariance,
     spatial_covariance,
@@ -109,7 +120,11 @@ def _linear_cka(left: np.ndarray, right: np.ndarray, eps: float) -> float:
     return float(np.square(cross).sum() / max(denominator, eps))
 
 
-def _correlation(left: np.ndarray, right: np.ndarray, eps: float) -> float:
+def _correlation(
+    left: np.ndarray,
+    right: np.ndarray,
+    eps: float,
+) -> np.ndarray:
     left = left.reshape(*left.shape[:2], -1)
     right = right.reshape(*right.shape[:2], -1)
     left = left - left.mean(axis=-1, keepdims=True)
@@ -118,7 +133,7 @@ def _correlation(left: np.ndarray, right: np.ndarray, eps: float) -> float:
     denominator = np.sqrt(
         np.square(left).sum(axis=-1) * np.square(right).sum(axis=-1)
     )
-    return float((numerator / np.maximum(denominator, eps)).mean())
+    return (numerator / np.maximum(denominator, eps)).mean(axis=-1)
 
 
 def _opponent(values: np.ndarray) -> np.ndarray:
@@ -140,12 +155,12 @@ def _covariance(values: np.ndarray) -> np.ndarray:
     return centered @ np.swapaxes(centered, -1, -2) / count
 
 
-def _image_statistics(
+def _image_measurements(
     reconstruction: np.ndarray,
     target: np.ndarray,
     *,
     eps: float,
-) -> dict[str, float]:
+) -> dict[str, np.ndarray]:
     difference = reconstruction - target
     target_center = target.mean(axis=(-2, -1), keepdims=True)
     centered_denominator = np.square(target - target_center).mean(
@@ -157,7 +172,7 @@ def _image_statistics(
 
     marginal_r = np.sort(reconstruction.reshape(*reconstruction.shape[:2], -1))
     marginal_t = np.sort(target.reshape(*target.shape[:2], -1))
-    histogram_w1 = np.abs(marginal_r - marginal_t).mean()
+    histogram_w1 = np.abs(marginal_r - marginal_t).mean(axis=(1, 2))
 
     gradient_r = np.concatenate(
         (
@@ -202,18 +217,31 @@ def _image_statistics(
     )
 
     return {
-        "mse": float(np.square(difference).mean()),
-        "centered_r2": float(centered_r2.mean()),
+        "mse": np.square(difference).mean(axis=(1, 2, 3)),
+        "centered_r2": centered_r2,
         "spatial_correlation": _correlation(reconstruction, target, eps),
-        "color_histogram_w1": float(histogram_w1),
-        "gradient_cosine": float(gradient_cosine.mean()),
-        "gradient_energy_log_error": float(gradient_energy_error.mean()),
+        "color_histogram_w1": histogram_w1,
+        "gradient_cosine": gradient_cosine,
+        "gradient_energy_log_error": gradient_energy_error,
         "chroma_spatial_correlation": _correlation(chroma_r, chroma_t, eps),
-        "chroma_covariance_cosine": float(
-            (covariance_dot / np.maximum(covariance_norm, eps)).mean()
+        "chroma_covariance_cosine": (
+            covariance_dot / np.maximum(covariance_norm, eps)
         ),
-        "chroma_covariance_relative_error": float(covariance_error.mean()),
+        "chroma_covariance_relative_error": covariance_error,
     }
+
+
+def _image_statistics(
+    reconstruction: np.ndarray,
+    target: np.ndarray,
+    *,
+    eps: float,
+) -> dict[str, float]:
+    """Compatibility mean view over document-preserving measurements."""
+
+    return mean_columns(
+        _image_measurements(reconstruction, target, eps=eps)
+    )
 
 
 def _resize(values: np.ndarray, height: int, width: int) -> np.ndarray:
@@ -494,14 +522,14 @@ def strict_export_statistics(
     }
 
 
-def _mean_image_statistics(
+def _ragged_image_measurements(
     reconstructions: Sequence[np.ndarray],
     targets: Sequence[np.ndarray],
     *,
     eps: float,
-) -> dict[str, float]:
+) -> dict[str, np.ndarray]:
     rows = [
-        _image_statistics(
+        _image_measurements(
             np.asarray(reconstruction, dtype=np.float32)[None],
             np.asarray(target, dtype=np.float32)[None],
             eps=eps,
@@ -509,18 +537,20 @@ def _mean_image_statistics(
         for reconstruction, target in zip(reconstructions, targets)
     ]
     return {
-        name: float(np.mean([row[name] for row in rows]))
+        name: np.concatenate(
+            tuple(np.asarray(row[name], dtype=np.float64) for row in rows)
+        )
         for name in rows[0]
     }
 
 
-def _mean_covariance_statistics(
+def _ragged_covariance_measurements(
     reconstructions: Sequence[np.ndarray],
     targets: Sequence[np.ndarray],
     *,
     lag_radius: int,
     eps: float,
-) -> dict[str, float]:
+) -> dict[str, np.ndarray]:
     rows = [
         reconstruction_covariance(
             reconstruction,
@@ -531,17 +561,17 @@ def _mean_covariance_statistics(
         for reconstruction, target in zip(reconstructions, targets)
     ]
     return {
-        name: float(np.mean([row[name] for row in rows]))
+        name: np.asarray([row[name] for row in rows], dtype=np.float64)
         for name in rows[0]
     }
 
 
-def _mean_target_covariance(
+def _ragged_target_covariance_measurements(
     targets: Sequence[np.ndarray],
     *,
     lag_radius: int,
     eps: float,
-) -> dict[str, float]:
+) -> dict[str, np.ndarray]:
     rows = [
         spatial_covariance(
             target,
@@ -551,14 +581,14 @@ def _mean_target_covariance(
         for target in targets
     ]
     return {
-        "target_covariance_distance_monochrome": float(
-            np.mean([row.distance_monochrome for row in rows])
+        "target_covariance_distance_monochrome": np.asarray(
+            [row.distance_monochrome for row in rows], dtype=np.float64
         ),
-        "target_covariance_distance_unit_gaussian": float(
-            np.mean([row.distance_unit_gaussian for row in rows])
+        "target_covariance_distance_unit_gaussian": np.asarray(
+            [row.distance_unit_gaussian for row in rows], dtype=np.float64
         ),
-        "target_spatial_variance": float(
-            np.mean([row.spatial_variance for row in rows])
+        "target_spatial_variance": np.asarray(
+            [row.spatial_variance for row in rows], dtype=np.float64
         ),
     }
 
@@ -602,6 +632,8 @@ def strict_export_statistics_ragged(
     targets: Sequence[np.ndarray],
     reconstructions: Sequence[Sequence[np.ndarray]],
     *,
+    sample_keys: Sequence[int],
+    rate_values: Sequence[int],
     histogram_bins: int,
     geometry_views: int,
     geometry_side: int,
@@ -637,71 +669,95 @@ def strict_export_statistics_ragged(
         target_images,
         histogram_bins,
     )
+    measurement_rows = []
     statistics = []
     conditioning_controls = []
     for rate in range(rates):
-        row = _mean_image_statistics(
+        measurements = _ragged_image_measurements(
             reconstruction_rates[rate],
             target_images,
             eps=eps,
         )
-        row.update(
-            conditional_color_support_statistics(
-                reconstruction_rates[rate],
-                target_images,
-                bins=histogram_bins,
-                eps=eps,
-                acceptance_margin=color_support_acceptance_margin,
-            )
+        support_measurements = conditional_color_support_measurements(
+            reconstruction_rates[rate],
+            target_images,
+            bins=histogram_bins,
+            eps=eps,
+            acceptance_margin=color_support_acceptance_margin,
+        )
+        measurements.update(support_measurements)
+        support_population = color_support_population_statistics(
+            support_measurements,
+            eps=eps,
+            acceptance_margin=color_support_acceptance_margin,
         )
         covariance_take = min(int(covariance_views), views)
-        row.update(
-            _mean_covariance_statistics(
-                reconstruction_rates[rate][:covariance_take],
-                target_images[:covariance_take],
-                lag_radius=covariance_lag_radius,
-                eps=eps,
-            )
+        covariance_measurements = _ragged_covariance_measurements(
+            reconstruction_rates[rate][:covariance_take],
+            target_images[:covariance_take],
+            lag_radius=covariance_lag_radius,
+            eps=eps,
         )
+        measurements.update(
+            {
+                name: np.pad(
+                    values,
+                    (0, views - covariance_take),
+                    constant_values=np.nan,
+                )
+                for name, values in covariance_measurements.items()
+            )
+        }
         reconstruction_histograms = _ragged_histograms(
             reconstruction_rates[rate],
             histogram_bins,
         )
-        paired = float(
-            _histogram_w1(reconstruction_histograms, target_histograms).mean()
+        paired_values = _histogram_w1(
+            reconstruction_histograms,
+            target_histograms,
         )
+        paired = float(paired_values.mean())
         shift = max(1, views // 2)
-        mismatched = float(
-            _histogram_w1(
-                reconstruction_histograms,
-                np.roll(target_histograms, shift=shift, axis=0),
-            ).mean()
+        mismatched_values = _histogram_w1(
+            reconstruction_histograms,
+            np.roll(target_histograms, shift=shift, axis=0),
+        )
+        mismatched = float(mismatched_values.mean())
+        measurements.update(
+            {
+                "color_histogram_binned_w1": paired_values,
+                "color_histogram_mismatched_w1": mismatched_values,
+                "document_color_histogram_conditioning": (
+                    mismatched_values - paired_values
+                ) / np.maximum(mismatched_values, eps),
+            }
         )
         reconstruction_spread = reconstruction_histograms.reshape(
             views,
             -1,
         ).var(axis=0).mean()
         target_spread = target_histograms.reshape(views, -1).var(axis=0).mean()
-        row.update(
-            {
-                "color_histogram_conditioning": (
-                    mismatched - paired
-                ) / max(mismatched, eps),
-                "color_histogram_conditioning_cka": _linear_cka(
-                    reconstruction_histograms.reshape(views, -1),
-                    target_histograms.reshape(views, -1),
-                    eps,
-                ),
-                "color_histogram_spread_log_error": float(
-                    abs(
-                        np.log(
-                            max(reconstruction_spread, eps)
-                            / max(target_spread, eps)
-                        )
+        row = mean_columns(measurements)
+        row.update(support_population)
+        row.update({
+            "color_histogram_conditioning": (
+                mismatched - paired
+            ) / max(mismatched, eps),
+            "color_histogram_conditioning_cka": _linear_cka(
+                reconstruction_histograms.reshape(views, -1),
+                target_histograms.reshape(views, -1),
+                eps,
+            ),
+            "color_histogram_spread_log_error": float(
+                abs(
+                    np.log(
+                        max(reconstruction_spread, eps)
+                        / max(target_spread, eps)
                     )
-                ),
-            }
-        )
+                )
+            ),
+        })
+        measurement_rows.append(measurements)
         statistics.append(row)
         conditioning_controls.append(
             {
@@ -709,6 +765,8 @@ def strict_export_statistics_ragged(
                 "color_histogram_mismatched_w1": mismatched,
             }
         )
+
+    measurement_columns = stack_rate_columns(measurement_rows)
 
     channel_means = tuple(
         np.broadcast_to(
@@ -720,23 +778,38 @@ def strict_export_statistics_ragged(
     thumbnails = tuple(
         _thumbnail(target[None])[0] for target in target_images
     )
-    nulls = {
-        "per_image_channel_mean": _mean_image_statistics(
+    null_measurements = {
+        "per_image_channel_mean": _ragged_image_measurements(
             channel_means,
             target_images,
             eps=eps,
         ),
-        "oracle_8x8_thumbnail": _mean_image_statistics(
+        "oracle_8x8_thumbnail": _ragged_image_measurements(
             thumbnails,
             target_images,
             eps=eps,
         ),
     }
-    covariance_reference = _mean_target_covariance(
+    nulls = {
+        name: mean_columns(columns)
+        for name, columns in null_measurements.items()
+    }
+    covariance_reference_measurements = (
+        _ragged_target_covariance_measurements(
         target_images[:covariance_take],
         lag_radius=covariance_lag_radius,
         eps=eps,
+        )
     )
+    covariance_reference_measurements = {
+        name: np.pad(
+            values,
+            (0, views - covariance_take),
+            constant_values=np.nan,
+        )
+        for name, values in covariance_reference_measurements.items()
+    }
+    covariance_reference = mean_columns(covariance_reference_measurements)
 
     take = min(int(geometry_views), views)
     geometry_targets = []
@@ -775,7 +848,11 @@ def strict_export_statistics_ragged(
         workers=geometry_workers,
         eps=geometry_eps,
     )
-    geometry_rows = mean_geometry_statistics(geometry_values)
+    geometry_columns = expand_document_subset(
+        geometry_values,
+        document_count=views,
+    )
+    measurement_columns.update(geometry_columns)
 
     shift = max(1, take // 2)
     wrong_images = []
@@ -831,36 +908,52 @@ def strict_export_statistics_ragged(
         workers=geometry_workers,
         eps=geometry_eps,
     )
+    geometry_null_columns = expand_document_subset(
+        geometry_null_values,
+        document_count=views,
+    )
+    geometry_null_measurements = {
+        control: {
+            metric: values[index]
+            for metric, values in geometry_null_columns.items()
+        }
+        for index, control in enumerate(selected_geometry_null_names)
+    }
     geometry_null_rows = {
-        name: row
-        for name, row in zip(
-            selected_geometry_null_names,
-            mean_geometry_statistics(geometry_null_values),
-        )
+        name: mean_columns(columns)
+        for name, columns in geometry_null_measurements.items()
     }
 
-    channel_mean_histogram = nulls["per_image_channel_mean"][
+    channel_mean_histogram = null_measurements["per_image_channel_mean"][
         "color_histogram_w1"
     ]
-    wrong_geometry = geometry_null_rows["wrong_image"]
+    measurement_columns["color_histogram_recovery_fraction"] = (
+        1.0
+        - measurement_columns["color_histogram_w1"]
+        / np.maximum(channel_mean_histogram[None], eps)
+    )
+    wrong_geometry = geometry_null_measurements["wrong_image"]
+    for metric, name in _GEOMETRY_RECOVERY_NAMES.items():
+        if metric in measurement_columns and metric in wrong_geometry:
+            measurement_columns[name] = (
+                1.0
+                - measurement_columns[metric]
+                / np.maximum(wrong_geometry[metric][None], eps)
+            )
+
     for rate, row in enumerate(statistics):
         row.update(
             {
                 name: value
-                for name, value in geometry_rows[rate].items()
+                for name, value in mean_columns(
+                    {
+                        metric: values[rate]
+                        for metric, values in measurement_columns.items()
+                    }
+                ).items()
                 if name != "sdf_svg_slice_count"
             }
         )
-        row["color_histogram_recovery_fraction"] = (
-            1.0 - row["color_histogram_w1"]
-            / max(channel_mean_histogram, eps)
-        )
-        for metric, name in _GEOMETRY_RECOVERY_NAMES.items():
-            if metric in row and metric in wrong_geometry:
-                row[name] = 1.0 - row[metric] / max(
-                    wrong_geometry[metric],
-                    eps,
-                )
 
     def rounded(values: dict[str, float]) -> dict[str, float]:
         return {
@@ -870,6 +963,27 @@ def strict_export_statistics_ragged(
         }
 
     return {
+        "measurement_relation": serializable_relation(
+            sample_keys=sample_keys,
+            rates=rate_values,
+            columns=measurement_columns,
+            rounding_digits=rounding_digits,
+        ),
+        "control_relations": serializable_control_relation(
+            sample_keys=sample_keys,
+            controls={
+                **{
+                    f"image/{name}": columns
+                    for name, columns in null_measurements.items()
+                },
+                **{
+                    f"geometry/{name}": columns
+                    for name, columns in geometry_null_measurements.items()
+                },
+                "target/covariance": covariance_reference_measurements,
+            },
+            rounding_digits=rounding_digits,
+        ),
         "statistics_by_rate": [rounded(row) for row in statistics],
         "histogram_conditioning_controls_by_rate": [
             rounded(row) for row in conditioning_controls
