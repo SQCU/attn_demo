@@ -370,7 +370,8 @@ mask constructor while exposing the same downstream comparison relation.
 
 The obsolete claims and practices are:
 
-- calling the operation a convex-hull or SVG fitter;
+- calling the current threshold-plus-distance-transform operation a fitted SDF
+  or calibrated hull estimator;
 - treating raster edge segments as polygon topology;
 - comparing pre- and post-`2b97f7de2` version-9 SDF values as identical;
 - treating one representative contour as evidence for every field and level;
