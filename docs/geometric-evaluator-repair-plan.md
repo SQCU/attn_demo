@@ -208,6 +208,10 @@ It is not computed inside the leaf and does not replace them.
 
 ### 6. Apply the same relation to controls and context conditioning
 
+The derivations this ticket must expose (null dominance, rate elasticity,
+conditioning ladder) are specified in
+[`evaluator-degeneracy-presentation.md`](evaluator-degeneracy-presentation.md).
+
 - Construct identity, wrong-image, black, per-image-channel-mean, and
   thumbnail controls as ordinary coordinate values and pass them through the
   same image and geometry leaves.
