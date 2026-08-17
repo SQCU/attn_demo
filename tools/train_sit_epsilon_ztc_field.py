@@ -248,6 +248,7 @@ def train(
         device=device,
         dtype=dtype,
     )
+    encoder.allocate_dense_execution_workspace_(device)
     estimator_config = epsilon_ztc_field_config_from_mapping(
         configuration["epsilon_ztc_field"]
     )
