@@ -3,11 +3,16 @@
 from collections.abc import Mapping
 import json
 from pathlib import Path
-import time
+from typing import cast
 
 import torch
 
-from codec.coefficient_evaluation import coefficient_reconstruction_report
+from codec.device_evaluation_arrival import (
+    CudaDeviceEvaluationPublisher,
+    DeviceEvaluationArrivals,
+)
+from codec.device_evaluation_report import consume_device_evaluation
+from codec.device_statistical_program import evaluate_device_statistical_relation
 from codec.projection_execution_report import projection_execution_report
 from codec.sit_evaluation_configuration import (
     resolve_evaluation_configuration,
@@ -19,17 +24,18 @@ from codec.sit_continuous_experiment import (
 from codec.sit_reference_oracle import (
     CHECKPOINT_FORMAT,
     build_reference_codec,
-    prefix_reconstructions,
     reconstruct_task_with_auxiliary,
     target_coefficients,
 )
-from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
 from src.data import (
     open_spectral_autoencoding_data_module,
-    pack_documents,
-    reconstruct_spectral_patches,
 )
-from src.data.export import export_array
+from src.data.sparse_haar_device_view import (
+    sparse_haar_prefix_device_view_from_rows,
+)
+from src.data.spectral_morton_device_rows import (
+    spectral_morton_chunks_to_counted_haar_rows,
+)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,6 +80,7 @@ def evaluate_checkpoint_envelope(
     )
     prepared = data_module.prepare(sample_keys)
     references = target_coefficients(prepared)
+    training_context = prepared[1]
     model = build_reference_codec(
         model_values,
         tuple(int(value) for value in envelope["patch_dimensions"]),
@@ -114,41 +121,11 @@ def evaluate_checkpoint_envelope(
         decoder_geometry = decoder_context["decoder_geometry"]
         if model_finished is not None:
             model_finished.record()
-        reconstruction_started = time.perf_counter()
-        complete = reconstruct_spectral_patches(
-            output.decoding.scale_values,
-            decoder_geometry,
-        )
-        prefixes = prefix_reconstructions(
-            output.decoding.scale_values,
-            decoder_geometry,
-            complete,
-        )
-    targets = []
-    reconstruction_arrays = {rate: [] for rate in rates}
-    reconstruction_documents = {rate: [] for rate in rates}
-    target_documents = []
-    for view in range(references.document_count):
-        document = references.document(view)
-        target_documents.append(document)
-        targets.append(export_array(document.bricks, document.layout))
-        for rate, reconstruction in zip(all_rates, prefixes):
-            if rate not in reconstruction_arrays:
-                continue
-            reconstructed = reconstruction.document(view)
-            reconstruction_documents[rate].append(reconstructed)
-            reconstruction_arrays[rate].append(
-                export_array(
-                    reconstructed.bricks,
-                    reconstructed.layout,
-                )
-            )
     model_seconds = (
         None
         if model_finished is None
         else model_started.elapsed_time(model_finished) / 1000.0
     )
-    reconstruction_seconds = time.perf_counter() - reconstruction_started
 
     output_name = (
         path.stem
@@ -159,21 +136,122 @@ def evaluate_checkpoint_envelope(
         ROOT / str(evaluation["output_directory"]) / output_name
     )
     output_directory.mkdir(parents=True, exist_ok=True)
-    terminal_started = time.perf_counter()
-    terminal = evaluate_terminal_reconstructions(
-        targets=tuple(targets),
-        reconstructions_by_rate={
-            rate: tuple(reconstruction_arrays[rate]) for rate in rates
-        },
-        sample_keys=sample_keys,
-        evaluation_configuration=evaluation,
-        output=output_directory,
-        checkpoint_name=path.name,
-        checkpoint_step=int(envelope["training_state"]["steps"]),
-        rate_unit="complete_content_scales",
+    cells_per_brick = references.layouts[0].cells_per_brick
+    target_rows = spectral_morton_chunks_to_counted_haar_rows(
+        cast(tuple[torch.Tensor, ...], training_context["target_scale_values"]),
+        decoder_geometry,
+        cells_per_brick=cells_per_brick,
     )
-    terminal_seconds = time.perf_counter() - terminal_started
-    packed_targets = pack_documents(tuple(target_documents))
+    reconstruction_rows = spectral_morton_chunks_to_counted_haar_rows(
+        output.decoding.scale_values,
+        decoder_geometry,
+        cells_per_brick=cells_per_brick,
+    )
+    metric_side = int(evaluation["device_metric_side"])
+    rate_tensor = torch.tensor(rates, dtype=torch.int64, device=device)
+    metric_started = torch.cuda.Event(enable_timing=True)
+    metric_finished = torch.cuda.Event(enable_timing=True)
+    metric_started.record()
+    target_view = sparse_haar_prefix_device_view_from_rows(
+        values=target_rows.values,
+        ordinals=target_rows.ordinals,
+        logical_row_count=target_rows.logical_row_count,
+        scale_document_offsets=target_rows.scale_document_offsets,
+        document_scale_counts=target_rows.document_scale_counts,
+        coefficient_layout_geometry=target_rows.coefficient_layout_geometry,
+        requested_scale_counts=torch.tensor(
+            (len(all_rates),), dtype=torch.int64, device=device
+        ),
+        channels=target_rows.channels,
+        cells_per_brick=target_rows.cells_per_brick,
+        maximum_edge=metric_side,
+    )
+    reconstruction_view = sparse_haar_prefix_device_view_from_rows(
+        values=reconstruction_rows.values,
+        ordinals=reconstruction_rows.ordinals,
+        logical_row_count=reconstruction_rows.logical_row_count,
+        scale_document_offsets=reconstruction_rows.scale_document_offsets,
+        document_scale_counts=reconstruction_rows.document_scale_counts,
+        coefficient_layout_geometry=(
+            reconstruction_rows.coefficient_layout_geometry
+        ),
+        requested_scale_counts=rate_tensor,
+        channels=reconstruction_rows.channels,
+        cells_per_brick=reconstruction_rows.cells_per_brick,
+        maximum_edge=metric_side,
+    )
+    scale_counts = torch.stack(
+        tuple(
+            offsets.diff().to(torch.int64)
+            for offsets in decoder_geometry.scale_document_offsets
+        )
+    ).cumsum(dim=0)
+    retained_embeddings = scale_counts.index_select(
+        0, (rate_tensor - 1).clamp_max(scale_counts.shape[0] - 1)
+    )
+    device_evaluation = evaluate_device_statistical_relation(
+        target_view,
+        reconstruction_view,
+        sample_keys=torch.tensor(sample_keys, dtype=torch.int64, device=device),
+        retained_embeddings=retained_embeddings,
+        continuous_payload_values=(
+            retained_embeddings * int(model_values["latent_dim"])
+        ),
+        configuration=evaluation,
+    )
+    metric_finished.record()
+    evidence_rate_indices = (
+        tuple(range(len(rates)))
+        if str(evaluation["evidence_rate_policy"]) == "all"
+        else (len(rates) - 1,)
+    )
+    evidence_documents = min(
+        int(evaluation["evidence_views"]), references.document_count
+    )
+    publisher = CudaDeviceEvaluationPublisher(
+        device=device,
+        image_shape=(
+            1 + 2 * len(evidence_rate_indices),
+            evidence_documents,
+            references.layouts[0].channels,
+            metric_side,
+            metric_side,
+        ),
+    )
+    arrivals = cast(
+        DeviceEvaluationArrivals,
+        publisher.publish(
+            device_evaluation,
+            target_view,
+            reconstruction_view,
+            evidence_documents=evidence_documents,
+            evidence_rate_indices=torch.tensor(
+                evidence_rate_indices, dtype=torch.int64, device=device
+            ),
+        ),
+    )
+    device_report = consume_device_evaluation(
+        arrivals,
+        device_evaluation,
+        sample_keys=sample_keys,
+        rates=rates,
+        evidence_rate_indices=evidence_rate_indices,
+        evidence_documents=evidence_documents,
+        metric_side=metric_side,
+        histogram_bins=int(evaluation["histogram_bins"]),
+        covariance_lag_radius=int(evaluation["covariance_lag_radius"]),
+        evidence_descriptor_index=int(
+            evaluation["geometry_evidence_descriptor_index"]
+        ),
+        evidence_level_index=int(evaluation["geometry_evidence_level_index"]),
+        evidence_side=int(evaluation["evidence_side"]),
+        output=output_directory,
+        checkpoint_step=int(envelope["training_state"]["steps"]),
+    )
+    metric_finished.synchronize()
+    device_evaluation_seconds = (
+        metric_started.elapsed_time(metric_finished) / 1000.0
+    )
     metadata_transport = literal_metadata_transport(
         model,
         output.encoding.metadata_document_offsets,
@@ -209,13 +287,17 @@ def evaluate_checkpoint_envelope(
                 if model_seconds is None
                 else references.document_count / model_seconds
             ),
-            "prefix_reconstruction_and_export_seconds": (
-                reconstruction_seconds
-            ),
-            "terminal_metric_seconds": terminal_seconds,
+            "device_evaluation_seconds": device_evaluation_seconds,
         },
-        "evaluation_shape": terminal["evaluation_shape"],
-        "evaluation_shapes": terminal["native_shapes"],
+        "evaluation_shape": (
+            device_report.report["display_shapes"][0]
+            if all(
+                shape == device_report.report["display_shapes"][0]
+                for shape in device_report.report["display_shapes"]
+            )
+            else None
+        ),
+        "evaluation_shapes": device_report.report["display_shapes"],
         "literal_metadata_transport": metadata_transport,
         "projection_execution": projection_execution_report(
             model_values,
@@ -243,27 +325,26 @@ def evaluate_checkpoint_envelope(
             }
             for rate in rates
         ],
-        "coefficient_reconstruction_by_complete_content_scales": {
-            str(rate): coefficient_reconstruction_report(
-                pack_documents(tuple(reconstruction_documents[rate])),
-                packed_targets,
-            )
-            for rate in rates
+        "image_statistics_by_complete_content_scales": {
+            str(rate): device_report.report["statistics_by_rate"][index]
+            for index, rate in enumerate(rates)
         },
-        "image_statistics_by_complete_content_scales": terminal[
-            "statistics_by_rate"
+        "image_statistic_nulls": device_report.report[
+            "image_statistic_nulls"
         ],
-        "color_histogram_conditioning_controls_by_complete_content_scales": terminal[
-            "histogram_conditioning_controls_by_rate"
-        ],
-        "image_statistic_nulls": terminal["image_statistic_nulls"],
-        "covariance_reference": terminal["covariance_reference"],
-        "strict_image_evaluation": terminal["strict_image_evaluation"],
+        "strict_image_evaluation": {
+            "measurement_relation": device_report.report[
+                "measurement_relation"
+            ],
+            "control_relations": device_report.report["control_relations"],
+            "evidence": device_report.evidence,
+            "metric_backend": "cuda_device_relation",
+        },
         "documents": [
             {
                 "view": view,
                 "sample_key": sample_keys[view],
-                "shape": terminal["native_shapes"][view],
+                "shape": device_report.report["display_shapes"][view],
                 "coefficient_blocks": references.layouts[view].brick_count,
                 "literal_metadata_tokens": metadata_transport[
                     "token_counts_by_document"
