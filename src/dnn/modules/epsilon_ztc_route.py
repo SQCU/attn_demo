@@ -158,7 +158,7 @@ def sample_counted_epsilon_ztc_carrier(
             sample_weighting.tree_function,
             sample_weighting.tree_operands(
                 field=supervision_field,
-                source_to_sequence=target_execution.source_to_sequence,
+                source_to_sequence=target_source_to_sequence,
                 estimator_selections=estimator_selections,
                 document_log_epsilon=log_relative_epsilon,
                 w_own=rejection_w_own,
