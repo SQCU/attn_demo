@@ -89,11 +89,16 @@ These are vocabulary exchange rates, not measured compressed-file sizes.
 ## Colour distribution and conditioning
 
 `codec/export_metrics.py` constructs one normalized RGB histogram per exported
-CPU array.
-For equal-width bins on `[0, 1]`, its one-dimensional Wasserstein-1 distance is
-the mean absolute difference between cumulative distributions, divided by the
-bin count. The broader image-statistics module also reports exact equal-mass
-per-channel histogram W1, sliced joint-RGB W1, and sliced spatial-`xyRGB` W1.
+CPU array. For equal-width bins on `[0, 1]`, its one-dimensional
+Wasserstein-1 distance is the mean absolute difference between cumulative
+distributions, divided by the bin count.
+
+The original 2026-07-28 image-statistics module also reported exact
+equal-mass per-channel histogram W1, sliced joint-RGB W1, and sliced
+spatial-`xyRGB` W1. Those joint and spatial transports were deleted during the
+2026-07-29 coefficient-boundary rewrite and are not present in the current
+export module. They remain required restoration work; current reports must not
+claim that marginal histogram W1 measures color placement.
 
 A marginal histogram match is not enough. For a set of paired targets
 `y_i` and reconstructions `r_i`, the evaluator compares
