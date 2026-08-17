@@ -11,14 +11,6 @@ from copy import deepcopy
 
 import torch
 from torch import nn
-from de_fault_transformer.ffn import (
-    GroupedGemmMoEFFN,
-    ResidualDenseGELUMoEFFN,
-    make_ffn,
-    prepare_sm120_grouped_training_state,
-    prepare_sm120_quack_expert_providers_,
-    refresh_sm120_scaled_fp8_training_weight_shadows,
-)
 from dc_attention import (
     DCAttentionConfig,
     DCAttentionLayer,
@@ -194,39 +186,10 @@ class _CoefficientTypeMLP(nn.Module):
                 ),
             )
 
-        if config.approximation_ffn is None:
-            self.approximation = make_mlp(
-                config.approximation_intermediate_dim
-            )
-        else:
-            self.approximation = make_ffn(config.approximation_ffn).to(
-                device=device,
-                dtype=dtype,
-            )
-        if config.detail_ffn is None:
-            self.details = make_mlp(config.detail_intermediate_dim)
-        else:
-            self.details = make_ffn(config.detail_ffn).to(
-                device=device,
-                dtype=dtype,
-            )
-        self.router_bias_update_rate = config.router_bias_update_rate
-
-    def prepare_compiled_execution_(self) -> None:
-        for branch in (self.approximation, self.details):
-            if isinstance(
-                branch,
-                (GroupedGemmMoEFFN, ResidualDenseGELUMoEFFN),
-            ):
-                branch.prepare_compiled_execution_()
-
-    def update_sparse_router_bias_(self) -> None:
-        for branch in (self.approximation, self.details):
-            if isinstance(
-                branch,
-                (GroupedGemmMoEFFN, ResidualDenseGELUMoEFFN),
-            ):
-                branch.update_expert_bias(self.router_bias_update_rate)
+        self.approximation = make_mlp(
+            config.approximation_intermediate_dim
+        )
+        self.details = make_mlp(config.detail_intermediate_dim)
 
     def forward(
         self,
@@ -314,13 +277,6 @@ class _ApproximationDetailsBlock(nn.Module):
         )
         self.num_heads = config.num_heads
         self.head_dim = config.hidden_dim // config.num_heads
-
-    def prepare_compiled_execution_(self) -> None:
-        self.attention.prepare_compiled_execution_()
-        self.mlp.prepare_compiled_execution_()
-
-    def update_sparse_router_bias_(self) -> None:
-        self.mlp.update_sparse_router_bias_()
 
     def forward(
         self,
@@ -417,32 +373,6 @@ class ApproximationDetailsTransformer(nn.Module):
         )
         self.config = config
 
-    def prepare_compiled_execution_(
-        self,
-        *,
-        maximum_routed_rows: int | None,
-    ) -> "ApproximationDetailsTransformer":
-        if (
-            self.config.approximation_ffn is not None
-            or self.config.detail_ffn is not None
-        ):
-            prepare_sm120_quack_expert_providers_(
-                self,
-                dynamic_scheduler=self.config.quack_dynamic_scheduler,
-                maximum_routed_rows=maximum_routed_rows,
-            )
-            prepare_sm120_grouped_training_state(self)
-        for layer in self.layers:
-            layer.prepare_compiled_execution_()
-        return self
-
-    def refresh_low_precision_training_state_(self) -> None:
-        refresh_sm120_scaled_fp8_training_weight_shadows(self)
-
-    def update_sparse_router_bias_(self) -> None:
-        for layer in self.layers:
-            layer.update_sparse_router_bias_()
-
     def forward(
         self,
         states: torch.Tensor,
@@ -492,4 +422,3 @@ class ApproximationDetailsTransformer(nn.Module):
 
 
 __all__ = ["ApproximationDetailsTransformer"]
-
