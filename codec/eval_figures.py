@@ -420,7 +420,7 @@ def write_route_comparison_strip(
 _ROUTE_DIFF_PALETTE = np.array(
     (
         (0, 0, 0),  # background (unused: zero alpha)
-        (36, 88, 60),  # matched admitted brick
+        (0, 0, 0),  # matched admitted brick (zero alpha)
         (255, 64, 88),  # false admit: in sampled route, not in GT tree
         (84, 140, 255),  # false prune: in GT tree, missing from route
     ),
@@ -440,11 +440,11 @@ def write_route_tree_diff_png(
 ) -> list[dict[str, int]]:
     """Render per-scale brick masks of false-admit and false-prune routing.
 
-    One tile per scale overlays the compact rectangular Morton brick plane of
-    that scale on a dimmed input: red bricks were admitted by the sampled
-    route but absent from the ground-truth tree, blue bricks are ground-truth
-    rows the sampled route pruned, green bricks match. Returns per-scale
-    matched / false-admit / false-prune brick counts.
+    Each tile overlays only errors in that scale's compact Morton brick plane:
+    red bricks were admitted by the sampled route but absent from the ground-
+    truth tree, and blue bricks are ground-truth rows the sampled route pruned.
+    Correctly matched bricks remain transparent. Returns per-scale matched /
+    false-admit / false-prune brick counts.
     """
 
     height, width, levels, cells_per_brick = (
@@ -499,7 +499,7 @@ def write_route_tree_diff_png(
             Image.Resampling.NEAREST,
         )
         alpha = Image.fromarray(
-            (classes > 0).astype(np.uint8) * 200
+            (classes > 1).astype(np.uint8) * 200
         ).resize(
             (region_width, region_height),
             Image.Resampling.NEAREST,

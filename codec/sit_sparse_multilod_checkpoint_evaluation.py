@@ -579,7 +579,7 @@ def evaluate_checkpoint_envelope(
                         "route-tree diff: ablation=route_mode; reads "
                         "per-scale admitted-brick sets vs the ground-truth "
                         "tree (red=false-admit, blue=false-prune, "
-                        "green=matched)"
+                        "matched rows are transparent)"
                     ),
                     (
                         f"checkpoint={path.name} "
