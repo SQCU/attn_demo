@@ -1,0 +1,142 @@
+# Higher-order statistical evaluator dataflow
+
+The evaluator is a map over experimental coordinates followed by optional
+derivations and explicit terminal folds. Pixel, coefficient, contour, or text
+reduction within one sample is part of a measure. Reduction across samples is
+not.
+
+The reference algebra is
+[`codec/evaluator_statistical_dataflow.sml`](../codec/evaluator_statistical_dataflow.sml).
+It makes the important authority boundary syntactic: a leaf measure receives
+one `(sample, rate, control, target, reconstruction)` pair. It never receives
+the dataset, so it cannot average the dataset to avoid returning values.
+
+## Program
+
+```sml
+val pairs = tabulate sampleKeys rates controls pairAt
+val scalars = liftMany measures pairs
+val descriptors = retainDescriptors descriptorMeasures pairs
+val complete = derive populationMeasures (concatenate #[scalars, descriptors])
+
+logRelation complete
+logSummaries (summarize distributionReducer complete)
+selectEvidence evidenceSelector complete
+```
+
+The primary result is `complete`, not its summary. A summary is a materialized
+view over the relation and may be deleted and recomputed without running the
+codec or any leaf measure again.
+
+## Columnar lowering
+
+The Python carrier is a set of shared axes plus columns:
+
+```text
+axes
+  sample_key[D]
+  rate[R]
+  control[C]
+
+scalar columns
+  metric_name -> float64[C, R, D]
+
+descriptor columns
+  descriptor_name -> numeric[C, R, D, ...]
+
+defined/count columns
+  metric_name -> numeric[C, R, D]
+```
+
+The names are schema metadata, not one Python object per row. Every numerical
+column is contiguous and can be sliced, paired, serialized, or segmented
+without reconstructing dictionaries for individual documents. Metrics absent
+for one control use no column for that control; they are not padded with a
+plausible value.
+
+Variable numbers of contour or coefficient components use a counted flat
+column plus coordinate IDs. They do not force a padded dense tensor. The
+ordinary per-image result remains a `[control, rate, document]` scalar column.
+
+## Three distinct function classes
+
+### Pair measures
+
+These map one experimental pair to values and preserve the outer axes:
+
+- image error and correlation;
+- marginal, joint-color, and spatial-color transport;
+- color-support KL and black-null distance;
+- spatial covariance and its analytic-null distances;
+- SDF/contour/volume/texture-family distances;
+- exact coefficient numerators and denominators;
+- OCR agreement;
+- epsilon-field and route-tree distances.
+
+### Population measures
+
+Some statistics genuinely use several documents: histogram-descriptor CKA,
+output-spread error, calibration curves, and paired-versus-permuted context
+conditioning. They consume retained scalar or descriptor columns and append a
+population column. Their input columns remain in the result.
+
+### Reductions
+
+Reducers alone may remove a dataset axis. The standard distribution reducer
+emits count, undefined count, mean, median, standard deviation, MAD, extrema,
+quantiles, and an empirical distribution representation. Paired experiment
+comparisons first join on sample key and then summarize document-level deltas.
+
+## Why the present flow is wrong
+
+`strict_export_statistics_ragged` currently performs all of these roles in
+one body:
+
+1. constructs the experimental traversal;
+2. calls leaf metrics;
+3. constructs controls;
+4. reduces documents;
+5. derives null-normalized values;
+6. rounds results;
+7. writes the report schema.
+
+Consequently, its caller receives no relation to log. Evidence code then
+recomputes geometry, covariance, and histogram values for a small view subset.
+The problem is not that a per-image statistic reduces pixels or contour
+samples. The problem is that a leaf or metric bundle is given authority over
+the document collection and returns only its preferred report.
+
+## Python transcription
+
+The transcription follows the algebra literally:
+
+```text
+tabulate_pairs(sample_keys, rates, controls, pair_at)
+measure_pairs(pair_functionals, pairs) -> measurement_columns
+derive_population(population_functionals, measurement_columns)
+summarize_columns(reducer, measurement_columns) -> summary_columns
+select_evidence(selector, measurement_columns) -> evidence_rows
+```
+
+The terminal evaluator owns `sample_keys`, so it owns the outer composition.
+Leaf modules export pair functionals. The export-metric module no longer owns
+rate traversal, evidence selection, rounding, or report formatting.
+
+## Resource consequences
+
+This representation is both richer and cheaper than the current report-first
+flow:
+
+- target histograms, target geometry, and covariance references are prepared
+  once and reused across rates and controls;
+- geometry and covariance values used in figures come from the same relation
+  used for dataset statistics rather than being recomputed;
+- one array operation replaces Python dictionaries appended per document;
+- rounding happens only at a serialization boundary;
+- summaries can be changed without rerunning metric kernels;
+- raw values can be streamed columnwise rather than retained as rendered
+  images or nested Python records.
+
+The relation adds no training-time tensor, network wrapper, assertion, or
+alternate evaluator. It is the one evaluator result before information-lossy
+views are applied.
