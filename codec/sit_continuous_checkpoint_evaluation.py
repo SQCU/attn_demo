@@ -37,6 +37,7 @@ from src.data.sparse_haar_device_view import (
 from src.data.spectral_morton_device_rows import (
     spectral_morton_chunks_to_counted_haar_rows,
 )
+from src.terminal_host import terminal_host_values
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -258,7 +259,7 @@ def evaluate_checkpoint_envelope(
         output.encoding.metadata_document_offsets,
     )
     positions_per_scale_by_document = tuple(
-        tuple(int(value) for value in offsets.diff().detach().cpu().tolist())
+        tuple(int(value) for value in terminal_host_values(offsets.diff()))
         for offsets in decoder_geometry.scale_document_offsets
     )
     rows_per_scale = tuple(
