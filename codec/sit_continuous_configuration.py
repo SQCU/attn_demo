@@ -120,7 +120,7 @@ def _transformer_config_from_mapping(
         ),
         rope_native_kernel_target=(
             None
-            if config["rope_native_kernel_target"] is None
+            if config.get("rope_native_kernel_target") is None
             else str(config["rope_native_kernel_target"])
         ),
         ffn_native_kernel_target=(
