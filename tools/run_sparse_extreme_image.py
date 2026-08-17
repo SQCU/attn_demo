@@ -22,9 +22,10 @@ from codec.sit_configuration_io import (  # noqa: E402
     streaming_preembed_row_capacity,
 )
 from src.data import (  # noqa: E402
-    SparsityOperands,
     allocate_sparse_coefficient_token_workspace,
+    allocate_sparse_policy_operand_arena,
     open_sparse_multilod_autoencoding_data_module,
+    stage_sparse_policy_operand_arena,
 )
 
 
@@ -96,7 +97,6 @@ def run(configuration_path: Path) -> dict[str, object]:
         document_capacity=document_capacity,
         scale_capacity=scale_capacity,
         metadata_descriptor_width=descriptor_width,
-        minimum_stream_scale=data_module.minimum_stream_scale,
     )
     prepared = data_module.prepare_ground_truth_batch(
         coefficients,
@@ -119,46 +119,36 @@ def run(configuration_path: Path) -> dict[str, object]:
         workspace.joins
     )
     _phase("model_workspace_allocated")
-    use_ground_truth = torch.zeros(
-        document_capacity, dtype=torch.uint8, device=device
+    policy_arena = allocate_sparse_policy_operand_arena(
+        coefficients.values, document_capacity=document_capacity
     )
-    rvq_temperatures = torch.zeros(
-        document_capacity, dtype=torch.float32, device=device
-    )
-    rvq_stage_counts = torch.full(
-        (document_capacity,),
-        model.config.epsilon_ztc_field.rvq_stage_count,
-        dtype=torch.int32,
-        device=device,
+    stage_sparse_policy_operand_arena(
+        policy_arena,
+        document_count=document_capacity,
+        a_estimator_probability=0.0,
+        b_estimator_probability=0.0,
+        rvq_sampling_temperature=0.0,
+        rvq_prefix_dropout_probability=0.0,
+        minimum_rvq_prefix_tokens=(
+            model.config.epsilon_ztc_field.rvq_stage_count
+        ),
+        maximum_rvq_prefix_tokens=(
+            model.config.epsilon_ztc_field.rvq_stage_count
+        ),
+        active_scale_count=scale_capacity,
+        minimum_threshold_scale=(
+            prepared.rejection_minimum_threshold_scale
+        ),
+        budget_minimum_scale=prepared.rejection_budget_minimum_scale,
+        rng_counter=0,
+        seed=0,
     )
     with torch.no_grad():
         _phase("nfe_begin")
         result = model(
             prepared,
             workspace=workspace,
-            sparsity_operands=SparsityOperands(
-                use_ground_truth,
-                use_ground_truth,
-                rvq_temperatures,
-                rvq_temperatures,
-                rvq_stage_counts,
-                rvq_stage_counts,
-                torch.zeros(2, dtype=torch.int64, device=device),
-                torch.zeros(2, dtype=torch.int64, device=device),
-                torch.tensor(
-                    (scale_capacity,), dtype=torch.int64, device=device
-                ),
-                torch.tensor(
-                    (prepared.rejection_minimum_threshold_scale,),
-                    dtype=torch.int64,
-                    device=device,
-                ),
-                torch.tensor(
-                    (prepared.rejection_budget_minimum_scale,),
-                    dtype=torch.int64,
-                    device=device,
-                ),
-            ),
+            sparsity_operands=policy_arena.operands,
         )
     torch.cuda.synchronize(device)
     _phase("nfe_complete")

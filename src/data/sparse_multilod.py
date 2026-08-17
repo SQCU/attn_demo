@@ -62,11 +62,6 @@ class SparseCoefficientTokenWorkspace(NamedTuple):
     source_to_sequence: torch.Tensor
     sequence_scale_ids: torch.Tensor
     sequence_ordinals: torch.Tensor
-    streaming_content_document_offsets: torch.Tensor
-    streaming_source_to_sequence: torch.Tensor
-    streaming_sequence_scale_ids: torch.Tensor
-    streaming_sequence_ordinals: torch.Tensor
-    streaming_logical_row_count: torch.Tensor
     normalization_metadata: SparseNormalizationMetadataWorkspace
 
 
@@ -189,104 +184,6 @@ def _sparse_document_offsets_kernel(
         tl.sum(count, axis=0),
         mask=document == 0,
     )
-
-
-@triton.jit
-def _streaming_prefix_document_layout_kernel(
-    scale_count,
-    minimum_stream_scale,
-    scale_document_offsets,
-    content_document_offsets,
-    logical_row_count,
-    SCALE_DOCUMENT_STRIDE: tl.constexpr,
-    DOCUMENTS: tl.constexpr,
-    DOCUMENT_BLOCK: tl.constexpr,
-    SCALE_BLOCK: tl.constexpr,
-):
-    document = tl.arange(0, DOCUMENT_BLOCK)
-    scale = tl.arange(0, SCALE_BLOCK)
-    live_document = document < DOCUMENTS
-    live_scale = (scale < scale_count) & (scale < minimum_stream_scale)
-    starts = tl.load(
-        scale_document_offsets
-        + scale[:, None] * SCALE_DOCUMENT_STRIDE
-        + document[None, :],
-        mask=live_scale[:, None] & live_document[None, :],
-        other=0,
-    )
-    stops = tl.load(
-        scale_document_offsets
-        + scale[:, None] * SCALE_DOCUMENT_STRIDE
-        + document[None, :]
-        + 1,
-        mask=live_scale[:, None] & live_document[None, :],
-        other=0,
-    )
-    counts = tl.sum(stops - starts, axis=0)
-    inclusive = tl.cumsum(counts, axis=0)
-    tl.store(
-        content_document_offsets + document,
-        inclusive - counts,
-        mask=live_document,
-    )
-    tl.store(
-        content_document_offsets + DOCUMENTS,
-        tl.sum(counts, axis=0),
-    )
-    tl.store(
-        logical_row_count,
-        tl.sum(counts, axis=0),
-    )
-
-
-@triton.jit(
-    do_not_specialize=["row_capacity"],
-    do_not_specialize_on_alignment=["row_capacity"],
-)
-def _streaming_prefix_sequence_layout_kernel(
-    document_ids,
-    scale_ids,
-    ordinals,
-    full_logical_row_count,
-    streaming_logical_row_count,
-    scale_document_offsets,
-    scale_document_prefixes,
-    content_document_offsets,
-    source_to_sequence,
-    sequence_scale_ids,
-    sequence_ordinals,
-    row_capacity,
-    SCALE_DOCUMENT_STRIDE: tl.constexpr,
-    SCALE_PREFIX_STRIDE: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    terminal = tl.minimum(
-        tl.load(full_logical_row_count),
-        tl.load(streaming_logical_row_count),
-    )
-    live = (row < row_capacity) & (row < terminal)
-    document = tl.load(document_ids + row, mask=live, other=0).to(tl.int64)
-    scale = tl.load(scale_ids + row, mask=live, other=0).to(tl.int64)
-    ordinal = tl.load(ordinals + row, mask=live, other=0)
-    scale_document_index = scale * SCALE_DOCUMENT_STRIDE + document
-    local = row - tl.load(
-        scale_document_offsets + scale_document_index,
-        mask=live,
-        other=0,
-    ).to(tl.int64)
-    sequence = (
-        tl.load(content_document_offsets + document, mask=live, other=0)
-        + tl.load(
-            scale_document_prefixes + scale * SCALE_PREFIX_STRIDE + document,
-            mask=live,
-            other=0,
-        )
-        + local
-    ).to(tl.int64)
-    tl.store(source_to_sequence + row, sequence, mask=live)
-    tl.store(sequence_scale_ids + sequence, scale, mask=live)
-    tl.store(sequence_ordinals + sequence, ordinal, mask=live)
 
 
 @triton.jit(
@@ -419,7 +316,6 @@ def allocate_sparse_coefficient_token_workspace(
     document_capacity: int,
     scale_capacity: int,
     metadata_descriptor_width: int,
-    minimum_stream_scale: int,
 ) -> SparseCoefficientTokenWorkspace:
     """Allocate one reusable counted coefficient-token arena."""
 
@@ -478,29 +374,6 @@ def allocate_sparse_coefficient_token_workspace(
             dtype=torch.int64,
             device=device,
         ),
-        streaming_content_document_offsets=torch.empty(
-            document_capacity + 1,
-            dtype=torch.int64,
-            device=device,
-        ),
-        streaming_source_to_sequence=torch.empty(
-            row_capacity,
-            dtype=torch.int64,
-            device=device,
-        ),
-        streaming_sequence_scale_ids=torch.empty(
-            row_capacity,
-            dtype=torch.int64,
-            device=device,
-        ),
-        streaming_sequence_ordinals=torch.empty(
-            row_capacity,
-            dtype=torch.int64,
-            device=device,
-        ),
-        streaming_logical_row_count=torch.empty(
-            (), dtype=torch.int64, device=device
-        ),
         normalization_metadata=(
             allocate_sparse_normalization_metadata_workspace(
                 reference,
@@ -549,7 +422,6 @@ def prepare_sparse_coefficient_tokens(
     *,
     scale_normalization_fractional_bits: int,
     normalization_metadata_row_tag: int,
-    minimum_stream_scale: int,
 ) -> SparseCoefficientTokenBatch:
     """Fill one caller-owned counted token arena without eager intermediates."""
 
@@ -656,36 +528,6 @@ def prepare_sparse_coefficient_tokens(
         workspace.scale_document_prefixes.stride(0),
         workspace.document_scale_input_scales.stride(0),
         DOCUMENTS=document_count,
-        BLOCK=256,
-    )
-    _streaming_prefix_document_layout_kernel[(1,)](
-        scale_count,
-        minimum_stream_scale,
-        coefficients.scale_document_offsets,
-        workspace.streaming_content_document_offsets,
-        workspace.streaming_logical_row_count,
-        SCALE_DOCUMENT_STRIDE=coefficients.scale_document_offsets.stride(0),
-        DOCUMENTS=document_count,
-        DOCUMENT_BLOCK=triton.next_power_of_2(workspace.document_capacity),
-        SCALE_BLOCK=triton.next_power_of_2(workspace.scale_capacity),
-    )
-    _streaming_prefix_sequence_layout_kernel[
-        (triton.cdiv(workspace.row_capacity, 256),)
-    ](
-        coefficients.document_ids,
-        coefficients.scale_ids,
-        coefficients.ordinals,
-        coefficients.logical_row_count,
-        workspace.streaming_logical_row_count,
-        coefficients.scale_document_offsets,
-        workspace.scale_document_prefixes,
-        workspace.streaming_content_document_offsets,
-        workspace.streaming_source_to_sequence,
-        workspace.streaming_sequence_scale_ids,
-        workspace.streaming_sequence_ordinals,
-        workspace.row_capacity,
-        SCALE_DOCUMENT_STRIDE=coefficients.scale_document_offsets.stride(0),
-        SCALE_PREFIX_STRIDE=workspace.scale_document_prefixes.stride(0),
         BLOCK=256,
     )
     return _sparse_coefficient_token_publication(

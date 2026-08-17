@@ -41,9 +41,10 @@ from codec.text_ocr_metrics import (
 )
 from src.data import (
     LinearSchedule,
-    SparsityOperands,
     allocate_sparse_coefficient_token_workspace,
+    allocate_sparse_policy_operand_arena,
     open_sparse_multilod_autoencoding_data_module,
+    stage_sparse_policy_operand_arena,
 )
 from src.data.sparse_document_viewer import export_sparse_haar_prefix_arrays
 from src.dnn.modules import ContinuousSpectralImageTokenizer
@@ -265,59 +266,36 @@ def _execute_public_codec(
         use_a, use_b = modes[route_mode]
     except KeyError as error:
         raise ValueError(f"unknown evaluation route mode {route_mode!r}") from error
-    a_selections = torch.full(
-        (document_count,), use_a, dtype=torch.uint8, device=reference.device
-    )
-    b_selections = torch.full(
-        (document_count,), use_b, dtype=torch.uint8, device=reference.device
-    )
     if sampling_temperature <= 0.0:
         raise ValueError("evaluation RVQ sampling temperature must be positive")
-    rvq_temperatures = torch.full(
-        (document_count,),
-        sampling_temperature,
-        dtype=torch.float32,
-        device=reference.device,
+    policy_arena = allocate_sparse_policy_operand_arena(
+        reference, document_capacity=document_count
     )
-    rvq_stage_counts = torch.full(
-        (document_count,),
-        model.config.epsilon_ztc_field.rvq_stage_count,
-        dtype=torch.int32,
-        device=reference.device,
-    )
-    sparsity_operands = SparsityOperands(
-        a_selections,
-        b_selections,
-        rvq_temperatures,
-        rvq_temperatures,
-        rvq_stage_counts,
-        rvq_stage_counts,
-        torch.tensor(
-            (rng_counter, rng_seed ^ 0x243F6A88),
-            dtype=torch.int64,
-            device=reference.device,
+    stage_sparse_policy_operand_arena(
+        policy_arena,
+        document_count=document_count,
+        a_estimator_probability=float(use_a),
+        b_estimator_probability=float(use_b),
+        rvq_sampling_temperature=sampling_temperature,
+        rvq_prefix_dropout_probability=0.0,
+        minimum_rvq_prefix_tokens=(
+            model.config.epsilon_ztc_field.rvq_stage_count
         ),
-        torch.tensor(
-            (rng_counter, rng_seed ^ 0x13198A2E),
-            dtype=torch.int64,
-            device=reference.device,
+        maximum_rvq_prefix_tokens=(
+            model.config.epsilon_ztc_field.rvq_stage_count
         ),
-        torch.tensor((scale_count,), dtype=torch.int64, device=reference.device),
-        torch.tensor(
-            (prepared.rejection_minimum_threshold_scale,),
-            dtype=torch.int64,
-            device=reference.device,
+        active_scale_count=scale_count,
+        minimum_threshold_scale=(
+            prepared.rejection_minimum_threshold_scale
         ),
-        torch.tensor(
-            (prepared.rejection_budget_minimum_scale,),
-            dtype=torch.int64,
-            device=reference.device,
-        ),
+        budget_minimum_scale=prepared.rejection_budget_minimum_scale,
+        rng_counter=rng_counter,
+        seed=rng_seed,
     )
     forward, _, row_capacity = execute_sit_with_capacity_growth(
         model,
         prepared,
-        sparsity_operands,
+        policy_arena.operands,
         initial_row_capacity=row_capacity,
         document_capacity=document_count,
         scale_capacity=scale_count,
@@ -436,7 +414,6 @@ def evaluate_checkpoint_envelope(
             document_capacity=document_count,
             scale_capacity=scale_count,
             metadata_descriptor_width=metadata_width,
-            minimum_stream_scale=data_module.minimum_stream_scale,
         )
         prepared = data_module.prepare_ground_truth_batch(
             references,

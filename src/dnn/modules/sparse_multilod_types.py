@@ -260,8 +260,6 @@ class SparseMultiLODSITConfig(NamedTuple):
 
     route_prior_pseudocount: float
     scale_normalization_fractional_bits: int
-    minimum_stream_scale: int
-    avoided_row_threshold: int
 
 
 

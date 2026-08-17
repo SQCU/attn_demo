@@ -212,24 +212,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         )
         self.config = config
         self.sparse_config = sparse_config
-        self.register_buffer(
-            "minimum_stream_scale",
-            torch.tensor(
-                [sparse_config.minimum_stream_scale],
-                dtype=torch.int64,
-                device=device,
-            ),
-            persistent=False,
-        )
-        self.register_buffer(
-            "avoided_row_threshold",
-            torch.tensor(
-                [sparse_config.avoided_row_threshold],
-                dtype=torch.int64,
-                device=device,
-            ),
-            persistent=False,
-        )
         bind_model_execution_(self)
 
     def _allocate_execution_layout(

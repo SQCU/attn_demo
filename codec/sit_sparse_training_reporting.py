@@ -276,6 +276,27 @@ class SparseTrainingReporter:
         def scalar(name):
             return values[name][0]
 
+        def integer_distribution(name):
+            observed = tuple(
+                int(value) for value in values[name][: context["documents"]]
+            )
+            finite = tuple(value for value in observed if value >= 0)
+            octaves = {}
+            for value in finite:
+                lower = 1 << max(value, 1).bit_length() - 1
+                label = f"[{lower},{lower * 2})"
+                octaves[label] = octaves.get(label, 0) + 1
+            return {
+                "count": len(observed),
+                "uncapped": len(observed) - len(finite),
+                "minimum": min(finite) if finite else None,
+                "maximum": max(finite) if finite else None,
+                "mean": (
+                    sum(finite) / len(finite) if finite else None
+                ),
+                "octave_histogram": octaves,
+            }
+
         def rvq_code_statistics(prefix):
             stage_count = context["rvq_stage_count"]
             codebook_size = context["rvq_codebook_size"]
@@ -694,6 +715,13 @@ class SparseTrainingReporter:
             "source_distribution": source_distribution,
             "a_sparse_rows": int(scalar("a_rows")),
             "b_sparse_rows": int(scalar("b_rows")),
+            "context_row_distribution": {
+                "ground_truth": integer_distribution(
+                    "ground_truth_document_rows"
+                ),
+                "a_executed": integer_distribution("a_document_rows"),
+                "b_executed": integer_distribution("b_document_rows"),
+            },
             "a_route_status": int(scalar("a_route_status")),
             "b_route_status": int(scalar("b_route_status")),
             "a_route_required_row_capacity": int(

@@ -423,6 +423,11 @@ def sparse_training_observations(
     )
     a_counts = document_scale_counts(model_forward.a_route.scale_document_offsets)
     b_counts = document_scale_counts(model_forward.b_route.scale_document_offsets)
+    report_values += (
+        ("ground_truth_document_rows", ground_truth_counts.sum(dim=1)),
+        ("a_document_rows", a_counts.sum(dim=1)),
+        ("b_document_rows", b_counts.sum(dim=1)),
+    )
     a_authored = policy_operands.a_estimator_selections[:documents].to(torch.int64)
     b_authored = policy_operands.b_estimator_selections[:documents].to(torch.int64)
     a_authored_scales = a_authored[:, None]

@@ -59,7 +59,6 @@ class SparseCoefficientAutoencodingBatch(NamedTuple):
     coefficient_tokens: SparseCoefficientTokenBatch
     ground_truth_tree_route: SparseTreeRoute
     source_execution: SparseTreeExecution
-    streaming_source_execution: SparseTreeExecution
     metadata_rvq_rows: PackedIntegerDescriptorRows
     log_relative_epsilon: torch.Tensor
     rejection_w_own: torch.Tensor
@@ -182,7 +181,6 @@ def prepare_sparse_multilod_batch(
     token_workspace: SparseCoefficientTokenWorkspace,
     *,
     scale_normalization_fractional_bits: int,
-    minimum_stream_scale: int,
     ground_truth_coefficients: PackedSparseHaarCoefficients,
 ) -> SparseCoefficientAutoencodingBatch:
     """Frame an already packed sampler batch without reconstructing documents."""
@@ -194,7 +192,6 @@ def prepare_sparse_multilod_batch(
             scale_normalization_fractional_bits
         ),
         normalization_metadata_row_tag=SPARSE_SCALE_NORMALIZATION_ROW_TAG,
-        minimum_stream_scale=minimum_stream_scale,
     )
     metadata_rvq_rows = prepare_sparse_multilod_metadata(
         coefficient_tokens,
@@ -224,25 +221,6 @@ def prepare_sparse_multilod_batch(
             ground_truth
         ),
         source_execution=source_execution,
-        streaming_source_execution=SparseTreeExecution(
-            document_ids=coefficient_tokens.document_ids,
-            scale_ids=coefficient_tokens.scale_ids,
-            ordinals=coefficient_tokens.ordinals,
-            logical_row_count=token_workspace.streaming_logical_row_count,
-            scale_offsets=coefficients.scale_offsets,
-            scale_document_offsets=coefficients.scale_document_offsets,
-            content_document_offsets=(
-                token_workspace.streaming_content_document_offsets[
-                    : coefficient_tokens.document_scale_counts.shape[0] + 1
-                ]
-            ),
-            source_to_sequence=token_workspace.streaming_source_to_sequence,
-            sequence_index_base=0,
-            sequence_scale_ids=(
-                token_workspace.streaming_sequence_scale_ids
-            ),
-            sequence_ordinals=token_workspace.streaming_sequence_ordinals,
-        ),
         metadata_rvq_rows=metadata_rvq_rows,
         log_relative_epsilon=ground_truth.log_relative_epsilon,
         rejection_w_own=ground_truth.rejection_w_own,
@@ -275,7 +253,6 @@ class SparseMultiLODDataModule:
         serialization: ImageCoefficientSerialization,
         metadata_descriptor_width: int,
         scale_normalization_fractional_bits: int,
-        minimum_stream_scale: int,
         rejection_configuration: RejectionFamilyConfiguration,
     ) -> None:
         self.source = source
@@ -284,7 +261,6 @@ class SparseMultiLODDataModule:
         self.scale_normalization_fractional_bits = (
             scale_normalization_fractional_bits
         )
-        self.minimum_stream_scale = minimum_stream_scale
         self.rejection_configuration = rejection_configuration
         self.policy_arenas: tuple[
             SparsePolicyOperandArena, SparsePolicyOperandArena
@@ -329,7 +305,6 @@ class SparseMultiLODDataModule:
             scale_normalization_fractional_bits=(
                 self.scale_normalization_fractional_bits
             ),
-            minimum_stream_scale=self.minimum_stream_scale,
             ground_truth_coefficients=coefficients,
         )
 
@@ -493,7 +468,6 @@ def open_sparse_multilod_data_module(
     serialization: ImageCoefficientSerialization,
     metadata_descriptor_width: int,
     scale_normalization_fractional_bits: int,
-    minimum_stream_scale: int,
 ) -> SparseMultiLODDataModule:
     """Bind one sparse coefficient producer without a dense adapter."""
 
@@ -521,7 +495,6 @@ def open_sparse_multilod_data_module(
         scale_normalization_fractional_bits=(
             scale_normalization_fractional_bits
         ),
-        minimum_stream_scale=minimum_stream_scale,
         rejection_configuration=rejection_configuration,
     )
 
@@ -542,8 +515,7 @@ def open_sparse_multilod_autoencoding_data_module(
         model_configuration["metadata_rvq"],
     )
     sparse_configuration = cast(
-        Mapping[str, object],
-        model_configuration["sparse_multilod"],
+        Mapping[str, object], model_configuration["sparse_multilod"]
     )
     return open_sparse_multilod_data_module(
         config=source_configuration["config"],
@@ -556,9 +528,6 @@ def open_sparse_multilod_autoencoding_data_module(
         ),
         scale_normalization_fractional_bits=int(
             sparse_configuration["scale_normalization_fractional_bits"]
-        ),
-        minimum_stream_scale=int(
-            sparse_configuration["minimum_stream_scale"]
         ),
     )
 
