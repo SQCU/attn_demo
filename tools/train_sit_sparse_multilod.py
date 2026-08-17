@@ -30,9 +30,6 @@ from codec.sit_sparse_training_curriculum import (  # noqa: E402
     SparseCurriculumController,
     curriculum_observation_tensors,
 )
-from codec.sit_sparse_training_capacity import (  # noqa: E402
-    routed_execution_capacities,
-)
 from codec.sit_sparse_training_evaluation import (  # noqa: E402
     SparseTrainingEvaluationPublisher,
 )
@@ -352,7 +349,7 @@ def train(
         state=state,
         curriculum=curriculum,
     )
-    finite_since_report = torch.ones((), dtype=torch.int32, device=device)
+    accepted_since_report = torch.ones((), dtype=torch.int32, device=device)
     expiration_status = torch.zeros((), dtype=torch.int32, device=device)
     run_started = time.perf_counter()
     carried_seconds = float(state["training_seconds"])
@@ -544,11 +541,8 @@ def train(
         prepared = data_module.prepare_ground_truth_batch(
             coefficients, token_workspaces[slot_index]
         )
-        a_row_capacity, b_row_capacity = routed_execution_capacities(
-            source_row_capacity=rows,
-            document_count=documents,
-            training_configuration=training,
-        )
+        a_row_capacity = rows
+        b_row_capacity = rows
         required_model_capacity = (
             rows,
             a_row_capacity,
@@ -666,16 +660,21 @@ def train(
                 / gradient_norm.clamp_min(1.0e-12)
             ).clamp_max(1.0)
             torch._foreach_mul_(synchronizer.gradients(), gradient_scale)
-        finite_value = finite.to(torch.int32)
+        numerically_finite = finite.to(torch.int32)
+        transaction_complete = observations.transaction_complete
+        update_accepted = numerically_finite.mul(transaction_complete)
         if world_size > 1 and not diloco_enabled:
-            distributed.all_reduce(finite_value, op=distributed.ReduceOp.MIN)
-        finite_since_report.mul_(finite_value)
+            distributed.all_reduce(
+                update_accepted,
+                op=distributed.ReduceOp.MIN,
+            )
+        accepted_since_report.mul_(update_accepted)
         learning_rate = update_learning_rate(
             optimizer,
             configuration,
             int(state["steps"]),
         )
-        optimizer.step(found_inf=1 - finite_value)
+        optimizer.step(found_inf=1 - update_accepted)
         if report_step:
             gradient_statistics, parameter_statistics = (
                 optimizer.finite_statistics()
@@ -724,8 +723,10 @@ def train(
                 successor_enabled=successor_configuration is not None,
                 optimization_objective=optimization_objective,
                 gradient_norm=gradient_norm,
-                finite_value=finite_value,
-                finite_since_report=finite_since_report,
+                numerically_finite=numerically_finite,
+                transaction_complete=transaction_complete,
+                update_accepted=update_accepted,
+                accepted_since_report=accepted_since_report,
                 applied_optimizer_updates=optimizer.fused_state.step,
                 gradient_statistics=gradient_statistics,
                 parameter_statistics=parameter_statistics,
@@ -756,7 +757,9 @@ def train(
         del observations
         del gradient_norm
         del finite
-        del finite_value
+        del numerically_finite
+        del transaction_complete
+        del update_accepted
         if report_step:
             del gradient_statistics
             del parameter_statistics

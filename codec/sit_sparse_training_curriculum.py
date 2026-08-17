@@ -68,6 +68,18 @@ class SparseCurriculumController:
         return True
 
     def _apply(self, values, documents: int, scales: int) -> None:
+        completed = tuple(
+            bool(value) for value in values["transaction_complete"]
+        )
+        if not completed or not all(completed):
+            self.latest = {
+                "active_scale_count": self._curriculum.active_scale_count,
+                "complete_training_transactions": sum(completed),
+                "observed_training_transactions": len(completed),
+                "admitted_next_scale": False,
+                "reason": "incomplete counted route publication",
+            }
+            return
         ema_weight = float(
             self._training["epsilon_ztc_target_nll_ema_new_weight"]
         )

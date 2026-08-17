@@ -727,7 +727,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         program: EpsilonZTCFieldRVQEncoding,
         target_route: SparseTreeRoute,
         target_execution: SparseTreeExecution,
-        target_execution_logical_terminal: torch.Tensor,
         target_log_critical_epsilon: torch.Tensor,
         log_relative_epsilon: torch.Tensor,
         rejection_w_own: torch.Tensor,
@@ -742,7 +741,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         estimator_selections: torch.Tensor,
         scale_count: int,
     ) -> CountedEpsilonZTCRoute:
-        """Execute the identical stable categorical route program for A or B."""
+        """Sample the shared continuous field program for either A or B."""
 
         return sample_counted_epsilon_ztc_carrier(
             sample_weighting=self.sample_weighting,
@@ -751,9 +750,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             log_relative_epsilon=log_relative_epsilon,
             target_route=target_route,
             target_execution=target_execution,
-            target_execution_logical_terminal=(
-                target_execution_logical_terminal
-            ),
             target_log_critical_epsilon=target_log_critical_epsilon,
             estimator_selections=estimator_selections,
             rejection_w_own=rejection_w_own,
@@ -774,7 +770,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         program: EpsilonZTCFieldRVQEncoding,
         target_route: SparseTreeRoute,
         source_execution: SparseTreeExecution,
-        source_execution_logical_terminal: torch.Tensor,
         source_values: torch.Tensor,
         source_log_critical_epsilon: torch.Tensor,
         source_valid_counts: torch.Tensor,
@@ -801,7 +796,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             program,
             target_route,
             source_execution,
-            source_execution_logical_terminal,
             source_log_critical_epsilon,
             log_relative_epsilon,
             rejection_w_own,
@@ -1113,7 +1107,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             a_program,
             prepared.ground_truth_tree_route,
             source_execution,
-            source_execution.logical_row_count,
             ground_truth.values,
             ground_truth.log_critical_epsilon,
             ground_truth.valid_counts,
@@ -1252,7 +1245,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             b_program,
             a_route.route,
             a_route.execution,
-            a_layout.content_logical_terminal,
             a_targets.source_values,
             a_targets.log_critical_epsilon,
             a_targets.valid_counts,

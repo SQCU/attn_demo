@@ -18,6 +18,7 @@ class SparseTrainingObservations(NamedTuple):
     report_values: tuple
     curriculum_values: tuple
     target_document_row_counts: torch.Tensor
+    transaction_complete: torch.Tensor
 
 
 class CudaPhaseTrace:
@@ -134,6 +135,10 @@ def sparse_training_observations(
 ) -> SparseTrainingObservations:
     """Reduce live model state to the tensors consumed after the NFE."""
 
+    transaction_complete = torch.bitwise_or(
+        model_forward.a_route.status,
+        model_forward.b_route.status,
+    ).eq(0).to(torch.int32)
     tree_statistics = sparse_reconstruction_tree_statistics(
         model_forward.decoding,
         prepared,
@@ -214,6 +219,14 @@ def sparse_training_observations(
             losses.support_document_covariance_by_scale,
         ),
         ("coefficient_mse_by_scale", losses.coefficient_by_scale),
+        (
+            "reconstruction_scale_present",
+            losses.reconstruction_scale_present,
+        ),
+        (
+            "reconstruction_scalar_count_by_scale",
+            losses.reconstruction_scalar_count_by_scale,
+        ),
         ("normalized_target_mean_by_scale", losses.normalized_target_mean_by_scale),
         ("normalized_target_rms_by_scale", losses.normalized_target_rms_by_scale),
         ("normalized_target_std_by_scale", losses.normalized_target_std_by_scale),
@@ -231,21 +244,12 @@ def sparse_training_observations(
         ),
         ("a_epsilon_ztc_distillation_nll", losses.a_distillation_nll),
         ("b_epsilon_ztc_target_nll", losses.b_target_nll),
-        ("a_epsilon_ztc_target_accuracy", losses.a_target_accuracy),
-        ("b_epsilon_ztc_target_accuracy", losses.b_target_accuracy),
-        (
-            "a_epsilon_ztc_distillation_perplexity",
-            losses.a_distillation_perplexity,
-        ),
-        ("b_epsilon_ztc_target_perplexity", losses.b_target_perplexity),
         *successor_values,
         ("a_epsilon_ztc_target_nll", losses.a_target_nll),
         ("a_epsilon_ztc_supervised_edges", losses.a_supervised_edge_count),
         ("b_epsilon_ztc_supervised_edges", losses.b_supervised_edge_count),
         ("a_epsilon_ztc_supervised_events", losses.a_supervised_event_count),
         ("b_epsilon_ztc_supervised_events", losses.b_supervised_event_count),
-        ("a_epsilon_ztc_unquantized_accuracy", losses.a_unquantized_accuracy),
-        ("b_epsilon_ztc_unquantized_accuracy", losses.b_unquantized_accuracy),
         ("b_epsilon_ztc_location_mae", losses.b_location_mae),
         ("a_b_epsilon_ztc_location_mae", losses.a_b_location_mae),
         ("metadata_rvq_fit", losses.metadata_rvq_fit),
@@ -465,11 +469,13 @@ def sparse_training_observations(
             * model_forward.encoding.geometry_word_count
             // max(documents, 1),
         ),
+        ("transaction_complete", transaction_complete.reshape(1)),
     )
     return SparseTrainingObservations(
         report_values,
         curriculum_values,
         tree_statistics.target_law.document_row_counts,
+        transaction_complete,
     )
 
 

@@ -85,7 +85,6 @@ def sample_counted_epsilon_ztc_carrier(
     log_relative_epsilon: torch.Tensor,
     target_route: SparseTreeRoute,
     target_execution: SparseTreeExecution,
-    target_execution_logical_terminal: torch.Tensor,
     target_log_critical_epsilon: torch.Tensor,
     estimator_selections: torch.Tensor,
     rejection_w_own: torch.Tensor,

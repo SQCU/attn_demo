@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import json
-import math
 
 import torch
 
@@ -148,8 +147,10 @@ class SparseTrainingReporter:
         successor_enabled: bool,
         optimization_objective,
         gradient_norm,
-        finite_value,
-        finite_since_report,
+        numerically_finite,
+        transaction_complete,
+        update_accepted,
+        accepted_since_report,
         applied_optimizer_updates,
         gradient_statistics,
         parameter_statistics,
@@ -186,8 +187,10 @@ class SparseTrainingReporter:
             ("optimization_objective", optimization_objective),
             *model_values,
             ("gradient_norm", gradient_norm),
-            ("finite_update", finite_value),
-            ("finite_since_report", finite_since_report),
+            ("numerically_finite", numerically_finite),
+            ("transaction_complete", transaction_complete),
+            ("update_accepted", update_accepted),
+            ("accepted_since_report", accepted_since_report),
             ("applied_optimizer_updates", applied_optimizer_updates),
             ("gradient_finite_fractions", gradient_fractions),
             ("gradient_nonfinite_counts", gradient_nonfinite),
@@ -267,7 +270,7 @@ class SparseTrainingReporter:
         self._model_forward_peak_memory_delta_bytes = 0
         self._model_call_peak_memory_bytes = 0
         self._model_call_peak_memory_delta_bytes = 0
-        finite_since_report.fill_(1)
+        accepted_since_report.fill_(1)
         return True
 
     def _consume(self, arrival, context) -> None:
@@ -433,18 +436,6 @@ class SparseTrainingReporter:
         ) / 1000.0
         phase_seconds = CudaPhaseTrace.elapsed_seconds(context["phase_spans"])
         state = context["state"]
-        successor = (
-            None
-            if not context["successor_enabled"]
-            else {
-                "teacher_nll": scalar("successor_teacher_nll"),
-                "student_nll": scalar("successor_student_nll"),
-                "decoder_nll": scalar("successor_decoder_nll"),
-                "information_gap": scalar("successor_information_gap"),
-                "teacher_accuracy": scalar("successor_teacher_accuracy"),
-                "decoder_accuracy": scalar("successor_decoder_accuracy"),
-            }
-        )
         source_distribution = {
             name: values[name]
             for name in context["source_statistic_names"]
@@ -456,27 +447,55 @@ class SparseTrainingReporter:
             - self._previous_applied_optimizer_updates
         )
         self._previous_applied_optimizer_updates = applied_optimizer_updates
-        field_values = {
-            "b_target_nll": scalar("b_epsilon_ztc_target_nll"),
-            "a_target_nll": scalar("a_epsilon_ztc_target_nll"),
-            "a_distillation_nll": scalar(
-                "a_epsilon_ztc_distillation_nll"
-            ),
-            "rvq_fit_loss": scalar("route_rvq_fit"),
-        }
-        if self._field_descent_origin is None and applied_optimizer_updates > 0:
+        numerically_finite = bool(scalar("numerically_finite"))
+        transaction_complete = bool(scalar("transaction_complete"))
+        update_accepted = bool(scalar("update_accepted"))
+        accepted_images_seen = applied_optimizer_updates * context["physical"]
+
+        def task_scalar(name):
+            return scalar(name) if update_accepted else None
+
+        def task_value(name):
+            return values[name] if update_accepted else None
+
+        successor = (
+            None
+            if not context["successor_enabled"] or not update_accepted
+            else {
+                "teacher_nll": scalar("successor_teacher_nll"),
+                "student_nll": scalar("successor_student_nll"),
+                "decoder_nll": scalar("successor_decoder_nll"),
+                "information_gap": scalar("successor_information_gap"),
+                "teacher_accuracy": scalar("successor_teacher_accuracy"),
+                "decoder_accuracy": scalar("successor_decoder_accuracy"),
+            }
+        )
+
+        field_values = None
+        if update_accepted:
+            field_values = {
+                "b_target_nll": scalar("b_epsilon_ztc_target_nll"),
+                "a_target_nll": scalar("a_epsilon_ztc_target_nll"),
+                "a_distillation_nll": scalar(
+                    "a_epsilon_ztc_distillation_nll"
+                ),
+                "rvq_fit_loss": scalar("route_rvq_fit"),
+            }
+        if self._field_descent_origin is None and field_values is not None:
             self._field_descent_origin = (
-                int(state["images_seen"]),
+                accepted_images_seen,
                 applied_optimizer_updates,
                 field_values,
             )
         field_optimization_window = None
-        if self._field_descent_origin is not None:
+        if self._field_descent_origin is not None and field_values is not None:
             origin_images, origin_updates, origin_values = (
                 self._field_descent_origin
             )
             field_optimization_window = {
-                "images_since_origin": int(state["images_seen"]) - origin_images,
+                "accepted_images_since_origin": (
+                    accepted_images_seen - origin_images
+                ),
                 "applied_updates_since_origin": (
                     applied_optimizer_updates - origin_updates
                 ),
@@ -504,13 +523,23 @@ class SparseTrainingReporter:
             "skipped_optimizer_update_attempts": (
                 int(state["steps"]) - applied_optimizer_updates
             ),
-            "images_seen": state["images_seen"],
-            "local_images_seen": state["local_images_seen"],
+            "accepted_images_seen_per_accelerator": accepted_images_seen,
+            "presented_images_seen": state["images_seen"],
+            "presented_local_images_seen": state["local_images_seen"],
             "training_seconds": state["training_seconds"],
-            "images_per_second": context["report_images"] / report_seconds,
+            "images_per_second": (
+                applied_optimizer_updates_since_report
+                * context["physical"]
+                / report_seconds
+            ),
+            "presented_images_per_second": (
+                context["report_images"] / report_seconds
+            ),
             "phase_seconds": phase_seconds,
             "model_calls_this_update": 1,
-            "optimizer_update_applied": bool(scalar("finite_update")),
+            "numerically_finite": numerically_finite,
+            "transaction_complete": transaction_complete,
+            "optimizer_update_applied": update_accepted,
             "model_call_documents": context["physical"],
             "active_scale_count": context["active_scale_count"],
             "workspace_row_capacity": context["model_row_capacities"][0],
@@ -548,95 +577,85 @@ class SparseTrainingReporter:
                 "model_call_peak_memory_delta_bytes"
             ],
             "learning_rate": context["learning_rate"],
-            "loss": scalar("reconstruction_loss"),
-            "epsilon_ztc_field_objective": scalar(
+            "reconstruction_objective": task_scalar("reconstruction_loss"),
+            "epsilon_ztc_field_objective": task_scalar(
                 "epsilon_ztc_field_objective"
             ),
-            "optimization_objective": scalar("optimization_objective"),
+            "optimization_objective": task_scalar("optimization_objective"),
             "loss_components": {
-                "total": values["support_total_by_scale"],
-                "prefix": values["support_prefix_by_scale"],
-                "band_relative": values["support_band_relative_by_scale"],
-                "marginal_gain": values["support_marginal_gain_by_scale"],
-                "inactive_leakage": values[
+                "total": task_value("support_total_by_scale"),
+                "prefix": task_value("support_prefix_by_scale"),
+                "band_relative": task_value("support_band_relative_by_scale"),
+                "marginal_gain": task_value("support_marginal_gain_by_scale"),
+                "inactive_leakage": task_value(
                     "support_inactive_leakage_by_scale"
-                ],
-                "document_mean": values["support_document_mean_by_scale"],
-                "document_rms": values["support_document_rms_by_scale"],
-                "document_covariance": values[
+                ),
+                "document_mean": task_value(
+                    "support_document_mean_by_scale"
+                ),
+                "document_rms": task_value("support_document_rms_by_scale"),
+                "document_covariance": task_value(
                     "support_document_covariance_by_scale"
-                ],
+                ),
             },
-            "coefficient_mse_by_scale": values["coefficient_mse_by_scale"],
-            "normalized_target_mean_by_scale": values[
+            "coefficient_mse_by_scale": task_value(
+                "coefficient_mse_by_scale"
+            ),
+            "reconstruction_scale_present": task_value(
+                "reconstruction_scale_present"
+            ),
+            "reconstruction_scalar_count_by_scale": task_value(
+                "reconstruction_scalar_count_by_scale"
+            ),
+            "normalized_target_mean_by_scale": task_value(
                 "normalized_target_mean_by_scale"
-            ],
-            "normalized_target_rms_by_scale": values[
+            ),
+            "normalized_target_rms_by_scale": task_value(
                 "normalized_target_rms_by_scale"
-            ],
-            "normalized_target_std_by_scale": values[
+            ),
+            "normalized_target_std_by_scale": task_value(
                 "normalized_target_std_by_scale"
-            ],
-            "normalization_log2_scale_rmse_by_scale": values[
+            ),
+            "normalization_log2_scale_rmse_by_scale": task_value(
                 "normalization_log2_scale_rmse_by_scale"
-            ],
-            "normalization_scale_finite_fraction_by_scale": values[
+            ),
+            "normalization_scale_finite_fraction_by_scale": task_value(
                 "normalization_scale_finite_fraction_by_scale"
-            ],
-            "normalized_detail_moment_dispersion": scalar(
+            ),
+            "normalized_detail_moment_dispersion": task_scalar(
                 "normalized_detail_moment_dispersion"
             ),
-            "a_epsilon_ztc_distillation_nll": scalar(
+            "a_epsilon_ztc_distillation_nll": task_scalar(
                 "a_epsilon_ztc_distillation_nll"
             ),
-            "b_epsilon_ztc_target_nll": scalar(
+            "b_epsilon_ztc_target_nll": task_scalar(
                 "b_epsilon_ztc_target_nll"
             ),
-            "a_epsilon_ztc_target_accuracy": scalar(
-                "a_epsilon_ztc_target_accuracy"
-            ),
-            "b_epsilon_ztc_target_accuracy": scalar(
-                "b_epsilon_ztc_target_accuracy"
-            ),
-            "a_epsilon_ztc_distillation_perplexity": scalar(
-                "a_epsilon_ztc_distillation_perplexity"
-            ),
-            "b_epsilon_ztc_target_perplexity": scalar(
-                "b_epsilon_ztc_target_perplexity"
-            ),
             "epsilon_successor": successor,
-            "a_epsilon_ztc_target_nll": scalar("a_epsilon_ztc_target_nll"),
-            "a_epsilon_ztc_supervised_edges": int(
-                scalar("a_epsilon_ztc_supervised_edges")
+            "a_epsilon_ztc_target_nll": task_scalar(
+                "a_epsilon_ztc_target_nll"
             ),
-            "b_epsilon_ztc_supervised_edges": int(
-                scalar("b_epsilon_ztc_supervised_edges")
+            "a_epsilon_ztc_supervised_edges": task_scalar(
+                "a_epsilon_ztc_supervised_edges"
             ),
-            "a_epsilon_ztc_supervised_events": int(
-                scalar("a_epsilon_ztc_supervised_events")
+            "b_epsilon_ztc_supervised_edges": task_scalar(
+                "b_epsilon_ztc_supervised_edges"
             ),
-            "b_epsilon_ztc_supervised_events": int(
-                scalar("b_epsilon_ztc_supervised_events")
+            "a_epsilon_ztc_supervised_events": task_scalar(
+                "a_epsilon_ztc_supervised_events"
+            ),
+            "b_epsilon_ztc_supervised_events": task_scalar(
+                "b_epsilon_ztc_supervised_events"
             ),
             "epsilon_ztc_optimization_window": field_optimization_window,
-            "a_epsilon_ztc_unquantized_accuracy": scalar(
-                "a_epsilon_ztc_unquantized_accuracy"
-            ),
-            "b_epsilon_ztc_unquantized_accuracy": scalar(
-                "b_epsilon_ztc_unquantized_accuracy"
-            ),
-            "b_epsilon_ztc_location_mae": scalar(
+            "b_epsilon_ztc_location_mae": task_scalar(
                 "b_epsilon_ztc_location_mae"
             ),
-            "a_b_epsilon_ztc_location_mae": scalar(
+            "a_b_epsilon_ztc_location_mae": task_scalar(
                 "a_b_epsilon_ztc_location_mae"
             ),
-            "a_epsilon_ztc_target_perplexity_ema": math.exp(
-                min(float(state["a_ground_truth_nll_ema"]), 80.0)
-            ),
-            "b_epsilon_ztc_target_perplexity_ema": math.exp(
-                min(float(state["b_ground_truth_nll_ema"]), 80.0)
-            ),
+            "a_epsilon_ztc_target_nll_ema": state["a_ground_truth_nll_ema"],
+            "b_epsilon_ztc_target_nll_ema": state["b_ground_truth_nll_ema"],
             "a_estimator_probability": context["a_probability"],
             "b_estimator_probability": context["b_probability"],
             "a_estimator_selection_fraction": scalar("a_selected_fraction"),
@@ -653,16 +672,20 @@ class SparseTrainingReporter:
             "rvq_prefix_dropout_probability": sampled_distribution[
                 "rvq_prefix_dropout_probability"
             ],
-            "metadata_rvq_fit_loss": scalar("metadata_rvq_fit"),
-            "epsilon_ztc_field_rvq_fit_loss": scalar("route_rvq_fit"),
-            "a_epsilon_ztc_field_fit_loss": scalar("a_route_field_fit"),
-            "a_epsilon_ztc_latent_fit_loss": scalar("a_route_latent_fit"),
-            "b_epsilon_ztc_field_fit_loss": scalar("b_route_field_fit"),
-            "b_epsilon_ztc_latent_fit_loss": scalar("b_route_latent_fit"),
-            "rvq_route_codes": {
-                "a": rvq_code_statistics("a"),
-                "b": rvq_code_statistics("b"),
-            },
+            "metadata_rvq_fit_loss": task_scalar("metadata_rvq_fit"),
+            "epsilon_ztc_field_rvq_fit_loss": task_scalar("route_rvq_fit"),
+            "a_epsilon_ztc_field_fit_loss": task_scalar("a_route_field_fit"),
+            "a_epsilon_ztc_latent_fit_loss": task_scalar("a_route_latent_fit"),
+            "b_epsilon_ztc_field_fit_loss": task_scalar("b_route_field_fit"),
+            "b_epsilon_ztc_latent_fit_loss": task_scalar("b_route_latent_fit"),
+            "rvq_route_codes": (
+                {
+                    "a": rvq_code_statistics("a"),
+                    "b": rvq_code_statistics("b"),
+                }
+                if update_accepted
+                else None
+            ),
             "a_pre_rvq_context_finite_fraction": scalar(
                 "a_pre_rvq_context_finite"
             ),
@@ -713,9 +736,9 @@ class SparseTrainingReporter:
             ),
             "ground_truth_sparse_rows": int(scalar("ground_truth_rows")),
             "source_distribution": source_distribution,
-            "a_sparse_rows": int(scalar("a_rows")),
-            "b_sparse_rows": int(scalar("b_rows")),
-            "context_row_distribution": {
+            "published_a_rows": int(scalar("a_rows")),
+            "published_b_rows": int(scalar("b_rows")),
+            "route_publication_document_rows": {
                 "ground_truth": integer_distribution(
                     "ground_truth_document_rows"
                 ),
@@ -730,31 +753,35 @@ class SparseTrainingReporter:
             "b_route_required_row_capacity": int(
                 scalar("b_route_required_row_capacity")
             ),
-            "executed_vs_ground_truth_scale_js": scalar("executed_scale_js"),
-            "executed_to_ground_truth_row_ratio": scalar(
+            "executed_vs_ground_truth_scale_js": task_scalar(
+                "executed_scale_js"
+            ),
+            "executed_to_ground_truth_row_ratio": task_scalar(
                 "executed_row_ratio"
             ),
-            "successor_mask_distribution_js": scalar("successor_mask_js"),
-            "successor_mask_accuracy": scalar("successor_mask_accuracy"),
-            "executed_document_log2_row_count_wasserstein": scalar(
+            "successor_mask_distribution_js": task_scalar(
+                "successor_mask_js"
+            ),
+            "successor_mask_accuracy": task_scalar("successor_mask_accuracy"),
+            "executed_document_log2_row_count_wasserstein": task_scalar(
                 "executed_document_row_wasserstein"
             ),
-            "executed_document_log2_row_ratio_absolute_mean": scalar(
+            "executed_document_log2_row_ratio_absolute_mean": task_scalar(
                 "executed_document_row_error"
             ),
-            "executed_branching_arity_distribution_js": scalar(
+            "executed_branching_arity_distribution_js": task_scalar(
                 "executed_branching_js"
             ),
-            "executed_normalized_deepest_scale_absolute_error": scalar(
+            "executed_normalized_deepest_scale_absolute_error": task_scalar(
                 "executed_depth_error"
             ),
-            "decoded_document_log2_row_count_wasserstein": scalar(
+            "decoded_document_log2_row_count_wasserstein": task_scalar(
                 "decoded_document_row_wasserstein"
             ),
-            "decoded_branching_arity_distribution_js": scalar(
+            "decoded_branching_arity_distribution_js": task_scalar(
                 "decoded_branching_js"
             ),
-            "decoded_normalized_deepest_scale_absolute_error": scalar(
+            "decoded_normalized_deepest_scale_absolute_error": task_scalar(
                 "decoded_depth_error"
             ),
             "gradient_norm": scalar("gradient_norm"),
@@ -768,7 +795,9 @@ class SparseTrainingReporter:
             },
             "nonfinite_gradient_parameters": nonfinite_gradient_parameters,
             "nonfinite_model_parameters": nonfinite_model_parameters,
-            "finite_since_report": bool(scalar("finite_since_report")),
+            "all_updates_accepted_since_report": bool(
+                scalar("accepted_since_report")
+            ),
             "curriculum": context["curriculum"],
             "diloco": context["diloco"],
             "outer_update": context["outer_update"],

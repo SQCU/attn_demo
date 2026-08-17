@@ -81,10 +81,6 @@ def _checkpoint_rvq_temperature(
     )
 
 
-def _perplexity(nll: torch.Tensor, count: torch.Tensor) -> float:
-    return float((nll / count.clamp_min(1)).exp().detach().cpu())
-
-
 def _row_counts(offsets: torch.Tensor) -> list[list[int]]:
     return offsets.diff(dim=1).transpose(0, 1).detach().cpu().tolist()
 
@@ -664,7 +660,7 @@ def evaluate_checkpoint_envelope(
         "route_mode": route_mode,
         "route_draw": rng_counter,
         "steps": int(training_state["steps"]),
-        "images_seen": int(training_state["images_seen"]),
+        "presented_images_seen": int(training_state["images_seen"]),
         "training_seconds": float(training_state["training_seconds"]),
         "training_state": training_state,
         "sample_keys": list(sample_keys),
@@ -698,30 +694,6 @@ def evaluate_checkpoint_envelope(
             ),
         },
         "routing": {
-            "a_perplexity": _perplexity(
-                forward.a_route.nll_sum,
-                forward.a_route.supervised_count,
-            ),
-            "b_perplexity": _perplexity(
-                forward.b_route.nll_sum,
-                forward.b_route.supervised_count,
-            ),
-            "a_accuracy": float(
-                (
-                    forward.a_route.correct_count
-                    / forward.a_route.supervised_count.clamp_min(1)
-                )
-                .detach()
-                .cpu()
-            ),
-            "b_accuracy": float(
-                (
-                    forward.b_route.correct_count
-                    / forward.b_route.supervised_count.clamp_min(1)
-                )
-                .detach()
-                .cpu()
-            ),
             "target_rows": target_total,
             "decoded_rows": decoded_total,
             "decoded_to_target_row_ratio": decoded_total / max(target_total, 1),
@@ -870,10 +842,6 @@ def evaluate_checkpoint(
         metrics = {}
         for name in (
             "decoded_to_target_row_ratio",
-            "a_perplexity",
-            "b_perplexity",
-            "a_accuracy",
-            "b_accuracy",
         ):
             observations = [
                 float(value["routing"][name]) for value in mode_reports

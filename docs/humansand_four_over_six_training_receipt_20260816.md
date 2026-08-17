@@ -1,10 +1,20 @@
-# HumanSand Four-Over-Six training receipt — 2026-08-16
+# HumanSand Four-Over-Six backend receipt — 2026-08-16
+
+This is a matched backend comparison, not an absolute sparse-autoencoder
+throughput receipt.  Both sides used the same compact-capacity performance
+profile, so the relative HumanSand/BF16 result remains informative.  That
+profile also allowed overflowing A/B publications to become optimizer inputs;
+its absolute images/s values must not be cited as throughput for the complete
+scientific task.
 
 The matched batch-128 sparse-codec measurement used
 `configs/sit_sparse_multilod_candidate_humansand_batch128_exact_dequant_recompute_30s.json`
 on one SM120 accelerator. It preserves the same model, data, estimator,
 activation-recomputation, and training-step geometry as the BF16 positive
-control. Only the configured projection/expert numerical backend differs.
+control. Only the configured projection/expert numerical backend differs. The
+shared semantic defect therefore does not explain the measured relative delta,
+but it does invalidate the claim that either number executed the complete
+coefficient transaction.
 
 After two warm-up observations, the final pinned HumanSand run produced:
 

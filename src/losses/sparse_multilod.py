@@ -161,6 +161,8 @@ class SparseMultiLODLosses(NamedTuple):
     coefficient: torch.Tensor
     epsilon_ztc_field: torch.Tensor
     coefficient_by_scale: torch.Tensor
+    reconstruction_scale_present: torch.Tensor
+    reconstruction_scalar_count_by_scale: torch.Tensor
     a_distillation_nll: torch.Tensor
     b_target_nll: torch.Tensor
     a_target_accuracy: torch.Tensor
@@ -492,7 +494,17 @@ def sparse_multilod_losses(
         + float(configuration["denominator_epsilon"]),
         configuration=configuration,
     )
-    coefficient = strict_reconstruction.total.mean()
+    reconstruction_scale_present = raw_scale_scalar_counts.gt(0).to(
+        accumulation_dtype
+    )
+
+    def reconstruction_scale_mean(values: torch.Tensor) -> torch.Tensor:
+        return (
+            values.mul(reconstruction_scale_present).sum()
+            / reconstruction_scale_present.sum().clamp_min(1.0)
+        )
+
+    coefficient = reconstruction_scale_mean(strict_reconstruction.total)
     field_states = model_forward.auxiliary_states
     field_statistics = counted_epsilon_ztc_field_statistics(
         a_estimate=field_states.a_estimate,
@@ -553,6 +565,8 @@ def sparse_multilod_losses(
         coefficient=coefficient,
         epsilon_ztc_field=epsilon_ztc_field,
         coefficient_by_scale=scale_losses,
+        reconstruction_scale_present=reconstruction_scale_present,
+        reconstruction_scalar_count_by_scale=raw_scale_scalar_counts,
         a_distillation_nll=a_distillation_nll,
         b_target_nll=b_target_nll,
         a_target_accuracy=a_target_accuracy,
@@ -604,10 +618,12 @@ def sparse_multilod_losses(
         support_document_covariance_by_scale=(
             strict_reconstruction.document_covariance
         ),
-        support_prefix=strict_reconstruction.prefix.mean(),
-        support_band_relative=strict_reconstruction.band_relative.mean(),
+        support_prefix=reconstruction_scale_mean(strict_reconstruction.prefix),
+        support_band_relative=reconstruction_scale_mean(
+            strict_reconstruction.band_relative
+        ),
         support_inactive_leakage=(
-            strict_reconstruction.inactive_leakage.mean()
+            reconstruction_scale_mean(strict_reconstruction.inactive_leakage)
         ),
         normalized_target_mean_by_scale=normalized_target_mean_by_scale,
         normalized_target_rms_by_scale=normalized_target_rms_by_scale,

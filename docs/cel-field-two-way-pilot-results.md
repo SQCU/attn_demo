@@ -3,32 +3,39 @@
 This result is not autoencoder training evidence.  The executed probe omitted
 the decoder and coefficient reconstruction objective, then optimized the
 encoder only for epsilon/ZTC field prediction.  It is retained solely as a
-record of the rejected lesion.  The replacement experiment is
-`configs/sit_sparse_multilod_cel_two_way_5min.json`; it uses the ordinary
-sparse-capable autoencoder, its coefficient reconstruction objective, the
-shared A/B field module, and the ordinary representative reconstruction
-evaluator.
+record of the rejected lesion.  The first attempted replacement,
+`configs/sit_sparse_multilod_cel_two_way_5min.json`, did restore the ordinary
+autoencoder graph, but inherited the invalid compact-capacity profile described
+below.  It is retained as a failed receipt, not as evidence.
 
-## Corrected coupled-autoencoder receipt
+## Retracted coupled-autoencoder receipt
 
 The Utena-to-Animatrix fold was rerun through that replacement on 2026-08-16.
 It retained the decoder, coefficient reconstruction objective, A/B continuous
 field objectives, categorical epsilon-successor objectives, and sampled sparse
-routes in one ordinary autoencoder update.  The initial two-scale curriculum
-resolved 128 training images to 24,485 sparse coefficient rows in 0.065 ms;
-deeper scales remain governed by the configured sparsity curriculum rather
-than being projected eagerly before A.
+routes in one nominal autoencoder update.  It is not a valid autoencoder
+training receipt.
 
-Over five wall-clock minutes the run processed 46,080 images and applied all
-360 attempted optimizer updates, with no nonfinite skips.  Reconstruction loss
-fell from 125.568 at step 4 to 0.08168 at step 360, while B target NLL fell from
-10.336 to 0.67385.  Held Animatrix evaluation emitted paired input,
-reconstruction, histogram, covariance, error-covariance, SDF/SVG, and route
-tree figures during training.  These are autoencoder results; the remaining
-throughput and held-quality questions are not answered by the rejected
-field-only numbers below.
+The compact performance profile allocated only 128 A rows and 96 B rows per
+document.  At the final observation the source contained 24,469 rows, while A
+required 24,226 rows in a 16,384-row arena and B required 16,338 rows in a
+12,288-row arena.  Both publications reported overflow.  Training nevertheless
+optimized their truncated outputs, while evaluation grew its arenas and
+replayed the complete task.  The logged 46,080 presented images and 360
+optimizer updates therefore describe a mutated partial transaction, not the
+task evaluated by the reconstruction figures.
 
-The first corrected attempt also exposed an empty-target initialization bug:
+The reported reconstruction value of 0.08168 is additionally retracted.  Its
+two-scale vector was approximately `[0.163368, 0]`; the second scale contained
+no reconstruction targets, but the reporter averaged the absent zero into the
+first scale.  Current training rejects incomplete route publications, averages
+only scales with target scalars, reports the presence/count denominator, and
+separates presented from accepted image bandwidth.  The replacement scientific
+configuration is `configs/sit_sparse_multilod_cel_two_way_10min.json`: ten
+wall-clock minutes, four initial scales, full counted transaction capacity,
+and the same reconstruction and epsilon/ZTC objectives as the trusted base.
+
+The attempted coupled run also exposed an empty-target initialization bug:
 when a shallow sparse prefix had no geometrically valid observations for three
 child slots, two duplicated initializers wrote `median(empty)` into A and B.
 The production run uses the one shared finite target-statistics functional;
