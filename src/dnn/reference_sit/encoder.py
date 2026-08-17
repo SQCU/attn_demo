@@ -244,6 +244,7 @@ class ContinuousSITEncoder(nn.Module):
         metadata_tokens = self.metadata_rvq(
             metadata_rows,
             metadata_stage_counts,
+            torch.ones_like(metadata_stage_counts, dtype=torch.bool),
         )
         projected = (
             tuple(
@@ -345,4 +346,3 @@ __all__ = [
     "ContinuousSITEncoderForward",
     "ContinuousSITEncoding",
 ]
-
