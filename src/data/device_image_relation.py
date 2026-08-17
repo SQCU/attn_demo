@@ -287,6 +287,39 @@ def _measure(
     return columns, target_rgb_histograms, reconstruction_rgb_histograms
 
 
+def device_image_controls(
+    targets: SparseHaarDeviceView,
+) -> tuple[tuple[str, ...], torch.Tensor]:
+    """Construct source-neutral controls in the same bounded device view."""
+
+    target = targets.values[:1]
+    valid, areas = _validity(targets.image_sizes, target.shape[-1])
+    weights = valid[None, :, None].to(torch.float32)
+    channel_means = (
+        (target * weights).sum(dim=(-2, -1))
+        / areas[None, :, None].to(torch.float32)
+    )[:, :, :, None, None]
+    return (
+        (
+            "identity",
+            "wrong_image",
+            "black",
+            "per_image_channel_mean",
+        ),
+        torch.cat(
+            (
+                target,
+                target.roll(
+                    shifts=max(1, target.shape[1] // 2), dims=1
+                ),
+                torch.zeros_like(target),
+                channel_means.expand_as(target),
+            ),
+            dim=0,
+        ),
+    )
+
+
 def measure_device_image_relation(
     targets: SparseHaarDeviceView,
     reconstructions: SparseHaarDeviceView,
@@ -309,28 +342,7 @@ def measure_device_image_relation(
         eps=eps,
         acceptance_margin=color_support_acceptance_margin,
     )
-    valid, areas = _validity(targets.image_sizes, target.shape[-1])
-    weights = valid[None, :, None].to(torch.float32)
-    channel_means = (
-        (target * weights).sum(dim=(-2, -1))
-        / areas[None, :, None].to(torch.float32)
-    )[:, :, :, None, None]
-    mean_control = channel_means.expand_as(target)
-    controls = torch.cat(
-        (
-            target,
-            target.roll(shifts=max(1, target.shape[1] // 2), dims=1),
-            torch.zeros_like(target),
-            mean_control,
-        ),
-        dim=0,
-    )
-    control_names = (
-        "identity",
-        "wrong_image",
-        "black",
-        "per_image_channel_mean",
-    )
+    control_names, controls = device_image_controls(targets)
     control_columns, _, _ = _measure(
         controls,
         target,
@@ -401,5 +413,6 @@ def measure_device_image_relation(
 
 __all__ = [
     "DeviceImageMeasurementRelation",
+    "device_image_controls",
     "measure_device_image_relation",
 ]

@@ -1,6 +1,7 @@
 {
   "terminal_maximum_edge": 1472,
   "histogram_bins": 64,
+  "device_metric_side": 256,
   "image_metric_epsilon": 1e-8,
   "color_support_acceptance_margin": 0.01,
   "geometry_views": 8,
@@ -10,6 +11,13 @@
   "geometry_level_fractions": [0.2, 0.4, 0.6, 0.8],
   "geometry_texture_radii": [1, 2, 4, 8],
   "geometry_field_names": null,
+  "geometry_device_descriptor_names": ["red", "green", "blue", "luminance"],
+  "geometry_device_field_projection": [
+    [1.0, 0.0, 0.0],
+    [0.0, 1.0, 0.0],
+    [0.0, 0.0, 1.0],
+    [0.25, 0.5, 0.25]
+  ],
   "geometry_null_names": null,
   "geometry_epsilon": 1e-8,
   "geometry_evidence_descriptor_index": 0,
