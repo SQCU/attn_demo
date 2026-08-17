@@ -35,6 +35,15 @@ from src.dnn.modules.sparse_route_latent_join import (
 )
 
 
+def mean_present_scales(
+    values: torch.Tensor,
+    present: torch.Tensor,
+) -> torch.Tensor:
+    """Average scale statistics only across scales with target scalars."""
+
+    return values.mul(present).sum() / present.sum().clamp_min(1.0)
+
+
 class SparseMultiLODLossWorkspace(NamedTuple):
     """Caller-owned counted reconstruction and report carriers."""
 
@@ -498,13 +507,10 @@ def sparse_multilod_losses(
         accumulation_dtype
     )
 
-    def reconstruction_scale_mean(values: torch.Tensor) -> torch.Tensor:
-        return (
-            values.mul(reconstruction_scale_present).sum()
-            / reconstruction_scale_present.sum().clamp_min(1.0)
-        )
-
-    coefficient = reconstruction_scale_mean(strict_reconstruction.total)
+    coefficient = mean_present_scales(
+        strict_reconstruction.total,
+        reconstruction_scale_present,
+    )
     field_states = model_forward.auxiliary_states
     field_statistics = counted_epsilon_ztc_field_statistics(
         a_estimate=field_states.a_estimate,
@@ -618,12 +624,19 @@ def sparse_multilod_losses(
         support_document_covariance_by_scale=(
             strict_reconstruction.document_covariance
         ),
-        support_prefix=reconstruction_scale_mean(strict_reconstruction.prefix),
-        support_band_relative=reconstruction_scale_mean(
-            strict_reconstruction.band_relative
+        support_prefix=mean_present_scales(
+            strict_reconstruction.prefix,
+            reconstruction_scale_present,
+        ),
+        support_band_relative=mean_present_scales(
+            strict_reconstruction.band_relative,
+            reconstruction_scale_present,
         ),
         support_inactive_leakage=(
-            reconstruction_scale_mean(strict_reconstruction.inactive_leakage)
+            mean_present_scales(
+                strict_reconstruction.inactive_leakage,
+                reconstruction_scale_present,
+            )
         ),
         normalized_target_mean_by_scale=normalized_target_mean_by_scale,
         normalized_target_rms_by_scale=normalized_target_rms_by_scale,
