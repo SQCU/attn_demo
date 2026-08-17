@@ -19,6 +19,7 @@ from codec.sit_evaluation_configuration import (
 )
 from codec.sit_continuous_experiment import (
     DTYPES,
+    complete_model_configuration,
     literal_metadata_transport,
 )
 from codec.sit_reference_oracle import (
@@ -62,7 +63,9 @@ def evaluate_checkpoint_envelope(
         profile=evaluation_profile,
         overrides=evaluation_overrides,
     )
-    model_values = configuration["model"]
+    model_values = complete_model_configuration(
+        cast(Mapping[str, object], configuration["model"])
+    )
     device = torch.device(device_name)
     torch.cuda.set_device(device)
     sample_keys = tuple(int(value) for value in evaluation["sample_keys"])

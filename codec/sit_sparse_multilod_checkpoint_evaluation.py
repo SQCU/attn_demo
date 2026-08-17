@@ -32,7 +32,7 @@ from codec.sit_evaluation_configuration import (
     resolve_evaluation_configuration,
 )
 from codec.sparse_coefficient_evaluation import (
-    sparse_coefficient_reconstruction_report,
+    sparse_coefficient_reconstruction_relation,
 )
 from codec.text_ocr_metrics import (
     paired_evidence_ocr_distribution,
@@ -598,24 +598,42 @@ def evaluate_checkpoint_envelope(
     decoded_counts = _row_counts(decoding.scale_document_offsets)
     target_total = int(terminal_host_scalar(references.logical_row_count))
     decoded_total = int(terminal_host_scalar(decoding.logical_row_count))
-    coefficient_reports = {
-        str(rate): sparse_coefficient_reconstruction_report(
-            prediction_values=decoding.values,
-            prediction_document_ids=decoding.document_ids,
-            prediction_scale_ids=decoding.scale_ids,
-            prediction_ordinals=decoding.ordinals,
-            logical_prediction_rows=decoding.logical_row_count,
-            target_values=references.values,
-            target_document_ids=references.document_ids,
-            target_scale_ids=references.scale_ids,
-            target_ordinals=references.ordinals,
-            target_valid_counts=references.valid_counts,
-            logical_target_rows=references.logical_row_count,
-            coefficient_layout_geometry=(
-                references.coefficient_layout_geometry
+    coefficient_relation = sparse_coefficient_reconstruction_relation(
+        prediction_values=decoding.values,
+        prediction_document_ids=decoding.document_ids,
+        prediction_scale_ids=decoding.scale_ids,
+        prediction_ordinals=decoding.ordinals,
+        logical_prediction_rows=decoding.logical_row_count,
+        prediction_row_count=decoded_total,
+        target_values=references.values,
+        target_document_ids=references.document_ids,
+        target_scale_ids=references.scale_ids,
+        target_ordinals=references.ordinals,
+        target_valid_counts=references.valid_counts,
+        logical_target_rows=references.logical_row_count,
+        target_row_count=target_total,
+        coefficient_layout_geometry=(
+            references.coefficient_layout_geometry
+        ),
+        scale_count=max(rates),
+    )
+    coefficient_columns = terminal_host_values(
+        torch.stack(
+            (
+                coefficient_relation.squared_error,
+                coefficient_relation.scalar_count.to(torch.float32),
+                coefficient_relation.mean_squared_error,
             ),
-            complete_scale_count=rate,
+            dim=1,
         )
+    )
+    coefficient_reports = {
+        str(rate): {
+            "total": float(coefficient_columns[rate - 1][2]),
+            "coefficient_mse": float(coefficient_columns[rate - 1][2]),
+            "squared_error": float(coefficient_columns[rate - 1][0]),
+            "compared_scalar_count": int(coefficient_columns[rate - 1][1]),
+        }
         for rate in rates
     }
     native_geometry = terminal_host_values(
