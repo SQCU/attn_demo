@@ -915,7 +915,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         output_workspace: CountedCoefficientOutputWorkspace,
         backbone_workspace: PackedCausalTransformerWorkspace,
         index_workspace: SparseMultiLODIndexWorkspace,
-        document_scale_input_scales: torch.Tensor,
     ) -> tuple[SparseMultiLODDecoding, CountedEpsilonSuccessorSequence]:
         """Run the ordinary decoder backbone on one selected representation."""
         execution = counted.execution
@@ -965,9 +964,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             source_to_sequence=execution.source_to_sequence,
             scale_offsets=execution.scale_offsets,
             logical_row_count=layout.content_logical_terminal,
-            document_ids=execution.document_ids,
-            scale_ids=execution.scale_ids,
-            document_scale_input_scales=document_scale_input_scales,
         )
         return (
             SparseMultiLODDecoding(
@@ -1307,7 +1303,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             workspace.decoder_projection,
             workspace.decoder_backbone,
             workspace.indices,
-            document_scale_input_scales,
         )
 
         route_correct = a_route.correct_count + b_route.correct_count
@@ -1433,19 +1428,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         """
 
         geometry = encoding.geometry
-        document_count = geometry.values.shape[0]
         fill_field_geometry_log2(workspace.indices, geometry.values)
-        decoded_metadata_rows = self.encoder.metadata_rvq.decode(
-            encoding.metadata_token_ids,
-            encoding.metadata_document_offsets,
-        )
-        document_scale_input_scales = sparse_scale_input_scales_from_metadata_rows(
-            decoded_metadata_rows,
-            document_scale_counts=geometry.values[:, 4],
-            scale_count=geometry.scale_count,
-            fractional_bits=self.sparse_config.scale_normalization_fractional_bits,
-            workspace=workspace.scale_decode,
-        )
         counted = decode_counted_epsilon_ztc_public_route(
             workspace=workspace.b_route,
             field_decode_workspace=workspace.route_field_decode,
@@ -1484,7 +1467,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             workspace.decoder_projection,
             workspace.decoder_backbone,
             workspace.indices,
-            document_scale_input_scales,
         )
         return SparseMultiLODDecode(
             decoding=decoding,

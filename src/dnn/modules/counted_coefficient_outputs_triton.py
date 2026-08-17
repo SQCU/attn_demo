@@ -224,11 +224,7 @@ def _publish_values_kernel(
     detail,
     split,
     terminal,
-    document_ids,
-    scale_ids,
-    document_scale_input_scales,
     output,
-    SCALE_STRIDE: tl.constexpr,
     ROWS: tl.constexpr,
     COARSE_WIDTH: tl.constexpr,
     DETAIL_WIDTH: tl.constexpr,
@@ -259,14 +255,6 @@ def _publish_values_kernel(
             other=0.0,
         )
         item = tl.where(is_coarse[:, None], coarse_item, detail_item)
-        document = tl.load(document_ids + rows, mask=live, other=0)
-        scale = tl.load(scale_ids + rows, mask=live, other=0)
-        input_scale = tl.load(
-            document_scale_input_scales + document * SCALE_STRIDE + scale,
-            mask=live,
-            other=1.0,
-        )
-        item /= input_scale[:, None]
         tl.store(
             output + rows[:, None] * OUTPUT_WIDTH + columns[None, :],
             item,
@@ -280,13 +268,9 @@ def _publish_values_backward_kernel(
     output_gradient,
     split,
     terminal,
-    document_ids,
-    scale_ids,
-    document_scale_input_scales,
     coarse_gradient,
     detail_gradient,
     DETAIL: tl.constexpr,
-    SCALE_STRIDE: tl.constexpr,
     ROWS: tl.constexpr,
     COARSE_WIDTH: tl.constexpr,
     DETAIL_WIDTH: tl.constexpr,
@@ -311,14 +295,6 @@ def _publish_values_backward_kernel(
             mask=columns < OUTPUT_WIDTH,
             other=0.0,
         ).to(tl.float32)
-        document = tl.load(document_ids + route_row, mask=route_row < total, other=0)
-        scale = tl.load(scale_ids + route_row, mask=route_row < total, other=0)
-        input_scale = tl.load(
-            document_scale_input_scales + document * SCALE_STRIDE + scale,
-            mask=route_row < total,
-            other=1.0,
-        )
-        gradient /= input_scale
         destination = detail_gradient if DETAIL else coarse_gradient
         tl.store(
             destination + row * width + columns,
@@ -336,9 +312,6 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
         detail,
         split,
         logical_row_count,
-        document_ids,
-        scale_ids,
-        document_scale_input_scales,
         workspace,
     ):
         output = workspace.values
@@ -355,11 +328,7 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
             detail,
             split,
             logical_row_count,
-            document_ids,
-            scale_ids,
-            document_scale_input_scales,
             output,
-            SCALE_STRIDE=document_scale_input_scales.stride(0),
             ROWS=rows,
             COARSE_WIDTH=coarse.shape[1],
             DETAIL_WIDTH=detail.shape[1],
@@ -371,9 +340,6 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
         ctx.save_for_backward(
             split,
             logical_row_count,
-            document_ids,
-            scale_ids,
-            document_scale_input_scales,
         )
         ctx.output_width = width
         ctx.workspace = workspace
@@ -381,13 +347,7 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
 
     @staticmethod
     def backward(ctx, output_gradient):
-        (
-            split,
-            logical_row_count,
-            document_ids,
-            scale_ids,
-            document_scale_input_scales,
-        ) = ctx.saved_tensors
+        split, logical_row_count = ctx.saved_tensors
         coarse_gradient = ctx.workspace.coarse_gradient
         detail_gradient = ctx.workspace.detail_gradient
         coarse_gradient.zero_()
@@ -399,13 +359,9 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
                 output_gradient,
                 split,
                 logical_row_count,
-                document_ids,
-                scale_ids,
-                document_scale_input_scales,
                 coarse_gradient,
                 detail_gradient,
                 DETAIL=detail_path,
-                SCALE_STRIDE=document_scale_input_scales.stride(0),
                 ROWS=ctx.workspace.row_capacity,
                 COARSE_WIDTH=coarse_gradient.shape[1],
                 DETAIL_WIDTH=detail_gradient.shape[1],
@@ -418,9 +374,6 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
         return (
             coarse_gradient,
             detail_gradient,
-            None,
-            None,
-            None,
             None,
             None,
             None,
@@ -451,9 +404,6 @@ def publish_counted_decoder_values(
     *,
     scale_offsets: torch.Tensor,
     logical_row_count: torch.Tensor,
-    document_ids: torch.Tensor,
-    scale_ids: torch.Tensor,
-    document_scale_input_scales: torch.Tensor,
     workspace: CountedCoefficientOutputWorkspace,
 ) -> torch.Tensor:
     return _PublishCountedDecoderValues.apply(
@@ -461,9 +411,6 @@ def publish_counted_decoder_values(
         detail,
         scale_offsets[1],
         logical_row_count,
-        document_ids,
-        scale_ids,
-        document_scale_input_scales,
         workspace,
     )
 
