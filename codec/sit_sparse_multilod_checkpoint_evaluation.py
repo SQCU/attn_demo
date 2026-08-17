@@ -21,6 +21,7 @@ from codec.eval_figures import write_route_comparison_strip
 from codec.sit_continuous_experiment import (
     DTYPES,
     build_codec,
+    complete_model_configuration,
     literal_metadata_transport,
 )
 from codec.sit_capacity_execution import (
@@ -290,7 +291,9 @@ def evaluate_checkpoint_envelope(
         profile=evaluation_profile,
         overrides=evaluation_overrides,
     )
-    model_values = cast(Mapping[str, object], configuration["model"])
+    model_values = complete_model_configuration(
+        cast(Mapping[str, object], configuration["model"])
+    )
     if _shared_runtime:
         device = cast(torch.device, _shared_runtime["device"])
         sample_keys = cast(tuple[int, ...], _shared_runtime["sample_keys"])

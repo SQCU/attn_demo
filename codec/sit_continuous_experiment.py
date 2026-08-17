@@ -1,10 +1,11 @@
 """Production construction for the continuous spectral tokenizer."""
 
 from collections.abc import Mapping
+from pathlib import Path
 
 import torch
 
-from codec.sit_configuration_io import load_configuration
+from codec.sit_configuration_io import load_configuration, merge_configuration
 from codec.sit_continuous_configuration import (
     continuous_sit_config_from_mapping,
     sparse_multilod_sit_config_from_mapping,
@@ -20,6 +21,17 @@ DTYPES = {
     "bfloat16": torch.bfloat16,
 }
 BuiltCodec = ContinuousSpectralImageTokenizer
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_MODEL_CONFIGURATION = ROOT / "configs/sit_continuous_model_default.json"
+
+
+def complete_model_configuration(
+    model_configuration: Mapping[str, object],
+) -> dict[str, object]:
+    """Apply one partial model override to the sole complete model schema."""
+
+    base = load_configuration(DEFAULT_MODEL_CONFIGURATION)["model"]
+    return merge_configuration(base, model_configuration)
 
 
 def bind_projection_accelerator_backend(
@@ -102,6 +114,7 @@ def build_codec(
 ) -> BuiltCodec:
     """Construct the sole production codec for full or sampled support."""
 
+    model_configuration = complete_model_configuration(model_configuration)
     bind_model_accelerator_backends(model_configuration, device)
     for projection in _iter_projection_configurations(model_configuration):
         bind_projection_accelerator_backend(projection, device)
@@ -151,6 +164,7 @@ __all__ = [
     "bind_model_accelerator_backends",
     "bind_projection_accelerator_backend",
     "build_codec",
+    "complete_model_configuration",
     "literal_metadata_transport",
     "load_configuration",
 ]
