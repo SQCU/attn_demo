@@ -353,6 +353,42 @@ geometry, but they cannot tell the fitter which geometry to recover. A useful
 result is therefore a ragged relation over fitted fields and components, not a
 closed vocabulary of object hypotheses.
 
+### Source distributions are counterexample generators, not fitter classes
+
+The procedural source arms deliberately make architectural shortcuts fail.
+They do not license matching source-specific branches in the evaluator.
+
+The dragon family is not merely a convenient planar spiral. It begins with
+three-dimensional geometry that may be rotated or revolved and intersected
+with two-dimensional geometry deformed into three-dimensional space-filling
+arrangements. Consequently, an estimator which assumes a planar curve, one
+view, one component grammar, fixed orientation, simple foreground/background
+separation, or one preferred topology can be defeated without changing the
+evaluation interface.
+
+Rendered text supplies counterexamples to other shortcuts: fixed connected
+component counts, simple negative space, one carrier texture, one spatial
+frequency, one foreground scale, or a shape prior learned from the dragon
+arm. Text is likewise not a semantic hint to the fitter. It is evidence that
+the same general operation survives a qualitatively different distribution.
+
+This establishes an admission rule for geometric evaluation code:
+
+1. A source-conditioned or topology-conditioned shortcut is an invalid
+   implementation even when it improves the current aggregate score.
+2. The appropriate review response is to extend the procedural distribution
+   with cases that collapse the shortcut and compare it against the unchanged
+   general-purpose functional.
+3. A biased implementation which then scores below the general operation has
+   exposed its own inadmissibility; the distribution has not become an
+   exceptional case requiring another branch.
+4. New source arms may add calibration evidence but may not add fitter
+   operands, dispatch keys, preferred geometries, object slots, or loss terms.
+
+The data distribution therefore functions as an expanding constructive proof
+against hidden inductive bias. Generality is demonstrated by leaving the
+fitter unchanged while the counterexample family grows.
+
 ### Sliced W1 is not correspondence or topology
 
 Sixteen fixed one-dimensional projections approximate transport in the image
