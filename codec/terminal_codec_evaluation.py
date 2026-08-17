@@ -16,21 +16,6 @@ from src.data.sdf_svg_metrics import (
 )
 
 
-def _exact_marginal_w1(
-    reconstruction: np.ndarray,
-    target: np.ndarray,
-) -> float:
-    reconstruction_values = np.sort(
-        reconstruction.reshape(reconstruction.shape[0], -1),
-        axis=-1,
-    )
-    target_values = np.sort(
-        target.reshape(target.shape[0], -1),
-        axis=-1,
-    )
-    return float(np.abs(reconstruction_values - target_values).mean())
-
-
 def evaluate_terminal_reconstructions(
     *,
     targets: Sequence[np.ndarray],
@@ -64,6 +49,7 @@ def evaluate_terminal_reconstructions(
         rate_values=rates,
         configuration=evaluation_configuration,
     )
+    measurement_columns = strict["measurement_relation"]["columns"]
 
     evidence_views = min(
         int(evaluation_configuration["evidence_views"]),
@@ -117,6 +103,7 @@ def evaluate_terminal_reconstructions(
 
     evidence = []
     for rate in evidence_rates:
+        rate_index = rates.index(rate)
         reconstructions = reconstructions_by_rate[rate]
         for view in range(evidence_views):
             target = targets[view]
@@ -137,9 +124,8 @@ def evaluate_terminal_reconstructions(
                 prepared_evidence_geometry[view],
                 directions=directions,
             )
-            histogram_w1 = _exact_marginal_w1(
-                reconstruction,
-                target,
+            histogram_w1 = float(
+                measurement_columns["color_histogram_w1"][rate_index][view]
             )
             covariance = reconstruction_covariance(
                 reconstruction,
@@ -165,9 +151,9 @@ def evaluate_terminal_reconstructions(
                 covariance=covariance,
                 color_histogram_w1=histogram_w1,
                 conditional_color_support_gate_margin=(
-                    strict["statistics_by_rate"][rates.index(rate)][
-                        "conditional_color_support_gate_margin"
-                    ]
+                    measurement_columns[
+                        "document_color_support_gate_margin"
+                    ][rate_index][view]
                 ),
                 budget=rate,
                 checkpoint_step=checkpoint_step,
