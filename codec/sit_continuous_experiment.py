@@ -10,6 +10,7 @@ from codec.sit_continuous_configuration import (
     continuous_sit_config_from_mapping,
     sparse_multilod_sit_config_from_mapping,
 )
+from codec.sit_execution_recipe import apply_execution_recipe
 from src.dnn.modules import (
     ContinuousSpectralImageTokenizer,
 )
@@ -31,7 +32,21 @@ def complete_model_configuration(
     """Apply one partial model override to the sole complete model schema."""
 
     base = load_configuration(DEFAULT_MODEL_CONFIGURATION)["model"]
-    return merge_configuration(base, model_configuration)
+    model = merge_configuration(base, model_configuration)
+    recipe_override = model.get("execution_recipe")
+    if isinstance(recipe_override, Mapping):
+        recipe_path = (
+            ROOT
+            / "configs/execution"
+            / f"{recipe_override['name']}.json"
+        )
+        recipe = merge_configuration(
+            load_configuration(recipe_path),
+            recipe_override,
+        )
+        model["execution_recipe"] = recipe
+        model = apply_execution_recipe(model, recipe)
+    return model
 
 
 def bind_projection_accelerator_backend(
