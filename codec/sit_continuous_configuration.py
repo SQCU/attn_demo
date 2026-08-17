@@ -180,7 +180,7 @@ def _causal_auxiliary_head_config_from_mapping(
         ),
         rope_native_kernel_target=(
             None
-            if config["rope_native_kernel_target"] is None
+            if config.get("rope_native_kernel_target") is None
             else str(config["rope_native_kernel_target"])
         ),
     )
@@ -220,7 +220,7 @@ def epsilon_ztc_field_config_from_mapping(
         ),
         rope_native_kernel_target=(
             None
-            if config["rope_native_kernel_target"] is None
+            if config.get("rope_native_kernel_target") is None
             else str(config["rope_native_kernel_target"])
         ),
     )
