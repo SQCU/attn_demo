@@ -1,0 +1,19 @@
+[package]
+name = "vine-lowering-dump"
+version = "0.0.0"
+edition = "2024"
+description = "Dump structural features of Vine type inference and VIR lowering for a Vine program"
+publish = false
+
+[[bin]]
+name = "vine-lowering-dump"
+path = "src/main.rs"
+
+[dependencies]
+vine = { path = "../../third_party/vine/vine" }
+vine-util = { path = "../../third_party/vine/util" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+debug = false
