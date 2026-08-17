@@ -166,12 +166,14 @@ class ContinuousSITEncoder(nn.Module):
         self.config = config
 
     def allocate_dense_execution_workspace_(
-        self, device: torch.device | str
+        self,
+        row_capacity: int,
+        device: torch.device | str,
     ) -> None:
         """Bind reference-only dense storage after complete model binding."""
 
         self.dense_backbone_workspace = self.backbone.allocate_execution_workspace(
-            row_capacity=self.config.encoder_backbone.context_length,
+            row_capacity=row_capacity,
             device=device,
         )
 

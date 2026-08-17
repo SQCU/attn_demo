@@ -248,7 +248,15 @@ def train(
         device=device,
         dtype=dtype,
     )
-    encoder.allocate_dense_execution_workspace_(device)
+    initial_metadata_tokens = encoder.tokenize_metadata(initial_tensors)
+    initial_metadata_layout = encoder.prepare_tokenized_metadata_layout(
+        initial_tensors,
+        initial_metadata_tokens,
+    )
+    encoder.allocate_dense_execution_workspace_(
+        initial_metadata_layout.local_ordinals.shape[0],
+        device,
+    )
     estimator_config = epsilon_ztc_field_config_from_mapping(
         configuration["epsilon_ztc_field"]
     )
@@ -339,7 +347,10 @@ def train(
     checkpoint_path = ROOT / str(configuration["checkpoint"]["path"])
     checkpoint_path.parent.mkdir(parents=True, exist_ok=True)
 
-    encoded = encoder.forward_with_auxiliary(initial_tensors)
+    encoded = encoder.forward_with_tokenized_metadata(
+        initial_tensors,
+        initial_metadata_tokens,
+    )
     initial_losses = _field_losses(
         a_estimator,
         b_estimator,
