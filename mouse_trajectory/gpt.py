@@ -24,6 +24,8 @@ from typing import Any, Iterable
 
 import numpy as np
 
+from src.terminal_host import terminal_host_array
+
 
 from .codec import (
     ChunkCorpus,
@@ -256,8 +258,7 @@ def _autocast(torch: Any, device: str, dtype: Any):
 
 
 def _runtime_imports() -> dict[str, Any]:
-import torch
-from src.terminal_host import terminal_host_array
+    import torch
     import torch.nn as nn
     import torch.nn.functional as functional
     from dc_attention import (
