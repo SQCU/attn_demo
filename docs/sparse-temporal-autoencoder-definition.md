@@ -231,6 +231,62 @@ program and many genuinely nonzero output coefficients.  If the consumer asks
 for all coefficients, the decoder must stream all of them even though the
 transmitted code is short.
 
+## Required change to the current counted decoder ABI
+
+The current still implementation gives `SparseMultiLODEncoding.content_latents`
+two meanings at once: they are the transmitted content program and, after the
+A-to-B address join, one latent is aligned to each B-selected output row.  Its
+decoder consequently has one counted terminal for both the latent carrier and
+the coefficient-query carrier.  That coincidence is a still-image control, not
+the public type of an autoencoder code.
+
+The shared decoder operation must instead receive three independently counted
+flat carriers:
+
+```text
+decode(
+    sparsity_operand,
+    public_encoding = metadata + route program + content program,
+    coefficient_query = time + sparse Morton addresses,
+) -> values aligned to coefficient_query
+```
+
+The physical sequence construction is
+
+```text
+[metadata and route literals]
+[program latents]
+[time/query literals]
+[Morton coefficient-query embeddings]
+```
+
+and therefore carries distinct device terminals and position maps for program
+rows and query rows.  The existing decoder backbone runs once over their
+concatenation.  Only query positions are gathered for coefficient unembedding.
+Program rows and query rows are neither copied nor joined one-to-one.
+
+For the still control, the supplied operands may name the same finite row set
+for program and query geometry.  This recovers the present row-aligned case as
+a value of the general function; it does not select a separate decoder method.
+For a temporal delta program, a short program carrier may govern a much larger
+query carrier.  In either case B returns its ordinary continuous field, and the
+external sparsity functional filters the candidate query carrier before the
+decoder NFE.  B still does not allocate or request query rows.
+
+Concretely, the present `_decode_backbone` boundary must stop deriving its
+output positions from the extent of `content_latents`.  Its inputs become:
+
+```text
+program_latents, program_document_offsets, program_terminal
+query_document_ids, query_scale_ids, query_ordinals, query_times,
+query_document_offsets, query_terminal
+```
+
+All are tensor operands or device scalars.  The output projection and
+coefficient target join consume the query addresses and `query_terminal`.
+Workspace capacity remains a caller-owned physical bound over the composed
+sequence and never becomes either terminal.
+
 ## Training task functional
 
 The dataset/task sampler draws, according to configuration-supplied probability
@@ -329,4 +385,3 @@ shows:
   universe, or time-by-coefficient extent; and
 - one ragged NFE per configured batch, with no scale/frame serialization that
   restreams model weights.
-
