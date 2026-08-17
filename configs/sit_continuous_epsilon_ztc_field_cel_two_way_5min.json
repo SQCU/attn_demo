@@ -1,6 +1,17 @@
 {
   "experiment_configuration": "configs/sit_continuous_epsilon_ztc_field_probe_canon_parity_5min.json",
   "name": "sit_continuous_epsilon_ztc_field_cel_two_way_5min",
+  "model": {
+    "encoder_backbone": {
+      "rope_native_kernel_target": null
+    },
+    "decoder_backbone": {
+      "rope_native_kernel_target": null
+    },
+    "epsilon_ztc_field": {
+      "rope_native_kernel_target": null
+    }
+  },
   "data": {
     "configuration": "configs/data/cel_media_frames_haar_levels3_512.json"
   },
