@@ -80,6 +80,7 @@ def plan_sampled_epsilon_publication(
     ordinals: torch.Tensor,
     log_critical_epsilon: torch.Tensor,
     successor_masks: torch.Tensor,
+    logical_row_count: torch.Tensor,
     log_relative_epsilon: torch.Tensor,
     minimum_threshold_scale: int,
     document_count: int,
@@ -94,13 +95,22 @@ def plan_sampled_epsilon_publication(
     """
 
     row_count = scale_ids.shape[0]
-    log_epsilon = log_relative_epsilon.index_select(0, document_ids)
+    rows = torch.arange(row_count, dtype=torch.int64, device=scale_ids.device)
+    live = rows < logical_row_count
+    safe_document_ids = torch.where(live, document_ids, 0)
+    safe_scale_ids = torch.where(live, scale_ids, scale_count)
+    safe_ordinals = torch.where(live, ordinals, 0)
+    log_epsilon = log_relative_epsilon.index_select(0, safe_document_ids)
     parent_rows, child_slots = parent_topology(
-        scale_ids, document_ids, ordinals, document_count
+        safe_scale_ids,
+        safe_document_ids,
+        safe_ordinals,
+        document_count,
     )
     parent_edges = log_critical_epsilon[parent_rows, child_slots]
-    survive = scale_ids.lt(minimum_threshold_scale) | parent_edges.ge(
-        log_epsilon
+    survive = live & (
+        safe_scale_ids.lt(minimum_threshold_scale)
+        | parent_edges.ge(log_epsilon)
     )
     survivors = survive.to(torch.int64)
     inclusive_rows = survivors.cumsum(0)
@@ -116,7 +126,7 @@ def plan_sampled_epsilon_publication(
         | (edge_bits[:, 2] << 2)
         | (edge_bits[:, 3] << 3)
     )
-    child_is_forced = scale_ids.add(1).lt(minimum_threshold_scale)
+    child_is_forced = safe_scale_ids.add(1).lt(minimum_threshold_scale)
     pruned_masks = successor_masks & torch.where(
         child_is_forced,
         torch.full_like(successor_masks, 15),
@@ -127,9 +137,12 @@ def plan_sampled_epsilon_publication(
         dtype=torch.int64,
         device=scale_ids.device,
     )
-    counts.scatter_add_(
-        0, scale_ids * document_count + document_ids, survivors
+    count_indices = torch.where(
+        live,
+        safe_scale_ids * document_count + safe_document_ids,
+        0,
     )
+    counts.scatter_add_(0, count_indices, survivors)
     inclusive = counts.cumsum(0).view(scale_count, document_count)
     exclusive = inclusive - counts.view(scale_count, document_count)
     scale_document_offsets = torch.cat(
@@ -172,6 +185,7 @@ def publish_sampled_epsilon_support(
         ordinals=ordinals,
         log_critical_epsilon=edges,
         successor_masks=coefficients.successor_masks[:row_count],
+        logical_row_count=coefficients.logical_row_count,
         log_relative_epsilon=coefficients.log_relative_epsilon,
         minimum_threshold_scale=minimum_threshold_scale,
         document_count=document_count,

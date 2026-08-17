@@ -527,6 +527,7 @@ def _bind_and_launch(
 ) -> None:
     count = staged.document_count
     scales = staged.maximum_scale_count
+    _reserve_sampled_arena(source, slot, slot.workspace.row_capacity)
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
         fill_source_epsilon_schedule(
             slot.device_sample_ids[:count],
@@ -613,9 +614,19 @@ def _bind_and_launch(
             channels=source.channels,
             cells_per_brick=source.cells_per_brick,
         )
+        staged.coefficients = publish_sampled_epsilon_support(
+            staged.coefficients,
+            slot.sampled,
+            row_count=slot.workspace.row_capacity,
+            document_count=count,
+            scale_count=scales,
+            minimum_threshold_scale=(
+                source.rejection_family.minimum_threshold_scale
+            ),
+        )
         slot.host_status.copy_(slot.workspace.status, non_blocking=True)
         slot.host_logical_row_count.copy_(
-            slot.workspace.logical_row_count, non_blocking=True
+            staged.coefficients.logical_row_count, non_blocking=True
         )
         slot.host_required_row_capacity.copy_(
             slot.workspace.required_row_capacity, non_blocking=True
@@ -672,21 +683,16 @@ def retire_batch(
         _bind_and_launch(source, staged, slot)
     row_count = int(slot.host_logical_row_count)
     coefficients = staged.coefficients
-    if row_count > 0:
-        _reserve_sampled_arena(source, slot, row_count)
-        with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-            coefficients = publish_sampled_epsilon_support(
-                coefficients,
-                slot.sampled,
-                row_count=row_count,
-                document_count=staged.document_count,
-                scale_count=staged.maximum_scale_count,
-                minimum_threshold_scale=(
-                    source.rejection_family.minimum_threshold_scale
-                ),
-            )
-            slot.completion.record(source.stream)
-        torch.cuda.current_stream(source.device).wait_event(slot.completion)
+    coefficients = coefficients._replace(
+        values=coefficients.values[:row_count],
+        document_ids=coefficients.document_ids[:row_count],
+        scale_ids=coefficients.scale_ids[:row_count],
+        ordinals=coefficients.ordinals[:row_count],
+        valid_counts=coefficients.valid_counts[:row_count],
+        significant=coefficients.significant[:row_count],
+        successor_masks=coefficients.successor_masks[:row_count],
+        log_critical_epsilon=coefficients.log_critical_epsilon[:row_count],
+    )
     staged.coefficients = coefficients
     return coefficients
 
