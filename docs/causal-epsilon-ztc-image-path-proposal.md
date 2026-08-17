@@ -298,6 +298,8 @@ the static pilot.
 The complete static metric definition is in
 `docs/graphic-animation-epsilon-ztc-benchmark.md`.  Sparse temporal carrier and
 integration semantics are in `docs/temporal-coefficient-path-codec.md`.
+The binding encode/decode operand and causal sequence definition is in
+`docs/sparse-temporal-autoencoder-definition.md`.
 Unsupervised causal query presentation is in
 `docs/unsupervised-sparse-delta-flow-decoder.md`.  Basis and support-tube limits
 are in `docs/temporal-sparsity-and-basis-limits.md`.  The later latent-program
