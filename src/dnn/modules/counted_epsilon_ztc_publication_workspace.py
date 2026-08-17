@@ -98,7 +98,7 @@ def allocate_counted_epsilon_ztc_publication_workspace(
         active_scale_count=scalar_integer(),
         minimum_threshold_scale=scalar_integer(),
         budget_minimum_scale=scalar_integer(),
-        estimator_selections=torch.zeros(
+        estimator_selections=torch.ones(
             document_capacity, dtype=torch.uint8, device=device
         ),
         remaining_budgets=document_integer(),

@@ -262,6 +262,7 @@ class SparseMultiLODSITConfig(NamedTuple):
     scale_normalization_fractional_bits: int
     sample_weighting_function: str
     sample_weighting_count_bounds: tuple[int, int] | None
+    sample_weighting_budget_selection: str
 
 
 

@@ -1,0 +1,33 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_candidate_humansand_recompute_10min.json",
+  "name": "sit_sparse_multilod_humansand_budget_64_767_estimator10_10min",
+  "model": {
+    "sparse_multilod": {
+      "sample_weighting": {
+        "function": "log_uniform_count_budget",
+        "budget_selection": "all_documents",
+        "count_bounds": {
+          "minimum": 64,
+          "maximum": 767
+        }
+      }
+    }
+  },
+  "data": {
+    "configuration": "configs/data/dragon_text_sparse_multilod_arms_equal_unbudgeted.json"
+  },
+  "training": {
+    "task_data_distribution": {
+      "minimum_estimator_sampling_probability": 0.10
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_humansand_budget_64_767_estimator10_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_humansand_budget_64_767_estimator10_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_humansand_budget_64_767_estimator10_10min"
+  }
+}

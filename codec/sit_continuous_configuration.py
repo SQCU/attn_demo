@@ -414,8 +414,14 @@ def sparse_multilod_sit_config_from_mapping(
     if sample_weighting is None:
         sample_weighting_function = "supplied_count_budget"
         sample_weighting_count_bounds = None
+        sample_weighting_budget_selection = "estimator_selected_documents"
     else:
         sample_weighting_function = str(sample_weighting["function"])
+        sample_weighting_budget_selection = str(
+            sample_weighting.get(
+                "budget_selection", "estimator_selected_documents"
+            )
+        )
         bounds = sample_weighting.get("count_bounds")
         sample_weighting_count_bounds = (
             None
@@ -431,6 +437,9 @@ def sparse_multilod_sit_config_from_mapping(
         ),
         sample_weighting_function=sample_weighting_function,
         sample_weighting_count_bounds=sample_weighting_count_bounds,
+        sample_weighting_budget_selection=(
+            sample_weighting_budget_selection
+        ),
     )
 
 

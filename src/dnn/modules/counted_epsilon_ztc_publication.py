@@ -105,7 +105,10 @@ def _initialize_publication(
         workspace.required_row_capacity,
     )
     sample_weighting.publish_document_budgets(
-        estimator_selections=public.estimator_selections,
+        estimator_selections=sample_weighting.select_budget_documents(
+            public.estimator_selections,
+            public.estimator_selections,
+        ),
         supplied_budgets=public.rejection_budget,
         minimum_scale=public.budget_minimum_scale,
         root_capacities=workspace.root_capacities,
@@ -168,6 +171,10 @@ def _publication_wave(
             field=decoded_field,
             source_to_sequence=workspace.source_to_sequence,
             estimator_selections=public.estimator_selections,
+            budget_selections=sample_weighting.select_budget_documents(
+                public.estimator_selections,
+                public.estimator_selections,
+            ),
             document_log_epsilon=public.log_relative_epsilon,
             w_own=public.rejection_w_own,
             w_sibling_deviation=public.rejection_w_sibling_deviation,

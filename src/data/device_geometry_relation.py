@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 import torch
 
+from .device_image_geometry import device_image_validity
 from .device_image_relation import device_image_controls
 from .sparse_haar_device_view import SparseHaarDeviceView
 
@@ -28,13 +29,213 @@ class DeviceGeometryMeasurementRelation(NamedTuple):
 
 
 def _validity(image_sizes: torch.Tensor, side: int) -> torch.Tensor:
-    rows = torch.arange(side, device=image_sizes.device)
-    columns = torch.arange(side, device=image_sizes.device)
+    return device_image_validity(image_sizes, side)[0]
+
+
+def _shift_validity(
+    height: int,
+    width: int,
+    dy: int,
+    dx: int,
+    *,
+    device: torch.device,
+) -> torch.Tensor:
+    rows = torch.arange(height, device=device)
+    columns = torch.arange(width, device=device)
+    source_rows = rows - dy
+    source_columns = columns - dx
     return (
-        rows[None, :, None] < image_sizes[:, 0, None, None]
-    ) & (
-        columns[None, None, :] < image_sizes[:, 1, None, None]
+        (source_rows[:, None] >= 0)
+        & (source_rows[:, None] < height)
+        & (source_columns[None, :] >= 0)
+        & (source_columns[None, :] < width)
     )
+
+
+def _nearest_feature_coordinates(features: torch.Tensor) -> torch.Tensor:
+    """Jump-flood arbitrary binary fields without a host image boundary."""
+
+    height, width = features.shape[-2:]
+    y, x = torch.meshgrid(
+        torch.arange(height, device=features.device, dtype=torch.float32),
+        torch.arange(width, device=features.device, dtype=torch.float32),
+        indexing="ij",
+    )
+    grid = torch.stack((y, x), dim=-1)
+    missing = torch.full_like(grid, -1.0)
+    coordinates = torch.where(features[..., None], grid, missing)
+    infinity = torch.full(features.shape, torch.inf, device=features.device)
+    distance = torch.where(features, torch.zeros_like(infinity), infinity)
+    step = 1 << max(height, width).bit_length() - 1
+    while step:
+        for dy, dx in (
+            (-step, -step),
+            (-step, 0),
+            (-step, step),
+            (0, -step),
+            (0, step),
+            (step, -step),
+            (step, 0),
+            (step, step),
+        ):
+            candidate = torch.roll(
+                coordinates,
+                shifts=(dy, dx),
+                dims=(-3, -2),
+            )
+            candidate_live = (
+                candidate[..., 0].ge(0)
+                & _shift_validity(
+                    height,
+                    width,
+                    dy,
+                    dx,
+                    device=features.device,
+                )
+            )
+            candidate_distance = (
+                (grid[..., 0] - candidate[..., 0]).square()
+                + (grid[..., 1] - candidate[..., 1]).square()
+            )
+            improve = candidate_live & candidate_distance.lt(distance)
+            coordinates = torch.where(
+                improve[..., None], candidate, coordinates
+            )
+            distance = torch.where(improve, candidate_distance, distance)
+        step >>= 1
+    return coordinates
+
+
+def _distance_to(features: torch.Tensor) -> torch.Tensor:
+    coordinates = _nearest_feature_coordinates(features)
+    height, width = features.shape[-2:]
+    y, x = torch.meshgrid(
+        torch.arange(height, device=features.device, dtype=torch.float32),
+        torch.arange(width, device=features.device, dtype=torch.float32),
+        indexing="ij",
+    )
+    squared = (
+        (y - coordinates[..., 0]).square()
+        + (x - coordinates[..., 1]).square()
+    )
+    diagonal = float((height * height + width * width) ** 0.5)
+    return torch.where(
+        coordinates[..., 0].ge(0),
+        squared.sqrt() / diagonal,
+        torch.ones_like(squared),
+    )
+
+
+def _signed_distance(
+    masks: torch.Tensor,
+    valid: torch.Tensor,
+) -> torch.Tensor:
+    foreground = masks & valid
+    background = (~masks) & valid
+    return torch.where(
+        masks,
+        -_distance_to(background),
+        _distance_to(foreground),
+    )
+
+
+def _zero_contour(masks: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:
+    contour = torch.zeros_like(masks)
+    vertical = (
+        masks[..., 1:, :].ne(masks[..., :-1, :])
+        & valid[..., 1:, :]
+        & valid[..., :-1, :]
+    )
+    horizontal = (
+        masks[..., :, 1:].ne(masks[..., :, :-1])
+        & valid[..., :, 1:]
+        & valid[..., :, :-1]
+    )
+    contour[..., 1:, :] |= vertical
+    contour[..., :-1, :] |= vertical
+    contour[..., :, 1:] |= horizontal
+    contour[..., :, :-1] |= horizontal
+    return contour
+
+
+def _masked_mean(
+    values: torch.Tensor,
+    mask: torch.Tensor,
+) -> torch.Tensor:
+    weights = mask.to(values.dtype)
+    return (values * weights).sum(dim=(-2, -1)) / weights.sum(
+        dim=(-2, -1)
+    ).clamp_min(1.0)
+
+
+def _sdf_svg_metrics(
+    target_masks: torch.Tensor,
+    candidate_masks: torch.Tensor,
+    valid: torch.Tensor,
+) -> dict[str, torch.Tensor]:
+    """Compare signed fields and their zero-set vector contours on device."""
+
+    target_sdf = _signed_distance(target_masks, valid)
+    candidate_sdf = _signed_distance(candidate_masks, valid)
+    target_contour = _zero_contour(target_masks, valid)
+    candidate_contour = _zero_contour(candidate_masks, valid)
+    target_sdf = target_sdf.expand_as(candidate_sdf)
+    target_contour = target_contour.expand_as(candidate_contour)
+    valid = valid.expand_as(candidate_masks)
+
+    sdf_l1 = _masked_mean((target_sdf - candidate_sdf).abs(), valid)
+    contour_transport = 0.5 * (
+        _masked_mean(target_sdf.abs(), candidate_contour)
+        + _masked_mean(candidate_sdf.abs(), target_contour)
+    )
+    target_perimeter = target_contour.to(torch.float32).sum(dim=(-2, -1))
+    candidate_perimeter = candidate_contour.to(torch.float32).sum(
+        dim=(-2, -1)
+    )
+    perimeter_mismatch = (
+        target_perimeter - candidate_perimeter
+    ).abs() / target_perimeter.clamp_min(1.0)
+    target_area = (target_masks & valid).to(torch.float32).sum(
+        dim=(-2, -1)
+    )
+    candidate_area = (candidate_masks & valid).to(torch.float32).sum(
+        dim=(-2, -1)
+    )
+    area_mismatch = (target_area - candidate_area).abs() / target_area.clamp_min(
+        1.0
+    )
+
+    flattened_valid = valid.reshape(*valid.shape[:-2], -1)
+    target_sorted = torch.where(
+        flattened_valid,
+        target_sdf.reshape(*target_sdf.shape[:-2], -1),
+        torch.inf,
+    ).sort(dim=-1).values
+    candidate_sorted = torch.where(
+        flattened_valid,
+        candidate_sdf.reshape(*candidate_sdf.shape[:-2], -1),
+        torch.inf,
+    ).sort(dim=-1).values
+    rank_valid = torch.arange(
+        flattened_valid.shape[-1], device=flattened_valid.device
+    ).lt(flattened_valid.sum(dim=-1, keepdim=True))
+    volume_w1 = _masked_mean(
+        (target_sorted - candidate_sorted).abs().nan_to_num(posinf=0.0)[
+            ..., None, :
+        ],
+        rank_valid[..., None, :],
+    )
+    transport = (contour_transport + volume_w1 + sdf_l1) / 3.0
+    return {
+        "sdf_svg_transport_distance": transport,
+        "sdf_svg_contour_transport": contour_transport,
+        "sdf_svg_contour_w1": contour_transport,
+        "sdf_svg_perimeter_mismatch": perimeter_mismatch,
+        "sdf_svg_volume_transport": volume_w1,
+        "sdf_svg_volume_w1": volume_w1,
+        "sdf_svg_area_mismatch": area_mismatch,
+        "sdf_svg_sdf_l1": sdf_l1,
+    }
 
 
 def _fields(
@@ -243,6 +444,11 @@ def measure_device_geometry_relation(
         "spatial_covariance_error": (
             candidate_moments[..., 2:] - target_moments[..., 2:]
         ).square().sum(dim=-1).sqrt(),
+        **_sdf_svg_metrics(
+            target_mask,
+            candidate_mask,
+            valid[None, :, None, None],
+        ),
     }
     rates = reconstructions.values.shape[0]
     controls = len(control_names)

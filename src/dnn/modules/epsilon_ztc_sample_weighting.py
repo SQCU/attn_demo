@@ -24,6 +24,8 @@ from .epsilon_ztc_field_types import ContinuousEpsilonZTCField
 
 SUPPLIED_COUNT_BUDGET = "supplied_count_budget"
 LOG_UNIFORM_COUNT_BUDGET = "log_uniform_count_budget"
+ESTIMATOR_SELECTED_DOCUMENTS = "estimator_selected_documents"
+ALL_DOCUMENTS = "all_documents"
 
 
 class EpsilonZTCSampleWeighting:
@@ -40,11 +42,21 @@ class EpsilonZTCSampleWeighting:
         self,
         function_name: str,
         count_bounds: tuple[int, int] | None,
+        budget_selection: str,
         *,
         device: torch.device | str,
     ) -> None:
         self.tree_function = EPSILON_ZTC_SUPPLIED_BUDGET_WEIGHTING
         self.function_name = function_name
+        if budget_selection not in (
+            ESTIMATOR_SELECTED_DOCUMENTS,
+            ALL_DOCUMENTS,
+        ):
+            raise ValueError(
+                "epsilon-ZTC budget_selection must be "
+                "estimator_selected_documents or all_documents"
+            )
+        self.budget_selection = budget_selection
         if function_name == SUPPLIED_COUNT_BUDGET:
             if count_bounds is not None:
                 raise ValueError(
@@ -70,6 +82,17 @@ class EpsilonZTCSampleWeighting:
             raise ValueError(
                 f"unknown epsilon-ZTC sample weighting function: {function_name}"
             )
+
+    def select_budget_documents(
+        self,
+        estimator_selections: torch.Tensor,
+        all_document_selections: torch.Tensor,
+    ) -> torch.Tensor:
+        """Return the configured device selection operand for the rate law."""
+
+        if self.budget_selection == ALL_DOCUMENTS:
+            return all_document_selections
+        return estimator_selections
 
     def rate_operands(
         self,
@@ -127,6 +150,7 @@ class EpsilonZTCSampleWeighting:
         field: ContinuousEpsilonZTCField,
         source_to_sequence: torch.Tensor,
         estimator_selections: torch.Tensor,
+        budget_selections: torch.Tensor,
         document_log_epsilon: torch.Tensor,
         w_own: torch.Tensor,
         w_sibling_deviation: torch.Tensor,
@@ -150,7 +174,7 @@ class EpsilonZTCSampleWeighting:
                 minimum_threshold_scale=minimum_threshold_scale.reshape(1),
             ),
             budget=SuppliedCountBudgetOperands(
-                estimator_selections=estimator_selections,
+                estimator_selections=budget_selections,
                 budgets=published_budgets,
                 minimum_scale=budget_minimum_scale.reshape(1),
             ),
@@ -158,6 +182,8 @@ class EpsilonZTCSampleWeighting:
 
 
 __all__ = [
+    "ALL_DOCUMENTS",
+    "ESTIMATOR_SELECTED_DOCUMENTS",
     "EpsilonZTCSampleWeighting",
     "LOG_UNIFORM_COUNT_BUDGET",
     "SUPPLIED_COUNT_BUDGET",

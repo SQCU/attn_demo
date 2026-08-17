@@ -289,6 +289,32 @@ def consume_device_evaluation(
         name: list(columns[f"geometry/{name}"])
         for name in evaluation.geometry.metric_columns
     }
+    geometry_values_per_rate = documents * descriptors * levels
+    geometry_distributions_by_rate = [dict() for _ in rates]
+    geometry_controls = {
+        name: {} for name in evaluation.geometry.control_names
+    }
+    for name, values in geometry_columns.items():
+        actual = values[:geometry_actual_rows]
+        for rate_index in range(rates_count):
+            row = actual[
+                rate_index * geometry_values_per_rate :
+                (rate_index + 1) * geometry_values_per_rate
+            ]
+            finite = [value for value in row if math.isfinite(value)]
+            statistics_by_rate[rate_index][name] = (
+                statistics.fmean(finite) if finite else math.nan
+            )
+            geometry_distributions_by_rate[rate_index][name] = _distribution(
+                row
+            )
+        control_values = values[geometry_actual_rows:]
+        for control_index, control in enumerate(
+            evaluation.geometry.control_names
+        ):
+            begin = control_index * geometry_values_per_rate
+            row = control_values[begin : begin + geometry_values_per_rate]
+            geometry_controls[control][name] = _distribution(row)
     geometry_coordinates = {
         name: [int(value) for value in coordinates[f"geometry/{name}"]]
         for name in (
@@ -388,13 +414,24 @@ def consume_device_evaluation(
             },
         },
         "statistics_by_rate": statistics_by_rate,
+        "geometry_distributions_by_rate": (
+            geometry_distributions_by_rate
+        ),
         "control_relations": image_controls,
+        "geometry_control_relations": geometry_controls,
         "image_statistic_nulls": {
             control: {
                 name: statistics.fmean(values)
                 for name, values in columns_by_name.items()
             }
             for control, columns_by_name in image_controls.items()
+        },
+        "geometry_statistic_nulls": {
+            control: {
+                name: values["mean"]
+                for name, values in columns_by_name.items()
+            }
+            for control, columns_by_name in geometry_controls.items()
         },
         "evidence": evidence,
         "display_shapes": [list(shape) for shape in display_shapes],

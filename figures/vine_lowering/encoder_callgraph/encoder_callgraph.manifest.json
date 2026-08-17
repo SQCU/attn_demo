@@ -1,0 +1,4952 @@
+{
+  "entries": [
+    "codec.sit_capacity_execution:execute_sit_with_capacity_growth"
+  ],
+  "functions": [
+    {
+      "key": "codec.sit_capacity_execution:execute_sit_with_capacity_growth",
+      "vine": "m_codec_sit_capacity_execution::f_execute_sit_with_capacity_growth",
+      "params": [
+        [
+          "p_model",
+          "T_ContinuousSpectralImageTokenizer"
+        ],
+        [
+          "p_prepared",
+          "T_Any"
+        ],
+        [
+          "p_sparsity_operands",
+          "T_SparsityOperands"
+        ],
+        [
+          "p_initial_row_capacity",
+          "N32"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_scale_capacity",
+          "N32"
+        ],
+        [
+          "p_workspace",
+          "Option[T_SparseMultiLODExecutionWorkspace]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer.allocate_execution_workspace",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer.forward",
+        "src.terminal_host:terminal_host_scalar"
+      ],
+      "depth": 0,
+      "source": "codec/sit_capacity_execution.py",
+      "line": 22
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer.allocate_execution_workspace",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer_allocate_execution_workspace",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSpectralImageTokenizer"
+        ],
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_row_capacity",
+          "N32"
+        ],
+        [
+          "p_a_row_capacity",
+          "Option[N32]"
+        ],
+        [
+          "p_b_row_capacity",
+          "Option[N32]"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_scale_capacity",
+          "N32"
+        ]
+      ],
+      "ret": "T_SparseMultiLODExecutionWorkspace",
+      "callees": [
+        "src.data.sparse_metadata_triton:allocate_sparse_scale_decode_workspace",
+        "src.dnn.modules.counted_coefficient_operands_triton:allocate_counted_coefficient_projection_workspace",
+        "src.dnn.modules.counted_coefficient_outputs_triton:allocate_counted_coefficient_output_workspace",
+        "src.dnn.modules.counted_epsilon_ztc_route_workspace:allocate_counted_epsilon_ztc_route_workspace",
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:allocate_counted_epsilon_ztc_field_rvq_workspace",
+        "src.dnn.modules.sparse_multilod_indices_triton:allocate_sparse_multilod_index_workspace",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._allocate_execution_layout",
+        "src.dnn.modules.sparse_route_address_select_join:allocate_sparse_route_address_select_join_workspace",
+        "src.dnn.modules.sparse_route_join_workspace:allocate_sparse_route_join_workspace",
+        "src.dnn.modules.spectral_image_tokenizer_transformer:PackedCausalTransformer.allocate_execution_workspace"
+      ],
+      "depth": 1,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 301
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer.forward",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSpectralImageTokenizer"
+        ],
+        [
+          "p_prepared",
+          "T_SparseCoefficientAutoencodingBatch"
+        ],
+        [
+          "p_workspace",
+          "T_SparseMultiLODExecutionWorkspace"
+        ],
+        [
+          "p_sparsity_operands",
+          "T_SparsityOperands"
+        ]
+      ],
+      "ret": "T_SparseMultiLODForward",
+      "callees": [
+        "de_fault_transformer.counted_terminal:counted_scatter_rows",
+        "src.data.sparse_scale_normalization:sparse_scale_input_scales_from_metadata_rows",
+        "src.dnn.modules.sparse_multilod_indices_triton:fill_field_geometry_log2",
+        "src.dnn.modules.sparse_multilod_indices_triton:select_transport_route_code",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._decode_backbone",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._estimate_epsilon_ztc_program",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._fill_execution_layout",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._geometry_header",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._route_supervision_result",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._sample_policy_presentation",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer.encode",
+        "src.dnn.modules.sparse_route_address_select_join:sparse_route_address_select_join",
+        "src.dnn.modules.sparse_route_latent_join:sparse_route_latent_join",
+        "src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder.project_counted_sparse_rows",
+        "src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder.tokenize_metadata_rows"
+      ],
+      "depth": 1,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 1007
+    },
+    {
+      "key": "src.terminal_host:terminal_host_scalar",
+      "vine": "m_src_terminal_host::f_terminal_host_scalar",
+      "params": [
+        [
+          "p_value",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "N32",
+      "callees": [
+        "src.terminal_host:terminal_host_tensor"
+      ],
+      "depth": 1,
+      "source": "src/terminal_host.py",
+      "line": 43
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:counted_scatter_rows",
+      "vine": "m_de_fault_transformer_counted_terminal::f_counted_scatter_rows",
+      "params": [
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_row_indices",
+          "T_Tensor"
+        ],
+        [
+          "p_row_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_output_rows",
+          "N32"
+        ],
+        [
+          "p_output_terminal",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_index_base",
+          "N32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2371
+    },
+    {
+      "key": "src.data.sparse_metadata_triton:allocate_sparse_scale_decode_workspace",
+      "vine": "m_src_data_sparse_metadata_triton::f_allocate_sparse_scale_decode_workspace",
+      "params": [
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_scale_capacity",
+          "N32"
+        ],
+        [
+          "p_descriptor_width",
+          "N32"
+        ],
+        [
+          "p_descriptor_dtype",
+          "T_dtype"
+        ]
+      ],
+      "ret": "T_SparseScaleDecodeWorkspace",
+      "callees": [],
+      "depth": 2,
+      "source": "src/data/sparse_metadata_triton.py",
+      "line": 51
+    },
+    {
+      "key": "src.data.sparse_scale_normalization:sparse_scale_input_scales_from_metadata_rows",
+      "vine": "m_src_data_sparse_scale_normalization::f_sparse_scale_input_scales_from_metadata_rows",
+      "params": [
+        [
+          "p_rows",
+          "T_PackedIntegerDescriptorRows"
+        ],
+        [
+          "p_document_scale_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_count",
+          "N32"
+        ],
+        [
+          "p_fractional_bits",
+          "N32"
+        ],
+        [
+          "p_workspace",
+          "T_SparseScaleDecodeWorkspace"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "src.data.sparse_metadata_triton:decode_sparse_scale_program"
+      ],
+      "depth": 2,
+      "source": "src/data/sparse_scale_normalization.py",
+      "line": 16
+    },
+    {
+      "key": "src.dnn.modules.counted_coefficient_operands_triton:allocate_counted_coefficient_projection_workspace",
+      "vine": "m_src_dnn_modules_counted_coefficient_operands_triton::f_allocate_counted_coefficient_projection_workspace",
+      "params": [
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_row_capacity",
+          "N32"
+        ],
+        [
+          "p_coarse_width",
+          "N32"
+        ],
+        [
+          "p_detail_width",
+          "N32"
+        ],
+        [
+          "p_projected_width",
+          "N32"
+        ],
+        [
+          "p_dtype",
+          "T_dtype"
+        ]
+      ],
+      "ret": "T_CountedCoefficientProjectionWorkspace",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/counted_coefficient_operands_triton.py",
+      "line": 24
+    },
+    {
+      "key": "src.dnn.modules.counted_coefficient_outputs_triton:allocate_counted_coefficient_output_workspace",
+      "vine": "m_src_dnn_modules_counted_coefficient_outputs_triton::f_allocate_counted_coefficient_output_workspace",
+      "params": [
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_row_capacity",
+          "N32"
+        ],
+        [
+          "p_hidden_dim",
+          "N32"
+        ],
+        [
+          "p_coarse_width",
+          "N32"
+        ],
+        [
+          "p_detail_width",
+          "N32"
+        ],
+        [
+          "p_dtype",
+          "T_dtype"
+        ]
+      ],
+      "ret": "T_CountedCoefficientOutputWorkspace",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/counted_coefficient_outputs_triton.py",
+      "line": 23
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_route_workspace:allocate_counted_epsilon_ztc_route_workspace",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_route_workspace::f_allocate_counted_epsilon_ztc_route_workspace",
+      "params": [
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_row_capacity",
+          "N32"
+        ],
+        [
+          "p_source_row_capacity",
+          "Option[N32]"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_scale_capacity",
+          "N32"
+        ],
+        [
+          "p_stage_count",
+          "N32"
+        ],
+        [
+          "p_feature_dtype",
+          "T_dtype"
+        ]
+      ],
+      "ret": "T_CountedEpsilonZTCRouteWorkspace",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_publication_workspace:allocate_counted_epsilon_ztc_publication_workspace",
+        "src.dnn.modules.epsilon_ztc_mask_logits_triton:allocate_counted_epsilon_ztc_mask_workspace"
+      ],
+      "depth": 2,
+      "source": "src/dnn/modules/counted_epsilon_ztc_route_workspace.py",
+      "line": 87
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:allocate_counted_epsilon_ztc_field_rvq_workspace",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_rvq_workspace::f_allocate_counted_epsilon_ztc_field_rvq_workspace",
+      "params": [
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_row_capacity",
+          "N32"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_latent_dim",
+          "N32"
+        ],
+        [
+          "p_stage_count",
+          "N32"
+        ],
+        [
+          "p_codebook_size",
+          "N32"
+        ],
+        [
+          "p_position_radix_count",
+          "N32"
+        ],
+        [
+          "p_feature_dtype",
+          "T_dtype"
+        ]
+      ],
+      "ret": "T_CountedEpsilonZTCFieldRVQWorkspace",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/counted_epsilon_ztc_rvq_workspace.py",
+      "line": 69
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_indices_triton:allocate_sparse_multilod_index_workspace",
+      "vine": "m_src_dnn_modules_sparse_multilod_indices_triton::f_allocate_sparse_multilod_index_workspace",
+      "params": [
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_route_stage_count",
+          "N32"
+        ],
+        [
+          "p_scale_capacity",
+          "N32"
+        ],
+        [
+          "p_feature_dtype",
+          "T_dtype"
+        ]
+      ],
+      "ret": "T_SparseMultiLODIndexWorkspace",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_multilod_indices_triton.py",
+      "line": 28
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_indices_triton:fill_field_geometry_log2",
+      "vine": "m_src_dnn_modules_sparse_multilod_indices_triton::f_fill_field_geometry_log2",
+      "params": [
+        [
+          "p_workspace",
+          "T_SparseMultiLODIndexWorkspace"
+        ],
+        [
+          "p_geometry",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_multilod_indices_triton.py",
+      "line": 100
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_indices_triton:select_transport_route_code",
+      "vine": "m_src_dnn_modules_sparse_multilod_indices_triton::f_select_transport_route_code",
+      "params": [
+        [
+          "p_workspace",
+          "T_SparseMultiLODIndexWorkspace"
+        ],
+        [
+          "p_source_token_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_source_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_source_stage_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_selections",
+          "T_Tensor"
+        ],
+        [
+          "p_output_token_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_output_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_output_stage_counts",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_multilod_indices_triton.py",
+      "line": 205
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._allocate_execution_layout",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer__allocate_execution_layout",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSpectralImageTokenizer"
+        ],
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_row_capacity",
+          "N32"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_backbone_context_length",
+          "N32"
+        ],
+        [
+          "p_field_context_length",
+          "N32"
+        ]
+      ],
+      "ret": "T_SparseMultiLODEncoderExecutionLayout",
+      "callees": [
+        "src.dnn.modules.sparse_packed_attention:build_sparse_packed_local_causal_block_mask_from_tensors"
+      ],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 224
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._decode_backbone",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer__decode_backbone",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSpectralImageTokenizer"
+        ],
+        [
+          "p_sparsity_operand",
+          "T_EpsilonZTCFieldRVQCode"
+        ],
+        [
+          "p_metadata_token_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_metadata_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_content_latents",
+          "T_Tensor"
+        ],
+        [
+          "p_counted",
+          "T_CountedEpsilonZTCRoute"
+        ],
+        [
+          "p_layout",
+          "T_SparseMultiLODEncoderExecutionLayout"
+        ],
+        [
+          "p_output_workspace",
+          "T_CountedCoefficientOutputWorkspace"
+        ],
+        [
+          "p_backbone_workspace",
+          "T_PackedCausalTransformerWorkspace"
+        ],
+        [
+          "p_index_workspace",
+          "T_SparseMultiLODIndexWorkspace"
+        ]
+      ],
+      "ret": "(T_SparseMultiLODDecoding, T_CountedEpsilonSuccessorSequence)",
+      "callees": [
+        "de_fault_transformer.counted_terminal:counted_gather_rows",
+        "de_fault_transformer.factorized_projection:ConfiguredProjection.forward_with_terminal_offset",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._route_token_rows",
+        "src.dnn.modules.sparse_multilod_prefix:pack_causal_route_prefix",
+        "src.dnn.modules.sparse_multilod_prefix:prepend_metadata_prefix",
+        "src.dnn.modules.spectral_image_tokenizer_decoder:ContinuousSITDecoder.project_counted_sparse_rows",
+        "src.dnn.modules.spectral_image_tokenizer_transformer:PackedCausalTransformer.forward"
+      ],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 908
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._estimate_epsilon_ztc_program",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer__estimate_epsilon_ztc_program",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSpectralImageTokenizer"
+        ],
+        [
+          "p_estimator",
+          "T_EpsilonZTCFieldEstimator"
+        ],
+        [
+          "p_rvq_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ],
+        [
+          "p_states",
+          "T_Tensor"
+        ],
+        [
+          "p_execution",
+          "T_SparseTreeExecution"
+        ],
+        [
+          "p_encoder_execution_layout",
+          "T_SparseMultiLODEncoderExecutionLayout"
+        ],
+        [
+          "p_index_workspace",
+          "T_SparseMultiLODIndexWorkspace"
+        ],
+        [
+          "p_rvq_sampling_temperatures",
+          "T_Tensor"
+        ],
+        [
+          "p_rvq_active_stage_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_rvq_rng_state",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "(T_EpsilonZTCFieldEstimate, T_Tensor, T_Tensor)",
+      "callees": [
+        "de_fault_transformer.factorized_projection:ConfiguredProjection.forward",
+        "src.dnn.modules.epsilon_ztc_field_estimator:EpsilonZTCFieldEstimator.forward_counted",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._field_positions",
+        "src.dnn.modules.sparse_multilod_prefix:pack_causal_route_prefix"
+      ],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 673
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._fill_execution_layout",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer__fill_execution_layout",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSpectralImageTokenizer"
+        ],
+        [
+          "p_layout",
+          "T_SparseMultiLODEncoderExecutionLayout"
+        ],
+        [
+          "p_execution",
+          "T_SparseTreeExecution"
+        ],
+        [
+          "p_metadata_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_active_route_stage_counts",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_SparseMultiLODEncoderExecutionLayout",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 518
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._geometry_header",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer__geometry_header",
+      "params": [
+        [
+          "p_prepared",
+          "T_SparseCoefficientAutoencodingBatch"
+        ]
+      ],
+      "ret": "T_SparseMultiLODGeometryHeader",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 564
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._route_supervision_result",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer__route_supervision_result",
+      "params": [
+        [
+          "p_counted",
+          "T_CountedEpsilonZTCRoute"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCRouteWorkspace"
+        ]
+      ],
+      "ret": "T_CountedRouteSupervision",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 828
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._sample_policy_presentation",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer__sample_policy_presentation",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSpectralImageTokenizer"
+        ],
+        [
+          "p_route_workspace",
+          "T_CountedEpsilonZTCRouteWorkspace"
+        ],
+        [
+          "p_join_workspace",
+          "T_SparseRouteTargetJoinWorkspace"
+        ],
+        [
+          "p_program",
+          "T_EpsilonZTCFieldRVQEncoding"
+        ],
+        [
+          "p_target_route",
+          "T_SparseTreeRoute"
+        ],
+        [
+          "p_source_execution",
+          "T_SparseTreeExecution"
+        ],
+        [
+          "p_source_values",
+          "T_Tensor"
+        ],
+        [
+          "p_source_log_critical_epsilon",
+          "T_Tensor"
+        ],
+        [
+          "p_source_valid_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_source_source_positions",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_source_source_present",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_log_relative_epsilon",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_w_own",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_w_sibling_deviation",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_w_concentration",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_budget",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_rng_state",
+          "T_Tensor"
+        ],
+        [
+          "p_active_scale_count",
+          "T_Tensor"
+        ],
+        [
+          "p_minimum_threshold_scale",
+          "T_Tensor"
+        ],
+        [
+          "p_budget_minimum_scale",
+          "T_Tensor"
+        ],
+        [
+          "p_layout_geometry",
+          "T_Tensor"
+        ],
+        [
+          "p_estimator_selections",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_count",
+          "N32"
+        ]
+      ],
+      "ret": "(T_CountedEpsilonZTCRoute, T_SparseRouteTargetJoin)",
+      "callees": [
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._join_policy_targets",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._sample_epsilon_ztc_route"
+      ],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 767
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer.encode",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer_encode",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSpectralImageTokenizer"
+        ],
+        [
+          "p_sparsity_operand",
+          "T_EpsilonZTCFieldRVQCode"
+        ],
+        [
+          "p_metadata",
+          "T_PackedIntegerMetadataTokens"
+        ],
+        [
+          "p_content_rows",
+          "T_Tensor"
+        ],
+        [
+          "p_execution",
+          "T_SparseTreeExecution"
+        ],
+        [
+          "p_layout",
+          "T_SparseMultiLODEncoderExecutionLayout"
+        ],
+        [
+          "p_backbone_workspace",
+          "T_PackedCausalTransformerWorkspace"
+        ],
+        [
+          "p_index_workspace",
+          "T_SparseMultiLODIndexWorkspace"
+        ]
+      ],
+      "ret": "T__SparseBackboneExecution",
+      "callees": [
+        "de_fault_transformer.counted_terminal:counted_gather_rows",
+        "de_fault_transformer.factorized_projection:ConfiguredProjection.forward_with_terminal_offset",
+        "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._route_token_rows",
+        "src.dnn.modules.sparse_multilod_prefix:pack_causal_route_prefix",
+        "src.dnn.modules.sparse_multilod_prefix:prepend_metadata_prefix",
+        "src.dnn.modules.spectral_image_tokenizer_transformer:PackedCausalTransformer.forward"
+      ],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 844
+    },
+    {
+      "key": "src.dnn.modules.sparse_route_address_select_join:allocate_sparse_route_address_select_join_workspace",
+      "vine": "m_src_dnn_modules_sparse_route_address_select_join::f_allocate_sparse_route_address_select_join_workspace",
+      "params": [
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_query_capacity",
+          "N32"
+        ],
+        [
+          "p_source_capacity",
+          "N32"
+        ],
+        [
+          "p_width",
+          "N32"
+        ],
+        [
+          "p_dtype",
+          "T_dtype"
+        ]
+      ],
+      "ret": "T_SparseRouteAddressSelectJoinWorkspace",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_route_address_select_join.py",
+      "line": 33
+    },
+    {
+      "key": "src.dnn.modules.sparse_route_address_select_join:sparse_route_address_select_join",
+      "vine": "m_src_dnn_modules_sparse_route_address_select_join::f_sparse_route_address_select_join",
+      "params": [
+        [
+          "p_query_scales",
+          "T_Tensor"
+        ],
+        [
+          "p_query_documents",
+          "T_Tensor"
+        ],
+        [
+          "p_query_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_query_row_base",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_query_count",
+          "T_Tensor"
+        ],
+        [
+          "p_source_scales",
+          "T_Tensor"
+        ],
+        [
+          "p_source_documents",
+          "T_Tensor"
+        ],
+        [
+          "p_source_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_source_count",
+          "T_Tensor"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Tensor"
+        ],
+        [
+          "p_query_values",
+          "T_Tensor"
+        ],
+        [
+          "p_source_values",
+          "T_Tensor"
+        ],
+        [
+          "p_source_index_base",
+          "N32"
+        ],
+        [
+          "p_workspace",
+          "T_SparseRouteAddressSelectJoinWorkspace"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_route_address_select_join.py",
+      "line": 339
+    },
+    {
+      "key": "src.dnn.modules.sparse_route_join_workspace:allocate_sparse_route_join_workspace",
+      "vine": "m_src_dnn_modules_sparse_route_join_workspace::f_allocate_sparse_route_join_workspace",
+      "params": [
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_a_query_capacity",
+          "N32"
+        ],
+        [
+          "p_b_query_capacity",
+          "N32"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_scale_capacity",
+          "N32"
+        ],
+        [
+          "p_latent_width",
+          "N32"
+        ],
+        [
+          "p_latent_dtype",
+          "T_dtype"
+        ]
+      ],
+      "ret": "T_SparseRouteJoinWorkspace",
+      "callees": [
+        "src.dnn.modules.sparse_route_latent_join:allocate_sparse_route_latent_join_workspace",
+        "src.dnn.modules.sparse_route_target_join:allocate_sparse_route_target_join_workspace"
+      ],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_route_join_workspace.py",
+      "line": 26
+    },
+    {
+      "key": "src.dnn.modules.sparse_route_latent_join:sparse_route_latent_join",
+      "vine": "m_src_dnn_modules_sparse_route_latent_join::f_sparse_route_latent_join",
+      "params": [
+        [
+          "p_query_documents",
+          "T_Tensor"
+        ],
+        [
+          "p_query_scales",
+          "T_Tensor"
+        ],
+        [
+          "p_query_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_query_count",
+          "T_Tensor"
+        ],
+        [
+          "p_query_to_sequence",
+          "T_Tensor"
+        ],
+        [
+          "p_query_index_base",
+          "N32"
+        ],
+        [
+          "p_source_documents",
+          "T_Tensor"
+        ],
+        [
+          "p_source_scales",
+          "T_Tensor"
+        ],
+        [
+          "p_source_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_source_count",
+          "T_Tensor"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Tensor"
+        ],
+        [
+          "p_source_latents",
+          "T_Tensor"
+        ],
+        [
+          "p_source_index_base",
+          "N32"
+        ],
+        [
+          "p_workspace",
+          "T_SparseRouteLatentJoinWorkspace"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/sparse_route_latent_join.py",
+      "line": 306
+    },
+    {
+      "key": "src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder.project_counted_sparse_rows",
+      "vine": "m_src_dnn_modules_spectral_image_tokenizer_encoder::f_ContinuousSITEncoder_project_counted_sparse_rows",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSITEncoder"
+        ],
+        [
+          "p_workspace",
+          "T_CountedCoefficientProjectionWorkspace"
+        ],
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_value_source_positions",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_value_source_present",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_valid_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_document_scale_input_scales",
+          "T_Tensor"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_source_index_base",
+          "N32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "de_fault_transformer.factorized_projection:IndependentInputProjectionBank.forward_with_terminal_offsets",
+        "src.dnn.modules.counted_coefficient_operands_triton:prepare_counted_coefficient_projection_operands",
+        "src.dnn.modules.counted_coefficient_operands_triton:scatter_counted_projected_rows"
+      ],
+      "depth": 2,
+      "source": "src/dnn/modules/spectral_image_tokenizer_encoder.py",
+      "line": 453
+    },
+    {
+      "key": "src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder.tokenize_metadata_rows",
+      "vine": "m_src_dnn_modules_spectral_image_tokenizer_encoder::f_ContinuousSITEncoder_tokenize_metadata_rows",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSITEncoder"
+        ],
+        [
+          "p_metadata_rows",
+          "T_PackedIntegerDescriptorRows"
+        ]
+      ],
+      "ret": "T_PackedIntegerMetadataTokens",
+      "callees": [
+        "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.forward",
+        "src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder._rate_adaptive_metadata_stage_counts"
+      ],
+      "depth": 2,
+      "source": "src/dnn/modules/spectral_image_tokenizer_encoder.py",
+      "line": 214
+    },
+    {
+      "key": "src.dnn.modules.spectral_image_tokenizer_transformer:PackedCausalTransformer.allocate_execution_workspace",
+      "vine": "m_src_dnn_modules_spectral_image_tokenizer_transformer::f_PackedCausalTransformer_allocate_execution_workspace",
+      "params": [
+        [
+          "p_self",
+          "T_PackedCausalTransformer"
+        ],
+        [
+          "p_row_capacity",
+          "N32"
+        ],
+        [
+          "p_device",
+          "T_device"
+        ]
+      ],
+      "ret": "T_PackedCausalTransformerWorkspace",
+      "callees": [],
+      "depth": 2,
+      "source": "src/dnn/modules/spectral_image_tokenizer_transformer.py",
+      "line": 253
+    },
+    {
+      "key": "src.terminal_host:terminal_host_tensor",
+      "vine": "m_src_terminal_host::f_terminal_host_tensor",
+      "params": [
+        [
+          "p_value",
+          "T_Tensor"
+        ],
+        [
+          "p_dtype",
+          "Option[T_dtype]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": "src/terminal_host.py",
+      "line": 17
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:counted_gather_rows",
+      "vine": "m_de_fault_transformer_counted_terminal::f_counted_gather_rows",
+      "params": [
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_row_indices",
+          "T_Tensor"
+        ],
+        [
+          "p_row_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_source_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_index_base",
+          "N32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2350
+    },
+    {
+      "key": "de_fault_transformer.factorized_projection:ConfiguredProjection.forward",
+      "vine": "m_de_fault_transformer_factorized_projection::f_ConfiguredProjection_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConfiguredProjection"
+        ],
+        [
+          "p_values",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "de_fault_transformer.factorized_projection:IndependentInputProjectionBank.forward"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/factorized_projection.py",
+      "line": 1284
+    },
+    {
+      "key": "de_fault_transformer.factorized_projection:ConfiguredProjection.forward_with_terminal_offset",
+      "vine": "m_de_fault_transformer_factorized_projection::f_ConfiguredProjection_forward_with_terminal_offset",
+      "params": [
+        [
+          "p_self",
+          "T_ConfiguredProjection"
+        ],
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_terminal_offset",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "de_fault_transformer.factorized_projection:IndependentInputProjectionBank.forward_with_terminal_offsets"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/factorized_projection.py",
+      "line": 1287
+    },
+    {
+      "key": "de_fault_transformer.factorized_projection:IndependentInputProjectionBank.forward_with_terminal_offsets",
+      "vine": "m_de_fault_transformer_factorized_projection::f_IndependentInputProjectionBank_forward_with_terminal_offsets",
+      "params": [
+        [
+          "p_self",
+          "T_IndependentInputProjectionBank"
+        ],
+        [
+          "p_values",
+          "List[T_Tensor]"
+        ],
+        [
+          "p_terminal_offsets",
+          "List[T_Tensor]"
+        ]
+      ],
+      "ret": "List[T_Tensor]",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/factorized_projection.py",
+      "line": 1214
+    },
+    {
+      "key": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.forward",
+      "vine": "m_de_fault_transformer_integer_metadata_rvq::f_IntegerMetadataRVQ_forward",
+      "params": [
+        [
+          "p_self",
+          "T_IntegerMetadataRVQ"
+        ],
+        [
+          "p_rows",
+          "T_PackedIntegerDescriptorRows"
+        ],
+        [
+          "p_stage_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_residual_emission",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_PackedIntegerMetadataTokens",
+      "callees": [
+        "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py",
+      "line": 759
+    },
+    {
+      "key": "src.data.sparse_metadata_triton:decode_sparse_scale_program",
+      "vine": "m_src_data_sparse_metadata_triton::f_decode_sparse_scale_program",
+      "params": [
+        [
+          "p_descriptors",
+          "T_Tensor"
+        ],
+        [
+          "p_document_scale_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_count",
+          "N32"
+        ],
+        [
+          "p_fractional_bits",
+          "N32"
+        ],
+        [
+          "p_workspace",
+          "T_SparseScaleDecodeWorkspace"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 3,
+      "source": "src/data/sparse_metadata_triton.py",
+      "line": 379
+    },
+    {
+      "key": "src.dnn.modules.counted_coefficient_operands_triton:prepare_counted_coefficient_projection_operands",
+      "vine": "m_src_dnn_modules_counted_coefficient_operands_triton::f_prepare_counted_coefficient_projection_operands",
+      "params": [
+        [
+          "p_workspace",
+          "T_CountedCoefficientProjectionWorkspace"
+        ],
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_value_source_positions",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_value_source_present",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_valid_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_document_scale_input_scales",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "((T_Tensor, T_Tensor), (T_Tensor, T_Tensor))",
+      "callees": [],
+      "depth": 3,
+      "source": "src/dnn/modules/counted_coefficient_operands_triton.py",
+      "line": 140
+    },
+    {
+      "key": "src.dnn.modules.counted_coefficient_operands_triton:scatter_counted_projected_rows",
+      "vine": "m_src_dnn_modules_counted_coefficient_operands_triton::f_scatter_counted_projected_rows",
+      "params": [
+        [
+          "p_workspace",
+          "T_CountedCoefficientProjectionWorkspace"
+        ],
+        [
+          "p_coarse",
+          "T_Tensor"
+        ],
+        [
+          "p_detail",
+          "T_Tensor"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_detail_count",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_source_index_base",
+          "N32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 3,
+      "source": "src/dnn/modules/counted_coefficient_operands_triton.py",
+      "line": 380
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_publication_workspace:allocate_counted_epsilon_ztc_publication_workspace",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_publication_workspace::f_allocate_counted_epsilon_ztc_publication_workspace",
+      "params": [
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_stage_count",
+          "N32"
+        ]
+      ],
+      "ret": "T_CountedEpsilonZTCPublicationWorkspace",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_publication_workspace:CountedEpsilonZTCPublicationGraph.__init__"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/counted_epsilon_ztc_publication_workspace.py",
+      "line": 45
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_field_estimator:EpsilonZTCFieldEstimator.forward_counted",
+      "vine": "m_src_dnn_modules_epsilon_ztc_field_estimator::f_EpsilonZTCFieldEstimator_forward_counted",
+      "params": [
+        [
+          "p_self",
+          "T_EpsilonZTCFieldEstimator"
+        ],
+        [
+          "p_sequence",
+          "T_PackedEpsilonZTCSequence"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ],
+        [
+          "p_rvq_sampling_temperatures",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_rvq_active_stage_counts",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_rvq_rng_state",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_EpsilonZTCFieldEstimate",
+      "callees": [
+        "src.dnn.modules.epsilon_ztc_field_head:EpsilonZTCFieldHead.forward_counted",
+        "src.dnn.modules.epsilon_ztc_field_rvq:EpsilonZTCFieldRVQ.forward_counted"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/epsilon_ztc_field_estimator.py",
+      "line": 167
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_mask_logits_triton:allocate_counted_epsilon_ztc_mask_workspace",
+      "vine": "m_src_dnn_modules_epsilon_ztc_mask_logits_triton::f_allocate_counted_epsilon_ztc_mask_workspace",
+      "params": [
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_row_capacity",
+          "N32"
+        ],
+        [
+          "p_feature_dtype",
+          "T_dtype"
+        ]
+      ],
+      "ret": "T_CountedEpsilonZTCMaskWorkspace",
+      "callees": [],
+      "depth": 3,
+      "source": "src/dnn/modules/epsilon_ztc_mask_logits_triton.py",
+      "line": 90
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._field_positions",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer__field_positions",
+      "params": [
+        [
+          "p_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_ordinals",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "src.dnn.modules.epsilon_ztc_route:epsilon_ztc_field_positions"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 640
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._join_policy_targets",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer__join_policy_targets",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSpectralImageTokenizer"
+        ],
+        [
+          "p_execution",
+          "T_SparseTreeExecution"
+        ],
+        [
+          "p_source_execution",
+          "T_SparseTreeExecution"
+        ],
+        [
+          "p_source_values",
+          "T_Tensor"
+        ],
+        [
+          "p_source_log_critical_epsilon",
+          "T_Tensor"
+        ],
+        [
+          "p_source_valid_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_source_source_positions",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_source_source_present",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_layout_geometry",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_SparseRouteTargetJoinWorkspace"
+        ],
+        [
+          "p_scale_count",
+          "N32"
+        ]
+      ],
+      "ret": "T_SparseRouteTargetJoin",
+      "callees": [
+        "src.data.sparse_coefficient_statistics:selected_sparse_coefficient_statistics",
+        "src.data.sparse_ztc_field_statistics:measure_sparse_ztc_critical_edges",
+        "src.dnn.modules.sparse_route_target_join:sparse_route_target_join"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 573
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._route_token_rows",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer__route_token_rows",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSpectralImageTokenizer"
+        ],
+        [
+          "p_code",
+          "T_EpsilonZTCFieldRVQCode"
+        ],
+        [
+          "p_workspace",
+          "T_SparseMultiLODIndexWorkspace"
+        ],
+        [
+          "p_output_ids",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "src.dnn.modules.sparse_multilod_indices_triton:fill_route_embedding_ids"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 654
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer._sample_epsilon_ztc_route",
+      "vine": "m_src_dnn_modules_sparse_multilod_model::f_ContinuousSpectralImageTokenizer__sample_epsilon_ztc_route",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSpectralImageTokenizer"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCRouteWorkspace"
+        ],
+        [
+          "p_program",
+          "T_EpsilonZTCFieldRVQEncoding"
+        ],
+        [
+          "p_target_route",
+          "T_SparseTreeRoute"
+        ],
+        [
+          "p_target_execution",
+          "T_SparseTreeExecution"
+        ],
+        [
+          "p_target_log_critical_epsilon",
+          "T_Tensor"
+        ],
+        [
+          "p_log_relative_epsilon",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_w_own",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_w_sibling_deviation",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_w_concentration",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_budget",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_rng_state",
+          "T_Tensor"
+        ],
+        [
+          "p_active_scale_count",
+          "T_Tensor"
+        ],
+        [
+          "p_minimum_threshold_scale",
+          "T_Tensor"
+        ],
+        [
+          "p_budget_minimum_scale",
+          "T_Tensor"
+        ],
+        [
+          "p_estimator_selections",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_count",
+          "N32"
+        ]
+      ],
+      "ret": "T_CountedEpsilonZTCRoute",
+      "callees": [
+        "src.dnn.modules.epsilon_ztc_route:sample_counted_epsilon_ztc_carrier"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_multilod_model.py",
+      "line": 725
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_prefix:pack_causal_route_prefix",
+      "vine": "m_src_dnn_modules_sparse_multilod_prefix::f_pack_causal_route_prefix",
+      "params": [
+        [
+          "p_route_rows",
+          "T_Tensor"
+        ],
+        [
+          "p_content_rows",
+          "T_Tensor"
+        ],
+        [
+          "p_layout",
+          "T_PackedLiteralPrefixLayout"
+        ],
+        [
+          "p_literal_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_content_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_PackedLiteralPrefixEmbeddingResult",
+      "callees": [
+        "de_fault_transformer.counted_terminal:counted_prefix_interleave"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_multilod_prefix.py",
+      "line": 14
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_prefix:prepend_metadata_prefix",
+      "vine": "m_src_dnn_modules_sparse_multilod_prefix::f_prepend_metadata_prefix",
+      "params": [
+        [
+          "p_metadata_embedding",
+          "T_Module"
+        ],
+        [
+          "p_metadata_token_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_routed",
+          "T_PackedLiteralPrefixEmbeddingResult"
+        ],
+        [
+          "p_layout",
+          "T_PackedLiteralPrefixLayout"
+        ],
+        [
+          "p_composed_content_positions",
+          "T_Tensor"
+        ],
+        [
+          "p_literal_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_routed_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_content_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_PackedLiteralPrefixEmbeddingResult",
+      "callees": [],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_multilod_prefix.py",
+      "line": 40
+    },
+    {
+      "key": "src.dnn.modules.sparse_packed_attention:build_sparse_packed_local_causal_block_mask_from_tensors",
+      "vine": "m_src_dnn_modules_sparse_packed_attention::f_build_sparse_packed_local_causal_block_mask_from_tensors",
+      "params": [
+        [
+          "p_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_positions",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_local_window",
+          "N32"
+        ],
+        [
+          "p_block_size",
+          "N32"
+        ],
+        [
+          "p_tensors",
+          "T_SparseAttentionBandTensors"
+        ]
+      ],
+      "ret": "T_BlockMask",
+      "callees": [
+        "dc_attention.sm90_dispatch:lower_block_mask_to_csr"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_packed_attention.py",
+      "line": 116
+    },
+    {
+      "key": "src.dnn.modules.sparse_route_latent_join:allocate_sparse_route_latent_join_workspace",
+      "vine": "m_src_dnn_modules_sparse_route_latent_join::f_allocate_sparse_route_latent_join_workspace",
+      "params": [
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_query_capacity",
+          "N32"
+        ],
+        [
+          "p_source_capacity",
+          "N32"
+        ],
+        [
+          "p_width",
+          "N32"
+        ],
+        [
+          "p_dtype",
+          "T_dtype"
+        ]
+      ],
+      "ret": "T_SparseRouteLatentJoinWorkspace",
+      "callees": [],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_route_latent_join.py",
+      "line": 29
+    },
+    {
+      "key": "src.dnn.modules.sparse_route_target_join:allocate_sparse_route_target_join_workspace",
+      "vine": "m_src_dnn_modules_sparse_route_target_join::f_allocate_sparse_route_target_join_workspace",
+      "params": [
+        [
+          "p_reference",
+          "T_Tensor"
+        ],
+        [
+          "p_query_capacity",
+          "N32"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_scale_capacity",
+          "N32"
+        ]
+      ],
+      "ret": "T_SparseRouteTargetJoinWorkspace",
+      "callees": [],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_route_target_join.py",
+      "line": 33
+    },
+    {
+      "key": "src.dnn.modules.spectral_image_tokenizer_decoder:ContinuousSITDecoder.project_counted_sparse_rows",
+      "vine": "m_src_dnn_modules_spectral_image_tokenizer_decoder::f_ContinuousSITDecoder_project_counted_sparse_rows",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSITDecoder"
+        ],
+        [
+          "p_workspace",
+          "T_CountedCoefficientOutputWorkspace"
+        ],
+        [
+          "p_hidden",
+          "T_Tensor"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "de_fault_transformer.factorized_projection:IndependentOutputProjectionBank.forward_with_terminal_offsets",
+        "src.dnn.modules.counted_coefficient_outputs_triton:prepare_counted_decoder_hidden_operands",
+        "src.dnn.modules.counted_coefficient_outputs_triton:publish_counted_decoder_values"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/spectral_image_tokenizer_decoder.py",
+      "line": 261
+    },
+    {
+      "key": "src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder._rate_adaptive_metadata_stage_counts",
+      "vine": "m_src_dnn_modules_spectral_image_tokenizer_encoder::f_ContinuousSITEncoder__rate_adaptive_metadata_stage_counts",
+      "params": [
+        [
+          "p_self",
+          "T_ContinuousSITEncoder"
+        ],
+        [
+          "p_metadata_rows",
+          "T_PackedIntegerDescriptorRows"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.forward"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/spectral_image_tokenizer_encoder.py",
+      "line": 241
+    },
+    {
+      "key": "src.dnn.modules.spectral_image_tokenizer_transformer:PackedCausalTransformer.forward",
+      "vine": "m_src_dnn_modules_spectral_image_tokenizer_transformer::f_PackedCausalTransformer_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PackedCausalTransformer"
+        ],
+        [
+          "p_states",
+          "T_Tensor"
+        ],
+        [
+          "p_positions",
+          "T_Tensor"
+        ],
+        [
+          "p_block_mask",
+          "T_BlockMask"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_PackedCausalTransformerWorkspace"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "de_fault_transformer.activation_recomputation:transformer_block",
+        "de_fault_transformer.counted_terminal:counted_layer_norm"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/spectral_image_tokenizer_transformer.py",
+      "line": 271
+    },
+    {
+      "key": "dc_attention.sm90_dispatch:lower_block_mask_to_csr",
+      "vine": "m_dc_attention_sm90_dispatch::f_lower_block_mask_to_csr",
+      "params": [
+        [
+          "p_block_mask",
+          "T_Any"
+        ],
+        [
+          "p_block_m",
+          "N32"
+        ],
+        [
+          "p_block_n",
+          "N32"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py",
+      "line": 244
+    },
+    {
+      "key": "de_fault_transformer.activation_recomputation:transformer_block",
+      "vine": "m_de_fault_transformer_activation_recomputation::f_transformer_block",
+      "params": [
+        [
+          "p_operation",
+          "T_Callable"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ],
+        [
+          "p_recompute",
+          "Bool"
+        ],
+        [
+          "p_preserve_rng_state",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/activation_recomputation.py",
+      "line": 20
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:counted_layer_norm",
+      "vine": "m_de_fault_transformer_counted_terminal::f_counted_layer_norm",
+      "params": [
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_weight",
+          "T_Tensor"
+        ],
+        [
+          "p_bias",
+          "T_Tensor"
+        ],
+        [
+          "p_epsilon",
+          "F32"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2397
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:counted_prefix_interleave",
+      "vine": "m_de_fault_transformer_counted_terminal::f_counted_prefix_interleave",
+      "params": [
+        [
+          "p_literal_rows",
+          "T_Tensor"
+        ],
+        [
+          "p_continuous_rows",
+          "T_Tensor"
+        ],
+        [
+          "p_literal_positions",
+          "T_Tensor"
+        ],
+        [
+          "p_continuous_positions",
+          "T_Tensor"
+        ],
+        [
+          "p_literal_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_continuous_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2441
+    },
+    {
+      "key": "de_fault_transformer.factorized_projection:IndependentInputProjectionBank.forward",
+      "vine": "m_de_fault_transformer_factorized_projection::f_IndependentInputProjectionBank_forward",
+      "params": [
+        [
+          "p_self",
+          "T_IndependentInputProjectionBank"
+        ],
+        [
+          "p_values",
+          "List[T_Tensor]"
+        ]
+      ],
+      "ret": "List[T_Tensor]",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/factorized_projection.py",
+      "line": 1205
+    },
+    {
+      "key": "de_fault_transformer.factorized_projection:IndependentOutputProjectionBank.forward_with_terminal_offsets",
+      "vine": "m_de_fault_transformer_factorized_projection::f_IndependentOutputProjectionBank_forward_with_terminal_offsets",
+      "params": [
+        [
+          "p_self",
+          "T_IndependentOutputProjectionBank"
+        ],
+        [
+          "p_hidden",
+          "List[T_Tensor]"
+        ],
+        [
+          "p_terminal_offsets",
+          "List[T_Tensor]"
+        ]
+      ],
+      "ret": "List[T_Tensor]",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/factorized_projection.py",
+      "line": 1366
+    },
+    {
+      "key": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+      "vine": "m_de_fault_transformer_integer_metadata_rvq::f_IntegerMetadataRVQ_encode",
+      "params": [
+        [
+          "p_self",
+          "T_IntegerMetadataRVQ"
+        ],
+        [
+          "p_rows",
+          "T_PackedIntegerDescriptorRows"
+        ],
+        [
+          "p_stage_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_residual_emission",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_PackedIntegerMetadataTokens",
+      "callees": [
+        "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ._exact_residual_tokens",
+        "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ._learned_stages"
+      ],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py",
+      "line": 370
+    },
+    {
+      "key": "src.data.sparse_coefficient_statistics:selected_sparse_coefficient_statistics",
+      "vine": "m_src_data_sparse_coefficient_statistics::f_selected_sparse_coefficient_statistics",
+      "params": [
+        [
+          "p_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_source_positions",
+          "T_Tensor"
+        ],
+        [
+          "p_source_present",
+          "T_Tensor"
+        ],
+        [
+          "p_valid_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_coefficient_layout_geometry",
+          "T_Tensor"
+        ],
+        [
+          "p_document_energy",
+          "T_Tensor"
+        ],
+        [
+          "p_document_rms",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_squared_sums",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_nonzero_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_count",
+          "N32"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 4,
+      "source": "src/data/sparse_coefficient_statistics.py",
+      "line": 88
+    },
+    {
+      "key": "src.data.sparse_ztc_field_statistics:measure_sparse_ztc_critical_edges",
+      "vine": "m_src_data_sparse_ztc_field_statistics::f_measure_sparse_ztc_critical_edges",
+      "params": [
+        [
+          "p_coefficient_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_coefficient_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_coefficient_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_coefficient_values",
+          "T_Tensor"
+        ],
+        [
+          "p_coefficient_count",
+          "T_Tensor"
+        ],
+        [
+          "p_route_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_route_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_route_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_route_count",
+          "T_Tensor"
+        ],
+        [
+          "p_document_rms",
+          "T_Tensor"
+        ],
+        [
+          "p_log_critical_epsilon",
+          "T_Tensor"
+        ],
+        [
+          "p_coefficient_source_positions",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_coefficient_source_present",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_scale_capacity",
+          "N32"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 4,
+      "source": "src/data/sparse_ztc_field_statistics.py",
+      "line": 172
+    },
+    {
+      "key": "src.dnn.modules.counted_coefficient_outputs_triton:prepare_counted_decoder_hidden_operands",
+      "vine": "m_src_dnn_modules_counted_coefficient_outputs_triton::f_prepare_counted_decoder_hidden_operands",
+      "params": [
+        [
+          "p_workspace",
+          "T_CountedCoefficientOutputWorkspace"
+        ],
+        [
+          "p_hidden",
+          "T_Tensor"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": "src/dnn/modules/counted_coefficient_outputs_triton.py",
+      "line": 383
+    },
+    {
+      "key": "src.dnn.modules.counted_coefficient_outputs_triton:publish_counted_decoder_values",
+      "vine": "m_src_dnn_modules_counted_coefficient_outputs_triton::f_publish_counted_decoder_values",
+      "params": [
+        [
+          "p_coarse",
+          "T_Tensor"
+        ],
+        [
+          "p_detail",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_CountedCoefficientOutputWorkspace"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 4,
+      "source": "src/dnn/modules/counted_coefficient_outputs_triton.py",
+      "line": 401
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_publication_workspace:CountedEpsilonZTCPublicationGraph.__init__",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_publication_workspace::f_CountedEpsilonZTCPublicationGraph___init__",
+      "params": [
+        [
+          "p_self",
+          "T_CountedEpsilonZTCPublicationGraph"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 4,
+      "source": "src/dnn/modules/counted_epsilon_ztc_publication_workspace.py",
+      "line": 15
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_field_head:EpsilonZTCFieldHead.forward_counted",
+      "vine": "m_src_dnn_modules_epsilon_ztc_field_head::f_EpsilonZTCFieldHead_forward_counted",
+      "params": [
+        [
+          "p_self",
+          "T_EpsilonZTCFieldHead"
+        ],
+        [
+          "p_states",
+          "T_Tensor"
+        ],
+        [
+          "p_positions",
+          "T_Tensor"
+        ],
+        [
+          "p_query_indices",
+          "T_Tensor"
+        ],
+        [
+          "p_block_mask",
+          "T_BlockMask"
+        ],
+        [
+          "p_packed_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_query_logical_row_count",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_EpsilonZTCFieldHeadResult",
+      "callees": [
+        "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead.contextualize_masked_counted",
+        "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead.project_state_counted",
+        "de_fault_transformer.counted_terminal:counted_softplus"
+      ],
+      "depth": 4,
+      "source": "src/dnn/modules/epsilon_ztc_field_head.py",
+      "line": 107
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_field_rvq:EpsilonZTCFieldRVQ.forward_counted",
+      "vine": "m_src_dnn_modules_epsilon_ztc_field_rvq::f_EpsilonZTCFieldRVQ_forward_counted",
+      "params": [
+        [
+          "p_self",
+          "T_EpsilonZTCFieldRVQ"
+        ],
+        [
+          "p_field",
+          "T_ContinuousEpsilonZTCField"
+        ],
+        [
+          "p_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_positions",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ],
+        [
+          "p_rng_state",
+          "T_Tensor"
+        ],
+        [
+          "p_sampling_temperatures",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_active_stage_counts",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_EpsilonZTCFieldRVQEncoding",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_field_fit:counted_epsilon_ztc_field_fit_loss",
+        "src.dnn.modules.counted_epsilon_ztc_field_vectors:counted_epsilon_ztc_field_vectors",
+        "src.dnn.modules.counted_epsilon_ztc_public_precision:counted_epsilon_ztc_public_precision",
+        "src.dnn.modules.counted_epsilon_ztc_reconstruction:counted_epsilon_ztc_reconstruction",
+        "src.dnn.modules.counted_epsilon_ztc_rvq_documents:prepare_counted_epsilon_ztc_documents",
+        "src.dnn.modules.counted_epsilon_ztc_rvq_program:publish_counted_epsilon_ztc_program_statistics",
+        "src.dnn.modules.epsilon_ztc_field_rvq:EpsilonZTCFieldRVQ._document_latents_counted",
+        "src.dnn.modules.epsilon_ztc_field_rvq:EpsilonZTCFieldRVQ._position_features_counted_sequence",
+        "src.dnn.modules.epsilon_ztc_field_rvq:EpsilonZTCFieldRVQ._quantize_document_latents",
+        "src.dnn.modules.epsilon_ztc_sparse_projection:sparse_epsilon_ztc_program_contributions"
+      ],
+      "depth": 4,
+      "source": "src/dnn/modules/epsilon_ztc_field_rvq.py",
+      "line": 811
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_route:epsilon_ztc_field_positions",
+      "vine": "m_src_dnn_modules_epsilon_ztc_route::f_epsilon_ztc_field_positions",
+      "params": [
+        [
+          "p_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_ordinals",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor)",
+      "callees": [],
+      "depth": 4,
+      "source": "src/dnn/modules/epsilon_ztc_route.py",
+      "line": 208
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_route:sample_counted_epsilon_ztc_carrier",
+      "vine": "m_src_dnn_modules_epsilon_ztc_route::f_sample_counted_epsilon_ztc_carrier",
+      "params": [
+        [
+          "p_sample_weighting",
+          "T_EpsilonZTCSampleWeighting"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCRouteWorkspace"
+        ],
+        [
+          "p_supervision_field",
+          "T_ContinuousEpsilonZTCField"
+        ],
+        [
+          "p_log_relative_epsilon",
+          "T_Tensor"
+        ],
+        [
+          "p_target_route",
+          "T_SparseTreeRoute"
+        ],
+        [
+          "p_target_execution",
+          "T_SparseTreeExecution"
+        ],
+        [
+          "p_target_log_critical_epsilon",
+          "T_Tensor"
+        ],
+        [
+          "p_estimator_selections",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_w_own",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_w_sibling_deviation",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_w_concentration",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_budget",
+          "T_Tensor"
+        ],
+        [
+          "p_rejection_rng_state",
+          "T_Tensor"
+        ],
+        [
+          "p_active_scale_count",
+          "T_Tensor"
+        ],
+        [
+          "p_minimum_threshold_scale",
+          "T_Tensor"
+        ],
+        [
+          "p_budget_minimum_scale",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_count",
+          "N32"
+        ]
+      ],
+      "ret": "T_CountedEpsilonZTCRoute",
+      "callees": [
+        "quack.sparse_tree_policy:sample_sparse_tree_policy_masks_out",
+        "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+        "src.dnn.modules.counted_epsilon_ztc_route_supervision:counted_route_supervision",
+        "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+        "src.dnn.modules.epsilon_ztc_sample_weighting:EpsilonZTCSampleWeighting.publish_document_budgets",
+        "src.dnn.modules.epsilon_ztc_sample_weighting:EpsilonZTCSampleWeighting.select_budget_documents",
+        "src.dnn.modules.epsilon_ztc_sample_weighting:EpsilonZTCSampleWeighting.tree_operands"
+      ],
+      "depth": 4,
+      "source": "src/dnn/modules/epsilon_ztc_route.py",
+      "line": 80
+    },
+    {
+      "key": "src.dnn.modules.sparse_multilod_indices_triton:fill_route_embedding_ids",
+      "vine": "m_src_dnn_modules_sparse_multilod_indices_triton::f_fill_route_embedding_ids",
+      "params": [
+        [
+          "p_workspace",
+          "T_SparseMultiLODIndexWorkspace"
+        ],
+        [
+          "p_token_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_token_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_active_stage_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_output",
+          "T_Tensor"
+        ],
+        [
+          "p_codebook_size",
+          "N32"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 4,
+      "source": "src/dnn/modules/sparse_multilod_indices_triton.py",
+      "line": 140
+    },
+    {
+      "key": "src.dnn.modules.sparse_route_target_join:sparse_route_target_join",
+      "vine": "m_src_dnn_modules_sparse_route_target_join::f_sparse_route_target_join",
+      "params": [
+        [
+          "p_query_documents",
+          "T_Tensor"
+        ],
+        [
+          "p_query_scales",
+          "T_Tensor"
+        ],
+        [
+          "p_query_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_query_count",
+          "T_Tensor"
+        ],
+        [
+          "p_source_documents",
+          "T_Tensor"
+        ],
+        [
+          "p_source_scales",
+          "T_Tensor"
+        ],
+        [
+          "p_source_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_source_count",
+          "T_Tensor"
+        ],
+        [
+          "p_source_values",
+          "T_Tensor"
+        ],
+        [
+          "p_source_log_critical_epsilon",
+          "T_Tensor"
+        ],
+        [
+          "p_source_valid_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_source_source_positions",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_source_source_present",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_layout_geometry",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_SparseRouteTargetJoinWorkspace"
+        ],
+        [
+          "p_scale_count",
+          "N32"
+        ]
+      ],
+      "ret": "T_SparseRouteTargetJoin",
+      "callees": [],
+      "depth": 4,
+      "source": "src/dnn/modules/sparse_route_target_join.py",
+      "line": 290
+    },
+    {
+      "key": "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead.contextualize_masked_counted",
+      "vine": "m_de_fault_transformer_causal_auxiliary_head::f_CausalAuxiliaryHead_contextualize_masked_counted",
+      "params": [
+        [
+          "p_self",
+          "T_CausalAuxiliaryHead"
+        ],
+        [
+          "p_states",
+          "T_Tensor"
+        ],
+        [
+          "p_positions",
+          "T_Tensor"
+        ],
+        [
+          "p_query_indices",
+          "T_Tensor"
+        ],
+        [
+          "p_block_mask",
+          "T_BlockMask"
+        ],
+        [
+          "p_packed_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_query_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead._contextualize_projected_counted",
+        "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead._project_causal_operands_counted",
+        "de_fault_transformer.counted_terminal:counted_index_select"
+      ],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/causal_auxiliary_head.py",
+      "line": 366
+    },
+    {
+      "key": "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead.project_state_counted",
+      "vine": "m_de_fault_transformer_causal_auxiliary_head::f_CausalAuxiliaryHead_project_state_counted",
+      "params": [
+        [
+          "p_self",
+          "T_CausalAuxiliaryHead"
+        ],
+        [
+          "p_contextual",
+          "T_Tensor"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead._counted_projection"
+      ],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/causal_auxiliary_head.py",
+      "line": 704
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:counted_softplus",
+      "vine": "m_de_fault_transformer_counted_terminal::f_counted_softplus",
+      "params": [
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_offset",
+          "F32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2289
+    },
+    {
+      "key": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ._exact_residual_tokens",
+      "vine": "m_de_fault_transformer_integer_metadata_rvq::f_IntegerMetadataRVQ__exact_residual_tokens",
+      "params": [
+        [
+          "p_self",
+          "T_IntegerMetadataRVQ"
+        ],
+        [
+          "p_residual",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor)",
+      "callees": [
+        "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ._signed_varint_tokens",
+        "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ._unsigned_varint_tokens"
+      ],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py",
+      "line": 326
+    },
+    {
+      "key": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ._learned_stages",
+      "vine": "m_de_fault_transformer_integer_metadata_rvq::f_IntegerMetadataRVQ__learned_stages",
+      "params": [
+        [
+          "p_self",
+          "T_IntegerMetadataRVQ"
+        ],
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_stage_counts",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor, T_Tensor)",
+      "callees": [
+        "de_fault_transformer.integer_metadata_rvq:straight_through_integer_atoms"
+      ],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py",
+      "line": 206
+    },
+    {
+      "key": "quack.sparse_tree_policy:sample_sparse_tree_policy_masks_out",
+      "vine": "m_quack_sparse_tree_policy::f_sample_sparse_tree_policy_masks_out",
+      "params": [
+        [
+          "p_weighting_function",
+          "T_Any"
+        ],
+        [
+          "p_weighting_operands",
+          "T_Any"
+        ],
+        [
+          "p_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_source_successor_masks",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_rng_state",
+          "T_Tensor"
+        ],
+        [
+          "p_active_scale_count",
+          "T_Tensor"
+        ],
+        [
+          "p_selected_successor_masks",
+          "T_Tensor"
+        ],
+        [
+          "p_candidate_counts",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "()",
+      "callees": [
+        "quack.sparse_tree_policy:_compile_sparse_tree_policy_cap",
+        "quack.sparse_tree_policy:_compile_sparse_tree_policy_document_prefix",
+        "quack.sparse_tree_policy:_compile_sparse_tree_policy_sample"
+      ],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_policy.py",
+      "line": 530
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_field_fit:counted_epsilon_ztc_field_fit_loss",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_field_fit::f_counted_epsilon_ztc_field_fit_loss",
+      "params": [
+        [
+          "p_source",
+          "T_Tensor"
+        ],
+        [
+          "p_reconstructed",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/counted_epsilon_ztc_field_fit.py",
+      "line": 206
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_field_vectors:counted_epsilon_ztc_field_vectors",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_field_vectors::f_counted_epsilon_ztc_field_vectors",
+      "params": [
+        [
+          "p_location",
+          "T_Tensor"
+        ],
+        [
+          "p_precision",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/counted_epsilon_ztc_field_vectors.py",
+      "line": 159
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_public_precision:counted_epsilon_ztc_public_precision",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_public_precision::f_counted_epsilon_ztc_public_precision",
+      "params": [
+        [
+          "p_vectors",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/counted_epsilon_ztc_public_precision.py",
+      "line": 145
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_reconstruction:counted_epsilon_ztc_reconstruction",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_reconstruction::f_counted_epsilon_ztc_reconstruction",
+      "params": [
+        [
+          "p_contributions",
+          "T_Tensor"
+        ],
+        [
+          "p_base_field",
+          "T_Tensor"
+        ],
+        [
+          "p_source",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor)",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/counted_epsilon_ztc_reconstruction.py",
+      "line": 214
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_route_selected::f_publish_counted_selected_route",
+      "params": [
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCRouteWorkspace"
+        ],
+        [
+          "p_source_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_source_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_source_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_source_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_selected_successor_masks",
+          "T_Tensor"
+        ],
+        [
+          "p_document_count",
+          "N32"
+        ],
+        [
+          "p_scale_count",
+          "N32"
+        ]
+      ],
+      "ret": "()",
+      "callees": [
+        "quack.sparse_tree_publication:sparse_tree_compact_out",
+        "quack.sparse_tree_publication:sparse_tree_tile_counts_out",
+        "src.dnn.modules.counted_epsilon_ztc_route_execution:finalize_counted_route"
+      ],
+      "depth": 5,
+      "source": "src/dnn/modules/counted_epsilon_ztc_route_selected.py",
+      "line": 14
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_route_supervision:counted_route_supervision",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_route_supervision::f_counted_route_supervision",
+      "params": [
+        [
+          "p_locations",
+          "T_Tensor"
+        ],
+        [
+          "p_precisions",
+          "T_Tensor"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Tensor"
+        ],
+        [
+          "p_document_log_epsilon",
+          "T_Tensor"
+        ],
+        [
+          "p_target_documents",
+          "T_Tensor"
+        ],
+        [
+          "p_target_log_critical_epsilon",
+          "T_Tensor"
+        ],
+        [
+          "p_target_logical_count",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCMaskWorkspace"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor, T_Tensor)",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/counted_epsilon_ztc_route_supervision.py",
+      "line": 101
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_rvq_documents:prepare_counted_epsilon_ztc_documents",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_rvq_documents::f_prepare_counted_epsilon_ztc_documents",
+      "params": [
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ],
+        [
+          "p_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor)",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count"
+      ],
+      "depth": 5,
+      "source": "src/dnn/modules/counted_epsilon_ztc_rvq_documents.py",
+      "line": 76
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_rvq_program:publish_counted_epsilon_ztc_program_statistics",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_rvq_program::f_publish_counted_epsilon_ztc_program_statistics",
+      "params": [
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ],
+        [
+          "p_stage_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_active_stage_counts",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor, T_Tensor)",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count"
+      ],
+      "depth": 5,
+      "source": "src/dnn/modules/counted_epsilon_ztc_rvq_program.py",
+      "line": 132
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_field_rvq:EpsilonZTCFieldRVQ._document_latents_counted",
+      "vine": "m_src_dnn_modules_epsilon_ztc_field_rvq::f_EpsilonZTCFieldRVQ__document_latents_counted",
+      "params": [
+        [
+          "p_self",
+          "T_EpsilonZTCFieldRVQ"
+        ],
+        [
+          "p_source",
+          "T_Tensor"
+        ],
+        [
+          "p_features",
+          "T_Tensor"
+        ],
+        [
+          "p_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "de_fault_transformer.factorized_projection:ConfiguredProjection.forward",
+        "de_fault_transformer.factorized_projection:ConfiguredProjection.forward_with_terminal_offset",
+        "src.dnn.modules.counted_epsilon_ztc_document_moments:counted_epsilon_ztc_document_moments",
+        "src.dnn.modules.counted_epsilon_ztc_feature_copy:copy_counted_epsilon_ztc_features"
+      ],
+      "depth": 5,
+      "source": "src/dnn/modules/epsilon_ztc_field_rvq.py",
+      "line": 418
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_field_rvq:EpsilonZTCFieldRVQ._position_features_counted_sequence",
+      "vine": "m_src_dnn_modules_epsilon_ztc_field_rvq::f_EpsilonZTCFieldRVQ__position_features_counted_sequence",
+      "params": [
+        [
+          "p_self",
+          "T_EpsilonZTCFieldRVQ"
+        ],
+        [
+          "p_positions",
+          "(T_Tensor, T_Tensor)"
+        ],
+        [
+          "p_address_row_base",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "de_fault_transformer.counted_terminal:counted_layer_norm",
+        "de_fault_transformer.counted_terminal:counted_silu",
+        "de_fault_transformer.factorized_projection:ConfiguredProjection.forward_with_terminal_offset",
+        "src.dnn.modules.counted_epsilon_ztc_feature_copy:copy_counted_epsilon_ztc_features",
+        "src.dnn.modules.counted_epsilon_ztc_position_embedding:counted_epsilon_ztc_field_position_embedding"
+      ],
+      "depth": 5,
+      "source": "src/dnn/modules/epsilon_ztc_field_rvq.py",
+      "line": 321
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_field_rvq:EpsilonZTCFieldRVQ._quantize_document_latents",
+      "vine": "m_src_dnn_modules_epsilon_ztc_field_rvq::f_EpsilonZTCFieldRVQ__quantize_document_latents",
+      "params": [
+        [
+          "p_self",
+          "T_EpsilonZTCFieldRVQ"
+        ],
+        [
+          "p_latents",
+          "T_Tensor"
+        ],
+        [
+          "p_rng_state",
+          "T_Tensor"
+        ],
+        [
+          "p_sampling_temperatures",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_active_stage_counts",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_EpsilonZTCDocumentQuantization",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/epsilon_ztc_field_rvq.py",
+      "line": 458
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+      "vine": "m_src_dnn_modules_epsilon_ztc_route::f_counted_route_from_workspace",
+      "params": [
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCRouteWorkspace"
+        ],
+        [
+          "p_document_count",
+          "N32"
+        ],
+        [
+          "p_scale_count",
+          "N32"
+        ],
+        [
+          "p_nll_sum",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_correct_count",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_supervised_count",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_CountedEpsilonZTCRoute",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/epsilon_ztc_route.py",
+      "line": 31
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_sample_weighting:EpsilonZTCSampleWeighting.publish_document_budgets",
+      "vine": "m_src_dnn_modules_epsilon_ztc_sample_weighting::f_EpsilonZTCSampleWeighting_publish_document_budgets",
+      "params": [
+        [
+          "p_self",
+          "T_EpsilonZTCSampleWeighting"
+        ],
+        [
+          "p_estimator_selections",
+          "T_Tensor"
+        ],
+        [
+          "p_supplied_budgets",
+          "T_Tensor"
+        ],
+        [
+          "p_minimum_scale",
+          "T_Tensor"
+        ],
+        [
+          "p_root_capacities",
+          "T_Tensor"
+        ],
+        [
+          "p_document_count",
+          "T_Tensor"
+        ],
+        [
+          "p_rng_state",
+          "T_Tensor"
+        ],
+        [
+          "p_output_budgets",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "()",
+      "callees": [
+        "quack.sparse_tree_document_budget:sample_sparse_tree_document_budgets_out",
+        "src.dnn.modules.epsilon_ztc_sample_weighting:EpsilonZTCSampleWeighting.rate_operands"
+      ],
+      "depth": 5,
+      "source": "src/dnn/modules/epsilon_ztc_sample_weighting.py",
+      "line": 121
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_sample_weighting:EpsilonZTCSampleWeighting.select_budget_documents",
+      "vine": "m_src_dnn_modules_epsilon_ztc_sample_weighting::f_EpsilonZTCSampleWeighting_select_budget_documents",
+      "params": [
+        [
+          "p_self",
+          "T_EpsilonZTCSampleWeighting"
+        ],
+        [
+          "p_estimator_selections",
+          "T_Tensor"
+        ],
+        [
+          "p_all_document_selections",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/epsilon_ztc_sample_weighting.py",
+      "line": 86
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_sample_weighting:EpsilonZTCSampleWeighting.tree_operands",
+      "vine": "m_src_dnn_modules_epsilon_ztc_sample_weighting::f_EpsilonZTCSampleWeighting_tree_operands",
+      "params": [
+        [
+          "p_self",
+          "T_EpsilonZTCSampleWeighting"
+        ],
+        [
+          "p_field",
+          "T_ContinuousEpsilonZTCField"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Tensor"
+        ],
+        [
+          "p_estimator_selections",
+          "T_Tensor"
+        ],
+        [
+          "p_budget_selections",
+          "T_Tensor"
+        ],
+        [
+          "p_document_log_epsilon",
+          "T_Tensor"
+        ],
+        [
+          "p_w_own",
+          "T_Tensor"
+        ],
+        [
+          "p_w_sibling_deviation",
+          "T_Tensor"
+        ],
+        [
+          "p_w_concentration",
+          "T_Tensor"
+        ],
+        [
+          "p_minimum_threshold_scale",
+          "T_Tensor"
+        ],
+        [
+          "p_published_budgets",
+          "T_Tensor"
+        ],
+        [
+          "p_budget_minimum_scale",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_ComposedSampleWeightingOperands",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/epsilon_ztc_sample_weighting.py",
+      "line": 147
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_sparse_projection:sparse_epsilon_ztc_program_contributions",
+      "vine": "m_src_dnn_modules_epsilon_ztc_sparse_projection::f_sparse_epsilon_ztc_program_contributions",
+      "params": [
+        [
+          "p_features",
+          "T_Tensor"
+        ],
+        [
+          "p_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_row_base",
+          "T_Tensor"
+        ],
+        [
+          "p_stage_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_token_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_active_stage_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_atom_codes",
+          "T_Tensor"
+        ],
+        [
+          "p_atom_biases",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_output",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/epsilon_ztc_sparse_projection.py",
+      "line": 319
+    },
+    {
+      "key": "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead._contextualize_projected_counted",
+      "vine": "m_de_fault_transformer_causal_auxiliary_head::f_CausalAuxiliaryHead__contextualize_projected_counted",
+      "params": [
+        [
+          "p_self",
+          "T_CausalAuxiliaryHead"
+        ],
+        [
+          "p_states",
+          "T_Tensor"
+        ],
+        [
+          "p_query",
+          "T_Tensor"
+        ],
+        [
+          "p_key",
+          "T_Tensor"
+        ],
+        [
+          "p_value",
+          "T_Tensor"
+        ],
+        [
+          "p_query_positions",
+          "T_Tensor"
+        ],
+        [
+          "p_key_positions",
+          "T_Tensor"
+        ],
+        [
+          "p_block_mask",
+          "T_BlockMask"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "dc_attention.projected_attention:ProjectedAttention.forward",
+        "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead._counted_projection",
+        "de_fault_transformer.counted_terminal:counted_add",
+        "de_fault_transformer.counted_terminal:counted_attention_merge",
+        "de_fault_transformer.counted_terminal:counted_layer_norm"
+      ],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/causal_auxiliary_head.py",
+      "line": 499
+    },
+    {
+      "key": "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead._counted_projection",
+      "vine": "m_de_fault_transformer_causal_auxiliary_head::f_CausalAuxiliaryHead__counted_projection",
+      "params": [
+        [
+          "p_projection",
+          "T_ConfiguredProjection"
+        ],
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "de_fault_transformer.counted_terminal:counted_linear",
+        "de_fault_transformer.factorized_projection:ConfiguredProjection.forward_with_terminal_offset"
+      ],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/causal_auxiliary_head.py",
+      "line": 417
+    },
+    {
+      "key": "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead._project_causal_operands_counted",
+      "vine": "m_de_fault_transformer_causal_auxiliary_head::f_CausalAuxiliaryHead__project_causal_operands_counted",
+      "params": [
+        [
+          "p_self",
+          "T_CausalAuxiliaryHead"
+        ],
+        [
+          "p_states",
+          "T_Tensor"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor, T_Tensor, T_Tensor)",
+      "callees": [
+        "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead._counted_projection",
+        "de_fault_transformer.counted_terminal:counted_layer_norm"
+      ],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/causal_auxiliary_head.py",
+      "line": 433
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:counted_index_select",
+      "vine": "m_de_fault_transformer_counted_terminal::f_counted_index_select",
+      "params": [
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_indices",
+          "T_Tensor"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2279
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:counted_silu",
+      "vine": "m_de_fault_transformer_counted_terminal::f_counted_silu",
+      "params": [
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2432
+    },
+    {
+      "key": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ._signed_varint_tokens",
+      "vine": "m_de_fault_transformer_integer_metadata_rvq::f_IntegerMetadataRVQ__signed_varint_tokens",
+      "params": [
+        [
+          "p_self",
+          "T_IntegerMetadataRVQ"
+        ],
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_value_active",
+          "T_Tensor"
+        ],
+        [
+          "p_token_offset",
+          "N32"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor)",
+      "callees": [],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py",
+      "line": 291
+    },
+    {
+      "key": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ._unsigned_varint_tokens",
+      "vine": "m_de_fault_transformer_integer_metadata_rvq::f_IntegerMetadataRVQ__unsigned_varint_tokens",
+      "params": [
+        [
+          "p_self",
+          "T_IntegerMetadataRVQ"
+        ],
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_value_active",
+          "T_Tensor"
+        ],
+        [
+          "p_token_offset",
+          "N32"
+        ],
+        [
+          "p_max_digits",
+          "N32"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor)",
+      "callees": [],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py",
+      "line": 260
+    },
+    {
+      "key": "de_fault_transformer.integer_metadata_rvq:straight_through_integer_atoms",
+      "vine": "m_de_fault_transformer_integer_metadata_rvq::f_straight_through_integer_atoms",
+      "params": [
+        [
+          "p_codebook",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py",
+      "line": 134
+    },
+    {
+      "key": "quack.sparse_tree_document_budget:sample_sparse_tree_document_budgets_out",
+      "vine": "m_quack_sparse_tree_document_budget::f_sample_sparse_tree_document_budgets_out",
+      "params": [
+        [
+          "p_budget_function",
+          "T_Any"
+        ],
+        [
+          "p_budget_operands",
+          "T_Any"
+        ],
+        [
+          "p_document_count",
+          "T_Tensor"
+        ],
+        [
+          "p_rng_state",
+          "T_Tensor"
+        ],
+        [
+          "p_output_budgets",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "()",
+      "callees": [
+        "quack.sparse_tree_document_budget:_compile_sparse_tree_document_budget"
+      ],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_document_budget.py",
+      "line": 108
+    },
+    {
+      "key": "quack.sparse_tree_policy:_compile_sparse_tree_policy_cap",
+      "vine": "m_quack_sparse_tree_policy::f__compile_sparse_tree_policy_cap",
+      "params": [
+        [
+          "p_group_capacity",
+          "N32"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_weighting_function",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "quack.compile_utils:make_fake_tensor",
+        "quack.sparse_tree_policy:SparseTreePolicyCap.__init__"
+      ],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_policy.py",
+      "line": 494
+    },
+    {
+      "key": "quack.sparse_tree_policy:_compile_sparse_tree_policy_document_prefix",
+      "vine": "m_quack_sparse_tree_policy::f__compile_sparse_tree_policy_document_prefix",
+      "params": [
+        [
+          "p_group_capacity",
+          "N32"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_weighting_function",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "quack.compile_utils:make_fake_tensor",
+        "quack.sparse_tree_policy:SparseTreePolicyDocumentPrefix.__init__"
+      ],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_policy.py",
+      "line": 462
+    },
+    {
+      "key": "quack.sparse_tree_policy:_compile_sparse_tree_policy_sample",
+      "vine": "m_quack_sparse_tree_policy::f__compile_sparse_tree_policy_sample",
+      "params": [
+        [
+          "p_group_capacity",
+          "N32"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_weighting_function",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "quack.compile_utils:make_fake_tensor",
+        "quack.sparse_tree_policy:SparseTreePolicySample.__init__"
+      ],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_policy.py",
+      "line": 423
+    },
+    {
+      "key": "quack.sparse_tree_publication:sparse_tree_compact_out",
+      "vine": "m_quack_sparse_tree_publication::f_sparse_tree_compact_out",
+      "params": [
+        [
+          "p_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_selected_successor_masks",
+          "T_Tensor"
+        ],
+        [
+          "p_survive_flags",
+          "T_Tensor"
+        ],
+        [
+          "p_tile_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_tile_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_output_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_output_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_output_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_output_successor_masks",
+          "T_Tensor"
+        ],
+        [
+          "p_scale_document_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_output_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_status",
+          "T_Tensor"
+        ],
+        [
+          "p_required_row_capacity",
+          "T_Tensor"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ]
+      ],
+      "ret": "()",
+      "callees": [
+        "quack.dsl.torch_library_op:cute_op",
+        "quack.sparse_tree_publication:_compile_sparse_tree_compact"
+      ],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_publication.py",
+      "line": 477
+    },
+    {
+      "key": "quack.sparse_tree_publication:sparse_tree_tile_counts_out",
+      "vine": "m_quack_sparse_tree_publication::f_sparse_tree_tile_counts_out",
+      "params": [
+        [
+          "p_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_selected_successor_masks",
+          "T_Tensor"
+        ],
+        [
+          "p_survive_flags",
+          "T_Tensor"
+        ],
+        [
+          "p_tile_counts",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "()",
+      "callees": [
+        "quack.dsl.torch_library_op:cute_op",
+        "quack.sparse_tree_publication:_compile_sparse_tree_tile_counts"
+      ],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_publication.py",
+      "line": 440
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_document_moments:counted_epsilon_ztc_document_moments",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_document_moments::f_counted_epsilon_ztc_document_moments",
+      "params": [
+        [
+          "p_source",
+          "T_Tensor"
+        ],
+        [
+          "p_features",
+          "T_Tensor"
+        ],
+        [
+          "p_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ],
+        [
+          "p_document_count",
+          "N32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_document_moments.py",
+      "line": 204
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_feature_copy:copy_counted_epsilon_ztc_features",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_feature_copy::f_copy_counted_epsilon_ztc_features",
+      "params": [
+        [
+          "p_source",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_destination",
+          "T_Tensor"
+        ],
+        [
+          "p_input_gradient",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_feature_copy.py",
+      "line": 137
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_position_embedding:counted_epsilon_ztc_field_position_embedding",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_position_embedding::f_counted_epsilon_ztc_field_position_embedding",
+      "params": [
+        [
+          "p_scale_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_ordinals",
+          "T_Tensor"
+        ],
+        [
+          "p_address_row_base",
+          "T_Tensor"
+        ],
+        [
+          "p_embedding",
+          "T_EmbeddingBag"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCFieldRVQWorkspace"
+        ],
+        [
+          "p_radix_count",
+          "N32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "de_fault_transformer.counted_terminal:counted_embedding_bag"
+      ],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_position_embedding.py",
+      "line": 59
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_route_execution:finalize_counted_route",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_route_execution::f_finalize_counted_route",
+      "params": [
+        [
+          "p_workspace",
+          "T_CountedEpsilonZTCRouteWorkspace"
+        ],
+        [
+          "p_document_count",
+          "N32"
+        ],
+        [
+          "p_scale_count",
+          "N32"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_route_execution.py",
+      "line": 16
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_rvq_workspace::f__rvq_program_count",
+      "params": [
+        [
+          "p_row_capacity",
+          "N32"
+        ],
+        [
+          "p_block_rows",
+          "N32"
+        ]
+      ],
+      "ret": "N32",
+      "callees": [],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_rvq_workspace.py",
+      "line": 13
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_sample_weighting:EpsilonZTCSampleWeighting.rate_operands",
+      "vine": "m_src_dnn_modules_epsilon_ztc_sample_weighting::f_EpsilonZTCSampleWeighting_rate_operands",
+      "params": [
+        [
+          "p_self",
+          "T_EpsilonZTCSampleWeighting"
+        ],
+        [
+          "p_estimator_selections",
+          "T_Tensor"
+        ],
+        [
+          "p_supplied_budgets",
+          "T_Tensor"
+        ],
+        [
+          "p_minimum_scale",
+          "T_Tensor"
+        ],
+        [
+          "p_root_capacities",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 6,
+      "source": "src/dnn/modules/epsilon_ztc_sample_weighting.py",
+      "line": 97
+    },
+    {
+      "key": "dc_attention.projected_attention:ProjectedAttention.forward",
+      "vine": "m_dc_attention_projected_attention::f_ProjectedAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ProjectedAttention"
+        ],
+        [
+          "p_q",
+          "T_Tensor"
+        ],
+        [
+          "p_k",
+          "T_Tensor"
+        ],
+        [
+          "p_v",
+          "T_Tensor"
+        ],
+        [
+          "p_block_mask",
+          "T_BlockMask"
+        ],
+        [
+          "p_positions",
+          "Option[List[T_Tensor]]"
+        ],
+        [
+          "p_kv_positions",
+          "Option[List[T_Tensor]]"
+        ],
+        [
+          "p_position_basis",
+          "Option[(T_Tensor, T_Tensor)]"
+        ],
+        [
+          "p_preprojected_output_layout",
+          "Option[String]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "dc_attention.flex:attend",
+        "dc_attention.projected_attention:ProjectedAttention._apply_rope",
+        "dc_attention.projected_attention:ProjectedAttention._token_major",
+        "dc_attention.rope:HouseholderRoPE.apply"
+      ],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/dc_attention/projected_attention.py",
+      "line": 160
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:counted_add",
+      "vine": "m_de_fault_transformer_counted_terminal::f_counted_add",
+      "params": [
+        [
+          "p_left",
+          "T_Tensor"
+        ],
+        [
+          "p_right",
+          "T_Tensor"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2320
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:counted_attention_merge",
+      "vine": "m_de_fault_transformer_counted_terminal::f_counted_attention_merge",
+      "params": [
+        [
+          "p_attended",
+          "T_Tensor"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2270
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:counted_embedding_bag",
+      "vine": "m_de_fault_transformer_counted_terminal::f_counted_embedding_bag",
+      "params": [
+        [
+          "p_indices",
+          "T_Tensor"
+        ],
+        [
+          "p_weight",
+          "T_Tensor"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_offset2bag",
+          "T_Tensor"
+        ],
+        [
+          "p_empty_bag_metadata",
+          "T_Tensor"
+        ],
+        [
+          "p_padding_index",
+          "N32"
+        ],
+        [
+          "p_output_scale",
+          "F32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2409
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:counted_linear",
+      "vine": "m_de_fault_transformer_counted_terminal::f_counted_linear",
+      "params": [
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_weight",
+          "T_Tensor"
+        ],
+        [
+          "p_bias",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2243
+    },
+    {
+      "key": "quack.compile_utils:make_fake_tensor",
+      "vine": "m_quack_compile_utils::f_make_fake_tensor",
+      "params": [
+        [
+          "p_dtype",
+          "T_Any"
+        ],
+        [
+          "p_shape",
+          "T_Any"
+        ],
+        [
+          "p_divisibility",
+          "T_Any"
+        ],
+        [
+          "p_leading_dim",
+          "T_Any"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/quack/compile_utils.py",
+      "line": 8
+    },
+    {
+      "key": "quack.dsl.torch_library_op:cute_op",
+      "vine": "m_quack_dsl_torch_library_op::f_cute_op",
+      "params": [
+        [
+          "p_name",
+          "String"
+        ],
+        [
+          "p_mutates_args",
+          "String"
+        ],
+        [
+          "p_schema",
+          "Option[String]"
+        ],
+        [
+          "p_device_types",
+          "Option[String]"
+        ]
+      ],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/quack/dsl/torch_library_op.py",
+      "line": 28
+    },
+    {
+      "key": "quack.sparse_tree_document_budget:_compile_sparse_tree_document_budget",
+      "vine": "m_quack_sparse_tree_document_budget::f__compile_sparse_tree_document_budget",
+      "params": [
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_budget_function",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "quack.compile_utils:make_fake_tensor",
+        "quack.sparse_tree_document_budget:SparseTreeDocumentBudget.__init__"
+      ],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_document_budget.py",
+      "line": 83
+    },
+    {
+      "key": "quack.sparse_tree_policy:SparseTreePolicyCap.__init__",
+      "vine": "m_quack_sparse_tree_policy::f_SparseTreePolicyCap___init__",
+      "params": [
+        [
+          "p_self",
+          "T_SparseTreePolicyCap"
+        ],
+        [
+          "p_group_capacity",
+          "N32"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_weighting_function",
+          "T_Any"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_policy.py",
+      "line": 293
+    },
+    {
+      "key": "quack.sparse_tree_policy:SparseTreePolicyDocumentPrefix.__init__",
+      "vine": "m_quack_sparse_tree_policy::f_SparseTreePolicyDocumentPrefix___init__",
+      "params": [
+        [
+          "p_self",
+          "T_SparseTreePolicyDocumentPrefix"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_scale_capacity",
+          "N32"
+        ],
+        [
+          "p_weighting_function",
+          "T_Any"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_policy.py",
+      "line": 217
+    },
+    {
+      "key": "quack.sparse_tree_policy:SparseTreePolicySample.__init__",
+      "vine": "m_quack_sparse_tree_policy::f_SparseTreePolicySample___init__",
+      "params": [
+        [
+          "p_self",
+          "T_SparseTreePolicySample"
+        ],
+        [
+          "p_group_capacity",
+          "N32"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_weighting_function",
+          "T_Any"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_policy.py",
+      "line": 98
+    },
+    {
+      "key": "quack.sparse_tree_publication:_compile_sparse_tree_compact",
+      "vine": "m_quack_sparse_tree_publication::f__compile_sparse_tree_compact",
+      "params": [
+        [
+          "p_output_capacity",
+          "N32"
+        ],
+        [
+          "p_tile_count",
+          "N32"
+        ],
+        [
+          "p_group_capacity",
+          "N32"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "quack.compile_utils:make_fake_tensor",
+        "quack.sparse_tree_publication:SparseTreeCompact.__init__"
+      ],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_publication.py",
+      "line": 392
+    },
+    {
+      "key": "quack.sparse_tree_publication:_compile_sparse_tree_tile_counts",
+      "vine": "m_quack_sparse_tree_publication::f__compile_sparse_tree_tile_counts",
+      "params": [
+        [
+          "p_tile_count",
+          "N32"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "quack.compile_utils:make_fake_tensor",
+        "quack.sparse_tree_publication:SparseTreeTileCounts.__init__"
+      ],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_publication.py",
+      "line": 371
+    },
+    {
+      "key": "dc_attention.flex:attend",
+      "vine": "m_dc_attention_flex::f_attend",
+      "params": [
+        [
+          "p_q",
+          "T_Tensor"
+        ],
+        [
+          "p_k",
+          "T_Tensor"
+        ],
+        [
+          "p_v",
+          "T_Tensor"
+        ],
+        [
+          "p_score_mod",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_block_mask",
+          "Option[T_BlockMask]"
+        ],
+        [
+          "p_scale",
+          "Option[F32]"
+        ],
+        [
+          "p_kernel_options",
+          "Option[List[(String, T_Any)]]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/dc_attention/flex.py",
+      "line": 34
+    },
+    {
+      "key": "dc_attention.projected_attention:ProjectedAttention._apply_rope",
+      "vine": "m_dc_attention_projected_attention::f_ProjectedAttention__apply_rope",
+      "params": [
+        [
+          "p_self",
+          "T_ProjectedAttention"
+        ],
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_positions",
+          "List[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "dc_attention.rope:HouseholderRoPE.apply"
+      ],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/dc_attention/projected_attention.py",
+      "line": 131
+    },
+    {
+      "key": "dc_attention.projected_attention:ProjectedAttention._token_major",
+      "vine": "m_dc_attention_projected_attention::f_ProjectedAttention__token_major",
+      "params": [
+        [
+          "p_attended",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/dc_attention/projected_attention.py",
+      "line": 145
+    },
+    {
+      "key": "dc_attention.rope:HouseholderRoPE.apply",
+      "vine": "m_dc_attention_rope::f_HouseholderRoPE_apply",
+      "params": [
+        [
+          "p_self",
+          "T_HouseholderRoPE"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_positions",
+          "List[T_Tensor]"
+        ],
+        [
+          "p_basis",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "dc_attention.rope:HouseholderRoPE._apply_literal"
+      ],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/dc_attention/rope.py",
+      "line": 229
+    },
+    {
+      "key": "quack.sparse_tree_document_budget:SparseTreeDocumentBudget.__init__",
+      "vine": "m_quack_sparse_tree_document_budget::f_SparseTreeDocumentBudget___init__",
+      "params": [
+        [
+          "p_self",
+          "T_SparseTreeDocumentBudget"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ],
+        [
+          "p_budget_function",
+          "T_Any"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_document_budget.py",
+      "line": 29
+    },
+    {
+      "key": "quack.sparse_tree_publication:SparseTreeCompact.__init__",
+      "vine": "m_quack_sparse_tree_publication::f_SparseTreeCompact___init__",
+      "params": [
+        [
+          "p_self",
+          "T_SparseTreeCompact"
+        ],
+        [
+          "p_output_capacity",
+          "N32"
+        ],
+        [
+          "p_tile_count",
+          "N32"
+        ],
+        [
+          "p_group_capacity",
+          "N32"
+        ],
+        [
+          "p_document_capacity",
+          "N32"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_publication.py",
+      "line": 245
+    },
+    {
+      "key": "quack.sparse_tree_publication:SparseTreeTileCounts.__init__",
+      "vine": "m_quack_sparse_tree_publication::f_SparseTreeTileCounts___init__",
+      "params": [
+        [
+          "p_self",
+          "T_SparseTreeTileCounts"
+        ],
+        [
+          "p_tile_count",
+          "N32"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/quack/sparse_tree_publication.py",
+      "line": 167
+    },
+    {
+      "key": "dc_attention.rope:HouseholderRoPE._apply_literal",
+      "vine": "m_dc_attention_rope::f_HouseholderRoPE__apply_literal",
+      "params": [
+        [
+          "p_self",
+          "T_HouseholderRoPE"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_positions",
+          "List[T_Tensor]"
+        ],
+        [
+          "p_basis",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "dc_attention.rope:HouseholderOrthogonal.forward",
+        "dc_attention.rope:HouseholderRoPE._get_inv_freq",
+        "dc_attention.rope:_rotate_half"
+      ],
+      "depth": 9,
+      "source": ".venv/lib/python3.12/site-packages/dc_attention/rope.py",
+      "line": 260
+    },
+    {
+      "key": "dc_attention.rope:HouseholderOrthogonal.forward",
+      "vine": "m_dc_attention_rope::f_HouseholderOrthogonal_forward",
+      "params": [
+        [
+          "p_self",
+          "T_HouseholderOrthogonal"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_inverse",
+          "Bool"
+        ],
+        [
+          "p_basis",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "dc_attention.rope:HouseholderOrthogonal.get_matrix"
+      ],
+      "depth": 10,
+      "source": ".venv/lib/python3.12/site-packages/dc_attention/rope.py",
+      "line": 118
+    },
+    {
+      "key": "dc_attention.rope:HouseholderRoPE._get_inv_freq",
+      "vine": "m_dc_attention_rope::f_HouseholderRoPE__get_inv_freq",
+      "params": [
+        [
+          "p_self",
+          "T_HouseholderRoPE"
+        ],
+        [
+          "p_i",
+          "N32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 10,
+      "source": ".venv/lib/python3.12/site-packages/dc_attention/rope.py",
+      "line": 195
+    },
+    {
+      "key": "dc_attention.rope:_rotate_half",
+      "vine": "m_dc_attention_rope::f__rotate_half",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 10,
+      "source": ".venv/lib/python3.12/site-packages/dc_attention/rope.py",
+      "line": 139
+    },
+    {
+      "key": "dc_attention.rope:HouseholderOrthogonal.get_matrix",
+      "vine": "m_dc_attention_rope::f_HouseholderOrthogonal_get_matrix",
+      "params": [
+        [
+          "p_self",
+          "T_HouseholderOrthogonal"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 11,
+      "source": ".venv/lib/python3.12/site-packages/dc_attention/rope.py",
+      "line": 101
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: missing annotation; typing.Any",
+    "T_BlockMask": "opaque: external torch.nn.attention.flex_attention.BlockMask",
+    "T_Callable": "opaque: callable annotation; external typing.Callable; external collections.abc.Callable",
+    "T_CausalAuxiliaryHead": "opaque: class de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead",
+    "T_ComposedSampleWeightingOperands": "class quack.sparse_tree_sample_weighting:ComposedSampleWeightingOperands",
+    "T_ConfiguredProjection": "opaque: class de_fault_transformer.factorized_projection:ConfiguredProjection",
+    "T_ContinuousEpsilonZTCField": "class src.dnn.modules.epsilon_ztc_field_types:ContinuousEpsilonZTCField",
+    "T_ContinuousSITDecoder": "opaque: class src.dnn.modules.spectral_image_tokenizer_decoder:ContinuousSITDecoder",
+    "T_ContinuousSITEncoder": "opaque: class src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder",
+    "T_ContinuousSpectralImageTokenizer": "opaque: class src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer",
+    "T_CountedCoefficientOutputWorkspace": "class src.dnn.modules.counted_coefficient_outputs_triton:CountedCoefficientOutputWorkspace",
+    "T_CountedCoefficientProjectionWorkspace": "class src.dnn.modules.counted_coefficient_operands_triton:CountedCoefficientProjectionWorkspace",
+    "T_CountedEpsilonSuccessorSequence": "class src.dnn.modules.epsilon_successor:CountedEpsilonSuccessorSequence",
+    "T_CountedEpsilonZTCFieldRVQWorkspace": "class src.dnn.modules.counted_epsilon_ztc_rvq_workspace:CountedEpsilonZTCFieldRVQWorkspace",
+    "T_CountedEpsilonZTCMaskWorkspace": "class src.dnn.modules.epsilon_ztc_mask_logits_triton:CountedEpsilonZTCMaskWorkspace",
+    "T_CountedEpsilonZTCPublicationGraph": "opaque: class src.dnn.modules.counted_epsilon_ztc_publication_workspace:CountedEpsilonZTCPublicationGraph",
+    "T_CountedEpsilonZTCPublicationWorkspace": "class src.dnn.modules.counted_epsilon_ztc_publication_workspace:CountedEpsilonZTCPublicationWorkspace",
+    "T_CountedEpsilonZTCRoute": "class src.dnn.modules.epsilon_ztc_route:CountedEpsilonZTCRoute",
+    "T_CountedEpsilonZTCRouteWorkspace": "class src.dnn.modules.counted_epsilon_ztc_route_workspace:CountedEpsilonZTCRouteWorkspace",
+    "T_CountedRouteSupervision": "class src.dnn.modules.sparse_multilod_types:CountedRouteSupervision",
+    "T_EmbeddingBag": "opaque: external torch.nn.EmbeddingBag",
+    "T_EpsilonZTCDocumentQuantization": "class src.dnn.modules.epsilon_ztc_field_types:EpsilonZTCDocumentQuantization",
+    "T_EpsilonZTCFieldEstimate": "class src.dnn.modules.epsilon_ztc_field_types:EpsilonZTCFieldEstimate",
+    "T_EpsilonZTCFieldEstimator": "opaque: class src.dnn.modules.epsilon_ztc_field_estimator:EpsilonZTCFieldEstimator",
+    "T_EpsilonZTCFieldHead": "opaque: class src.dnn.modules.epsilon_ztc_field_head:EpsilonZTCFieldHead",
+    "T_EpsilonZTCFieldHeadResult": "class src.dnn.modules.epsilon_ztc_field_types:EpsilonZTCFieldHeadResult",
+    "T_EpsilonZTCFieldRVQ": "opaque: class src.dnn.modules.epsilon_ztc_field_rvq:EpsilonZTCFieldRVQ",
+    "T_EpsilonZTCFieldRVQCode": "class src.dnn.modules.epsilon_ztc_field_types:EpsilonZTCFieldRVQCode",
+    "T_EpsilonZTCFieldRVQEncoding": "class src.dnn.modules.epsilon_ztc_field_types:EpsilonZTCFieldRVQEncoding",
+    "T_EpsilonZTCSampleWeighting": "opaque: class src.dnn.modules.epsilon_ztc_sample_weighting:EpsilonZTCSampleWeighting",
+    "T_HouseholderOrthogonal": "opaque: class dc_attention.rope:HouseholderOrthogonal",
+    "T_HouseholderRoPE": "opaque: class dc_attention.rope:HouseholderRoPE",
+    "T_IndependentInputProjectionBank": "opaque: class de_fault_transformer.factorized_projection:IndependentInputProjectionBank",
+    "T_IndependentOutputProjectionBank": "opaque: class de_fault_transformer.factorized_projection:IndependentOutputProjectionBank",
+    "T_IntegerMetadataRVQ": "opaque: class de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ",
+    "T_Module": "opaque: external nn.Module",
+    "T_PackedCausalTransformer": "opaque: class src.dnn.modules.spectral_image_tokenizer_transformer:PackedCausalTransformer",
+    "T_PackedCausalTransformerWorkspace": "class src.dnn.modules.spectral_image_tokenizer_transformer:PackedCausalTransformerWorkspace",
+    "T_PackedEpsilonZTCSequence": "class src.dnn.modules.epsilon_ztc_field_types:PackedEpsilonZTCSequence",
+    "T_PackedIntegerDescriptorRows": "class de_fault_transformer.integer_metadata_rvq:PackedIntegerDescriptorRows",
+    "T_PackedIntegerMetadataTokens": "class de_fault_transformer.integer_metadata_rvq:PackedIntegerMetadataTokens",
+    "T_PackedLiteralPrefixEmbeddingResult": "opaque: class de_fault_transformer.packed_literal_prefix:PackedLiteralPrefixEmbeddingResult",
+    "T_PackedLiteralPrefixLayout": "opaque: class de_fault_transformer.packed_literal_prefix:PackedLiteralPrefixLayout",
+    "T_PackedSparseHaarCoefficients": "class src.data.analytic_sparse_haar:PackedSparseHaarCoefficients",
+    "T_ProjectedAttention": "opaque: class dc_attention.projected_attention:ProjectedAttention",
+    "T_SparseAttentionBandTensors": "class src.dnn.modules.sparse_packed_attention:SparseAttentionBandTensors",
+    "T_SparseCoefficientAutoencodingBatch": "class src.data.sparse_multilod_autoencoding:SparseCoefficientAutoencodingBatch",
+    "T_SparseCoefficientTokenBatch": "class src.data.sparse_multilod:SparseCoefficientTokenBatch",
+    "T_SparseEncoderPrefixLayouts": "opaque: external src.dnn.modules.sparse_encoder_layout_triton.SparseEncoderPrefixLayouts",
+    "T_SparseMultiLODAuxiliaryStates": "class src.dnn.modules.sparse_multilod_types:SparseMultiLODAuxiliaryStates",
+    "T_SparseMultiLODDecoding": "class src.dnn.modules.sparse_multilod_types:SparseMultiLODDecoding",
+    "T_SparseMultiLODEncoderExecutionLayout": "class src.dnn.modules.sparse_multilod_types:SparseMultiLODEncoderExecutionLayout",
+    "T_SparseMultiLODEncoding": "class src.dnn.modules.sparse_multilod_types:SparseMultiLODEncoding",
+    "T_SparseMultiLODExecutionWorkspace": "class src.dnn.modules.sparse_multilod_types:SparseMultiLODExecutionWorkspace",
+    "T_SparseMultiLODForward": "class src.dnn.modules.sparse_multilod_types:SparseMultiLODForward",
+    "T_SparseMultiLODGeometryHeader": "class src.dnn.modules.sparse_multilod_types:SparseMultiLODGeometryHeader",
+    "T_SparseMultiLODIndexWorkspace": "class src.dnn.modules.sparse_multilod_indices_triton:SparseMultiLODIndexWorkspace",
+    "T_SparseMultiLODOnPolicyTargets": "class src.dnn.modules.sparse_multilod_types:SparseMultiLODOnPolicyTargets",
+    "T_SparseRouteAddressSelectJoinWorkspace": "class src.dnn.modules.sparse_route_address_select_join:SparseRouteAddressSelectJoinWorkspace",
+    "T_SparseRouteJoinWorkspace": "class src.dnn.modules.sparse_route_join_workspace:SparseRouteJoinWorkspace",
+    "T_SparseRouteLatentJoinWorkspace": "class src.dnn.modules.sparse_route_latent_join:SparseRouteLatentJoinWorkspace",
+    "T_SparseRouteTargetJoin": "class src.dnn.modules.sparse_route_target_join:SparseRouteTargetJoin",
+    "T_SparseRouteTargetJoinWorkspace": "class src.dnn.modules.sparse_route_target_join:SparseRouteTargetJoinWorkspace",
+    "T_SparseScaleDecodeWorkspace": "class src.data.sparse_metadata_triton:SparseScaleDecodeWorkspace",
+    "T_SparseTreeCompact": "opaque: class quack.sparse_tree_publication:SparseTreeCompact",
+    "T_SparseTreeDocumentBudget": "opaque: class quack.sparse_tree_document_budget:SparseTreeDocumentBudget",
+    "T_SparseTreeExecution": "class src.data.sparse_multilod:SparseTreeExecution",
+    "T_SparseTreePolicyCap": "opaque: class quack.sparse_tree_policy:SparseTreePolicyCap",
+    "T_SparseTreePolicyDocumentPrefix": "opaque: class quack.sparse_tree_policy:SparseTreePolicyDocumentPrefix",
+    "T_SparseTreePolicySample": "opaque: class quack.sparse_tree_policy:SparseTreePolicySample",
+    "T_SparseTreeRoute": "class src.data.sparse_multilod:SparseTreeRoute",
+    "T_SparseTreeTileCounts": "opaque: class quack.sparse_tree_publication:SparseTreeTileCounts",
+    "T_SparsityOperands": "class src.data.sparse_policy_operands:SparsityOperands",
+    "T_Tensor": "opaque: external torch.Tensor; external cute.Tensor",
+    "T__SparseBackboneExecution": "class src.dnn.modules.sparse_multilod_types:_SparseBackboneExecution",
+    "T_device": "opaque: external torch.device",
+    "T_dtype": "opaque: external torch.dtype"
+  },
+  "class_decisions": {
+    "dc_attention.projected_attention: list[torch.Tensor] | torch.Tensor": "first alternative List[T_Tensor]",
+    "dc_attention.projected_attention: list[torch.Tensor] | torch.Tensor | None": "first alternative List[T_Tensor]",
+    "dc_attention.projected_attention:ProjectedAttention": "opaque struct T_ProjectedAttention",
+    "dc_attention.rope:HouseholderOrthogonal": "opaque struct T_HouseholderOrthogonal",
+    "dc_attention.rope:HouseholderRoPE": "opaque struct T_HouseholderRoPE",
+    "de_fault_transformer.causal_auxiliary_head: ConfiguredProjection | nn.Linear": "first alternative T_ConfiguredProjection",
+    "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead": "opaque struct T_CausalAuxiliaryHead",
+    "de_fault_transformer.factorized_projection:ConfiguredProjection": "opaque struct T_ConfiguredProjection",
+    "de_fault_transformer.factorized_projection:IndependentInputProjectionBank": "opaque struct T_IndependentInputProjectionBank",
+    "de_fault_transformer.factorized_projection:IndependentOutputProjectionBank": "opaque struct T_IndependentOutputProjectionBank",
+    "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ": "opaque struct T_IntegerMetadataRVQ",
+    "de_fault_transformer.integer_metadata_rvq:PackedIntegerDescriptorRows": "named tuple struct T_PackedIntegerDescriptorRows with 2 fields",
+    "de_fault_transformer.integer_metadata_rvq:PackedIntegerMetadataTokens": "named tuple struct T_PackedIntegerMetadataTokens with 8 fields",
+    "de_fault_transformer.packed_literal_prefix:PackedLiteralPrefixEmbeddingResult": "opaque struct T_PackedLiteralPrefixEmbeddingResult",
+    "de_fault_transformer.packed_literal_prefix:PackedLiteralPrefixLayout": "opaque struct T_PackedLiteralPrefixLayout",
+    "quack.dsl.torch_library_op: str | Iterable[str]": "first alternative String",
+    "quack.sparse_tree_document_budget:SparseTreeDocumentBudget": "opaque struct T_SparseTreeDocumentBudget",
+    "quack.sparse_tree_policy:SparseTreePolicyCap": "opaque struct T_SparseTreePolicyCap",
+    "quack.sparse_tree_policy:SparseTreePolicyDocumentPrefix": "opaque struct T_SparseTreePolicyDocumentPrefix",
+    "quack.sparse_tree_policy:SparseTreePolicySample": "opaque struct T_SparseTreePolicySample",
+    "quack.sparse_tree_publication:SparseTreeCompact": "opaque struct T_SparseTreeCompact",
+    "quack.sparse_tree_publication:SparseTreeTileCounts": "opaque struct T_SparseTreeTileCounts",
+    "quack.sparse_tree_sample_weighting:ComposedSampleWeightingOperands": "named tuple struct T_ComposedSampleWeightingOperands with 2 fields",
+    "src.data.analytic_sparse_haar:PackedSparseHaarCoefficients": "named tuple struct T_PackedSparseHaarCoefficients with 37 fields",
+    "src.data.sparse_metadata_triton:SparseScaleDecodeWorkspace": "named tuple struct T_SparseScaleDecodeWorkspace with 5 fields",
+    "src.data.sparse_multilod:SparseCoefficientTokenBatch": "named tuple struct T_SparseCoefficientTokenBatch with 17 fields",
+    "src.data.sparse_multilod:SparseTreeExecution": "named tuple struct T_SparseTreeExecution with 11 fields",
+    "src.data.sparse_multilod:SparseTreeRoute": "named tuple struct T_SparseTreeRoute with 8 fields",
+    "src.data.sparse_multilod_autoencoding:SparseCoefficientAutoencodingBatch": "named tuple struct T_SparseCoefficientAutoencodingBatch with 14 fields",
+    "src.data.sparse_policy_operands:SparsityOperands": "named tuple struct T_SparsityOperands with 11 fields",
+    "src.data.sparse_scale_normalization: PackedIntegerDescriptorRows | torch.Tensor": "first alternative T_PackedIntegerDescriptorRows",
+    "src.dnn.modules.counted_coefficient_operands_triton:CountedCoefficientProjectionWorkspace": "named tuple struct T_CountedCoefficientProjectionWorkspace with 7 fields",
+    "src.dnn.modules.counted_coefficient_outputs_triton:CountedCoefficientOutputWorkspace": "named tuple struct T_CountedCoefficientOutputWorkspace with 8 fields",
+    "src.dnn.modules.counted_epsilon_ztc_publication_workspace:CountedEpsilonZTCPublicationGraph": "opaque struct T_CountedEpsilonZTCPublicationGraph",
+    "src.dnn.modules.counted_epsilon_ztc_publication_workspace:CountedEpsilonZTCPublicationWorkspace": "named tuple struct T_CountedEpsilonZTCPublicationWorkspace with 21 fields",
+    "src.dnn.modules.counted_epsilon_ztc_route_workspace:CountedEpsilonZTCRouteWorkspace": "named tuple struct T_CountedEpsilonZTCRouteWorkspace with 44 fields",
+    "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:CountedEpsilonZTCFieldRVQWorkspace": "named tuple struct T_CountedEpsilonZTCFieldRVQWorkspace with 36 fields",
+    "src.dnn.modules.epsilon_successor:CountedEpsilonSuccessorSequence": "named tuple struct T_CountedEpsilonSuccessorSequence with 6 fields",
+    "src.dnn.modules.epsilon_ztc_field_estimator:EpsilonZTCFieldEstimator": "opaque struct T_EpsilonZTCFieldEstimator",
+    "src.dnn.modules.epsilon_ztc_field_head:EpsilonZTCFieldHead": "opaque struct T_EpsilonZTCFieldHead",
+    "src.dnn.modules.epsilon_ztc_field_rvq:EpsilonZTCFieldRVQ": "opaque struct T_EpsilonZTCFieldRVQ",
+    "src.dnn.modules.epsilon_ztc_field_types: torch.Tensor | tuple[torch.Tensor, torch.Tensor]": "first alternative T_Tensor",
+    "src.dnn.modules.epsilon_ztc_field_types:ContinuousEpsilonZTCField": "named tuple struct T_ContinuousEpsilonZTCField with 2 fields",
+    "src.dnn.modules.epsilon_ztc_field_types:EpsilonZTCDocumentQuantization": "named tuple struct T_EpsilonZTCDocumentQuantization with 3 fields",
+    "src.dnn.modules.epsilon_ztc_field_types:EpsilonZTCFieldEstimate": "named tuple struct T_EpsilonZTCFieldEstimate with 5 fields",
+    "src.dnn.modules.epsilon_ztc_field_types:EpsilonZTCFieldHeadResult": "named tuple struct T_EpsilonZTCFieldHeadResult with 2 fields",
+    "src.dnn.modules.epsilon_ztc_field_types:EpsilonZTCFieldRVQCode": "named tuple struct T_EpsilonZTCFieldRVQCode with 3 fields",
+    "src.dnn.modules.epsilon_ztc_field_types:EpsilonZTCFieldRVQEncoding": "named tuple struct T_EpsilonZTCFieldRVQEncoding with 8 fields",
+    "src.dnn.modules.epsilon_ztc_field_types:PackedEpsilonZTCSequence": "named tuple struct T_PackedEpsilonZTCSequence with 9 fields",
+    "src.dnn.modules.epsilon_ztc_mask_logits_triton:CountedEpsilonZTCMaskWorkspace": "named tuple struct T_CountedEpsilonZTCMaskWorkspace with 4 fields",
+    "src.dnn.modules.epsilon_ztc_route:CountedEpsilonZTCRoute": "named tuple struct T_CountedEpsilonZTCRoute with 5 fields",
+    "src.dnn.modules.epsilon_ztc_sample_weighting:EpsilonZTCSampleWeighting": "opaque struct T_EpsilonZTCSampleWeighting",
+    "src.dnn.modules.sparse_multilod_indices_triton:SparseMultiLODIndexWorkspace": "named tuple struct T_SparseMultiLODIndexWorkspace with 13 fields",
+    "src.dnn.modules.sparse_multilod_model:ContinuousSpectralImageTokenizer": "opaque struct T_ContinuousSpectralImageTokenizer",
+    "src.dnn.modules.sparse_multilod_types:CountedRouteSupervision": "named tuple struct T_CountedRouteSupervision with 9 fields",
+    "src.dnn.modules.sparse_multilod_types:SparseMultiLODAuxiliaryStates": "named tuple struct T_SparseMultiLODAuxiliaryStates with 32 fields",
+    "src.dnn.modules.sparse_multilod_types:SparseMultiLODDecoding": "named tuple struct T_SparseMultiLODDecoding with 8 fields",
+    "src.dnn.modules.sparse_multilod_types:SparseMultiLODEncoderExecutionLayout": "named tuple struct T_SparseMultiLODEncoderExecutionLayout with 14 fields",
+    "src.dnn.modules.sparse_multilod_types:SparseMultiLODEncoding": "named tuple struct T_SparseMultiLODEncoding with 23 fields",
+    "src.dnn.modules.sparse_multilod_types:SparseMultiLODExecutionWorkspace": "named tuple struct T_SparseMultiLODExecutionWorkspace with 18 fields",
+    "src.dnn.modules.sparse_multilod_types:SparseMultiLODForward": "named tuple struct T_SparseMultiLODForward with 7 fields",
+    "src.dnn.modules.sparse_multilod_types:SparseMultiLODGeometryHeader": "named tuple struct T_SparseMultiLODGeometryHeader with 2 fields",
+    "src.dnn.modules.sparse_multilod_types:SparseMultiLODOnPolicyTargets": "named tuple struct T_SparseMultiLODOnPolicyTargets with 10 fields",
+    "src.dnn.modules.sparse_multilod_types:_SparseBackboneExecution": "named tuple struct T__SparseBackboneExecution with 3 fields",
+    "src.dnn.modules.sparse_packed_attention:SparseAttentionBandTensors": "named tuple struct T_SparseAttentionBandTensors with 5 fields",
+    "src.dnn.modules.sparse_route_address_select_join:SparseRouteAddressSelectJoinWorkspace": "named tuple struct T_SparseRouteAddressSelectJoinWorkspace with 6 fields",
+    "src.dnn.modules.sparse_route_join_workspace:SparseRouteJoinWorkspace": "named tuple struct T_SparseRouteJoinWorkspace with 3 fields",
+    "src.dnn.modules.sparse_route_latent_join:SparseRouteLatentJoinWorkspace": "named tuple struct T_SparseRouteLatentJoinWorkspace with 5 fields",
+    "src.dnn.modules.sparse_route_target_join:SparseRouteTargetJoin": "named tuple struct T_SparseRouteTargetJoin with 10 fields",
+    "src.dnn.modules.sparse_route_target_join:SparseRouteTargetJoinWorkspace": "named tuple struct T_SparseRouteTargetJoinWorkspace with 11 fields",
+    "src.dnn.modules.spectral_image_tokenizer_decoder:ContinuousSITDecoder": "opaque struct T_ContinuousSITDecoder",
+    "src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder": "opaque struct T_ContinuousSITEncoder",
+    "src.dnn.modules.spectral_image_tokenizer_transformer: torch.device | str": "first alternative T_device",
+    "src.dnn.modules.spectral_image_tokenizer_transformer:PackedCausalTransformer": "opaque struct T_PackedCausalTransformer",
+    "src.dnn.modules.spectral_image_tokenizer_transformer:PackedCausalTransformerWorkspace": "named tuple struct T_PackedCausalTransformerWorkspace with 1 fields",
+    "src.terminal_host: int | float | bool": "first alternative N32"
+  },
+  "unmapped_annotations": {}
+}

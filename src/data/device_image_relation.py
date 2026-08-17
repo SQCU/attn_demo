@@ -7,6 +7,7 @@ from typing import NamedTuple
 
 import torch
 
+from .device_image_geometry import device_image_validity
 from .sparse_haar_device_view import SparseHaarDeviceView
 
 
@@ -32,14 +33,7 @@ def _validity(
     image_sizes: torch.Tensor,
     side: int,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    rows = torch.arange(side, device=image_sizes.device)
-    columns = torch.arange(side, device=image_sizes.device)
-    valid = (
-        rows[None, :, None] < image_sizes[:, 0, None, None]
-    ) & (
-        columns[None, None, :] < image_sizes[:, 1, None, None]
-    )
-    return valid, image_sizes[:, 0] * image_sizes[:, 1]
+    return device_image_validity(image_sizes, side)
 
 
 def _grouped_histogram(
