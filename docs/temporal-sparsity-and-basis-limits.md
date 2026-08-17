@@ -8,6 +8,10 @@ of applying a simple dynamics law to an already described field?
 This distinction determines whether a bouncing logo costs a few path tokens or
 one new boundary-shaped coefficient update per rendered frame.
 
+The corresponding Flash/display-list, shader-program, AV2/VVC, and neural
+reference envelopes are compared in
+`docs/temporal-compression-reference-strategies.md`.
+
 ## Four non-equivalent sparsities
 
 For coefficient field `C(t)`, distinguish:
@@ -265,4 +269,3 @@ implemented transport/innovation family, learned rate approaches the known
 program-scale rate, remains approximately independent of requested output
 frame count, and degrades by allocating explicit innovation rate rather than
 silently densifying every frame.
-
