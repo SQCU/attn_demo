@@ -706,8 +706,8 @@ def strict_export_statistics_ragged(
                     constant_values=np.nan,
                 )
                 for name, values in covariance_measurements.items()
-            )
-        }
+            }
+        )
         reconstruction_histograms = _ragged_histograms(
             reconstruction_rates[rate],
             histogram_bins,
