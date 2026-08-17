@@ -19,9 +19,10 @@ comparison is rerun through the same selected evaluator implementation.
   device-resident inverse-Haar view. Route-tree and coefficient-support
   geometry are separate relations. "Terminal" describes the bounded
   evaluation coordinate, not a transfer to the host.
-- Scale truncation, retained embedding count, and continuous payload size are
-  distinct rate columns. None is called a coded bitrate until the content
-  representation is discrete.
+- Candidate hierarchy depth is source geometry, not a second rate mechanism.
+  The rate relation retains the globally sampled coefficient-block count and
+  continuous payload size. Neither is called a coded bitrate until the
+  content representation is discrete.
 - Per-document measurements and their experimental coordinates are primary
   outputs. Means, quantiles, plots, and report rows are terminal views.
 - Geometry evidence consumes the measured relation. It does not prepare and
@@ -56,8 +57,7 @@ type coordinate =
   }
 
 type rate =
-  { scaleDepth : int
-  , retainedEmbeddings : int
+  { retainedEmbeddings : int
   , continuousPayloadBytes : int
   }
 
@@ -287,7 +287,8 @@ For every rate and control, retain:
   columns;
 - per-descriptor/per-level/per-component geometry columns and fit residuals;
 - empirical distributions and paired deltas;
-- scale depth, retained embeddings, and continuous payload bytes; and
+- candidate hierarchy depth as geometry, plus globally retained embeddings
+  and continuous payload bytes as rate; and
 - evidence manifests pointing to the exact relation coordinates displayed.
 
 The resulting report must let a reader inspect rate behavior, image adherence,

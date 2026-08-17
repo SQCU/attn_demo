@@ -66,10 +66,10 @@ even when its absolute values are non-trivial. For adjacent rate coordinates
 elasticity_i = metric(recon_i, r_{k+1}) - metric(recon_i, r_k)
 ```
 
-as a paired column and summarize it per family. Rate is reported on the three
-honest columns from the repair plan (scale depth, retained embeddings,
-continuous payload bytes) and only called a bitrate once the content
-representation is discrete.
+as a paired column and summarize it per family. Rate is reported on globally
+retained embeddings and continuous payload bytes. Candidate hierarchy depth
+is image geometry, not another sparsity mechanism. Payload is called a bitrate
+only once the content representation is discrete.
 
 For across-checkpoint or across-configuration comparison, the rate-distortion
 profile of each family is compared by Bjøntegaard-style delta over the common
