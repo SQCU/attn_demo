@@ -3,10 +3,18 @@
   "name": "sit_continuous_epsilon_ztc_field_cel_two_way_5min",
   "model": {
     "encoder_backbone": {
-      "rope_native_kernel_target": null
+      "rope_native_kernel_target": null,
+      "ffn": {
+        "portable_expert_kernel": "sm120_quack_bf16",
+        "portable_expert_precision": "bf16"
+      }
     },
     "decoder_backbone": {
-      "rope_native_kernel_target": null
+      "rope_native_kernel_target": null,
+      "ffn": {
+        "portable_expert_kernel": "sm120_quack_bf16",
+        "portable_expert_precision": "bf16"
+      }
     }
   },
   "epsilon_ztc_field": {
