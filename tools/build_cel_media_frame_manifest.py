@@ -163,13 +163,18 @@ def main() -> None:
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--workers", type=int, default=8)
     values = parser.parse_args()
+    output_root = (
+        values.output_root
+        if values.output_root.is_absolute()
+        else ROOT / values.output_root
+    )
     print(
         build(
             title=values.title,
-            media_root=values.media_root,
+            media_root=values.media_root.expanduser().resolve(),
             include_pattern=values.include_pattern,
             samples_per_file=values.samples_per_file,
-            output_root=values.output_root,
+            output_root=output_root,
             workers=values.workers,
         )
     )
