@@ -651,6 +651,10 @@ def evaluate_checkpoint_envelope(
             )
     reported_configuration = dict(configuration)
     reported_configuration["evaluation"] = evaluation
+    reported_training_state = dict(training_state)
+    reported_training_state["presented_images_seen"] = (
+        reported_training_state.pop("images_seen")
+    )
     report = {
         "format": REPORT_FORMAT,
         "checkpoint": str(path),
@@ -662,7 +666,7 @@ def evaluate_checkpoint_envelope(
         "steps": int(training_state["steps"]),
         "presented_images_seen": int(training_state["images_seen"]),
         "training_seconds": float(training_state["training_seconds"]),
-        "training_state": training_state,
+        "training_state": reported_training_state,
         "sample_keys": list(sample_keys),
         "sampled_log_relative_epsilon_by_document": (
             sampled_log_relative_epsilon
