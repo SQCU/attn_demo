@@ -135,6 +135,52 @@ def paired_image_ocr_distribution(
     return paired_parse_distribution(target_texts, reconstruction_texts)
 
 
+def paired_evidence_ocr_distribution(
+    evidence_paths,
+    *,
+    panel_side: int,
+    executable: str,
+    page_segmentation_mode: int,
+    timeout_seconds: float,
+) -> dict[str, object]:
+    """OCR the input/reconstruction panels of arrived evidence artifacts."""
+
+    target_texts = []
+    reconstruction_texts = []
+    header_height = 30
+    for path in evidence_paths:
+        with Image.open(path) as strip:
+            image = strip.convert("RGB")
+            target = image.crop(
+                (0, header_height, panel_side, header_height + panel_side)
+            )
+            reconstruction = image.crop(
+                (
+                    panel_side,
+                    header_height,
+                    2 * panel_side,
+                    header_height + panel_side,
+                )
+            )
+            target_texts.append(
+                ocr(
+                    target,
+                    executable=executable,
+                    page_segmentation_mode=page_segmentation_mode,
+                    timeout_seconds=timeout_seconds,
+                )
+            )
+            reconstruction_texts.append(
+                ocr(
+                    reconstruction,
+                    executable=executable,
+                    page_segmentation_mode=page_segmentation_mode,
+                    timeout_seconds=timeout_seconds,
+                )
+            )
+    return paired_parse_distribution(target_texts, reconstruction_texts)
+
+
 def terminal_image(array: np.ndarray) -> Image.Image:
     pixels = np.round(
         np.clip(np.moveaxis(array, 0, -1), 0.0, 1.0) * 255.0
@@ -175,6 +221,7 @@ __all__ = [
     "normalized_text",
     "ocr",
     "paired_image_ocr_distribution",
+    "paired_evidence_ocr_distribution",
     "paired_parse_distribution",
     "sequence_recovery",
     "terminal_image",

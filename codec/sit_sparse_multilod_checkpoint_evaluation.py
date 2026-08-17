@@ -7,15 +7,17 @@ import json
 import math
 import statistics
 from pathlib import Path
-import time
 from typing import cast
 
 import torch
 
-from codec.eval_figures import (
-    write_route_comparison_strip,
-    write_route_tree_diff_png,
+from codec.device_evaluation_arrival import (
+    CudaDeviceEvaluationPublisher,
+    DeviceEvaluationArrivals,
 )
+from codec.device_evaluation_report import consume_device_evaluation
+from codec.device_statistical_program import evaluate_device_statistical_relation
+from codec.eval_figures import write_route_comparison_strip
 from codec.sit_continuous_experiment import (
     DTYPES,
     build_codec,
@@ -31,9 +33,8 @@ from codec.sit_evaluation_configuration import (
 from codec.sparse_coefficient_evaluation import (
     sparse_coefficient_reconstruction_report,
 )
-from codec.terminal_codec_evaluation import evaluate_terminal_reconstructions
 from codec.text_ocr_metrics import (
-    paired_image_ocr_distribution,
+    paired_evidence_ocr_distribution,
 )
 from src.data import (
     LinearSchedule,
@@ -42,13 +43,16 @@ from src.data import (
     open_sparse_multilod_autoencoding_data_module,
     stage_sparse_policy_operand_arena,
 )
-from src.data.sparse_document_viewer import export_sparse_haar_prefix_arrays
+from src.data.sparse_haar_device_view import (
+    sparse_haar_prefix_device_view,
+    sparse_haar_prefix_device_view_from_rows,
+)
 from src.dnn.modules import ContinuousSpectralImageTokenizer
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v7_ground_truth_policy_gate"
-REPORT_FORMAT = "sit_sparse_multilod_strict_evaluation_v1"
+REPORT_FORMAT = "sit_sparse_multilod_device_statistical_evaluation_v2"
 
 
 def _checkpoint_rvq_temperature(
@@ -415,48 +419,147 @@ def evaluate_checkpoint_envelope(
     finished.synchronize()
     model_seconds = started.elapsed_time(finished) / 1000.0
 
-    export_started = time.perf_counter()
-    maximum_edge = int(evaluation["terminal_maximum_edge"])
-    targets = export_sparse_haar_prefix_arrays(
-        references.values,
-        references.document_ids,
-        references.scale_ids,
-        references.ordinals,
-        references.logical_row_count,
-        references.coefficient_layout_geometry,
-        complete_scale_counts=(scale_count,),
-        maximum_edge=maximum_edge,
-    )[scale_count]
-    reconstructions = export_sparse_haar_prefix_arrays(
-        decoding.values,
-        decoding.document_ids,
-        decoding.scale_ids,
-        decoding.ordinals,
-        decoding.logical_row_count,
-        references.coefficient_layout_geometry,
-        complete_scale_counts=rates,
-        maximum_edge=maximum_edge,
-    )
-    export_seconds = time.perf_counter() - export_started
-
     output_name = (
         path.stem if output_suffix is None else f"{path.stem}_{output_suffix}"
     )
     output_directory = ROOT / str(evaluation["output_directory"]) / output_name
     output_directory.mkdir(parents=True, exist_ok=True)
-    terminal_started = time.perf_counter()
     training_state = cast(Mapping[str, object], envelope["training_state"])
-    terminal = evaluate_terminal_reconstructions(
-        targets=targets,
-        reconstructions_by_rate=reconstructions,
-        sample_keys=sample_keys,
-        evaluation_configuration=evaluation,
-        output=output_directory,
-        checkpoint_name=path.name,
-        checkpoint_step=int(training_state["steps"]),
-        rate_unit="complete_content_scales",
+    metric_side = int(evaluation["device_metric_side"])
+    rate_tensor = torch.tensor(rates, dtype=torch.int64, device=device)
+    metric_started = torch.cuda.Event(enable_timing=True)
+    metric_finished = torch.cuda.Event(enable_timing=True)
+    metric_started.record()
+    target_view = sparse_haar_prefix_device_view(
+        references,
+        torch.tensor((scale_count,), dtype=torch.int64, device=device),
+        maximum_edge=metric_side,
     )
-    terminal_seconds = time.perf_counter() - terminal_started
+    reconstruction_view = sparse_haar_prefix_device_view_from_rows(
+        values=decoding.values,
+        ordinals=decoding.ordinals,
+        logical_row_count=decoding.logical_row_count,
+        scale_document_offsets=decoding.scale_document_offsets,
+        document_scale_counts=references.document_scale_counts,
+        coefficient_layout_geometry=(
+            references.coefficient_layout_geometry
+        ),
+        requested_scale_counts=rate_tensor,
+        channels=references.channels,
+        cells_per_brick=references.cells_per_brick,
+        maximum_edge=metric_side,
+    )
+    decoded_scale_counts = (
+        decoding.scale_document_offsets.diff(dim=1)
+        .transpose(0, 1)
+        .cumsum(dim=1)
+    )
+    retained_embeddings = decoded_scale_counts.index_select(
+        1,
+        (rate_tensor - 1).clamp_max(decoded_scale_counts.shape[1] - 1),
+    ).transpose(0, 1)
+    device_evaluation = evaluate_device_statistical_relation(
+        target_view,
+        reconstruction_view,
+        sample_keys=torch.tensor(
+            sample_keys, dtype=torch.int64, device=device
+        ),
+        retained_embeddings=retained_embeddings,
+        continuous_payload_values=(
+            retained_embeddings * int(model_values["latent_dim"])
+        ),
+        configuration=evaluation,
+    )
+    metric_finished.record()
+    evidence_rate_indices = (
+        tuple(range(len(rates)))
+        if str(evaluation["evidence_rate_policy"]) == "all"
+        else (len(rates) - 1,)
+    )
+    evidence_documents = min(
+        int(evaluation["evidence_views"]), document_count
+    )
+    publisher = CudaDeviceEvaluationPublisher(
+        device=device,
+        image_shape=(
+            1 + 2 * len(evidence_rate_indices),
+            evidence_documents,
+            references.channels,
+            metric_side,
+            metric_side,
+        ),
+    )
+    arrivals = cast(
+        DeviceEvaluationArrivals,
+        publisher.publish(
+            device_evaluation,
+            target_view,
+            reconstruction_view,
+            evidence_documents=evidence_documents,
+            evidence_rate_indices=torch.tensor(
+                evidence_rate_indices, dtype=torch.int64, device=device
+            ),
+        ),
+    )
+    device_report = consume_device_evaluation(
+        arrivals,
+        device_evaluation,
+        sample_keys=sample_keys,
+        rates=rates,
+        evidence_rate_indices=evidence_rate_indices,
+        evidence_documents=evidence_documents,
+        metric_side=metric_side,
+        histogram_bins=int(evaluation["histogram_bins"]),
+        covariance_lag_radius=int(evaluation["covariance_lag_radius"]),
+        evidence_descriptor_index=int(
+            evaluation["geometry_evidence_descriptor_index"]
+        ),
+        evidence_level_index=int(
+            evaluation["geometry_evidence_level_index"]
+        ),
+        evidence_side=int(evaluation["evidence_side"]),
+        output=output_directory,
+        checkpoint_step=int(training_state["steps"]),
+    )
+    metric_finished.synchronize()
+    device_evaluation_seconds = metric_started.elapsed_time(metric_finished) / 1000.0
+    terminal = {
+        "statistics_by_rate": {
+            str(rate): device_report.report["statistics_by_rate"][index]
+            for index, rate in enumerate(rates)
+        },
+        "histogram_conditioning_controls_by_rate": {
+            str(rate): {
+                "color_histogram_binned_w1": device_report.report[
+                    "statistics_by_rate"
+                ][index]["color_histogram_w1"]
+            }
+            for index, rate in enumerate(rates)
+        },
+        "image_statistic_nulls": device_report.report[
+            "image_statistic_nulls"
+        ],
+        "covariance_reference": {},
+        "strict_image_evaluation": {
+            "measurement_relation": device_report.report[
+                "measurement_relation"
+            ],
+            "control_relations": device_report.report[
+                "control_relations"
+            ],
+            "evidence": device_report.evidence,
+            "metric_backend": "cuda_device_relation",
+        },
+        "native_shapes": device_report.report["display_shapes"],
+        "evaluation_shape": (
+            device_report.report["display_shapes"][0]
+            if all(
+                shape == device_report.report["display_shapes"][0]
+                for shape in device_report.report["display_shapes"]
+            )
+            else None
+        ),
+    }
     ocr_configuration = cast(
         Mapping[str, object] | None,
         evaluation.get("ocr"),
@@ -464,9 +567,13 @@ def evaluate_checkpoint_envelope(
     terminal_ocr = (
         None
         if ocr_configuration is None
-        else paired_image_ocr_distribution(
-            targets,
-            reconstructions[max(rates)],
+        else paired_evidence_ocr_distribution(
+            tuple(
+                output_directory / str(row["evidence_png"])
+                for row in device_report.evidence
+                if int(row["rate"]) == max(rates)
+            ),
+            panel_side=int(evaluation["evidence_side"]),
             executable=str(ocr_configuration["executable"]),
             page_segmentation_mode=int(
                 ocr_configuration["page_segmentation_mode"]
@@ -524,90 +631,6 @@ def evaluate_checkpoint_envelope(
         references,
         document_count,
     )
-    diff_views = min(int(evaluation["evidence_views"]), document_count)
-    route_tree_diff = []
-    if diff_views > 0:
-        decoded_documents_host = (
-            decoding.document_ids[:decoded_total].detach().cpu().numpy()
-        )
-        decoded_scales_host = (
-            decoding.scale_ids[:decoded_total].detach().cpu().numpy()
-        )
-        decoded_ordinals_host = (
-            decoding.ordinals[:decoded_total].detach().cpu().numpy()
-        )
-        target_documents_host = (
-            references.document_ids[:target_total].detach().cpu().numpy()
-        )
-        target_scales_host = (
-            references.scale_ids[:target_total].detach().cpu().numpy()
-        )
-        target_ordinals_host = (
-            references.ordinals[:target_total].detach().cpu().numpy()
-        )
-        for view in range(diff_views):
-            decoded_view_rows = decoded_documents_host == view
-            target_view_rows = target_documents_host == view
-            decoded_by_scale = [
-                decoded_ordinals_host[
-                    decoded_view_rows & (decoded_scales_host == scale)
-                ]
-                for scale in range(scale_count)
-            ]
-            target_by_scale = [
-                target_ordinals_host[
-                    target_view_rows & (target_scales_host == scale)
-                ]
-                for scale in range(scale_count)
-            ]
-            native_height, native_width = (
-                int(value) for value in native_geometry[view][:2]
-            )
-            realized_tokens = sum(decoded_counts[view])
-            tokens_per_pixel = realized_tokens / max(
-                native_height * native_width, 1
-            )
-            figure_name = f"route_tree_diff_view_{view}.png"
-            scale_summaries = write_route_tree_diff_png(
-                output_directory / figure_name,
-                target=targets[view],
-                geometry=native_geometry[view],
-                decoded_ordinals_by_scale=decoded_by_scale,
-                target_ordinals_by_scale=target_by_scale,
-                header_lines=(
-                    (
-                        "route-tree diff: ablation=route_mode; reads "
-                        "per-scale admitted-brick sets vs the ground-truth "
-                        "tree (red=false-admit, blue=false-prune, "
-                        "matched rows are transparent)"
-                    ),
-                    (
-                        f"checkpoint={path.name} "
-                        f"step={int(training_state['steps'])} "
-                        f"view={view} sample={sample_keys[view]} "
-                        f"route_mode={route_mode} draw={rng_counter} "
-                        f"ln_rel_eps="
-                        f"{sampled_log_relative_epsilon[view]:+.4f} "
-                        f"tokens={realized_tokens} "
-                        f"tokens_per_pixel={tokens_per_pixel:.6f}"
-                    ),
-                ),
-            )
-            route_tree_diff.append(
-                {
-                    "view": view,
-                    "sample_key": sample_keys[view],
-                    "figure": figure_name,
-                    "route_mode": route_mode,
-                    "route_draw": rng_counter,
-                    "sampled_log_relative_epsilon": (
-                        sampled_log_relative_epsilon[view]
-                    ),
-                    "realized_content_tokens": realized_tokens,
-                    "tokens_per_pixel": tokens_per_pixel,
-                    "scales": scale_summaries,
-                }
-            )
     reported_configuration = dict(configuration)
     reported_configuration["evaluation"] = evaluation
     reported_training_state = dict(training_state)
@@ -634,8 +657,12 @@ def evaluate_checkpoint_envelope(
             "packed_documents": document_count,
             "model_seconds": model_seconds,
             "model_documents_per_second": document_count / model_seconds,
-            "sparse_terminal_export_seconds": export_seconds,
-            "terminal_metric_seconds": terminal_seconds,
+            "device_statistical_relation_seconds": (
+                device_evaluation_seconds
+            ),
+            "device_statistical_documents_per_second": (
+                document_count / device_evaluation_seconds
+            ),
         },
         "evaluation_shape": terminal["evaluation_shape"],
         "evaluation_shapes": terminal["native_shapes"],
@@ -664,7 +691,6 @@ def evaluate_checkpoint_envelope(
             "decoded_rows_by_document_and_scale": decoded_counts,
             "join_coverage": join_coverage,
         },
-        "route_tree_diff": route_tree_diff,
         "continuous_rates": [
             {
                 "complete_scales": rate,

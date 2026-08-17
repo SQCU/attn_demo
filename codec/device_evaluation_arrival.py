@@ -20,14 +20,15 @@ from src.data.sparse_haar_device_view import SparseHaarDeviceView
 class DeviceEvaluationArrivals(NamedTuple):
     """Independent compact-column and selected-artifact arrivals."""
 
-    columns: Arrival[dict[str, tuple[float, ...]]]
+    columns: Arrival[dict[str, tuple[float | int, ...]]]
+    coordinates: Arrival[dict[str, tuple[float | int, ...]]]
     images: Arrival[torch.Tensor]
 
 
 class CudaDeviceEvaluationPublisher:
     """Publish only compact metric columns and selected evidence images."""
 
-    __slots__ = ("_columns", "_images")
+    __slots__ = ("_columns", "_coordinates", "_images")
 
     def __init__(
         self,
@@ -37,6 +38,9 @@ class CudaDeviceEvaluationPublisher:
     ) -> None:
         self._columns = CudaNamedTensorArrivalPublisher(
             device, torch.float32
+        )
+        self._coordinates = CudaNamedTensorArrivalPublisher(
+            device, torch.int64
         )
         self._images = CudaDoubleBufferedArrivalPublisher(
             shape=image_shape,
@@ -70,10 +74,48 @@ class CudaDeviceEvaluationPublisher:
                 targets.values[0, :evidence_documents],
                 non_blocking=True,
             )
-            image_write.tensor[1:].copy_(
+            rate_count = selected_reconstructions.shape[0]
+            image_write.tensor[1 : rate_count + 1].copy_(
                 selected_reconstructions,
                 non_blocking=True,
             )
+            torch.abs(
+                selected_reconstructions
+                - targets.values[:, :evidence_documents],
+                out=image_write.tensor[rate_count + 1 :],
+            )
+        coordinate_values = (
+            ("image/native_sizes", targets.image_sizes),
+            ("image/rate_index", evaluation.image.rate_indices),
+            ("image/control_index", evaluation.image.control_indices),
+            ("image/document_index", evaluation.image.document_indices),
+            ("image/scale_depth", evaluation.image.scale_depths),
+            (
+                "image/retained_embeddings",
+                evaluation.image.retained_embeddings,
+            ),
+            (
+                "image/continuous_payload_values",
+                evaluation.image.continuous_payload_values,
+            ),
+            ("geometry/rate_index", evaluation.geometry.rate_indices),
+            (
+                "geometry/control_index",
+                evaluation.geometry.control_indices,
+            ),
+            (
+                "geometry/document_index",
+                evaluation.geometry.document_indices,
+            ),
+            (
+                "geometry/descriptor_index",
+                evaluation.geometry.descriptor_indices,
+            ),
+            (
+                "geometry/level_index",
+                evaluation.geometry.level_indices,
+            ),
+        )
         metric_values = (
             *tuple(
                 (f"image/{name}", evaluation.image.metric_columns[name])
@@ -102,6 +144,14 @@ class CudaDeviceEvaluationPublisher:
                 "image/absolute_error_normalized_covariance",
                 evaluation.image.absolute_error_normalized_covariance,
             ),
+            (
+                "geometry/target_hull_support",
+                evaluation.geometry.target_hull_support,
+            ),
+            (
+                "geometry/reconstruction_hull_support",
+                evaluation.geometry.reconstruction_hull_support,
+            ),
         )
         column_arrival = self._columns.publish(
             metric_values,
@@ -110,8 +160,16 @@ class CudaDeviceEvaluationPublisher:
         if column_arrival is None:
             image_write.cancel()
             return None
+        coordinate_arrival = self._coordinates.publish(
+            coordinate_values,
+            producer_stream=stream,
+        )
+        if coordinate_arrival is None:
+            image_write.cancel()
+            return None
         return DeviceEvaluationArrivals(
             columns=column_arrival,
+            coordinates=coordinate_arrival,
             images=image_write.publish(producer_stream=stream),
         )
 

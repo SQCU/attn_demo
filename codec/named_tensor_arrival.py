@@ -14,23 +14,28 @@ from de_fault_transformer.cuda_arrival import (
 
 
 class _NamedTensorLayout:
-    __slots__ = ("lengths", "names")
+    __slots__ = ("lengths", "names", "scalar_type")
 
     def __init__(
         self,
         names: tuple[str, ...],
         lengths: tuple[int, ...],
+        scalar_type,
     ) -> None:
         self.names = names
         self.lengths = lengths
+        self.scalar_type = scalar_type
 
-    def decode(self, host: torch.Tensor) -> dict[str, tuple[float, ...]]:
+    def decode(
+        self, host: torch.Tensor
+    ) -> dict[str, tuple[float | int, ...]]:
         numbers = host.tolist()
         result = {}
         offset = 0
         for name, length in zip(self.names, self.lengths, strict=True):
             result[name] = tuple(
-                float(value) for value in numbers[offset : offset + length]
+                self.scalar_type(value)
+                for value in numbers[offset : offset + length]
             )
             offset += length
         return result
@@ -52,7 +57,7 @@ class CudaNamedTensorArrivalPublisher:
         values: Sequence[tuple[str, torch.Tensor]],
         *,
         producer_stream: Any | None = None,
-    ) -> Arrival[dict[str, tuple[float, ...]]] | None:
+    ) -> Arrival[dict[str, tuple[float | int, ...]]] | None:
         names = tuple(name for name, _value in values)
         sources = tuple(value.detach().reshape(-1) for _name, value in values)
         lengths = tuple(value.numel() for value in sources)
@@ -78,7 +83,12 @@ class CudaNamedTensorArrivalPublisher:
         with torch.cuda.stream(stream):
             flattened = tuple(value.to(self._dtype) for value in sources)
             torch.cat(flattened, out=write.tensor)
-        layout = _NamedTensorLayout(names, lengths)
+        scalar_type = (
+            float
+            if self._dtype.is_floating_point
+            else int
+        )
+        layout = _NamedTensorLayout(names, lengths, scalar_type)
         return write.publish(producer_stream=stream).map(layout.decode)
 
 
