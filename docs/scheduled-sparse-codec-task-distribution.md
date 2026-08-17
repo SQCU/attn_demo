@@ -38,6 +38,59 @@ anchor mass.  A new scale is admitted only after the existing corpus-sparsity
 measurements pass their configured gate.  Thus total scale depth can grow while
 expected retained coefficient rows remain constant or decrease.
 
+## The sampler is a function, not a mask vocabulary
+
+The policy boundary follows the same intensional representation used by
+FlexAttention.  A dense attention mask is an extensional table containing one
+answer for every query/key pair.  A `mask_mod` is the law which computes the
+answer for the tile and indices currently being visited.  Keeping that law and
+its captured tensor leaves visible to the compiler permits tile elimination,
+partial evaluation, and fusion without allocating or streaming the Cartesian
+product mask.
+
+An epsilon/ZTC sample-weighting function has the identical status.  It is a
+compiler-consumed object with two operations:
+
+```text
+edge_weight(field coordinate, RNG, captured operands) -> successor mask
+document_rate(document, RNG, captured operands) -> retained-row budget
+```
+
+The shared CuTe traversal knows only these operation signatures.  It never
+names epsilon weights, count bounds, schedules, or a fixed number of captured
+operands.  A rate law capturing two device tensors and a learned law capturing
+120 device tensors instantiate the same traversal without changing its source
+or hardware ABI.  Concrete operand products are constructed by the codec's
+configured function object, not expanded into trainer arguments.
+
+This is also the useful lesson from Grassmann's treatment of functions: retain
+the transformation as the object being composed rather than prematurely
+replacing it with a collection of evaluated values.  The laws used here are
+closed under the required composition because each transforms the same sparse
+carrier/scheduling state into another valid state for the next law.  This is
+not a wedge-product claim; it is the ordinary higher-order organization needed
+to keep specialization at the leaves instead of multiplying whole programs.
+
+The only materialized rate state is one scalar per document.  Public decoding
+must carry that scalar across device-side frontier waves so one total budget is
+not restarted at every scale.  This O(documents) state is categorically unlike
+an O(tree domain) edge mask and never grows with virtual image extent.
+
+The log-uniform count experiment draws a continuous integer count, not a
+closed vocabulary of powers of two:
+
+```text
+u ~ Uniform(log2 minimum_count, log2 maximum_count)
+total_count = round(2**u)
+successor_budget = max(total_count - mandatory_root_rows, 0)
+```
+
+Thus equal logarithmic intervals receive equal probability mass while every
+integer in the configured range remains possible.  Mandatory roots remain
+present when their count exceeds a draw.  This law is selected only by
+`sit_sparse_multilod_humansand_log_uniform_64_1024_10min.json`; historical
+configurations retain their supplied-count law.
+
 For a dyadic two-dimensional hierarchy, a newly admitted level has at most
 four times as many spatial cells as its parent.  The candidate distribution
 therefore keeps the per-document depth-continuation probability below `1/4`.

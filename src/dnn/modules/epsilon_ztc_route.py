@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 import torch
-from quack.sparse_tree_policy import sparse_tree_policy_masks_out
+from quack.sparse_tree_policy import sample_sparse_tree_policy_masks_out
 
 from src.data.sparse_multilod import SparseTreeExecution, SparseTreeRoute
 
@@ -15,6 +15,7 @@ from .counted_epsilon_ztc_route_workspace import (
     CountedEpsilonZTCRouteWorkspace,
 )
 from .epsilon_ztc_field_types import ContinuousEpsilonZTCField
+from .epsilon_ztc_sample_weighting import EpsilonZTCSampleWeighting
 
 
 class CountedEpsilonZTCRoute(NamedTuple):
@@ -78,6 +79,7 @@ def counted_route_from_workspace(
 
 def sample_counted_epsilon_ztc_carrier(
     *,
+    sample_weighting: EpsilonZTCSampleWeighting,
     workspace: CountedEpsilonZTCRouteWorkspace,
     supervision_field: ContinuousEpsilonZTCField,
     log_relative_epsilon: torch.Tensor,
@@ -138,25 +140,42 @@ def sample_counted_epsilon_ztc_carrier(
         workspace.mask,
     )
     with torch.no_grad():
-        sparse_tree_policy_masks_out(
-            supervision_field.log_critical_epsilon,
-            supervision_field.precision,
-            target_source_to_sequence,
+        document_count = estimator_selections.shape[0]
+        workspace.publication.active_document_count.fill_(document_count)
+        published_budgets = workspace.publication.rejection_budget[
+            :document_count
+        ]
+        sample_weighting.publish_document_budgets(
+            estimator_selections=estimator_selections,
+            supplied_budgets=rejection_budget,
+            minimum_scale=budget_minimum_scale,
+            root_capacities=target_route.root_capacities,
+            document_count=workspace.publication.active_document_count,
+            rng_state=rejection_rng_state,
+            output_budgets=published_budgets,
+        )
+        sample_sparse_tree_policy_masks_out(
+            sample_weighting.tree_function,
+            sample_weighting.tree_operands(
+                field=supervision_field,
+                source_to_sequence=target_execution.source_to_sequence,
+                estimator_selections=estimator_selections,
+                document_log_epsilon=log_relative_epsilon,
+                w_own=rejection_w_own,
+                w_sibling_deviation=rejection_w_sibling_deviation,
+                w_concentration=rejection_w_concentration,
+                minimum_threshold_scale=minimum_threshold_scale,
+                published_budgets=published_budgets,
+                budget_minimum_scale=budget_minimum_scale,
+            ),
             target_scales,
             target_documents,
             target_ordinals,
             target_successor_masks,
             target_count,
-            estimator_selections,
-            log_relative_epsilon,
-            rejection_w_own,
-            rejection_w_sibling_deviation,
-            rejection_w_concentration,
-            rejection_budget,
+            document_count,
             rejection_rng_state,
             active_scale_count,
-            minimum_threshold_scale,
-            budget_minimum_scale,
             selected_successor_masks,
             workspace.rejection_candidate_counts,
         )

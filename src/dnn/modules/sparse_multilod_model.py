@@ -55,6 +55,7 @@ from .epsilon_ztc_field_types import (
     PackedEpsilonZTCSequence,
 )
 from .epsilon_ztc_field_estimator import EpsilonZTCFieldEstimator
+from .epsilon_ztc_sample_weighting import EpsilonZTCSampleWeighting
 from src.data.epsilon_ztc_field import EpsilonZTCFieldTargets
 from .epsilon_successor import (
     CountedEpsilonSuccessorSequence,
@@ -212,6 +213,11 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         )
         self.config = config
         self.sparse_config = sparse_config
+        self.sample_weighting = EpsilonZTCSampleWeighting(
+            sparse_config.sample_weighting_function,
+            sparse_config.sample_weighting_count_bounds,
+            device=device,
+        )
         bind_model_execution_(self)
 
     def _allocate_execution_layout(
@@ -477,6 +483,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             workspace.b_route,
             workspace.route_field_decode,
             self.b_epsilon_ztc_estimator.rvq,
+            self.sample_weighting,
         )
 
     def initialize_route_estimators_from_field_targets_(
@@ -738,6 +745,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         """Execute the identical stable categorical route program for A or B."""
 
         return sample_counted_epsilon_ztc_carrier(
+            sample_weighting=self.sample_weighting,
             workspace=workspace,
             supervision_field=program.field,
             log_relative_epsilon=log_relative_epsilon,

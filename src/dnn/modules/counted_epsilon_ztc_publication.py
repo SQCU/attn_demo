@@ -5,7 +5,7 @@ from __future__ import annotations
 import torch
 from de_fault_transformer.cuda_graph_control import cuda_graph_device_if
 from quack.sparse_tree_frontier import sparse_tree_frontier_out
-from quack.sparse_tree_policy import sparse_tree_policy_masks_out
+from quack.sparse_tree_policy import sample_sparse_tree_policy_masks_out
 from quack.sparse_tree_program_publication import (
     sparse_tree_program_finish_out,
     sparse_tree_program_initialize_out,
@@ -21,6 +21,7 @@ from .counted_epsilon_ztc_rvq_workspace import (
 )
 from .epsilon_ztc_field_rvq import EpsilonZTCFieldRVQ
 from .epsilon_ztc_field_types import EpsilonZTCFieldRVQCode
+from .epsilon_ztc_sample_weighting import EpsilonZTCSampleWeighting
 
 
 def _stage_publication_operands(
@@ -77,6 +78,7 @@ def _stage_publication_operands(
 
 def _initialize_publication(
     workspace: CountedEpsilonZTCRouteWorkspace,
+    sample_weighting: EpsilonZTCSampleWeighting,
 ) -> None:
     public = workspace.publication
     sparse_tree_program_initialize_out(
@@ -102,12 +104,22 @@ def _initialize_publication(
         workspace.status,
         workspace.required_row_capacity,
     )
+    sample_weighting.publish_document_budgets(
+        estimator_selections=public.estimator_selections,
+        supplied_budgets=public.rejection_budget,
+        minimum_scale=public.budget_minimum_scale,
+        root_capacities=workspace.root_capacities,
+        document_count=public.active_document_count,
+        rng_state=public.route_rng_state,
+        output_budgets=public.remaining_budgets,
+    )
 
 
 def _publication_wave(
     workspace: CountedEpsilonZTCRouteWorkspace,
     field_decode_workspace: CountedEpsilonZTCFieldRVQWorkspace,
     rvq: EpsilonZTCFieldRVQ,
+    sample_weighting: EpsilonZTCSampleWeighting,
 ) -> None:
     public = workspace.publication
     frontier_tile_count = (workspace.row_capacity + 255) // 256
@@ -150,25 +162,28 @@ def _publication_wave(
         workspace.current_count,
         field_decode_workspace,
     )
-    sparse_tree_policy_masks_out(
-        decoded_field.log_critical_epsilon,
-        decoded_field.precision,
-        workspace.source_to_sequence,
+    sample_sparse_tree_policy_masks_out(
+        sample_weighting.tree_function,
+        sample_weighting.tree_operands(
+            field=decoded_field,
+            source_to_sequence=workspace.source_to_sequence,
+            estimator_selections=public.estimator_selections,
+            document_log_epsilon=public.log_relative_epsilon,
+            w_own=public.rejection_w_own,
+            w_sibling_deviation=public.rejection_w_sibling_deviation,
+            w_concentration=public.rejection_w_concentration,
+            minimum_threshold_scale=public.minimum_threshold_scale,
+            published_budgets=public.remaining_budgets,
+            budget_minimum_scale=public.budget_minimum_scale,
+        ),
         workspace.sequence_scale_ids,
         workspace.current_document_ids,
         workspace.current_ordinals,
         valid_successor_masks,
         workspace.current_count,
-        public.estimator_selections,
-        public.log_relative_epsilon,
-        public.rejection_w_own,
-        public.rejection_w_sibling_deviation,
-        public.rejection_w_concentration,
-        public.remaining_budgets,
+        workspace.document_capacity,
         public.route_rng_state,
         public.active_scale_count,
-        public.minimum_threshold_scale,
-        public.budget_minimum_scale,
         selected_successor_masks,
         workspace.rejection_candidate_counts,
     )
@@ -223,12 +238,15 @@ def capture_counted_epsilon_ztc_program(
     workspace: CountedEpsilonZTCRouteWorkspace,
     field_decode_workspace: CountedEpsilonZTCFieldRVQWorkspace,
     rvq: EpsilonZTCFieldRVQ,
+    sample_weighting: EpsilonZTCSampleWeighting,
 ) -> None:
     """Capture the workspace-owned program once during workspace setup."""
 
     with torch.no_grad():
-        _initialize_publication(workspace)
-        _publication_wave(workspace, field_decode_workspace, rvq)
+        _initialize_publication(workspace, sample_weighting)
+        _publication_wave(
+            workspace, field_decode_workspace, rvq, sample_weighting
+        )
         finalize_counted_route(
             workspace,
             document_count=workspace.document_capacity,
@@ -236,7 +254,7 @@ def capture_counted_epsilon_ztc_program(
         )
         graph = workspace.publication.graph_program.graph
         with torch.cuda.graph(graph, capture_error_mode="thread_local"):
-            _initialize_publication(workspace)
+            _initialize_publication(workspace, sample_weighting)
             torch.not_equal(
                 workspace.publication.loop_predicate,
                 0,
@@ -250,6 +268,7 @@ def capture_counted_epsilon_ztc_program(
                         workspace,
                         field_decode_workspace,
                         rvq,
+                        sample_weighting,
                     )
                     torch.not_equal(
                         workspace.publication.loop_predicate,

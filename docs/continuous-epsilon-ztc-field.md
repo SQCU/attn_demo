@@ -311,6 +311,19 @@ source carrier
   -> ordinary causal transformer
 ```
 
+`sample` is a higher-order hardware operation.  The configured edge law and
+document-rate law are function objects; their device tensor operands are an
+opaque captured product.  As with a FlexAttention `mask_mod`, the compiler
+evaluates the law only at visited sparse coordinates.  The implementation
+never materializes a mask over possible Morton addresses and never changes the
+traversal ABI when another rate law captures more operands.
+
+The rate law is evaluated once into one scalar per document.  Training uses
+that scalar while compacting the supplied carrier; public decoding carries the
+same scalar as remaining budget across its device-side frontier waves.  This
+is the minimum state required to make a total count mean the same thing in
+both contexts, and it is independent of virtual tree size.
+
 The estimator is a tensor function. It returns field locations, precisions,
 and an RVQ program. It does not request coefficients, generate Morton
 addresses, advance a scale frontier, choose a capacity, allocate a workspace,

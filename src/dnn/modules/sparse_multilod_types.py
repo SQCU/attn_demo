@@ -260,6 +260,8 @@ class SparseMultiLODSITConfig(NamedTuple):
 
     route_prior_pseudocount: float
     scale_normalization_fractional_bits: int
+    sample_weighting_function: str
+    sample_weighting_count_bounds: tuple[int, int] | None
 
 
 

@@ -410,6 +410,18 @@ def sparse_multilod_sit_config_from_mapping(
     """Construct the explicit open-depth route and address configuration."""
 
     values = config["sparse_multilod"]
+    sample_weighting = values.get("sample_weighting")
+    if sample_weighting is None:
+        sample_weighting_function = "supplied_count_budget"
+        sample_weighting_count_bounds = None
+    else:
+        sample_weighting_function = str(sample_weighting["function"])
+        bounds = sample_weighting.get("count_bounds")
+        sample_weighting_count_bounds = (
+            None
+            if bounds is None
+            else (int(bounds["minimum"]), int(bounds["maximum"]))
+        )
     return SparseMultiLODSITConfig(
         route_prior_pseudocount=float(
             values["route_prior_pseudocount"]
@@ -417,6 +429,8 @@ def sparse_multilod_sit_config_from_mapping(
         scale_normalization_fractional_bits=int(
             values["scale_normalization_fractional_bits"]
         ),
+        sample_weighting_function=sample_weighting_function,
+        sample_weighting_count_bounds=sample_weighting_count_bounds,
     )
 
 
