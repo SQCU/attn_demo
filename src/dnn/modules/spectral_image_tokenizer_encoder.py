@@ -527,8 +527,9 @@ class ContinuousSITEncoder(nn.Module):
     ) -> ContinuousSITEncoderForward:
         """Run learned trunk operations on already embedded content rows."""
 
+        metadata_token_count = execution_layout.metadata.literal_positions.shape[0]
         packed = self.metadata_embedding.forward_prepared(
-            metadata_tokens.token_ids,
+            metadata_tokens.token_ids[:metadata_token_count],
             content_states,
             execution_layout.metadata,
         )
@@ -556,7 +557,9 @@ class ContinuousSITEncoder(nn.Module):
             self.dense_backbone_workspace,
         )
         encoding = ContinuousSITEncoding(
-            metadata_token_ids=metadata_tokens.token_ids,
+            metadata_token_ids=metadata_tokens.token_ids[
+                : packed.literal_positions.shape[0]
+            ],
             metadata_document_offsets=(
                 metadata_tokens.document_token_offsets
             ),
