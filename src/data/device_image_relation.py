@@ -24,6 +24,8 @@ class DeviceImageMeasurementRelation(NamedTuple):
     metric_columns: dict[str, torch.Tensor]
     target_rgb_histograms: torch.Tensor
     reconstruction_rgb_histograms: torch.Tensor
+    reconstruction_normalized_covariance: torch.Tensor
+    absolute_error_normalized_covariance: torch.Tensor
 
 
 def _validity(
@@ -126,6 +128,63 @@ def _mass_recalled(
     return torch.where(reconstruction > 0.0, target, 0.0).sum(dim=-1)
 
 
+def _covariance(
+    values: torch.Tensor,
+    valid: torch.Tensor,
+    image_sizes: torch.Tensor,
+    *,
+    lag_radius: int,
+    eps: float,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    side = values.shape[-1]
+    radius = min(lag_radius, side - 1)
+    area = (image_sizes[:, 0] * image_sizes[:, 1]).to(torch.float32)
+    weights = valid[None, :, None].to(torch.float32)
+    means = (values * weights).sum(dim=(-2, -1), keepdim=True) / area[
+        None, :, None, None, None
+    ].clamp_min(1.0)
+    centered = (values - means) * weights
+    transform_side = 1 << (2 * side - 2).bit_length()
+    spectrum = torch.fft.rfft2(
+        centered,
+        s=(transform_side, transform_side),
+        dim=(-2, -1),
+    )
+    correlation = torch.fft.irfft2(
+        spectrum * spectrum.conj(),
+        s=(transform_side, transform_side),
+        dim=(-2, -1),
+    )
+    lags = torch.arange(
+        -radius, radius + 1, device=values.device, dtype=torch.int64
+    )
+    indices = torch.where(lags >= 0, lags, transform_side + lags)
+    correlation = correlation.index_select(-2, indices).index_select(
+        -1, indices
+    )
+    overlap = (
+        (image_sizes[:, 0, None] - lags.abs()[None]).clamp_min(0)[:, :, None]
+        * (image_sizes[:, 1, None] - lags.abs()[None]).clamp_min(0)[:, None, :]
+    ).to(torch.float32)
+    covariance = (
+        correlation / overlap[None, :, None].clamp_min(1.0)
+    ).mean(dim=2)
+    variance = covariance[..., radius, radius].clamp_min(0.0)
+    normalized = covariance / variance[..., None, None].clamp_min(eps)
+    unit = torch.zeros_like(normalized)
+    unit[..., radius, radius] = 1.0
+    distance_monochrome = covariance.square().mean(dim=(-2, -1)).sqrt()
+    distance_unit_gaussian = (
+        normalized - unit
+    ).square().sum(dim=(-2, -1)).sqrt()
+    return (
+        normalized,
+        distance_monochrome,
+        distance_unit_gaussian,
+        variance,
+    )
+
+
 def _measure(
     reconstructions: torch.Tensor,
     targets: torch.Tensor,
@@ -134,7 +193,14 @@ def _measure(
     bins: int,
     eps: float,
     acceptance_margin: float,
-) -> tuple[dict[str, torch.Tensor], torch.Tensor, torch.Tensor]:
+    covariance_lag_radius: int,
+) -> tuple[
+    dict[str, torch.Tensor],
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+    torch.Tensor,
+]:
     rates, documents, channels, side, _ = reconstructions.shape
     valid, areas = _validity(image_sizes, side)
     pixel_weights = valid[None, :, None].to(torch.float32)
@@ -250,6 +316,20 @@ def _measure(
         eps
     )
     gate_margin = torch.minimum(recovery, conditioning) - acceptance_margin
+    reconstruction_covariance = _covariance(
+        reconstructions,
+        valid,
+        image_sizes,
+        lag_radius=covariance_lag_radius,
+        eps=eps,
+    )
+    absolute_error_covariance = _covariance(
+        difference.abs(),
+        valid,
+        image_sizes,
+        lag_radius=covariance_lag_radius,
+        eps=eps,
+    )
 
     columns = {
         "mse": squared_error,
@@ -283,8 +363,28 @@ def _measure(
         "allblack_or_unconditional_collapse": (gate_margin <= 0.0).to(
             torch.float32
         ),
+        "reconstruction_covariance_distance_monochrome": (
+            reconstruction_covariance[1]
+        ),
+        "reconstruction_covariance_distance_unit_gaussian": (
+            reconstruction_covariance[2]
+        ),
+        "reconstruction_spatial_variance": reconstruction_covariance[3],
+        "absolute_error_covariance_distance_monochrome": (
+            absolute_error_covariance[1]
+        ),
+        "absolute_error_covariance_distance_unit_gaussian": (
+            absolute_error_covariance[2]
+        ),
+        "absolute_error_spatial_variance": absolute_error_covariance[3],
     }
-    return columns, target_rgb_histograms, reconstruction_rgb_histograms
+    return (
+        columns,
+        target_rgb_histograms,
+        reconstruction_rgb_histograms,
+        reconstruction_covariance[0],
+        absolute_error_covariance[0],
+    )
 
 
 def device_image_controls(
@@ -330,26 +430,35 @@ def measure_device_image_relation(
     histogram_bins: int,
     eps: float,
     color_support_acceptance_margin: float,
+    covariance_lag_radius: int,
 ) -> DeviceImageMeasurementRelation:
     """Measure reconstruction rates and controls without leaving the device."""
 
     target = targets.values[:1]
-    actual, target_histograms, reconstruction_histograms = _measure(
+    (
+        actual,
+        target_histograms,
+        reconstruction_histograms,
+        reconstruction_covariance,
+        absolute_error_covariance,
+    ) = _measure(
         reconstructions.values,
         target,
         targets.image_sizes,
         bins=histogram_bins,
         eps=eps,
         acceptance_margin=color_support_acceptance_margin,
+        covariance_lag_radius=covariance_lag_radius,
     )
     control_names, controls = device_image_controls(targets)
-    control_columns, _, _ = _measure(
+    control_columns, _, _, _, _ = _measure(
         controls,
         target,
         targets.image_sizes,
         bins=histogram_bins,
         eps=eps,
         acceptance_margin=color_support_acceptance_margin,
+        covariance_lag_radius=covariance_lag_radius,
     )
     rates, documents = reconstructions.values.shape[:2]
     control_count = len(control_names)
@@ -408,6 +517,8 @@ def measure_device_image_relation(
         },
         target_rgb_histograms=target_histograms,
         reconstruction_rgb_histograms=reconstruction_histograms,
+        reconstruction_normalized_covariance=reconstruction_covariance,
+        absolute_error_normalized_covariance=absolute_error_covariance,
     )
 
 

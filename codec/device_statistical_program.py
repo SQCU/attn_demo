@@ -48,6 +48,7 @@ def evaluate_device_statistical_relation(
         color_support_acceptance_margin=float(
             configuration["color_support_acceptance_margin"]
         ),
+        covariance_lag_radius=int(configuration["covariance_lag_radius"]),
     )
     projection = torch.as_tensor(
         configuration["geometry_device_field_projection"],

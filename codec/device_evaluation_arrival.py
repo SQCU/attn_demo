@@ -86,6 +86,22 @@ class CudaDeviceEvaluationPublisher:
                 )
                 for name in evaluation.geometry.metric_columns
             ),
+            (
+                "image/target_rgb_histograms",
+                evaluation.image.target_rgb_histograms,
+            ),
+            (
+                "image/reconstruction_rgb_histograms",
+                evaluation.image.reconstruction_rgb_histograms,
+            ),
+            (
+                "image/reconstruction_normalized_covariance",
+                evaluation.image.reconstruction_normalized_covariance,
+            ),
+            (
+                "image/absolute_error_normalized_covariance",
+                evaluation.image.absolute_error_normalized_covariance,
+            ),
         )
         column_arrival = self._columns.publish(
             metric_values,
