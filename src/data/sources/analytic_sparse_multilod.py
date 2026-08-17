@@ -643,6 +643,7 @@ def acquire_batch(
     staged.document_count = document_count
     staged.maximum_scale_count = 0
     staged.synthesis_request = None
+    staged.coefficients = None
     staged.pages = None
     staged.reusing_slot = reusing_slot
     return staged
