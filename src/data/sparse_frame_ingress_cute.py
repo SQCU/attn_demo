@@ -34,12 +34,13 @@ from quack.compile_utils import make_fake_tensor as fake_tensor
 from quack.cute_dsl_utils import torch2cute_dtype_map
 from quack.dsl import cute_op
 
+from .sparse_morton_cute import inverse_compact_rectangular_morton
+
 
 _THREADS = 256
 _FINE_CELLS_PER_CTA = 128
 _FINE_SUPPORT_LIMIT = 64
 _SEARCH_STEPS = 48
-_MORTON_BITS = 31
 
 
 @cute.jit
@@ -60,63 +61,6 @@ def _find_group(index: Int64, terminal: Int64, offsets: cute.Tensor):
         elif probe:
             upper = middle
     return lower
-
-
-@cute.jit
-def _inverse_compact_rectangular_morton(
-    rank: Int64,
-    height: Int64,
-    width: Int64,
-):
-    """Map one compact Morton rank to its rectangular row and column."""
-
-    row = Int64(0)
-    column = Int64(0)
-    local_height = height
-    local_width = width
-    remaining = rank
-    for step in cutlass.range(_MORTON_BITS, unroll_full=True):
-        bit = Int64(_MORTON_BITS - 1 - step)
-        half = Int64(1) << bit
-        upper = cutlass.min(cutlass.max(local_height, Int64(0)), half)
-        lower = cutlass.min(
-            cutlass.max(local_height - half, Int64(0)), half
-        )
-        left = cutlass.min(cutlass.max(local_width, Int64(0)), half)
-        right = cutlass.min(
-            cutlass.max(local_width - half, Int64(0)), half
-        )
-        upper_left = upper * left
-        upper_right = upper * right
-        lower_left = lower * left
-        choose_right = remaining >= upper_left
-        after_left = remaining - upper_left
-        choose_lower_left = choose_right and after_left >= upper_right
-        after_upper = after_left - upper_right
-        choose_lower_right = (
-            choose_lower_left and after_upper >= lower_left
-        )
-        down = choose_lower_left
-        rightward = choose_right and not choose_lower_left
-        rightward = rightward or choose_lower_right
-        remaining = (
-            remaining
-            if not choose_right
-            else (
-                after_left
-                if not choose_lower_left
-                else (
-                    after_upper
-                    if not choose_lower_right
-                    else after_upper - lower_left
-                )
-            )
-        )
-        row = row + (half if down else Int64(0))
-        column = column + (half if rightward else Int64(0))
-        local_height = lower if down else upper
-        local_width = right if rightward else left
-    return row, column
 
 
 @cute.jit
@@ -544,7 +488,7 @@ class RasterHaarPass:
             coefficient_column = Int64(0)
             if cell_live:
                 coefficient_row, coefficient_column = (
-                    _inverse_compact_rectangular_morton(
+                    inverse_compact_rectangular_morton(
                         local_cell, plane_height, plane_width
                     )
                 )
@@ -663,7 +607,7 @@ class RasterHaarPass:
                 coefficient_column = Int64(0)
                 if cell_live:
                     coefficient_row, coefficient_column = (
-                        _inverse_compact_rectangular_morton(
+                        inverse_compact_rectangular_morton(
                             local_cell, plane_height, plane_width
                         )
                     )
@@ -1083,7 +1027,7 @@ class PackedHaarCandidates:
                     source_row = work
                     source_cell = component_cell
                     if not self.morton_input:
-                        source_y, source_x = _inverse_compact_rectangular_morton(
+                        source_y, source_x = inverse_compact_rectangular_morton(
                             morton_cell, plane_height, plane_width
                         )
                         row_major_cell = source_y * plane_width + source_x
@@ -1132,7 +1076,7 @@ class PackedHaarCandidates:
                             source_cell = component_cell
                             if not self.morton_input:
                                 source_y, source_x = (
-                                    _inverse_compact_rectangular_morton(
+                                    inverse_compact_rectangular_morton(
                                         morton_cell,
                                         plane_height,
                                         plane_width,

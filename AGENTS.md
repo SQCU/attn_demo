@@ -124,9 +124,14 @@ tensor, or raster-first preprocessing path. A procedural source may use a
 bounded transient raster tile or one source-owned rendered input field during
 analysis, but it may expose only sparse coefficient documents across the data
 module boundary. A future user-authorized trainer must consume coefficient
-documents from these interfaces. Dense display samples exist only after the
-explicit `src.data.export` terminal boundary, as CPU NumPy arrays or encoded
-files, and may not feed back into a codec.
+documents from these interfaces. Dense display samples exist only after an
+explicit, bounded evaluation or artifact boundary and may not feed back into a
+codec. Bounded does not mean host-resident: sparse inverse-Haar projection,
+resizing, image statistics, geometry fitting, controls, and relation
+derivation remain batched device programs on the accelerator workstation.
+Only explicitly selected display artifacts and compact retained relation
+columns cross to pinned host storage through asynchronous arrivals; CPU NumPy
+is not an evaluator backend.
 
 ## Ragged training and source-owned sampling
 

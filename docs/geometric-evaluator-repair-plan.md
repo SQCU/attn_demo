@@ -15,8 +15,10 @@ comparison is rerun through the same selected evaluator implementation.
 
 ## Decisions already fixed by the review
 
-- Rendered-image reconstruction geometry is measured after terminal image
-  export. Route-tree and coefficient-support geometry are separate relations.
+- Rendered-image reconstruction geometry is measured after a bounded
+  device-resident inverse-Haar view. Route-tree and coefficient-support
+  geometry are separate relations. "Terminal" describes the bounded
+  evaluation coordinate, not a transfer to the host.
 - Scale truncation, retained embedding count, and continuous payload size are
   distinct rate columns. None is called a coded bitrate until the content
   representation is discrete.
@@ -61,8 +63,8 @@ type rate =
 
 type observation =
   { coordinate : coordinate
-  , target : terminalImage
-  , reconstruction : terminalImage
+  , target : deviceImageView
+  , reconstruction : deviceImageView
   }
 
 type geometryDescription =
@@ -74,8 +76,8 @@ type geometryDescription =
   , values : real vector
   }
 
-val terminalize : decodedDocument -> terminalImage
-val describeGeometry : terminalImage -> geometryDescription
+val rasterView : countedCoefficientCarrier * rate -> deviceImageView
+val describeGeometry : deviceImageView -> geometryDescription
 val compareGeometry :
   geometryDescription * geometryDescription -> measurementRelation
 
@@ -90,10 +92,12 @@ val summaries = summarize distributionReducer complete
 val evidence = selectEvidence evidenceSelector complete
 ```
 
-The Python lowering is columnar. Scalar metric columns remain contiguous.
-Ragged geometry uses flat numeric arrays plus document/rate/control/descriptor/
-level/component IDs and offsets. Names are schema metadata, not one Python
-record per measurement.
+The device lowering is columnar. Scalar metric columns remain contiguous
+device tensors. Ragged geometry uses flat device arrays plus document/rate/
+control/descriptor/level/component IDs and offsets. Names are host-side schema
+metadata, not one Python record per measurement. Only explicitly selected
+artifact tensors and compact relation columns are published through
+double-buffered asynchronous arrivals after all evaluator work is complete.
 
 ## Module boundary after repair
 
@@ -103,8 +107,8 @@ parallel evaluator:
 1. `codec/statistical_relation.py` owns coordinate columns, concatenation,
    joins, paired/permuted derivations, ragged offsets, and explicit terminal
    reductions.
-2. A geometry-description leaf under `src/data/` maps one bounded terminal
-   image batch to fitted fields and ragged level-set/component data. It owns no
+2. A geometry-description leaf under `src/data/` maps one bounded device image
+   relation to fitted fields and ragged level-set/component data. It owns no
    rate traversal, controls, evidence selection, or reporting.
 3. A geometry-comparison leaf under `src/data/` maps two descriptions to raw
    per-descriptor/per-level/per-component measurement columns. It owns no
@@ -114,9 +118,11 @@ parallel evaluator:
    target descriptions. `codec/terminal_codec_evaluation.py` only composes
    the statistical program with terminal log and evidence consumers.
 
-`codec/eval_figures.py` remains a terminal renderer. It receives explicitly
-selected relation rows and retained descriptor payloads; it contains no
-geometry-family decision tree.
+`codec/eval_figures.py` remains an artifact encoder on the accelerator
+workstation. It receives explicitly selected tensors after asynchronous
+arrival plus retained descriptor payloads; it contains no measurement code or
+geometry-family decision tree. The MacBook is neither an evaluator nor a data
+processing epilogue.
 
 ## Work tickets
 
@@ -155,9 +161,9 @@ must reproduce the old document rows on the same literal terminal images.
   `src/data/sdf_svg_metrics.py` into one callable description boundary.
 - Resolve the callable once from the evaluation configuration. Do not branch
   by source family inside the leaf.
-- Batch terminal images and remain in one numerical array backend throughout
-  the leaf. Remove repeated NumPy-to-Torch-to-NumPy conversions and per-slice
-  worker dispatch.
+- Batch device image views and remain in the accelerator tensor backend
+  throughout the leaf. Remove NumPy, repeated backend conversions, host scalar
+  reads, and per-slice worker dispatch.
 - Prepare each target description once and share it across all rates and
   controls.
 
@@ -231,12 +237,14 @@ It is not computed inside the leaf and does not replace them.
 
 ### 8. Lower the program once and retire the superseded code
 
-- Batch terminal resize once per document/rate and share the result across
-  metrics which request that evaluation size.
+- Project sparse Haar coefficients to the bounded device view once per
+  document/rate and share the result across metrics which request that
+  evaluation size.
 - Use one batched geometry call over the selected coordinate set; remove
   `ThreadPoolExecutor` scheduling around individual field/level pairs.
-- Keep dense materialization confined to the explicitly bounded terminal
-  metric raster. No dense coefficient tree or route mask is introduced.
+- Keep dense materialization confined to the explicitly bounded device metric
+  raster. No dense coefficient tree, native-size raster, or route mask is
+  introduced.
 - Delete the old family aggregators, selector methods, fake
   `marching_squares_segments`, approximate jump-flood distance transform if it
   has no remaining caller, handwritten representative-only SVG path, duplicate
@@ -284,8 +292,9 @@ number.
 
 ### D. Execution evidence
 
-Record terminal export, resize, geometry description, geometry comparison,
-population derivation, serialization, and figure-rendering times separately.
+Record sparse inverse-Haar view, geometry description, geometry comparison,
+population derivation, asynchronous publication, serialization, and artifact
+encoding times separately.
 The geometry repair must not add work to training or the codec NFE. Within
 evaluation it should eliminate duplicate preparation and the current
 per-field/per-level dispatch shape rather than hiding it behind fewer logged
