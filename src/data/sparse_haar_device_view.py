@@ -382,31 +382,62 @@ def sparse_haar_prefix_device_view(
 ) -> SparseHaarDeviceView:
     """Project one counted carrier to all requested device-resident rates."""
 
-    documents = coefficients.coefficient_layout_geometry.shape[0]
+    return sparse_haar_prefix_device_view_from_rows(
+        values=coefficients.values,
+        ordinals=coefficients.ordinals,
+        logical_row_count=coefficients.logical_row_count,
+        scale_document_offsets=coefficients.scale_document_offsets,
+        document_scale_counts=coefficients.document_scale_counts,
+        coefficient_layout_geometry=(
+            coefficients.coefficient_layout_geometry
+        ),
+        requested_scale_counts=requested_scale_counts,
+        channels=coefficients.channels,
+        cells_per_brick=coefficients.cells_per_brick,
+        maximum_edge=maximum_edge,
+    )
+
+
+def sparse_haar_prefix_device_view_from_rows(
+    *,
+    values: torch.Tensor,
+    ordinals: torch.Tensor,
+    logical_row_count: torch.Tensor,
+    scale_document_offsets: torch.Tensor,
+    document_scale_counts: torch.Tensor,
+    coefficient_layout_geometry: torch.Tensor,
+    requested_scale_counts: torch.Tensor,
+    channels: int,
+    cells_per_brick: int,
+    maximum_edge: int,
+) -> SparseHaarDeviceView:
+    """Project counted sparse rows with geometry supplied by the caller."""
+
+    documents = coefficient_layout_geometry.shape[0]
     rates = requested_scale_counts.shape[0]
-    values = torch.empty(
+    output = torch.empty(
         rates,
         documents,
-        coefficients.channels,
+        channels,
         maximum_edge,
         maximum_edge,
         dtype=torch.float32,
-        device=coefficients.values.device,
+        device=values.device,
     )
     sparse_haar_prefix_device_view_out(
-        coefficients.values,
-        coefficients.ordinals,
-        coefficients.logical_row_count,
-        coefficients.scale_document_offsets,
-        coefficients.document_scale_counts,
-        coefficients.coefficient_layout_geometry,
-        requested_scale_counts,
         values,
-        coefficients.cells_per_brick,
+        ordinals,
+        logical_row_count,
+        scale_document_offsets,
+        document_scale_counts,
+        coefficient_layout_geometry,
+        requested_scale_counts,
+        output,
+        cells_per_brick,
     )
     return SparseHaarDeviceView(
-        values=values,
-        image_sizes=coefficients.coefficient_layout_geometry[:, :2],
+        values=output,
+        image_sizes=coefficient_layout_geometry[:, :2],
         scale_counts=requested_scale_counts,
     )
 
@@ -414,5 +445,6 @@ def sparse_haar_prefix_device_view(
 __all__ = [
     "SparseHaarDeviceView",
     "sparse_haar_prefix_device_view",
+    "sparse_haar_prefix_device_view_from_rows",
     "sparse_haar_prefix_device_view_out",
 ]
