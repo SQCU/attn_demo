@@ -50,6 +50,21 @@ def complete_model_configuration(
     return model
 
 
+def complete_checkpoint_model_configuration(
+    checkpoint_configuration: Mapping[str, object],
+) -> dict[str, object]:
+    """Construct a checkpoint model from its one named training config."""
+
+    named_configuration = load_configuration(
+        ROOT / "configs" / f"{checkpoint_configuration['name']}.json"
+    )
+    model = merge_configuration(
+        named_configuration["model"],
+        checkpoint_configuration["model"],
+    )
+    return complete_model_configuration(model)
+
+
 def bind_projection_accelerator_backend(
     projection_configuration: Mapping[str, object],
     device: torch.device | str,
@@ -180,6 +195,7 @@ __all__ = [
     "bind_model_accelerator_backends",
     "bind_projection_accelerator_backend",
     "build_codec",
+    "complete_checkpoint_model_configuration",
     "complete_model_configuration",
     "literal_metadata_transport",
     "load_configuration",
