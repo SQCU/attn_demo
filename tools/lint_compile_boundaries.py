@@ -8,11 +8,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SCANNED = (
     ROOT / "codec",
     ROOT / "src" / "data",
-    ROOT / "tools" / "train_sit_continuous.py",
+    ROOT / "tools" / "train_sit_sparse_multilod.py",
 )
-ALLOWED_MODULE_COMPILE = {
-    ("tools/train_sit_continuous.py", "_compile_model_scopes", "layer"),
-}
+ALLOWED_MODULE_COMPILE = set()
 ALLOWED_MODULE_COMPILE_FUNCTIONS = {
     ("codec/compiled_execution.py", "compile_codec_model"),
 }
