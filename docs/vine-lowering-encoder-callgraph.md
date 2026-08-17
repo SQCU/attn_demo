@@ -1,0 +1,115 @@
+# Vine lowering of the image-encoder call graph
+
+Date: 2026-08-17. Vine compiler pinned at `third_party/vine` =
+VineLang/vine `e459270bcbc05f69d22911ba00b13e682adb2f00` (2026-08-02).
+
+## What this is
+
+The static call graph of the SIT image-encoder kernel set (root
+`codec.sit_capacity_execution:execute_sit_with_capacity_growth`, the same
+walk `tools/report_encoder_callgraph_loc.py` reports) is re-expressed as a
+Vine program and pushed through the Vine compiler front end. The dump records
+what Vine's resolver inferred (typed TIR) and what the distiller lowered it
+to (VIR stacked-flow-graph: layers, interfaces, stages, steps, ports, wires,
+local flex), before and after the normalizer/analyzer.
+
+Pipeline:
+
+```text
+tools/report_encoder_callgraph_loc.py    ast-only call graph, 138 fns / 164 edges
+  -> tools/emit_encoder_callgraph_vine.py
+       fn per Python function, param/return types = Vine image of the
+       annotations; NamedTuple -> struct* over an object; other classes and
+       external names -> opaque struct*(N32); one call per static edge with
+       same-typed locals as arguments and inference holes `_` elsewhere
+  -> figures/vine_lowering/encoder_callgraph/encoder_callgraph.vi   (+ .manifest.json)
+  -> tools/vine_lowering  (Rust; Compiler::check + Hooks::distill capture)
+  -> figures/vine_lowering/encoder_callgraph/encoder_callgraph.lowering.json
+```
+
+Reproduce:
+
+```sh
+git submodule update --init third_party/vine
+(cd tools/vine_lowering && cargo build --release)     # nightly-2025-11-11 via rust-toolchain.toml
+.venv/bin/python tools/emit_encoder_callgraph_vine.py
+tools/vine_lowering/target/release/vine-lowering-dump \
+  figures/vine_lowering/encoder_callgraph/encoder_callgraph.vi \
+  --out figures/vine_lowering/encoder_callgraph/encoder_callgraph.lowering.json
+```
+
+`vine-lowering-dump` accepts any Vine module (`--all-fragments` also dumps
+the 935 root-library fragments; `--root` overrides the standard library
+path). Type structure is recovered from Vine's rendered type syntax because
+`Types::kind` is crate-private; the parser covers every form `Types::show`
+prints (`~`, `?N`, `_`, tuples, objects, `&`, `.key`, `fn path`, closures,
+`Name[params]`, `if const`, `!`, `??`).
+
+## Encoding decisions (see the manifest for the full ledger)
+
+- 43 NamedTuple classes became object structs; 25 other classes and every
+  external annotation (`torch.Tensor`, `BlockMask`, `dtype`, ...) became
+  opaque handles; 8 `A | B` unions took their first alternative.
+- `int`→`N32`, `float`→`F32`, `bool`→`Bool`, `str`→`String`, `X | None`→
+  `Option[X]`, `list/Sequence/...`→`List[X]`, `dict[K, V]`→`List[(K, V)]`,
+  `tuple[...]`→tuple. Zero annotations were left unmapped.
+- Every struct derives `Default` so a hole `_` lowers to a `Default::default`
+  const whose type Vine must infer from the callee signature or the return
+  type. 338 of the 872 call arguments are holes; 671 are typed local reads.
+- The main-module program compiles with 0 errors and 784 warnings (all
+  "unused variable": params and call results that no later edge consumes).
+
+## Headline structure
+
+Scope: 139 fragments (138 kernel-set fns + `main`) out of 1074 in the
+compilation unit; 77 main-module structs.
+
+| measure | value |
+| --- | --- |
+| TIR expressions / patterns / locals | 1344 / 928 / 927 |
+| TIR expr kinds | Local 671, Hole 338, Call 166, Let 165, +4 |
+| static call rels | 166 (164 edges + 2 root calls from `main`) |
+| distilled VIR | 139 layers, 139 interfaces, 139 stages, 2550 steps |
+| final VIR | 0 layers (normalizer flattens), 139 Unconditional interfaces, 2550 steps, 2247 wires, 4494 wire ports |
+| final step kinds | BarrierWrite 1065, Read 670, Const 338, Call 167, Link 165, ReadBarrier 139, ReadWrite 2, Ref 2, Composite 1, String 1 |
+| local flex | every VIR local carries `Fork::fork` and `Drop::drop` rels (all types are `*`) |
+| type constructors (as written) | nominal 3435, tuple 186, ref 2 |
+| type constructors (structs expanded) | nominal 44538, object 1889, tuple 314, inverse 128, ref 2 |
+| max type depth as written / expanded | 4 / 12 |
+| max object width | 44 (`CountedEpsilonZTCRouteWorkspace`) |
+
+Because the mirror has no branches or loops, distilled and final VIR agree
+step-for-step; the analyzer only assigns interface effect variables
+(`interior`/`exterior`) and the normalizer drops the one-layer nesting.
+
+Deepest struct closures (depth once nominal contents are inlined):
+
+| struct | written depth | expanded depth | expanded nodes | max width |
+| --- | --- | --- | --- | --- |
+| `SparseMultiLODForward` | 2 | 11 | 410 | 32 |
+| `SparseMultiLODAuxiliaryStates` | 2 | 9 | 235 | 32 |
+| `SparseMultiLODExecutionWorkspace` | 2 | 8 | 808 | 44 |
+| `EpsilonZTCFieldEstimate` | 2 | 7 | 35 | 8 |
+| `PackedCausalTransformerWorkspace` | 3 | 6 | 11 | 3 |
+| `SparseCoefficientAutoencodingBatch` | 2 | 5 | 239 | 37 |
+| `CountedEpsilonZTCRouteWorkspace` | 2 | 5 | 135 | 44 |
+
+Largest fragments by lowered steps: `ContinuousSpectralImageTokenizer.forward`
+(154 TIR exprs → 175 steps, 159 wires, 20 locals, 15 calls, 53 holes; return
+type expands to depth 12 / 411 nodes), `sample_counted_epsilon_ztc_carrier`
+(98 steps), `allocate_execution_workspace` (98), `EpsilonZTCFieldRVQ.forward_counted`
+(92), `_decode_backbone` (71), `_join_policy_targets` (66).
+
+Per-fragment expanded type depth histogram (fragments): 1:1, 2:33, 3:23,
+4:42, 5:10, 6:13, 7:9, 8:1, 9:4, 10:1, 12:2.
+
+## Where each field of the JSON comes from
+
+- `structs[*]`: `Signatures.structs` content types + parsed features.
+- `fragments[*].signature` / `tir`: `Fragment.tir` (params, body, locals,
+  closures, fn/const rels); `expr_types` lists every expression's kind,
+  depth, and rendered inferred type.
+- `fragments[*].vir_distilled`: the `Vir` handed to `Hooks::distill`, i.e.
+  the distiller's output before normalization.
+- `fragments[*].vir_final`: `Compiler.vir` after normalizer + analyzer.
+- Step/interface/header/port kinds mirror `structures/vir.rs` variant names.
