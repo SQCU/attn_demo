@@ -288,7 +288,19 @@ def open_source(
             max_workers=int(values["decode_worker_count"]),
             thread_name_prefix="sparse-frame-decode",
         ),
-        frame_paths=load_frame_manifest_paths(str(values["frames_manifest"])),
+        frame_populations=(
+            tuple(
+                load_frame_manifest_paths(str(path))
+                for path in values["frame_population_manifests"]
+            )
+            if "frame_population_manifests" in values
+            else (load_frame_manifest_paths(str(values["frames_manifest"])),)
+        ),
+        population_stride=(
+            int(values["population_stride"])
+            if "frame_population_manifests" in values
+            else None
+        ),
         target_coarsest_dimension=int(depth["target_coarsest_dimension"]),
         minimum_levels=int(depth["minimum_levels"]),
         channels=int(values["channels"]),
@@ -375,11 +387,26 @@ def _decode_batch(
     slot: _FrameSlot,
 ) -> None:
     keys = tuple(int(value) for value in staged.sample_ids.tolist())
-    frame_indices = tuple(key % len(source.frame_paths) for key in keys)
+    population_indices = tuple(
+        0
+        if source.population_stride is None
+        else (key // source.population_stride) % len(source.frame_populations)
+        for key in keys
+    )
+    frame_indices = tuple(
+        key % len(source.frame_populations[population])
+        for key, population in zip(keys, population_indices, strict=True)
+    )
+    frame_paths = tuple(
+        source.frame_populations[population][frame]
+        for population, frame in zip(
+            population_indices, frame_indices, strict=True
+        )
+    )
     frames = tuple(
         source.decoder_pool.map(
             _decode_native_frame,
-            (source.frame_paths[index] for index in frame_indices),
+            frame_paths,
         )
     )
     scalar_counts = tuple(frame.numel() for frame in frames)
@@ -400,7 +427,15 @@ def _decode_batch(
         slot.host_levels[document] = max(
             source.minimum_levels, ratio.bit_length() - 1
         )
-        slot.host_source_artifact_ids[document] = frame_indices[document]
+        slot.host_source_artifact_ids[document] = (
+            population_indices[document]
+            * (
+                source.population_stride
+                if source.population_stride is not None
+                else 0
+            )
+            + frame_indices[document]
+        )
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
         count = staged.document_count
         slot.raster_values[:total].copy_(

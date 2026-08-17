@@ -1,0 +1,84 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_candidate_humansand_batch128_exact_dequant_recompute_30s.json",
+  "name": "sit_sparse_multilod_cel_two_way_5min",
+  "data": {
+    "configuration": "configs/data/cel_media_frames_sparse_multilod.json"
+  },
+  "training": {
+    "maximum_training_seconds": 300.0,
+    "sample_key_start": 0,
+    "evaluation_every_training_seconds": 60.0,
+    "task_data_distribution": {
+      "minimum_estimator_sampling_probability": 0.02
+    },
+    "resolution_curriculum": {
+      "initial_completed_scale_count": 4
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_cel_two_way_5min",
+    "save_every_training_seconds": 60.0
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_cel_two_way_5min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_cel_two_way_5min",
+    "maximum_scale_count": 4,
+    "sampled_route_draws": 2,
+    "route_modes": ["ground_truth", "a_only", "b_only", "public"],
+    "intermittent": {
+      "enabled": true,
+      "device": "cuda:0",
+      "cuda_visible_devices": "1",
+      "profile": "held",
+      "last_complete_scales": 4,
+      "island_ids": [0]
+    },
+    "profiles": {
+      "held": {
+        "data_configuration": "configs/data/cel_media_frames_sparse_multilod.json",
+        "sample_keys": [1099511627776, 1099511627920, 1099511628064, 1099511628208, 1099511628352, 1099511628496, 1099511628640, 1099511628783],
+        "geometry_field_names": null,
+        "geometry_null_names": null
+      }
+    }
+  },
+  "folds": [
+    {
+      "name": "sit_sparse_multilod_cel_utena_to_animatrix_5min",
+      "training": {
+        "sample_key_start": 0
+      },
+      "checkpoint": {
+        "directory": "runs/sit_sparse_multilod_cel_utena_to_animatrix_5min"
+      },
+      "telemetry": {
+        "path": "runs/sit_sparse_multilod_cel_utena_to_animatrix_5min/training.jsonl"
+      },
+      "evaluation": {
+        "output_directory": "figures/training_evidence/sit_sparse_multilod_cel_utena_to_animatrix_5min"
+      }
+    },
+    {
+      "name": "sit_sparse_multilod_cel_animatrix_to_utena_5min",
+      "training": {
+        "sample_key_start": 1099511627776
+      },
+      "checkpoint": {
+        "directory": "runs/sit_sparse_multilod_cel_animatrix_to_utena_5min"
+      },
+      "telemetry": {
+        "path": "runs/sit_sparse_multilod_cel_animatrix_to_utena_5min/training.jsonl"
+      },
+      "evaluation": {
+        "output_directory": "figures/training_evidence/sit_sparse_multilod_cel_animatrix_to_utena_5min",
+        "profiles": {
+          "held": {
+            "sample_keys": [0, 156, 312, 468, 624, 780, 936, 1092]
+          }
+        }
+      }
+    }
+  ]
+}

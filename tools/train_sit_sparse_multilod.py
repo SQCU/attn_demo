@@ -25,6 +25,7 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     build_codec,
     load_configuration,
 )
+from codec.sit_configuration_io import select_configuration_fold  # noqa: E402
 from codec.sit_sparse_training_curriculum import (  # noqa: E402
     SparseCurriculumController,
     curriculum_observation_tensors,
@@ -76,11 +77,14 @@ CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v7_ground_truth_policy_gate"
 def train(
     configuration_path: Path,
     *,
+    fold_index: int | None,
     resume_path: Path | None,
     deployment_path: Path | None,
     island_name: str | None,
 ) -> Path:
-    configuration = load_configuration(configuration_path)
+    configuration = select_configuration_fold(
+        load_configuration(configuration_path), fold_index
+    )
     runtime = configuration["runtime"]
     deployment = load_deployment(deployment_path, island_name)
     rank, world_size, local_rank, device = distributed_context(configuration)
@@ -817,12 +821,14 @@ def train(
 def main() -> None:
     parser = ArgumentParser()
     parser.add_argument("configuration", type=Path)
+    parser.add_argument("--fold-index", type=int)
     parser.add_argument("--resume", type=Path)
     parser.add_argument("--diloco-deployment", type=Path)
     parser.add_argument("--island-name")
     arguments = parser.parse_args()
     print(train(
         arguments.configuration,
+        fold_index=arguments.fold_index,
         resume_path=arguments.resume,
         deployment_path=arguments.diloco_deployment,
         island_name=arguments.island_name,

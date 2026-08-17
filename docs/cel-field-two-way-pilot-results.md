@@ -1,4 +1,13 @@
-# Cel epsilon/ZTC field two-way pilot
+# Superseded field-only cel diagnostic
+
+This result is not autoencoder training evidence.  The executed probe omitted
+the decoder and coefficient reconstruction objective, then optimized the
+encoder only for epsilon/ZTC field prediction.  It is retained solely as a
+record of the rejected lesion.  The replacement experiment is
+`configs/sit_sparse_multilod_cel_two_way_5min.json`; it uses the ordinary
+sparse-capable autoencoder, its coefficient reconstruction objective, the
+shared A/B field module, and the ordinary representative reconstruction
+evaluator.
 
 ## Scope
 
@@ -103,4 +112,3 @@ encoder.  They add no cel-specific model path or loss.
 - `figures/training_evidence/sit_continuous_epsilon_ztc_field_cel_animatrix_to_utena_5min/evaluation.json`
 - `runs/sit_continuous_epsilon_ztc_field_cel_utena_to_animatrix_5min/training.jsonl`
 - `runs/sit_continuous_epsilon_ztc_field_cel_animatrix_to_utena_5min/training.jsonl`
-

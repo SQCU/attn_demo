@@ -71,8 +71,24 @@ def load_configuration(path: Path) -> dict[str, object]:
     return configuration
 
 
+def select_configuration_fold(
+    configuration: Mapping[str, object],
+    fold_index: int | None,
+) -> dict[str, object]:
+    """Select one explicitly configured data split without changing its task."""
+
+    selected = dict(configuration)
+    folds = selected.pop("folds", None)
+    if folds is None:
+        return selected
+    if fold_index is None:
+        raise ValueError("a configuration with folds requires --fold-index")
+    return merge_configuration(selected, folds[fold_index])
+
+
 __all__ = [
     "load_configuration",
     "merge_configuration",
+    "select_configuration_fold",
     "streaming_preembed_row_capacity",
 ]
