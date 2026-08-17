@@ -114,6 +114,7 @@ struct Dump {
   chart: ChartSummary,
   fragment_total: usize,
   fragment_scope: String,
+  structs: Vec<StructDump>,
   fragments: Vec<FragmentDump>,
   totals: Totals,
 }
@@ -130,6 +131,17 @@ struct ChartSummary {
   impls: usize,
   opaque_types: usize,
   type_aliases: usize,
+}
+
+#[derive(Serialize)]
+struct StructDump {
+  id: usize,
+  name: String,
+  path: String,
+  type_params: Vec<String>,
+  self_dual: bool,
+  content: String,
+  features: TypeFeatures,
 }
 
 #[derive(Serialize)]
@@ -202,6 +214,10 @@ struct TypeCensus {
   inverted: usize,
   uninferred: usize,
   nodes: usize,
+  expanded_max_depth: usize,
+  expanded_max_width: usize,
+  expanded_nodes: usize,
+  expanded_constructors: BTreeMap<String, usize>,
   shown: BTreeMap<String, usize>,
 }
 
@@ -309,6 +325,11 @@ struct Totals {
   final_interface_kinds: BTreeMap<String, usize>,
   type_constructors: BTreeMap<String, usize>,
   max_type_depth: usize,
+  expanded_type_constructors: BTreeMap<String, usize>,
+  expanded_max_type_depth: usize,
+  expanded_max_type_width: usize,
+  struct_max_expanded_depth: usize,
+  struct_max_expanded_width: usize,
 }
 
 // ---------------------------------------------------------------------------
@@ -332,17 +353,51 @@ struct TypeFeatures {
   nominal: Vec<String>,
   constructors: BTreeMap<String, usize>,
   parsed: bool,
+  /// Depth / node count / width once every user struct named in the type is
+  /// replaced by its declared content (recursively, cycle-guarded), so that a
+  /// nominal wrapper over an object of tensors counts as deep as it really is.
+  expanded_depth: usize,
+  expanded_nodes: usize,
+  expanded_max_width: usize,
+  expanded_constructors: BTreeMap<String, usize>,
 }
+
+/// Struct name → rendered content type, used to expand nominal types.
+type StructContents = HashMap<String, String>;
 
 struct TypeParser<'a> {
   src: &'a [u8],
   pos: usize,
   features: TypeFeatures,
+  structs: Option<&'a StructContents>,
+  stack: Vec<String>,
 }
 
 impl<'a> TypeParser<'a> {
-  fn parse(src: &'a str) -> TypeFeatures {
-    let mut parser = TypeParser { src: src.as_bytes(), pos: 0, features: TypeFeatures::default() };
+  fn parse(src: &'a str, structs: &'a StructContents) -> TypeFeatures {
+    let mut features = Self::parse_with(src, None);
+    if features.parsed {
+      let expanded = Self::parse_with(src, Some(structs));
+      features.expanded_depth = expanded.depth;
+      features.expanded_nodes = expanded.nodes;
+      features.expanded_max_width = expanded.max_width;
+      features.expanded_constructors = expanded.constructors;
+    } else {
+      features.expanded_depth = features.depth;
+      features.expanded_nodes = features.nodes;
+      features.expanded_max_width = features.max_width;
+    }
+    features
+  }
+
+  fn parse_with(src: &'a str, structs: Option<&'a StructContents>) -> TypeFeatures {
+    let mut parser = TypeParser {
+      src: src.as_bytes(),
+      pos: 0,
+      features: TypeFeatures::default(),
+      structs,
+      stack: Vec::new(),
+    };
     match parser.ty(1) {
       Some(constructor) if parser.pos == parser.src.len() => {
         parser.features.constructor = constructor;
@@ -356,6 +411,26 @@ impl<'a> TypeParser<'a> {
       }
     }
     parser.features
+  }
+
+  fn expand(&mut self, name: &str, depth: usize) {
+    let Some(structs) = self.structs else { return };
+    let Some(content) = structs.get(name) else { return };
+    if self.stack.iter().any(|n| n == name) {
+      return;
+    }
+    self.stack.push(name.to_owned());
+    let mut inner = TypeParser {
+      src: content.as_bytes(),
+      pos: 0,
+      features: std::mem::take(&mut self.features),
+      structs: self.structs,
+      stack: std::mem::take(&mut self.stack),
+    };
+    let _ = inner.ty(depth + 1);
+    self.features = inner.features;
+    self.stack = inner.stack;
+    self.stack.pop();
   }
 
   fn peek(&self) -> Option<u8> {
@@ -570,14 +645,16 @@ impl<'a> TypeParser<'a> {
     if self.eat("[") {
       width = self.list(b']', depth + 1)?;
     }
-    self.features.nominal.push(name);
-    Some(self.record("nominal", depth, width))
+    self.features.nominal.push(name.clone());
+    let constructor = self.record("nominal", depth, width);
+    self.expand(&name, depth);
+    Some(constructor)
   }
 }
 
 impl TypeCensus {
-  fn add(&mut self, shown: &str) {
-    let features = TypeParser::parse(shown);
+  fn add(&mut self, shown: &str, structs: &StructContents) {
+    let features = TypeParser::parse(shown, structs);
     let first = !self.shown.contains_key(shown);
     *self.shown.entry(shown.to_owned()).or_default() += 1;
     if first {
@@ -591,6 +668,12 @@ impl TypeCensus {
     self.inverted += features.inverted;
     self.uninferred += features.uninferred;
     self.nodes += features.nodes;
+    self.expanded_max_depth = self.expanded_max_depth.max(features.expanded_depth);
+    self.expanded_max_width = self.expanded_max_width.max(features.expanded_max_width);
+    self.expanded_nodes += features.expanded_nodes;
+    for (constructor, count) in &features.expanded_constructors {
+      *self.expanded_constructors.entry(constructor.clone()).or_default() += count;
+    }
   }
 }
 
@@ -646,6 +729,7 @@ fn span_location(files: &IdxVec<vine::components::loader::FileId, FileInfo>, spa
 struct TirWalker<'a> {
   chart: &'a Chart,
   types: &'a Types,
+  structs: &'a StructContents,
   dump: TirDump,
 }
 
@@ -722,7 +806,7 @@ impl TirWalker<'_> {
     self.dump.pat_count += 1;
     *self.dump.pat_kinds.entry(pat_kind_name(&pat.kind).to_owned()).or_default() += 1;
     let shown = self.show(pat.ty);
-    self.dump.type_census.add(&shown);
+    self.dump.type_census.add(&shown, self.structs);
     match &*pat.kind {
       TirPatKind::Hole | TirPatKind::Local(_) | TirPatKind::Error(_) => {}
       TirPatKind::Struct(inner)
@@ -741,7 +825,7 @@ impl TirWalker<'_> {
     let kind = expr_kind_name(&expr.kind);
     *self.dump.expr_kinds.entry(kind.to_owned()).or_default() += 1;
     let shown = self.show(expr.ty);
-    self.dump.type_census.add(&shown);
+    self.dump.type_census.add(&shown, self.structs);
     self.dump.expr_types.push(ExprTypeDump { kind: kind.to_owned(), depth, ty: shown.clone() });
     let d = depth + 1;
     match &*expr.kind {
@@ -877,10 +961,11 @@ impl TirWalker<'_> {
   }
 }
 
-fn tir_dump(chart: &Chart, tir: &Tir) -> (TirDump, Signature) {
+fn tir_dump(chart: &Chart, structs: &StructContents, tir: &Tir) -> (TirDump, Signature) {
   let mut walker = TirWalker {
     chart,
     types: &tir.types,
+    structs,
     dump: TirDump {
       expr_count: 0,
       pat_count: 0,
@@ -912,15 +997,15 @@ fn tir_dump(chart: &Chart, tir: &Tir) -> (TirDump, Signature) {
   let ret = walker.show(tir.body.ty);
   for (local, tir_local) in tir.locals.iter() {
     let ty = walker.show(tir_local.ty);
-    walker.dump.type_census.add(&ty);
-    let features = TypeParser::parse(&ty);
+    walker.dump.type_census.add(&ty, structs);
+    let features = TypeParser::parse(&ty, structs);
     walker.dump.locals.push(LocalDump { local: local.0, ty, features });
   }
   let (_, consts) = rels_dump(chart, &tir.rels);
   walker.dump.const_rels = consts;
   let signature = Signature {
-    param_features: params.iter().map(|p| TypeParser::parse(p)).collect(),
-    ret_features: TypeParser::parse(&ret),
+    param_features: params.iter().map(|p| TypeParser::parse(p, structs)).collect(),
+    ret_features: TypeParser::parse(&ret, structs),
     params,
     ret,
   };
@@ -930,9 +1015,15 @@ fn tir_dump(chart: &Chart, tir: &Tir) -> (TirDump, Signature) {
 // ---------------------------------------------------------------------------
 // VIR
 
-fn port_dump(chart: &Chart, types: &Types, port: &Port, census: &mut TypeCensus) -> PortDump {
+fn port_dump(
+  chart: &Chart,
+  types: &Types,
+  structs: &StructContents,
+  port: &Port,
+  census: &mut TypeCensus,
+) -> PortDump {
   let ty = types.show(chart, port.ty);
-  census.add(&ty);
+  census.add(&ty, structs);
   let kind = match &port.kind {
     PortKind::Nil => "nil".to_owned(),
     PortKind::Bool(b) => format!("bool:{b}"),
@@ -1018,7 +1109,7 @@ fn step_name_and_detail(chart: &Chart, vir: &Vir, step: &Step) -> (String, Optio
   }
 }
 
-fn vir_dump(chart: &Chart, vir: &Vir) -> VirDump {
+fn vir_dump(chart: &Chart, structs: &StructContents, vir: &Vir) -> VirDump {
   let mut census = TypeCensus::default();
   let mut step_kinds = BTreeMap::new();
   let mut header_kinds = BTreeMap::new();
@@ -1065,14 +1156,14 @@ fn vir_dump(chart: &Chart, vir: &Vir) -> VirDump {
     let stage: &Stage = stage;
     *header_kinds.entry(header_name(&stage.header).to_owned()).or_default() += 1;
     let header_ports: Vec<PortDump> =
-      stage.header.ports().map(|p| port_dump(chart, &vir.types, p, &mut census)).collect();
+      stage.header.ports().map(|p| port_dump(chart, &vir.types, structs, p, &mut census)).collect();
     ports += header_ports.len();
     let mut steps = Vec::new();
     for step in &stage.steps {
       let (kind, detail) = step_name_and_detail(chart, vir, step);
       *step_kinds.entry(kind.clone()).or_default() += 1;
       let step_ports: Vec<PortDump> =
-        step.ports().map(|p| port_dump(chart, &vir.types, p, &mut census)).collect();
+        step.ports().map(|p| port_dump(chart, &vir.types, structs, p, &mut census)).collect();
       ports += step_ports.len();
       for p in &step_ports {
         *port_kinds.entry(p.kind.split(':').next().unwrap_or("").to_owned()).or_default() += 1;
@@ -1084,7 +1175,7 @@ fn vir_dump(chart: &Chart, vir: &Vir) -> VirDump {
     }
     let transfer = stage.transfer.as_ref().map(|t| TransferDump {
       interface: t.interface.0,
-      data: t.data.as_ref().map(|p| port_dump(chart, &vir.types, p, &mut census)),
+      data: t.data.as_ref().map(|p| port_dump(chart, &vir.types, structs, p, &mut census)),
     });
     wires += stage.wires.count();
     stages.push(StageDump {
@@ -1105,7 +1196,7 @@ fn vir_dump(chart: &Chart, vir: &Vir) -> VirDump {
     .iter()
     .map(|(local, vl)| {
       let ty = vir.types.show(chart, vl.ty);
-      census.add(&ty);
+      census.add(&ty, structs);
       VirLocalDump {
         local: local.0,
         ty,
@@ -1192,8 +1283,44 @@ fn main() {
   }
 
   let chart = &compiler.chart;
-  let mut fragments = Vec::new();
   let mut totals = Totals::default();
+
+  // Struct declarations: content types are rendered from the struct
+  // signatures so nominal user types can be expanded structurally.
+  let mut struct_contents: StructContents = HashMap::new();
+  let mut struct_rows = Vec::new();
+  for (struct_id, sig) in compiler.sigs.structs.iter() {
+    let def = &chart.structs[struct_id];
+    let content = sig.types.show(chart, sig.inner.data);
+    struct_contents.insert(def.name.0.clone(), content.clone());
+    struct_rows.push((struct_id, def, content));
+  }
+  let mut structs = Vec::new();
+  for (struct_id, def, content) in struct_rows {
+    let path = &chart.defs[def.def].path;
+    if !options.all_fragments && !path.starts_with(&main_prefix) {
+      continue;
+    }
+    let features = TypeParser::parse(&content, &struct_contents);
+    totals.struct_max_expanded_depth = totals.struct_max_expanded_depth.max(features.expanded_depth);
+    totals.struct_max_expanded_width =
+      totals.struct_max_expanded_width.max(features.expanded_max_width);
+    let type_params = match &chart.generics[def.generics].kind {
+      GenericsKind::Explicit { types, .. } => types.iter().map(|p| p.name.0.clone()).collect(),
+      _ => Vec::new(),
+    };
+    structs.push(StructDump {
+      id: struct_id.0,
+      name: def.name.0.clone(),
+      path: path.clone(),
+      type_params,
+      self_dual: def.self_dual,
+      content,
+      features,
+    });
+  }
+
+  let mut fragments = Vec::new();
   for (fragment_id, fragment) in compiler.fragments.iter() {
     let fragment: &Fragment = fragment;
     if !options.all_fragments
@@ -1201,9 +1328,10 @@ fn main() {
     {
       continue;
     }
-    let (tir, signature) = tir_dump(chart, &fragment.tir);
-    let vir_final = compiler.vir.get(fragment_id).map(|vir| vir_dump(chart, vir));
-    let vir_distilled = distilled.get(&fragment_id.0).map(|vir| vir_dump(chart, vir));
+    let (tir, signature) = tir_dump(chart, &struct_contents, &fragment.tir);
+    let vir_final = compiler.vir.get(fragment_id).map(|vir| vir_dump(chart, &struct_contents, vir));
+    let vir_distilled =
+      distilled.get(&fragment_id.0).map(|vir| vir_dump(chart, &struct_contents, vir));
     let Some(vir_final) = vir_final else { continue };
     let (file, line) = span_location(&compiler.files, fragment.tir.span);
     let type_params = match &chart.generics[fragment.generics].kind {
@@ -1233,6 +1361,11 @@ fn main() {
     merge_counts(&mut totals.final_interface_kinds, &vir_final.interface_kinds);
     merge_counts(&mut totals.type_constructors, &tir.type_census.constructors);
     totals.max_type_depth = totals.max_type_depth.max(tir.type_census.max_depth);
+    merge_counts(&mut totals.expanded_type_constructors, &tir.type_census.expanded_constructors);
+    totals.expanded_max_type_depth =
+      totals.expanded_max_type_depth.max(tir.type_census.expanded_max_depth);
+    totals.expanded_max_type_width =
+      totals.expanded_max_type_width.max(tir.type_census.expanded_max_width);
 
     fragments.push(FragmentDump {
       id: fragment_id.0,
@@ -1257,6 +1390,7 @@ fn main() {
     warnings: compiler.diags.warnings.len(),
     fragment_total: compiler.fragments.len(),
     fragment_scope: if options.all_fragments { "all".to_owned() } else { main_prefix.clone() },
+    structs,
     chart: ChartSummary {
       defs: chart.defs.len(),
       concrete_fns: chart.concrete_fns.len(),
