@@ -18,8 +18,8 @@
       "initial_raster_value_capacity": 100663296
     },
     "scale_depth": {
-      "target_coarsest_dimension": 64,
-      "minimum_levels": 3
+      "target_coarsest_dimension": 32,
+      "minimum_levels": 4
     },
     "rejection": {
       "minimum_threshold_scale": 1,

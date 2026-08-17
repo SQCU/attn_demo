@@ -12,7 +12,7 @@
       "minimum_estimator_sampling_probability": 0.02
     },
     "resolution_curriculum": {
-      "initial_completed_scale_count": 4
+      "initial_completed_scale_count": 2
     }
   },
   "checkpoint": {
@@ -24,7 +24,7 @@
   },
   "evaluation": {
     "output_directory": "figures/training_evidence/sit_sparse_multilod_cel_two_way_5min",
-    "maximum_scale_count": 4,
+    "maximum_scale_count": null,
     "sampled_route_draws": 2,
     "route_modes": ["ground_truth", "a_only", "b_only", "public"],
     "intermittent": {
@@ -32,7 +32,7 @@
       "device": "cuda:0",
       "cuda_visible_devices": "1",
       "profile": "held",
-      "last_complete_scales": 4,
+      "last_complete_scales": 2,
       "island_ids": [0]
     },
     "profiles": {
