@@ -1,6 +1,7 @@
 # t5_utils.py
 import numpy as np
 import torch
+from src.terminal_host import terminal_host_array
 
 
 class T5BatchProcessor:
@@ -336,9 +337,9 @@ class AdaptiveCurriculumSampler:
         for exactly this reason, so calling it costs no transfer at all. see loader.main().
         """
         from src.data.scalar_search import bracketed_bisection
-        p_base_np = p_base.detach().cpu().numpy()
+        p_base_np = terminal_host_array(p_base)
         # The empirical losses ARE the hardness values.
-        hardness_values_np = self.ema_losses.detach().cpu().numpy()
+        hardness_values_np = terminal_host_array(self.ema_losses)
         target_loss_np = target_loss
 
         def f(lam):

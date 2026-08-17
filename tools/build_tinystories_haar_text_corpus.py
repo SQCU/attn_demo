@@ -20,6 +20,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.terminal_host import terminal_host_array  # noqa: E402
+
 from src.data.coefficients import (  # noqa: E402
     CoefficientLayout,
     pack_packed_subbands,
@@ -182,12 +184,9 @@ def _coefficients(
         cells_per_brick=cells_per_brick,
         transform="haar",
     )
-    values = (
-        pack_packed_subbands(bands, (layout,))
-        .flatten()
-        .to(dtype=torch.float16)
-        .cpu()
-        .numpy()
+    values = terminal_host_array(
+        pack_packed_subbands(bands, (layout,)).flatten(),
+        dtype=torch.float16,
     )
     return values, (channels, height, width, levels)
 

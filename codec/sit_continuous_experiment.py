@@ -14,6 +14,7 @@ from codec.sit_execution_recipe import apply_execution_recipe
 from src.dnn.modules import (
     ContinuousSpectralImageTokenizer,
 )
+from src.terminal_host import terminal_host_values
 
 
 DTYPES = {
@@ -162,7 +163,7 @@ def literal_metadata_transport(
     bits_per_token = max(1, (vocabulary_size - 1).bit_length())
     token_counts = tuple(
         int(value)
-        for value in metadata_document_offsets.diff().detach().cpu().tolist()
+        for value in terminal_host_values(metadata_document_offsets.diff())
     )
     return {
         "vocabulary_size": vocabulary_size,

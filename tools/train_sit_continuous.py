@@ -37,6 +37,7 @@ from de_fault_transformer.train import (  # noqa: E402
 from de_fault_transformer.optimizer import FP32MasterAdamW  # noqa: E402
 from codec.diloco import DiLoCoIsland  # noqa: E402
 from codec.gradient_geometry import gradient_geometry_report  # noqa: E402
+from src.terminal_host import terminal_host_values  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
     load_configuration,
@@ -820,7 +821,7 @@ def train(
                     "world_size": world_size,
                     "patch_dimensions": patch_dimensions,
                     "diagnostic_source_scale_token_counts": [
-                        offsets.diff().detach().cpu().tolist()
+                        terminal_host_values(offsets.diff())
                         for offsets in initial_training_context[
                             "scale_document_offsets"
                         ]
@@ -834,10 +835,9 @@ def train(
                         ].positions.shape[0]
                     ),
                     "initial_literal_metadata_token_counts": (
-                        initial_encoding.metadata_document_offsets.diff()
-                        .detach()
-                        .cpu()
-                        .tolist()
+                        terminal_host_values(
+                            initial_encoding.metadata_document_offsets.diff()
+                        )
                     ),
                     "initial_literal_metadata_tokens": int(
                         initial_encoding.metadata_token_ids.numel()
@@ -1195,9 +1195,9 @@ def train(
                 finite_tensor,
                 op=distributed.ReduceOp.MIN,
             )
-        gradient_status = torch.stack(
-            (gradient_norm, finite_tensor.to(torch.float32))
-        ).detach().cpu().tolist()
+        gradient_status = terminal_host_values(
+            torch.stack((gradient_norm, finite_tensor.to(torch.float32)))
+        )
         gradient_norm_value = float(gradient_status[0])
         finite_update = bool(gradient_status[1])
         gradient_geometry = None
@@ -1245,7 +1245,7 @@ def train(
                     ),
                 )
                 gradient_geometry["sample_keys"] = (
-                    global_keys.detach().cpu().tolist()
+                    terminal_host_values(global_keys)
                 )
         learning_rate = _learning_rate(
             optimizer,
@@ -1336,7 +1336,7 @@ def train(
                         "scale_loss": {
                             str(index): {
                                 "rows_per_document": (
-                                    offsets.diff().detach().cpu().tolist()
+                                    terminal_host_values(offsets.diff())
                                 ),
                                 "loss": float(means[0, index]),
                             }

@@ -20,6 +20,7 @@ from src.data.source import open_source  # noqa: E402
 from src.data.spectral_autoencoding import (  # noqa: E402
     serialization_from_model_configuration,
 )
+from src.terminal_host import terminal_host_array  # noqa: E402
 
 
 def _part_records(
@@ -38,18 +39,18 @@ def _part_records(
             records.append(
                 (
                     sample_key,
-                    document.bricks.flatten()
-                    .to(device="cpu", dtype=storage_dtype)
-                    .numpy(),
+                    terminal_host_array(
+                        document.bricks.flatten(), dtype=storage_dtype
+                    ),
                     (
                         document.layout.channels,
                         document.layout.height,
                         document.layout.width,
                         document.layout.levels,
                     ),
-                    document.source_parameters.detach()
-                    .to(device="cpu", dtype=torch.float32)
-                    .numpy(),
+                    terminal_host_array(
+                        document.source_parameters, dtype=torch.float32
+                    ),
                 )
             )
     return tuple(records)

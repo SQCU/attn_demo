@@ -21,6 +21,7 @@ import sys
 import subprocess # <-- ADD for running the decode script
 from contextlib import nullcontext
 import torch
+from src.terminal_host import terminal_host_tensor
 import torch.nn as nn
 import pgptlformer
 import argparse
@@ -244,8 +245,8 @@ output_filename = os.path.join(TENCACHE_DIR, f"{output_filename_stem}_{suffix}.p
 print(f"\nSaving generated token sequences to: {output_filename}")
 torch.save({
     # The format is now consistent regardless of mode
-    'initial_context': initial_sequences.cpu(),
-    'final_rollout': final_long_sequences.cpu(),
+    'initial_context': terminal_host_tensor(initial_sequences),
+    'final_rollout': terminal_host_tensor(final_long_sequences),
     'model_config': model_config,
 }, output_filename)
 

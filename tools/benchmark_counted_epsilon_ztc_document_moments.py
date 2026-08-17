@@ -7,6 +7,7 @@ from argparse import ArgumentParser
 import json
 
 import torch
+from src.terminal_host import terminal_host_values
 
 from src.dnn.modules.counted_epsilon_ztc_rvq_workspace import (
     allocate_counted_epsilon_ztc_field_rvq_workspace,
@@ -84,13 +85,15 @@ def main() -> None:
         source[: arguments.logical_rows].float()
         * features[: arguments.logical_rows].float(),
     )
-    evidence = torch.stack((
-        torch.isfinite(result).to(torch.float32).mean(),
-        result.abs().amax(),
-        (result - reference).abs().amax(),
-        torch.isfinite(reference).to(torch.float32).mean(),
-        bounded_offsets[-1].to(torch.float32),
-    )).cpu().tolist()
+    evidence = terminal_host_values(
+        torch.stack((
+            torch.isfinite(result).to(torch.float32).mean(),
+            result.abs().amax(),
+            (result - reference).abs().amax(),
+            torch.isfinite(reference).to(torch.float32).mean(),
+            bounded_offsets[-1].to(torch.float32),
+        ))
+    )
     print(json.dumps({
         "result_finite_fraction": evidence[0],
         "result_absolute_maximum": evidence[1],

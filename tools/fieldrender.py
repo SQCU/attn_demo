@@ -59,6 +59,7 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from src.terminal_host import terminal_host_array  # noqa: E402
 import dragonsdf                                                        # noqa: E402
 import highdim                                                          # noqa: E402
 import render_volume as RV                                              # noqa: E402
@@ -323,7 +324,7 @@ def main():
     for i in range(a.frames):
         f = render_frame(field, sheet, verts, a.size, a.fov, a.dist,
                          2.0 * math.pi * i / a.frames, a.steps, a.tile, c_in, c_out, led)
-        proc.stdin.write(f.numpy().tobytes())
+        proc.stdin.write(terminal_host_array(f).tobytes())
         led.add("frame_bytes_in_flight", 0)          # transient; counted as peak below
         if i % 15 == 0:
             print(f"  frame {i}/{a.frames}")

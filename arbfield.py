@@ -31,6 +31,7 @@
 # a 1:4 page and a 4:1 page and every non-integer ratio between them.
 
 import torch
+from src.terminal_host import terminal_host_array
 
 import mortcoder
 import wavelets as W
@@ -215,10 +216,10 @@ def encode_batch(imgs, energy_drop=0.002, levels=None, bins=4096):
     disc = torch.where(cut > 0, torch.gather(cum, 1, (cut - 1).clamp(min=0)),
                        torch.zeros_like(total)) / total.clamp(min=1e-30)
     pg, ix = torch.nonzero(keep, as_tuple=True)
-    cnt = keep.sum(1).cpu().numpy()
-    ix_c = ix.to(torch.int32).cpu().numpy()
-    vl_c = seq[pg, ix].to(torch.float16).cpu().numpy()
-    dc_c = disc.reshape(-1).cpu().numpy()
+    cnt = terminal_host_array(keep.sum(1))
+    ix_c = terminal_host_array(ix.to(torch.int32))
+    vl_c = terminal_host_array(seq[pg, ix].to(torch.float16))
+    dc_c = terminal_host_array(disc.reshape(-1))
     out, at = [], 0
     for i in range(b):
         k = int(cnt[i])
@@ -276,10 +277,10 @@ def encode_ragged(seqs, aps, energy_drop=0.002, bins=4096):
     sel = torch.nonzero(keep, as_tuple=True)[0]
     starts = torch.cumsum(torch.tensor([0] + [int(t.numel()) for t in seqs], device=dev), 0)
     local = (sel - starts[pid[sel]]).to(torch.int32)
-    cnt = torch.bincount(pid[sel], minlength=npg).cpu().numpy()
-    ix_c = local.cpu().numpy()
-    vl_c = seq[sel].to(torch.float16).cpu().numpy()
-    dc_c = disc.cpu().numpy()
+    cnt = terminal_host_array(torch.bincount(pid[sel], minlength=npg))
+    ix_c = terminal_host_array(local)
+    vl_c = terminal_host_array(seq[sel].to(torch.float16))
+    dc_c = terminal_host_array(disc)
     out, at = [], 0
     for i in range(npg):
         k = int(cnt[i])

@@ -1,6 +1,7 @@
 # encodec_index.py
 # uv run encodec_index.py --input_audio data\measureformer\MORGPROJ_II.wav --output_npz data\measureformer\mproj_iii.npz
 import torch
+from src.terminal_host import terminal_host_array, terminal_host_tensor
 import torchaudio
 import numpy as np
 import argparse
@@ -143,7 +144,7 @@ def create_encodec_index(input_audio_path: str, output_npz_path: str):
                 
                 encoded_frames = model.encode(wav_chunk)
                 codes_chunk = torch.cat([encoded[0] for encoded in encoded_frames], dim=-1)
-                all_codes.append(codes_chunk.cpu())
+                all_codes.append(terminal_host_tensor(codes_chunk))
 
                 # NEW: Explicitly clear the CUDA cache after processing each chunk
                 # This prevents memory from accumulating between iterations.
@@ -156,7 +157,7 @@ def create_encodec_index(input_audio_path: str, output_npz_path: str):
 
     # (The rest of the function for concatenation and saving remains the same...)
     codes = torch.cat(all_codes, dim=-1)
-    multi_stream_tokens = codes.squeeze(0).numpy()
+    multi_stream_tokens = terminal_host_array(codes.squeeze(0))
 
     num_codebooks, num_frames = multi_stream_tokens.shape
     print(f"Encoding complete. Token matrix shape: {multi_stream_tokens.shape}")

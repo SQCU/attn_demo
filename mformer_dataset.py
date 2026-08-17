@@ -12,6 +12,7 @@
 import numpy as np
 import pandas as pd
 import torch
+from src.terminal_host import terminal_host_array
 from tqdm import tqdm
 import os
 import uuid
@@ -173,7 +174,7 @@ def calculate_features_from_audio(audio_path: str, tokens_shape, frame_rate: flo
     # --- 3. Extract Per-Chunk Features (Now with Full Spectra) ---
     all_rms = []
     all_spectra = []
-    wav_mono = wav.squeeze(0).numpy()
+    wav_mono = terminal_host_array(wav.squeeze(0))
 
     for i in tqdm(range(num_chunks), desc="  Calculating chunk spectra"):
         start_sample = i * chunk_size_samples

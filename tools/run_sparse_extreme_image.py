@@ -24,6 +24,10 @@ from src.data import (  # noqa: E402
     open_sparse_multilod_autoencoding_data_module,
     stage_sparse_policy_operand_arena,
 )
+from src.terminal_host import (  # noqa: E402
+    terminal_host_scalar,
+    terminal_host_values,
+)
 
 
 def _phase(name: str) -> None:
@@ -147,13 +151,13 @@ def run(configuration_path: Path) -> dict[str, object]:
     torch.cuda.synchronize(device)
     _phase("nfe_complete")
 
-    edge = int(coefficients.field_geometry[0, 0].cpu())
+    edge = int(terminal_host_scalar(coefficients.field_geometry[0, 0]))
     dense_pixels = edge * edge
     dense_rgb_f32_bytes = dense_pixels * 3 * 4
-    scale_capacities = coefficients.scale_capacities[0].cpu().tolist()
-    scale_rows = coefficients.scale_document_offsets.diff(dim=1)[
-        :, 0
-    ].cpu().tolist()
+    scale_capacities = terminal_host_values(coefficients.scale_capacities[0])
+    scale_rows = terminal_host_values(
+        coefficients.scale_document_offsets.diff(dim=1)[:, 0]
+    )
     return {
         "edge": [edge, edge],
         "dense_pixels": dense_pixels,
@@ -163,7 +167,7 @@ def run(configuration_path: Path) -> dict[str, object]:
         "dense_coefficient_brick_capacity": sum(scale_capacities),
         "stored_rows_by_scale": scale_rows,
         "stored_coefficient_rows": int(
-            coefficients.logical_row_count.cpu()
+            terminal_host_scalar(coefficients.logical_row_count)
         ),
         "input_tensor_storage_bytes": after_input - before_input,
         "model_workspace_allocation_bytes": (
@@ -175,16 +179,22 @@ def run(configuration_path: Path) -> dict[str, object]:
         "route_join_tensor_storage_bytes": route_join_tensor_storage_bytes,
         "encoder_latent_shape": list(result.encoding.content_latents.shape),
         "decoder_value_arena_shape": list(result.decoding.values.shape),
-        "decoded_logical_rows": int(result.decoding.logical_row_count.cpu()),
-        "a_route_logical_rows": int(result.a_route.logical_row_count.cpu()),
-        "b_route_logical_rows": int(result.b_route.logical_row_count.cpu()),
-        "a_route_status": int(result.a_route.status.cpu()),
-        "b_route_status": int(result.b_route.status.cpu()),
+        "decoded_logical_rows": int(
+            terminal_host_scalar(result.decoding.logical_row_count)
+        ),
+        "a_route_logical_rows": int(
+            terminal_host_scalar(result.a_route.logical_row_count)
+        ),
+        "b_route_logical_rows": int(
+            terminal_host_scalar(result.b_route.logical_row_count)
+        ),
+        "a_route_status": int(terminal_host_scalar(result.a_route.status)),
+        "b_route_status": int(terminal_host_scalar(result.b_route.status)),
         "a_route_required_row_capacity": int(
-            result.a_route.required_row_capacity.cpu()
+            terminal_host_scalar(result.a_route.required_row_capacity)
         ),
         "b_route_required_row_capacity": int(
-            result.b_route.required_row_capacity.cpu()
+            terminal_host_scalar(result.b_route.required_row_capacity)
         ),
     }
 

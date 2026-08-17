@@ -14,16 +14,19 @@ from native.dragon_field_artifact_spec import (
     DRAGON_FIELD_DESCRIPTOR_WIDTH,
     dragon_field_artifact_key,
 )
+from src.terminal_host import terminal_host_array, terminal_host_tensor
 
 
 def _append(values: list[torch.Tensor], tensor: torch.Tensor) -> int:
     offset = sum(value.numel() for value in values)
-    values.append(tensor.detach().cpu().to(torch.float32).reshape(-1))
+    values.append(
+        terminal_host_tensor(tensor, dtype=torch.float32).reshape(-1)
+    )
     return offset
 
 
 def _write(path: Path, tensor: torch.Tensor) -> dict[str, object]:
-    payload = tensor.contiguous().numpy().tobytes()
+    payload = terminal_host_array(tensor.contiguous()).tobytes()
     pending = path.with_suffix(path.suffix + ".pending")
     pending.write_bytes(payload)
     pending.replace(path)
@@ -54,7 +57,9 @@ def main() -> None:
     turns_offset = _append(values, sheets.turns)
     amplitudes_offset = _append(values, sheets.amplitudes)
     planes_offset = _append(values, sheets.planes)
-    crinkle = sheets[0].crinkle_grid.detach().cpu().to(torch.float32)
+    crinkle = terminal_host_tensor(
+        sheets[0].crinkle_grid, dtype=torch.float32
+    )
     crinkle_offset = _append(values, crinkle)
     pyramid_rows = [(crinkle_offset, crinkle_offset, crinkle.shape[0])]
     lower = crinkle

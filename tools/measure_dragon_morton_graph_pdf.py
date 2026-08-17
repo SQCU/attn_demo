@@ -25,6 +25,11 @@ from codec.morton_graph_visualization import (  # noqa: E402
 )
 from src.data import open_source, prepare_batch  # noqa: E402
 from src.data.export import write_png  # noqa: E402
+from src.terminal_host import (  # noqa: E402
+    terminal_host_array,
+    terminal_host_tensor,
+    terminal_host_values,
+)
 
 
 def _configuration(path: Path) -> dict[str, object]:
@@ -192,17 +197,17 @@ def _measure(
         "world_size": world_size,
         "sample_count": len(sample_keys),
         "tree_depth": tree_depth,
-        "epsilon_values": epsilon_values.cpu(),
+        "epsilon_values": terminal_host_tensor(epsilon_values),
         "nonzero_counts": tuple(
-            values.cpu() for values in nonzero_counts
+            terminal_host_tensor(values) for values in nonzero_counts
         ),
         "valid_counts": tuple(
-            values.cpu() for values in valid_counts
+            terminal_host_tensor(values) for values in valid_counts
         ),
-        "train_unigrams": train_unigrams.cpu(),
-        "train_transitions": train_transitions.cpu(),
-        "eval_unigrams": eval_unigrams.cpu(),
-        "eval_transitions": eval_transitions.cpu(),
+        "train_unigrams": terminal_host_tensor(train_unigrams),
+        "train_transitions": terminal_host_tensor(train_transitions),
+        "eval_unigrams": terminal_host_tensor(eval_unigrams),
+        "eval_transitions": terminal_host_tensor(eval_transitions),
     }
     output = output.expanduser().resolve()
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -683,8 +688,8 @@ def _merge(
     for depth, (nonzero, valid) in enumerate(
         zip(nonzero_counts, valid_counts)
     ):
-        nonzero_array = nonzero.numpy()
-        valid_array = valid.numpy()
+        nonzero_array = terminal_host_array(nonzero)
+        valid_array = terminal_host_array(valid)
         probability = np.divide(
             nonzero_array,
             valid_array,
@@ -973,30 +978,27 @@ def _score(
                     "coefficient_count": int(
                         document.layout.coefficient_count
                     ),
-                    "source_parameters": (
-                        document.source_parameters.detach()
-                        .float()
-                        .cpu()
-                        .tolist()
+                    "source_parameters": terminal_host_values(
+                        document.source_parameters.float()
                     ),
                     "unigram_bits": (
-                        epsilon_unigram_bits.cpu().tolist()
+                        terminal_host_values(epsilon_unigram_bits)
                     ),
                     "conditional_bits": (
-                        epsilon_conditional_bits.cpu().tolist()
+                        terminal_host_values(epsilon_conditional_bits)
                     ),
-                    "events": epsilon_events.cpu().tolist(),
+                    "events": terminal_host_values(epsilon_events),
                     "live_fraction": (
-                        epsilon_live_fraction.cpu().tolist()
+                        terminal_host_values(epsilon_live_fraction)
                     ),
                     "transition_fraction": (
-                        epsilon_transition_fraction.cpu().tolist()
+                        terminal_host_values(epsilon_transition_fraction)
                     ),
                     "depth_conditional_bits": (
-                        epsilon_depth_bits.cpu().tolist()
+                        terminal_host_values(epsilon_depth_bits)
                     ),
                     "depth_events": (
-                        epsilon_depth_events.cpu().tolist()
+                        terminal_host_values(epsilon_depth_events)
                     ),
                 }
             )
@@ -1022,7 +1024,7 @@ def _score(
         "world_size": world_size,
         "sample_count": len(records),
         "epsilon_values": [
-            float(value) for value in epsilon_values.cpu().tolist()
+            float(value) for value in terminal_host_values(epsilon_values)
         ],
         "records": records,
     }

@@ -142,6 +142,7 @@ import zlib
 from collections import OrderedDict
 
 import torch
+from src.terminal_host import terminal_host_array, terminal_host_tensor
 
 EPS = 1e-8
 
@@ -1856,7 +1857,7 @@ class GroupInstrumenter:
         extra_keys = sorted(extra)
         for k in extra_keys:
             flat.append(torch.as_tensor(extra[k]).detach().to(torch.float32).reshape(1))
-        host = torch.cat(flat).cpu()             # <-- the single transfer
+        host = terminal_host_tensor(torch.cat(flat))
         self._pending = {}
 
         out, vecs, off = {}, {}, 0
@@ -1883,7 +1884,7 @@ class GroupInstrumenter:
                              ("sketch", "sketch"), ("row_acc", "row_acc"),
                              ("row_hist", "row_hist"), ("noise", "noise")):
                 if key in vecs:
-                    self._arrays[arr].append(vecs[key].numpy())
+                    self._arrays[arr].append(terminal_host_array(vecs[key]))
                     self._array_steps[arr].append(int(step))
             if "noise" in vecs:
                 self._arrays_noise_k.append(int(self._noise_k))

@@ -26,6 +26,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.terminal_host import terminal_host_array  # noqa: E402
 import interleaved_format as ilf
 import interleaved_eval as ile
 from interleaved_eval import ARMS, DIRECTIONS
@@ -80,8 +81,8 @@ def score(model, tokens, anchors, device, batch, pad_id, autocast, spec):
                 logits.reshape(-1, logits.size(-1)), y.reshape(-1), reduction='none'
             ).view(y.shape).gather(1, a)
         assert bool(valid.all()), "an anchor's target left the measured block"
-        out_mtp[s:e] = ce.double().cpu().numpy()
-        out_main[s:e] = main.double().cpu().numpy()
+        out_mtp[s:e] = terminal_host_array(ce.double())
+        out_main[s:e] = terminal_host_array(main.double())
     return out_mtp, out_main
 
 

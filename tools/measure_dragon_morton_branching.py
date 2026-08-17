@@ -15,6 +15,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.terminal_host import terminal_host_values  # noqa: E402
+
 from codec.morton_branching_metrics import (  # noqa: E402
     document_branching_signatures,
 )
@@ -87,11 +89,8 @@ def _measure(
                             document.layout.width
                             / document.layout.height
                         ),
-                        "source_parameters": (
-                            document.source_parameters.detach()
-                            .float()
-                            .cpu()
-                            .tolist()
+                        "source_parameters": terminal_host_values(
+                            document.source_parameters.float()
                         ),
                         "policies": signatures,
                     }

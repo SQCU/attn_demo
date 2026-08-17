@@ -4,6 +4,8 @@ import torch
 import numpy as np
 import json
 
+from src.terminal_host import terminal_host_array
+
 def serialize_tensor_to_redis(r: redis.Redis, key: str, tensor: torch.Tensor, metadata: dict):
     """
     Serializes a PyTorch tensor and its metadata to a Redis Hash using NumPy.
@@ -15,7 +17,7 @@ def serialize_tensor_to_redis(r: redis.Redis, key: str, tensor: torch.Tensor, me
         metadata: A dictionary of supplementary data (e.g., model_config, job_params).
     """
     # Ensure tensor is on CPU before converting to NumPy
-    numpy_array = tensor.cpu().numpy()
+    numpy_array = terminal_host_array(tensor)
 
     # Use a pipeline for atomic and efficient execution
     pipe = r.pipeline()

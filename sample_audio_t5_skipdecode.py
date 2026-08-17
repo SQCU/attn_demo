@@ -10,6 +10,7 @@
 """
 import os
 import torch
+from src.terminal_host import terminal_host_array, terminal_host_tensor
 import torchaudio
 import argparse
 import numpy as np
@@ -104,7 +105,7 @@ class GreedySkipDecoder:
 
     def decode(self, generated_tokens, crossfade_ms=5):
         output_waveform = torch.tensor([], dtype=torch.float32)
-        tokens_np = generated_tokens.cpu().numpy()
+        tokens_np = terminal_host_array(generated_tokens)
         
         i = 0
         pbar = tqdm(total=len(tokens_np), desc="  - Greedy Skip-Decoding")
@@ -314,7 +315,11 @@ for i in range(args.num_samples):
         f"{run_id}_sample_{i}_{base_run_name}.wav"
     )
     #output_filename = os.path.join(args.output_dir, f"sample_{i}_{os.path.basename(args.out_dir)}.wav")
-    torchaudio.save(output_filename, waveform.squeeze(0).cpu(), sample_rate=skip_decoder.sr)
+    torchaudio.save(
+        output_filename,
+        terminal_host_tensor(waveform.squeeze(0)),
+        sample_rate=skip_decoder.sr,
+    )
     print(f"  -> Saved to {output_filename}")
 
 print("\n--- All tasks complete ---")

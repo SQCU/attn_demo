@@ -21,6 +21,8 @@ import time
 from typing import Literal, NamedTuple
 
 import torch
+
+from src.terminal_host import terminal_host_array
 import torch.distributed as distributed
 
 
@@ -94,7 +96,7 @@ class _PendingDelta(NamedTuple):
 
 
 def _tensor_bytes(value: torch.Tensor) -> memoryview:
-    return memoryview(value.view(torch.uint8).numpy()).cast("B")
+    return memoryview(terminal_host_array(value.view(torch.uint8))).cast("B")
 
 
 def _receive_exact(stream: socket.socket, byte_count: int) -> bytes:

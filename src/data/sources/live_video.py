@@ -8,6 +8,8 @@ from typing import NamedTuple
 
 import torch
 
+from src.terminal_host import terminal_host_array
+
 from src.data.coefficients import (
     CoefficientBatch,
     CoefficientDocument,
@@ -71,7 +73,7 @@ class _DecodedFrameRing:
         )
 
     def _read_one(self, stream, slot: torch.Tensor) -> bool:
-        target = memoryview(slot.numpy())
+        target = memoryview(terminal_host_array(slot))
         offset = 0
         while offset < self.frame_bytes:
             count = stream.readinto(target[offset:])

@@ -42,6 +42,8 @@ from typing import NamedTuple
 
 import torch
 
+from src.terminal_host import terminal_host_values
+
 
 PAIR_STATISTIC_WIDTH = 5
 SIGNAL_INDEX = 0
@@ -472,13 +474,15 @@ class DeviceObservationBuffer:
 
         if not self._statistics or (not force and not self.ready):
             return []
-        packed = torch.cat(
-            (
-                torch.cat(self._statistics, dim=0),
-                torch.cat(self._clipped, dim=0).unsqueeze(-1),
-            ),
-            dim=-1,
-        ).cpu().tolist()
+        packed = terminal_host_values(
+            torch.cat(
+                (
+                    torch.cat(self._statistics, dim=0),
+                    torch.cat(self._clipped, dim=0).unsqueeze(-1),
+                ),
+                dim=-1,
+            )
+        )
         rate_bins = self._rate_bins
         self._statistics = []
         self._clipped = []

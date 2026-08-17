@@ -10,20 +10,17 @@ from codec.morton_successor_graph import (
     MortonSuccessorPrediction,
     spatial_successor_section,
 )
+from src.terminal_host import terminal_host_array
 
 
 def _valid_array(
     prediction: MortonSuccessorPrediction,
     depth: int,
 ) -> np.ndarray:
-    return (
+    return terminal_host_array(
         spatial_successor_section(
-            prediction.valid[depth],
-            depth,
+            prediction.valid[depth], depth
         )
-        .detach()
-        .cpu()
-        .numpy()
     )
 
 
@@ -43,14 +40,10 @@ def _observed_pixels(
     prediction: MortonSuccessorPrediction,
     depth: int,
 ) -> np.ndarray:
-    observed = (
+    observed = terminal_host_array(
         spatial_successor_section(
-            prediction.observed[depth],
-            depth,
+            prediction.observed[depth], depth
         )
-        .detach()
-        .cpu()
-        .numpy()
     )
     valid = _valid_array(prediction, depth)
     pixels = np.zeros((*observed.shape, 3), dtype=np.uint8)
@@ -64,15 +57,10 @@ def _probability_pixels(
     prediction: MortonSuccessorPrediction,
     depth: int,
 ) -> np.ndarray:
-    probability = (
+    probability = terminal_host_array(
         spatial_successor_section(
-            prediction.probability[depth],
-            depth,
-        )
-        .detach()
-        .float()
-        .cpu()
-        .numpy()
+            prediction.probability[depth], depth
+        ).float()
     )
     finite = np.isfinite(probability)
     values = np.nan_to_num(probability, nan=0.0)
@@ -89,15 +77,10 @@ def _error_pixels(
     prediction: MortonSuccessorPrediction,
     depth: int,
 ) -> np.ndarray:
-    error = (
+    error = terminal_host_array(
         spatial_successor_section(
-            prediction.signed_error[depth],
-            depth,
-        )
-        .detach()
-        .float()
-        .cpu()
-        .numpy()
+            prediction.signed_error[depth], depth
+        ).float()
     )
     finite = np.isfinite(error)
     values = np.nan_to_num(error, nan=0.0)

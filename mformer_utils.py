@@ -7,6 +7,8 @@ from tqdm import tqdm
 import ffmpeg  # <-- ADD THIS
 import sys     # <-- ADD THIS
 
+from src.terminal_host import terminal_host_array
+
 # --- Core components from your project, now in a utility module ---
 from encodec import EncodecModel
 from encodec.utils import convert_audio
@@ -38,7 +40,7 @@ def tokenize_audio_on_the_fly(audio_path: str, model: EncodecModel) -> (np.ndarr
     finally:
         torch.backends.cudnn.enabled = cudnn_original_state
 
-    tokens = codes.squeeze(0).cpu().numpy()
+    tokens = terminal_host_array(codes.squeeze(0))
     metadata = {
         'sample_rate': model.sample_rate,
         'frame_rate': model.frame_rate,

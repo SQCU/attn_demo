@@ -1,6 +1,7 @@
 # encodec_service.py (Corrected)
 import os
 import torch
+from src.terminal_host import terminal_host_tensor
 import torchaudio
 from encodec import EncodecModel
 import redis
@@ -78,7 +79,11 @@ def main():
                     waveforms = encodec_model.decode([(codes, None)])
                 
                 output_filename = os.path.join(OUTPUT_DIR, f"{run_id}_sample_{i}.wav")
-                torchaudio.save(output_filename, waveforms.squeeze(0).cpu(), sample_rate=encodec_model.sample_rate)
+                torchaudio.save(
+                    output_filename,
+                    terminal_host_tensor(waveforms.squeeze(0)),
+                    sample_rate=encodec_model.sample_rate,
+                )
                 print(f"  - Saved {output_filename}")
                 
         except Exception as e:

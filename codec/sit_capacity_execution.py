@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import torch
 
+from src.terminal_host import terminal_host_scalar
+
 from src.data.sparse_policy_operands import SparsityOperands
 from src.dnn.modules.sparse_multilod_model import (
     ContinuousSpectralImageTokenizer,
@@ -45,22 +47,22 @@ def execute_sit_with_capacity_growth(
             sparsity_operands=sparsity_operands,
         )
         status = int(
-            torch.bitwise_or(
-                forward.a_route.status,
-                forward.b_route.status,
+            terminal_host_scalar(
+                torch.bitwise_or(
+                    forward.a_route.status,
+                    forward.b_route.status,
+                )
             )
-            .detach()
-            .cpu()
         )
         if status == 0:
             return forward, workspace, row_capacity
         required = int(
-            torch.maximum(
-                forward.a_route.required_row_capacity,
-                forward.b_route.required_row_capacity,
+            terminal_host_scalar(
+                torch.maximum(
+                    forward.a_route.required_row_capacity,
+                    forward.b_route.required_row_capacity,
+                )
             )
-            .detach()
-            .cpu()
         )
         row_capacity = max(required, row_capacity * 2)
         workspace = None
@@ -92,10 +94,10 @@ def decode_sit_with_capacity_growth(
             encoding,
             workspace=workspace,
         )
-        status = int(public.status.detach().cpu())
+        status = int(terminal_host_scalar(public.status))
         if status == 0:
             return public.decoding, row_capacity
-        required = int(public.required_row_capacity.detach().cpu())
+        required = int(terminal_host_scalar(public.required_row_capacity))
         row_capacity = max(required, row_capacity * 2)
 
 

@@ -64,7 +64,8 @@ def _checkpoints(run_dir):
 
 
 def build(run_dir, out_dir, instr_path, device="cpu"):
-    import torch
+import torch
+from src.terminal_host import terminal_host_array
 
     instr = _load_instr(instr_path)
     jsonl = os.path.join(run_dir, "grad_groups.jsonl")
@@ -92,8 +93,8 @@ def build(run_dir, out_dir, instr_path, device="cpu"):
         b = m1[n].to(device=device, dtype=torch.float32)
         d = b - a
         acc, hist = instr._row_reduce(d)
-        row_acc[0, i, di] = acc.detach().cpu().numpy()
-        row_hist[0, i, di] = hist.detach().cpu().numpy()
+        row_acc[0, i, di] = terminal_host_array(acc)
+        row_hist[0, i, di] = terminal_host_array(hist)
         drift_sq[i] = float((d.double() ** 2).sum())
         theta_sq[i] = float((b.double() ** 2).sum())
 

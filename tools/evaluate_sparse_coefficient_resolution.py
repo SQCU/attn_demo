@@ -11,6 +11,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.terminal_host import terminal_host_scalar  # noqa: E402
+
 from codec.sit_continuous_experiment import load_configuration  # noqa: E402
 from src.data import (  # noqa: E402
     allocate_sparse_coefficient_token_workspace,
@@ -71,7 +73,7 @@ def evaluate(
     finished.synchronize()
 
     milliseconds = started.elapsed_time(finished) / measured_calls
-    logical_rows = int(coefficients.logical_row_count.cpu())
+    logical_rows = int(terminal_host_scalar(coefficients.logical_row_count))
     result = {
         "configuration": str(configuration_path),
         "documents_per_call": document_count,

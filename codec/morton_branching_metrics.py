@@ -6,6 +6,8 @@ import math
 
 import torch
 
+from src.terminal_host import terminal_host_values
+
 
 def support_policy_name(kind: str, value: float) -> str:
     """Return a stable public name for one measured support policy."""
@@ -86,9 +88,9 @@ def morton_branching_signature(
             "active_nodes": int(active.sum().item()),
         }
     ]
-    node_rows = [active.detach().cpu().tolist()] if include_node_rows else []
+    node_rows = [terminal_host_values(active)] if include_node_rows else []
     valid_node_rows = (
-        [valid.detach().cpu().tolist()] if include_node_rows else []
+        [terminal_host_values(valid)] if include_node_rows else []
     )
     branch_rows = []
     for parent_depth in range(tree_depth - 1, -1, -1):
@@ -107,7 +109,7 @@ def morton_branching_signature(
                 "active_parents": int(active.sum().item()),
                 "active_child_count": [
                     int(value)
-                    for value in histogram[:5].detach().cpu().tolist()
+                    for value in terminal_host_values(histogram[:5])
                 ],
             }
         )
@@ -119,8 +121,8 @@ def morton_branching_signature(
             }
         )
         if include_node_rows:
-            node_rows.append(active.detach().cpu().tolist())
-            valid_node_rows.append(valid.detach().cpu().tolist())
+            node_rows.append(terminal_host_values(active))
+            valid_node_rows.append(terminal_host_values(valid))
     levels = sorted(level_rows, key=lambda row: int(row["depth"]))
     branches = sorted(branch_rows, key=lambda row: int(row["depth"]))
     if include_node_rows:

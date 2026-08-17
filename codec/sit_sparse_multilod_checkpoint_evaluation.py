@@ -49,6 +49,7 @@ from src.data.sparse_haar_device_view import (
     sparse_haar_prefix_device_view_from_rows,
 )
 from src.dnn.modules import ContinuousSpectralImageTokenizer
+from src.terminal_host import terminal_host_scalar, terminal_host_values
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,7 +84,7 @@ def _checkpoint_rvq_temperature(
 
 
 def _row_counts(offsets: torch.Tensor) -> list[list[int]]:
-    return offsets.diff(dim=1).transpose(0, 1).detach().cpu().tolist()
+    return terminal_host_values(offsets.diff(dim=1).transpose(0, 1))
 
 
 def _sparse_join_coverage(
@@ -101,8 +102,8 @@ def _sparse_join_coverage(
     ``(document, scale, Morton brick ordinal)``.
     """
 
-    predicted_rows = int(decoding.logical_row_count.detach().cpu())
-    target_rows = int(references.logical_row_count.detach().cpu())
+    predicted_rows = int(terminal_host_scalar(decoding.logical_row_count))
+    target_rows = int(terminal_host_scalar(references.logical_row_count))
     predicted_documents = decoding.document_ids[:predicted_rows].to(torch.int64)
     predicted_scales = decoding.scale_ids[:predicted_rows].to(torch.int64)
     predicted_ordinals = decoding.ordinals[:predicted_rows].to(torch.int64)
@@ -111,12 +112,11 @@ def _sparse_join_coverage(
     target_row_ordinals = references.ordinals[:target_rows].to(torch.int64)
 
     def _span(left: torch.Tensor, right: torch.Tensor) -> int:
-        maxima = [
-            int(tensor.max().detach().cpu())
-            for tensor in (left, right)
-            if tensor.numel()
-        ]
-        return max(maxima, default=0) + 1
+        populated = tuple(tensor for tensor in (left, right) if tensor.numel())
+        if not populated:
+            return 1
+        maximum = torch.stack(tuple(tensor.max() for tensor in populated)).max()
+        return int(terminal_host_scalar(maximum)) + 1
 
     scale_span = _span(predicted_scales, target_scales)
     ordinal_span = _span(predicted_ordinals, target_row_ordinals)
@@ -143,19 +143,21 @@ def _sparse_join_coverage(
     unmatched_target = target_by_document - matched_by_document
     return {
         "join_key": "document/scale/morton_brick_ordinal",
-        "matched_rows": int(matched_by_document.sum().detach().cpu()),
+        "matched_rows": int(terminal_host_scalar(matched_by_document.sum())),
         "unmatched_predicted_rows": int(
-            unmatched_predicted.sum().detach().cpu()
+            terminal_host_scalar(unmatched_predicted.sum())
         ),
-        "unmatched_target_rows": int(unmatched_target.sum().detach().cpu()),
-        "matched_rows_by_document": (
-            matched_by_document.detach().cpu().tolist()
+        "unmatched_target_rows": int(
+            terminal_host_scalar(unmatched_target.sum())
         ),
-        "unmatched_predicted_rows_by_document": (
-            unmatched_predicted.detach().cpu().tolist()
+        "matched_rows_by_document": terminal_host_values(
+            matched_by_document
         ),
-        "unmatched_target_rows_by_document": (
-            unmatched_target.detach().cpu().tolist()
+        "unmatched_predicted_rows_by_document": terminal_host_values(
+            unmatched_predicted
+        ),
+        "unmatched_target_rows_by_document": terminal_host_values(
+            unmatched_target
         ),
     }
 
@@ -589,16 +591,13 @@ def evaluate_checkpoint_envelope(
         model,
         forward.encoding.metadata_document_offsets,
     )
-    route_counts = (
+    route_counts = terminal_host_values(
         forward.sparsity_operand.token_document_offsets.diff()
-        .detach()
-        .cpu()
-        .tolist()
     )
     target_counts = _row_counts(references.scale_document_offsets)
     decoded_counts = _row_counts(decoding.scale_document_offsets)
-    target_total = int(references.logical_row_count.detach().cpu())
-    decoded_total = int(decoding.logical_row_count.detach().cpu())
+    target_total = int(terminal_host_scalar(references.logical_row_count))
+    decoded_total = int(terminal_host_scalar(decoding.logical_row_count))
     coefficient_reports = {
         str(rate): sparse_coefficient_reconstruction_report(
             prediction_values=decoding.values,
@@ -619,15 +618,11 @@ def evaluate_checkpoint_envelope(
         )
         for rate in rates
     }
-    native_geometry = (
-        references.coefficient_layout_geometry.detach().cpu().tolist()
+    native_geometry = terminal_host_values(
+        references.coefficient_layout_geometry
     )
-    sampled_log_relative_epsilon = (
-        forward.encoding.log_relative_epsilon.detach()
-        .flatten()
-        .float()
-        .cpu()
-        .tolist()
+    sampled_log_relative_epsilon = terminal_host_values(
+        forward.encoding.log_relative_epsilon.flatten().float()
     )
     join_coverage = _sparse_join_coverage(
         decoding,

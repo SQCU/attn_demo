@@ -6,6 +6,8 @@ from collections.abc import Mapping
 
 import torch
 
+from src.terminal_host import terminal_host_values
+
 
 def transfer_tensors(
     values: Mapping[str, torch.Tensor],
@@ -29,7 +31,7 @@ def transfer_tensors(
         tensor = value.detach().float().reshape(-1)
         flattened.append(tensor)
         lengths.append(tensor.numel())
-    numbers = torch.cat(flattened).cpu().tolist()
+    numbers = terminal_host_values(torch.cat(flattened))
     result = {}
     start = 0
     for name, length in zip(names, lengths, strict=True):

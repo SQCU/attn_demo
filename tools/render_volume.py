@@ -24,6 +24,7 @@ import zlib
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.terminal_host import terminal_host_array  # noqa: E402
 import dragonsdf                                                        # noqa: E402
 import highdim                                                          # noqa: E402
 import surface_chroma                                                   # noqa: E402
@@ -212,7 +213,7 @@ def main():
         img, touched = render(field, sheet, a.size, a.fov, a.dist,
                               2.0 * math.pi * i / a.frames, a.steps, c_in, c_out)
         write_png(os.path.join(a.out, f"f{i:04d}.png"),
-                  (img * 255.0).to(torch.uint8).numpy())
+                  terminal_host_array((img * 255.0).to(torch.uint8)))
         if i % 12 == 0:
             print(f"  frame {i}/{a.frames}: decoded {touched:,} of "
                   f"{s['blocks_total']:,} blocks")

@@ -256,7 +256,8 @@ def _autocast(torch: Any, device: str, dtype: Any):
 
 
 def _runtime_imports() -> dict[str, Any]:
-    import torch
+import torch
+from src.terminal_host import terminal_host_array
     import torch.nn as nn
     import torch.nn.functional as functional
     from dc_attention import (
@@ -763,11 +764,13 @@ def evaluate(
         predicted = logits.argmax(dim=-1)
         select = batch["scored"]
         host = {
-            "stage": batch["stages"][select].cpu().numpy(),
-            "target": batch["targets"][select].cpu().numpy(),
-            "position": batch["target_positions"][select].cpu().numpy(),
-            "nll": nll[select].cpu().numpy(),
-            "predicted": predicted[select].cpu().numpy(),
+            "stage": terminal_host_array(batch["stages"][select]),
+            "target": terminal_host_array(batch["targets"][select]),
+            "position": terminal_host_array(
+                batch["target_positions"][select]
+            ),
+            "nll": terminal_host_array(nll[select]),
+            "predicted": terminal_host_array(predicted[select]),
         }
         np.add.at(stage_nll, host["stage"], host["nll"])
         np.add.at(stage_count, host["stage"], 1)

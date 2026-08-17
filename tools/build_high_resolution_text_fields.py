@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import dragonviews  # noqa: E402
+from src.terminal_host import terminal_host_array  # noqa: E402
 from tools.build_tinystories_haar_text_corpus import (  # noqa: E402
     _coefficients,
     _layout_text,
@@ -86,14 +87,12 @@ def _dragon_background(
                 device,
             )[0].transpose(0, 1)
         )
-    return (
+    return terminal_host_array(
         torch.cat(tuple(pieces))
         .clamp(0.0, 1.0)
         .mul(255.0)
         .to(torch.uint8)
-        .cpu()
-        .numpy()
-        .reshape(height, width, 3)
+    ).reshape(height, width, 3)
     )
 
 

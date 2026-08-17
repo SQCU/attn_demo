@@ -13,6 +13,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.terminal_host import terminal_host_values  # noqa: E402
+
 from codec.compiled_execution import compile_codec_model  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
@@ -109,7 +111,7 @@ def _measure(
     content_offsets = encoder_tensors[1]
     live_rows = int(content_offsets[-1].item())
     document_rows = tuple(
-        int(value) for value in content_offsets.diff().detach().cpu().tolist()
+        int(value) for value in terminal_host_values(content_offsets.diff())
     )
     return {
         "format": "sit_compiled_encoder_throughput_v1",

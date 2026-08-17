@@ -8,6 +8,8 @@ import math
 import torch
 from torch import nn
 
+from src.terminal_host import terminal_host_scalar, terminal_host_values
+
 
 def _semantic_group(parameter_name: str) -> str:
     parts = parameter_name.split(".")
@@ -45,7 +47,7 @@ def gradient_geometry_report(
         k=min(maximum_parameters, len(values)),
         sorted=True,
     ).indices
-    selected_indices = selected.detach().cpu().tolist()
+    selected_indices = terminal_host_values(selected)
     statistic_rows = []
     for index in selected_indices:
         gradient = values[index].detach().float().reshape(-1)
@@ -70,10 +72,10 @@ def gradient_geometry_report(
             )
         )
     statistics = (
-        torch.stack(tuple(statistic_rows)).detach().cpu().tolist()
+        terminal_host_values(torch.stack(tuple(statistic_rows)))
     )
-    energy_values = energies.detach().cpu().tolist()
-    total = float(total_energy.detach().cpu())
+    energy_values = terminal_host_values(energies)
+    total = float(terminal_host_scalar(total_energy))
 
     group_energy: dict[str, float] = {}
     group_coordinates: dict[str, int] = {}

@@ -16,6 +16,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.terminal_host import terminal_host_tensor  # noqa: E402
+
 from codec.morton_bpe import (  # noqa: E402
     BPEMergeTable,
     coefficient_block_patches,
@@ -93,7 +95,7 @@ def _save(
             "training_state": dict(training_state),
             "granularities": {
                 str(granularity): {
-                    "centroids": state["centroids"].detach().cpu(),
+                    "centroids": terminal_host_tensor(state["centroids"]),
                     "merges": state["merges"],
                     "lloyd_iterations": int(state["lloyd_iterations"]),
                     "latest_distortion": float(

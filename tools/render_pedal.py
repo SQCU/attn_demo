@@ -29,6 +29,7 @@ import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from src.terminal_host import terminal_host_array  # noqa: E402
 import dragonsdf                                                        # noqa: E402
 import dragonspiral                                                     # noqa: E402
 import fieldrender as FR                                                # noqa: E402
@@ -118,7 +119,7 @@ def main():
                                          a.steps, a.tile, c_in, c_out, led)
         frame[a.size:] = instrument(w, lo, hi, PP.live_coefficients(f), live_ref,
                                     c_in, c_out)
-        proc.stdin.write(frame.numpy().tobytes())
+        proc.stdin.write(terminal_host_array(frame).tobytes())
         if i % 15 == 0:
             band = "hold" if (lo, hi) == PP.HOLD_BAND else f"[{lo:+.2f},{hi:+.2f}]"
             print(f"  frame {i:3d}/{a.frames}  band {band:>14}  "

@@ -32,6 +32,7 @@ import zlib
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from src.terminal_host import terminal_host_array  # noqa: E402
 import surface_chroma                                                   # noqa: E402
 
 # OPACITY AND ROUGHNESS ARE THE DEPTH CUE. With the bands nearly as transparent as the
@@ -262,7 +263,7 @@ def main():
         img = render(tex, scene["vertices"], scene["indices"], a.size, a.fov, a.dist,
                      2.0 * math.pi * i / a.frames)
         write_png(os.path.join(a.out, f"f{i:04d}.png"),
-                  (img * 255.0).to(torch.uint8).numpy())
+                  terminal_host_array((img * 255.0).to(torch.uint8)))
         if i % 16 == 0:
             print(f"  frame {i}/{a.frames}")
 

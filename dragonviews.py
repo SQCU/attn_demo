@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 import torch
+from src.terminal_host import terminal_host_tensor
 
 import dragonsdf
 from dragonsdf import DragonSheet
@@ -306,7 +307,7 @@ def sheet_pool(
                     {
                         "resolution": crinkle_res,
                         "dtype": str(dtype),
-                        "grid": shared_grid.detach().cpu(),
+                        "grid": terminal_host_tensor(shared_grid),
                     },
                     pending,
                 )

@@ -36,6 +36,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.terminal_host import terminal_host_array  # noqa: E402
+
 from codec.morton_successor_graph import (  # noqa: E402
     brick_maximum_magnitude,
     rectangular_successor_magnitude_graph,
@@ -515,7 +517,9 @@ def _write_support_overlay(
         sequence = sequence[: height * width]
         plane = torch.zeros(height * width, dtype=torch.uint8)
         plane[order] = sequence.to(torch.uint8).mul(255)
-        mask = Image.fromarray(plane.reshape(height, width).numpy(), mode="L")
+        mask = Image.fromarray(
+            terminal_host_array(plane.reshape(height, width)), mode="L"
+        )
         mask = mask.resize(reference.size, Image.Resampling.NEAREST)
         overlay = Image.new("RGB", reference.size, "#ff365f")
         composed = Image.blend(reference, overlay, 0.62)

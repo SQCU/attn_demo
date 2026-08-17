@@ -7,6 +7,7 @@
 """
 import os
 import torch
+from src.terminal_host import terminal_host_tensor
 import torchaudio
 import argparse
 from encodec import EncodecModel
@@ -67,7 +68,11 @@ def decode_tokens_to_wav():
                 waveforms = encodec_model.decode([(codes, None)])
             
             filename = os.path.join(args.output_dir, f"{run_id}_sample_{i}_{filename_suffix}.wav")
-            torchaudio.save(filename, waveforms.squeeze(0).cpu(), sample_rate=encodec_model.sample_rate)
+            torchaudio.save(
+                filename,
+                terminal_host_tensor(waveforms.squeeze(0)),
+                sample_rate=encodec_model.sample_rate,
+            )
             print(f"  - Saved {filename}")
 
         # Decode and save both versions for easy comparison

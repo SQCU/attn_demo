@@ -2,6 +2,7 @@
 
 import numpy as np
 import torch
+from src.terminal_host import terminal_host_array
 
 
 class DeferredArrayLog:
@@ -42,11 +43,10 @@ class DeferredArrayLog:
             self.widths,
             self.shapes,
         ):
-            output[key] = (
+            output[key] = terminal_host_array(
                 self.host[offset : offset + width]
                 .clone()
                 .reshape(shape)
-                .numpy()
             )
             offset += width
         return output
