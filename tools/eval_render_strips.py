@@ -16,7 +16,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.data.covariance_metrics import reconstruction_covariance          # noqa: E402
 from codec.eval_figures import write_evidence_png                        # noqa: E402
-from codec.export_metrics import strict_export_statistics                # noqa: E402
+from codec.sit_evaluation_configuration import (                        # noqa: E402
+    resolve_evaluation_configuration,
+)
+from codec.terminal_statistical_program import (                         # noqa: E402
+    evaluate_statistical_relation,
+)
 from src.data.sdf_svg_metrics import (                                  # noqa: E402
     analyze_image_geometry,
     write_contour_svg,
@@ -188,31 +193,35 @@ def main() -> int:
     geometry_views = min(args.geometry_views, views)
     if geometry_views < 2:
         raise ValueError("strict geometry evaluation needs at least two views")
-    strict = strict_export_statistics(
-        targets,
-        reconstructions[None],
-        histogram_bins=args.histogram_bins,
-        geometry_views=geometry_views,
-        geometry_side=args.geometry_side,
-        geometry_workers=args.geometry_workers,
+    evaluation_configuration = resolve_evaluation_configuration(
+        {},
+        profile=None,
+        overrides={
+            "histogram_bins": args.histogram_bins,
+            "geometry_views": geometry_views,
+            "geometry_side": args.geometry_side,
+            "geometry_workers": args.geometry_workers,
+        },
+    )
+    strict = evaluate_statistical_relation(
+        tuple(targets),
+        (tuple(reconstructions),),
+        sample_keys=tuple(range(views)),
+        rate_values=(reconstruction_panel,),
+        configuration=evaluation_configuration,
     )
 
     output = Path(args.out)
     output.mkdir(parents=True, exist_ok=True)
     evidence = []
+    measurement_columns = strict["measurement_relation"]["columns"]
     for index in range(min(args.renders, views)):
         geometry = analyze_image_geometry(
             reconstructions[index],
             targets[index],
         )
         histogram_w1 = float(
-            np.abs(
-                np.sort(targets[index].reshape(3, -1), axis=-1)
-                - np.sort(
-                    reconstructions[index].reshape(3, -1),
-                    axis=-1,
-                )
-            ).mean()
+            measurement_columns["color_histogram_w1"][0][index]
         )
         covariance = reconstruction_covariance(
             reconstructions[index],
@@ -258,6 +267,8 @@ def main() -> int:
         "strict_image_evaluation": {
             **strict["configuration"],
             "geometry_nulls": strict["geometry_nulls"],
+            "measurement_relation": strict["measurement_relation"],
+            "control_relations": strict["control_relations"],
             "evidence": evidence,
         },
         "image_statistics": strict["statistics_by_rate"][0],
