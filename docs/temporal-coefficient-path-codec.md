@@ -5,6 +5,13 @@ codec.  It does not introduce a `TemporalEncoder`, a second decoder, or a new
 coefficient loss.  A one-knot path with no increments executes the existing
 still-image operation exactly.
 
+The shared-carrier finite-difference construction below is the universal
+alignment/control case, not a claim of optimal temporal description length.
+Long translations and other coherent dynamics can have sparse spatial frames
+but a large swept support tube.  The transport-plus-innovation representation
+and its rate limits are specified in
+`docs/temporal-sparsity-and-basis-limits.md`.
+
 ## What the data can identify
 
 Let `C(t)` be an image represented as a sparse keyed coefficient field.  From
@@ -70,6 +77,10 @@ knots encoded on the same `U`:
 
 No learned cycle-consistency loss is required to manufacture this identity.
 If it fails numerically, carrier alignment or the implementation is wrong.
+
+The identity does not imply that literal subtraction is compact.  It is the
+additive baseline against which a learned, composable transport operator must
+demonstrate lower temporal rate at matched coefficient-path distortion.
 
 The support tube need contain only the coefficient rows required by the sampled
 temporal task.  It may be a ground-truth union, a budgeted union, or a route
@@ -185,4 +196,3 @@ current still-image configuration.  The second is that two-knot coefficient
 increments integrate to their exact ground-truth endpoint before asking the
 autoencoder to compress them.  Only after those identities pass does learned
 delta-code quality become a meaningful result.
-
