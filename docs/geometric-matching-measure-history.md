@@ -29,13 +29,13 @@ and morphological closings of local-variance fields. They are neither convex
 hulls nor fitted polygons.
 
 This is not an argument against using an accurately fitted SDF as an estimator
-of rendered object hulls. That is a sound strategy for written characters over
-noise or a spiral curve over a gradient when the foreground/background model,
-fitter family, selection rule, and calibration are correct. The current code
-does not perform that fit. It computes an SDF exactly or approximately *after*
-a hand-selected scalar threshold has already decided the mask. A geometrically
-accurate distance transform of a background gradient band or checkerboard cell
-is still the wrong object hull.
+of rendered geometry. That is a sound strategy for written characters over
+noise, a spiral curve over a gradient, and arbitrary unseen geometry when one
+source-agnostic fitter, selection rule, and calibration procedure are correct.
+The current code does not perform that fit. It computes an SDF exactly or
+approximately *after* a hand-selected scalar threshold has already decided the
+mask. A geometrically accurate distance transform of a background gradient
+band or checkerboard cell is still the wrong hull.
 
 A strict Euclidean convex hull alone would erase glyph holes and spiral
 concavities, but an SDF-derived component or level-set hull need not. The
@@ -297,32 +297,61 @@ components and holes. Averaging thresholds hides which topological event
 caused an error.
 
 More importantly, thresholding is currently being mistaken for fitting. The
-evaluator contains no background candidate family, no foreground residual
-model, no connected-component or curve model, no fit likelihood, no model
-selection criterion, and no calibration residual. `representative_slice`
-selects a target mask by occupancy, not by explanatory fit quality.
+evaluator contains no general fit objective, no source-agnostic model
+selection criterion, no arbitrary-cardinality geometric output, and no
+calibration residual. `representative_slice` selects a target mask by
+occupancy, not by explanatory fit quality.
 
-This is plainly inadequate for the project's intentionally simple source
+The failures are visible even in the project's intentionally simple source
 families:
 
 - On a spiral over a gradient, distance from one median border color can turn
-  the gradient itself into nested foreground bands. A correct fitter should
-  explain the low-complexity gradient first, then fit the spiral residual.
+  the gradient itself into nested foreground bands.
 - On text over a gradient, the same border-color heuristic can join glyphs to
-  background iso-bands or delete low-contrast strokes. A correct fitter should
-  estimate the smooth background and fit glyph coverage from the residual.
+  background iso-bands or delete low-contrast strokes.
 - On text over a checkerboard, local variance and raw edge fields primarily
-  describe the checker carrier. A correct fitter must compare a checkerboard
-  background hypothesis against a checker-plus-glyph hypothesis rather than
-  treating every carrier edge as character geometry.
+  describe the checker carrier rather than the character geometry.
 
 The data sources make this calibration unusually tractable. The analytic
 dragon renderer owns the pre-compositing field/alpha geometry, and the text
 renderer owns positioned glyph coverage and its scene BVH. Those values can
-serve as fitter-only ground truth while the estimator still consumes only the
-rendered coefficient or raster observation. Identity, wrong-background,
-wrong-foreground, missing-glyph, shifted-glyph, and wrong-spiral controls can
-then separate fitter error from autoencoder error.
+serve as external calibration truth while the fitter still consumes only the
+rendered coefficient or raster observation. They may never be operands,
+configuration selectors, object-count hints, named candidate models, or
+control-flow branches inside the fitter. Identity and independently generated
+geometry controls can then separate fitter error from autoencoder error
+without teaching the fitter what a dragon, glyph, gradient, or checkerboard
+is.
+
+### The fitter must be universal with respect to scene content
+
+The admissible interface is conceptually:
+
+```text
+fit_geometry(observed_field)
+  -> ragged fitted field / level-set relation
+```
+
+It is not:
+
+```text
+fit_text(...), fit_dragon(...), fit_gradient_background(...),
+fit_checkerboard_background(...)
+```
+
+The result must support an arbitrary data-dependent number of connected
+components, nested regions, holes, textures, and level sets without a fixed
+object-slot count. The same operation must consume every source arm and
+holdout image. No source identity, renderer provenance, semantic class,
+background type, or expected geometry may change the operation. There is no
+finite candidate family whose names encode scene content and no preferred
+number, topology, or kind of fitted region.
+
+Calibration is downstream comparison, not upstream induction: procedural
+sources may tell the evaluator whether the generic fit recovered their known
+geometry, but they cannot tell the fitter which geometry to recover. A useful
+result is therefore a ragged relation over fitted fields and components, not a
+closed vocabulary of object hypotheses.
 
 ### Sliced W1 is not correspondence or topology
 
@@ -364,9 +393,10 @@ terminal summary or evidence selector consumes it.
 The useful core should be retained: target-defined common coordinates,
 explicit filled masks, contour/volume/SDF components, wrong-image and collapse
 nulls, per-document distributions, and literal evidence renders. These
-instruments do detect geometric failures that histogram or MSE cannot. A
-selected and calibrated SDF fitter should supersede the current threshold-only
-mask constructor while exposing the same downstream comparison relation.
+instruments do detect geometric failures that histogram or MSE cannot. One
+source-agnostic, arbitrary-cardinality, calibrated SDF fitter should supersede
+the current threshold-only mask constructor while exposing the same downstream
+comparison relation.
 
 The obsolete claims and practices are:
 
