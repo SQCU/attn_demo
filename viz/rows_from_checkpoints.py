@@ -64,8 +64,8 @@ def _checkpoints(run_dir):
 
 
 def build(run_dir, out_dir, instr_path, device="cpu"):
-import torch
-from src.terminal_host import terminal_host_array
+    import torch
+    from src.terminal_host import terminal_host_array
 
     instr = _load_instr(instr_path)
     jsonl = os.path.join(run_dir, "grad_groups.jsonl")
