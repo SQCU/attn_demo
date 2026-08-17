@@ -23,8 +23,8 @@ from .encoder import (
     ContinuousSITEncoding,
 )
 from .epsilon_successor import (
-    ReferenceReferenceEpsilonSuccessorPredictions,
-    ReferenceReferenceEpsilonSuccessorPredictor,
+    ReferenceEpsilonSuccessorPredictions,
+    ReferenceEpsilonSuccessorPredictor,
 )
 
 
@@ -201,4 +201,3 @@ __all__ = [
     "ContinuousSITOutput",
     "ReferenceContinuousSpectralImageTokenizer",
 ]
-
