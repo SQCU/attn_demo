@@ -109,7 +109,13 @@ def execute_sparse_haar_production(
         workspace.radix_workspace,
     )
     point_capacity = workspace.row_capacity // maximum_scale_count
-    compile_sparse_text_points(
+    (
+        text_document_ids,
+        text_rows,
+        text_columns,
+        text_values,
+        text_count,
+    ) = compile_sparse_text_points(
         document_kind_ids,
         document_artifact_ids,
         document_float_values,
@@ -154,11 +160,11 @@ def execute_sparse_haar_production(
         workspace.contribution_count,
     )
     scatter_sparse_point_haar_contributions(
-        workspace.document_ids[:point_capacity],
-        workspace.scale_ids[:point_capacity],
-        workspace.ordinals[:point_capacity],
-        workspace.text_point_values[:point_capacity],
-        workspace.logical_row_count,
+        text_document_ids,
+        text_rows,
+        text_columns,
+        text_values,
+        text_count,
         image_sizes,
         levels,
         workspace.contribution_document_ids,
