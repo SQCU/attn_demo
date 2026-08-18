@@ -40,16 +40,6 @@ from .sources.frame_sparse_documents import (
     stage_batch as stage_frame_sparse_batch,
     statistics as frame_sparse_statistics,
 )
-from .sources.sparse_haar_candidate_corpus import (
-    CandidateCorpusSource,
-    StagedSparseHaarCandidateBatch,
-    acquire_batch as acquire_candidate_corpus_batch,
-    open_source as open_candidate_corpus_source,
-    release_batch as release_candidate_corpus_batch,
-    retire_batch as retire_candidate_corpus_batch,
-    stage_batch as stage_candidate_corpus_batch,
-    statistics as candidate_corpus_statistics,
-)
 from .sources.sparse_ztc_chain import (
     SparseZTCChainSource,
     StagedSparseZTCChainBatch,
@@ -532,13 +522,6 @@ def open_sparse_multilod_data_module(
         release=release_frame_sparse_batch,
         statistics=frame_sparse_statistics,
     )
-    candidate_corpus = SparseCoefficientSourceFunctionals(
-        acquire=acquire_candidate_corpus_batch,
-        stage=stage_candidate_corpus_batch,
-        retire=retire_candidate_corpus_batch,
-        release=release_candidate_corpus_batch,
-        statistics=candidate_corpus_statistics,
-    )
     chain = SparseCoefficientSourceFunctionals(
         acquire=SparseZTCChainSource.acquire_batch,
         stage=SparseZTCChainSource.stage_batch,
@@ -555,10 +538,6 @@ def open_sparse_multilod_data_module(
         "frame_sparse_documents": (
             open_frame_sparse_documents_source,
             frame,
-        ),
-        "sparse_haar_candidate_corpus": (
-            open_candidate_corpus_source,
-            candidate_corpus,
         ),
     }
     open_source, source_functionals = source_modules[
