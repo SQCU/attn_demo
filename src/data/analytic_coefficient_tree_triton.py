@@ -139,6 +139,7 @@ def _expand_analytic_tree_wave_kernel(
     wave,
     maximum_morton_bit_count,
     SOURCE_KIND: tl.constexpr,
+    INCLUDE_TEXT: tl.constexpr,
     CELLS_PER_BRICK: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -213,6 +214,7 @@ def _expand_analytic_tree_wave_kernel(
                 source_live,
                 maximum_morton_bit_count,
                 RENDERER_KIND=SOURCE_KIND,
+                INCLUDE_TEXT=INCLUDE_TEXT,
             )
         budget = tl.load(rejection_budget + document, mask=source_live, other=-1)
         residual = (budget < 0) & (
@@ -290,6 +292,7 @@ def _expand_analytic_tree_wave_kernel(
                 budget_terminal,
                 maximum_morton_bit_count,
                 RENDERER_KIND=SOURCE_KIND,
+                INCLUDE_TEXT=INCLUDE_TEXT,
             )
         bounded_height = tl.maximum(tl.minimum(top + size, height) - top, 0)
         bounded_width = tl.maximum(tl.minimum(left + size, width) - left, 0)
@@ -702,6 +705,7 @@ def execute_analytic_coefficient_tree(
     cells_per_brick: int,
     maximum_root_cells: int,
     maximum_morton_bit_count: int,
+    contains_text: bool,
 ) -> None:
     """Lower one mixed analytic batch without terminal-region replay."""
 
@@ -774,6 +778,7 @@ def execute_analytic_coefficient_tree(
                 wave,
                 maximum_morton_bit_count,
                 SOURCE_KIND=source_kind,
+                INCLUDE_TEXT=not contains_text,
                 CELLS_PER_BRICK=cells_per_brick,
                 BLOCK=block,
                 num_warps=4,

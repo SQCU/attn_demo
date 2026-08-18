@@ -1843,6 +1843,7 @@ def _evaluate_text_field_node(
     active,
     max_bits,
     RENDERER_KIND: tl.constexpr,
+    INCLUDE_TEXT: tl.constexpr,
 ):
     """Evaluate one text renderer without executing the other two algebras."""
 
@@ -1860,7 +1861,7 @@ def _evaluate_text_field_node(
         width,
         active,
         KIND=RENDERER_KIND,
-        INCLUDE_TEXT=True,
+        INCLUDE_TEXT=INCLUDE_TEXT,
         max_bits=max_bits,
     )
 
