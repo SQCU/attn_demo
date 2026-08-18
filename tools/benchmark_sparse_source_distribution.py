@@ -51,6 +51,14 @@ def _measure_span(
         data_configuration={"configuration": span.configuration},
         device=device,
     )
+    batch_count = span.document_count // batch_size
+    planned_sample_ids = torch.arange(
+        span.sample_key_start,
+        span.sample_key_start
+        + (warmup_batches + batch_count) * batch_size,
+        dtype=torch.int64,
+    ).reshape(warmup_batches + batch_count, batch_size)
+    module.plan_coefficient_programs(planned_sample_ids)
     for batch_index in range(warmup_batches):
         staged = module.acquire_coefficient_program(batch_size)
         first = span.sample_key_start + batch_index * batch_size
@@ -61,7 +69,6 @@ def _measure_span(
             staged, torch.cuda.current_stream(device)
         )
 
-    batch_count = span.document_count // batch_size
     latencies = []
     issue_latencies = []
     retirement_latencies = []
