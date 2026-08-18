@@ -461,3 +461,71 @@ Prerequisites for (B), now enumerated:
 
 Until 1–2 land, whole‑forward compilation cannot be measured; the ceiling
 estimate stays ≤5 ms of the 45 ms graph‑mode step.
+
+## (B) campaign log — whole issued‑forward compilation, 2026‑08‑18
+
+Branches (all on top of the pins attn_demo installs):
+
+- dc_attention `codex/functional-hsand-ops` (worktree
+  `~/.cache/dca-worktrees/functional-hsand-ops`, base `2be80f6`): compile‑visible
+  functional twins of the HumanSand ops in namespace `dc_attention_hsand::`
+  (`grouped_linear_with_tape`, `grouped_narrow_linear_with_tape`,
+  `grouped_packed_linear`, `dequantize_grouped_activation/weight` — scratch
+  allocated inside the op from the dispatcher's own bytes query through the
+  BF16 shape probe it requires; fake kernels reuse the C++ Meta impls; **no
+  DSO rebuild**), idempotent dispatcher load, and a compile‑visible native RoPE
+  launch (`dc_attention_native_compile::rope_standard`, plan resolved to
+  artifact/symbol strings).
+- de_fault_transformer `codex/hsand-compile-visible` (worktree
+  `~/.cache/dft-worktrees/hsand-compile-visible`, base `0e0cd111`): compiled
+  branches in `factorized_projection.py` and
+  `thiccy/four_over_six_native_grouped_experts.py` (twins, no arena on `ctx`,
+  fresh backward operands, no lazy preflight in the trace); counted MoE route
+  build/combine as custom ops (`de_fault_transformer_counted_route::*`); the
+  counted verbs (`counted_linear/bias/bias_/add/add_layer_norm/layer_norm/
+  silu/softplus/attention_merge`) as **aten programs on a live‑row mask** under
+  `is_compiling()` so Inductor fuses them (that is intervention (A) delivered
+  through the compiler instead of hand‑fused Triton).
+- attn_demo: compile‑visible fresh‑output branches in every arena‑returning
+  autograd Function the sweep found (`counted_coefficient_{operands,outputs}_
+  triton`, `counted_epsilon_ztc_{document_moments,field_fit,public_precision,
+  field_vectors,reconstruction,feature_copy}`, `sparse_route_{latent,address_
+  select}_join`, `losses/counted_epsilon_ztc_field_triton`); the carrier
+  sampler `sample_counted_epsilon_ztc_carrier` marked `torch.compiler.disable`
+  (one opaque host program instead of five cute‑kernel breaks);
+  `tools/run_compiled_intervention.py` (deferred compile after N eager
+  calls, static‑shape mode, input carriers bound like graph capture,
+  flexible Triton layout constraint).
+
+Measured on ws‑1 GPU 1 (`.venv_b`, branch files overlaid on the pinned
+installs): graph breaks **16 → 1** (the intentional sampler boundary; the
+RoPE break is fixed on the branch but not yet re‑run), the alias/version
+failures are gone, dynamo traces the whole forward (~130 frames, 5–17 min
+per static shape, cold), and the compiled forward **executes** until an
+Inductor codegen fault: `cudaErrorIllegalAddress` from
+`triton_poi_fused_as_strided_clone` — for a user Triton kernel whose mutated
+operand is a *slice of an arena* (`workspace.scale_squared_sums[:documents,
+:scales]`, `slice_4: f32[128,4]`), Inductor materializes the slice as a
+compact 512‑element buffer and then clones it through
+`as_strided(slice, [2036], [1], 0)` (the arena's storage size), reading past
+the buffer. That is the counted‑ABI's "Triton kernels write caller‑owned
+arena slices" pattern meeting Inductor's mutation functionalization; it
+recurs at every plain‑function launch site that writes arena slices
+(`selected_sparse_coefficient_statistics`, `measure_sparse_ztc_critical_
+edges`, the target‑join statistics, …), not only in autograd Functions.
+
+Also learned: model input extents vary per step (two token‑workspace slots
+with their own high‑water capacities), so static compilation needs the
+runner's carrier binding (exact high‑water, zero‑filled — headroom beyond
+the workspace capacity faults, uninitialised tails device‑assert);
+`dynamic=True` hits a dynamo `ConstantVariable(SymInt)` assertion on
+`.stride()` inside Triton launches (torch 2.13 nightly). Eager steady state
+on the idle box is 85–95 ms/step (130–145 with the neighbouring job), graph
+mode 45 ms/step.
+
+What (B) still needs, in order: (1) fresh full‑tensor outputs at the
+remaining arena‑writing launch sites in the forward (or an upstream Inductor
+fix for mutated sliced operands), (2) `.venv` rebased onto the sibling heads
+(their `research/sparse-aggregate-tiles-current` / DFT head already carry
+compile‑visible RMSNorm/route/RoPE work), (3) a compile‑time story — ~15 min
+per static shape today, capacity growth recompiles.
