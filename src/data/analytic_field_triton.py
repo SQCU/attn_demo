@@ -3422,6 +3422,23 @@ def finalize_sparse_analytic_background(
     )
 
 
+def finalize_sparse_analytic_rms(
+    image_sizes: torch.Tensor,
+    document_energy: torch.Tensor,
+    document_rms: torch.Tensor,
+) -> None:
+    """Publish image RMS from the one source-independent field traversal."""
+
+    documents = image_sizes.shape[0]
+    _finalize_sparse_region_rms_kernel[(triton.cdiv(documents, 128),)](
+        image_sizes,
+        document_energy,
+        document_rms,
+        documents,
+        BLOCK=128,
+    )
+
+
 
 
 # Public Triton functionals used by the coefficient-tree lowering.  They are
@@ -3590,6 +3607,7 @@ __all__ = [
     "analytic_morton_coordinates",
     "analytic_text_background_node_moments",
     "analytic_text_field_node_moments",
+    "finalize_sparse_analytic_rms",
     "finalize_sparse_analytic_background",
     "prepare_sparse_analytic_overlay",
 ]

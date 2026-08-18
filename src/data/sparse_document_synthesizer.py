@@ -1,7 +1,5 @@
 """Shared sparse-coefficient synthesis from authored document scenes."""
 
-import torch
-
 from .analytic_sparse_haar import PackedSparseHaarWorkspace
 from .analytic_sparse_haar_triton import execute_sparse_haar_production
 from .sparse_document_scene import SparseCoefficientSynthesisRequest
@@ -10,7 +8,6 @@ from .sparse_document_scene import SparseCoefficientSynthesisRequest
 def synthesize_sparse_document_coefficients(
     request: SparseCoefficientSynthesisRequest,
     workspace: PackedSparseHaarWorkspace,
-    rejection_budget: torch.Tensor,
 ) -> None:
     """Publish one ancestor-closed Haar/ZTC tree into ``workspace``.
 
@@ -24,9 +21,7 @@ def synthesize_sparse_document_coefficients(
     execute_sparse_haar_production(
         geometry.image_sizes,
         geometry.levels,
-        geometry.relative_epsilon,
         geometry.analysis_relative_epsilon,
-        rejection_budget,
         program.document_kind_ids,
         program.document_artifact_ids,
         program.document_float_values,
@@ -42,7 +37,6 @@ def synthesize_sparse_document_coefficients(
         maximum_root_row_count=geometry.maximum_root_row_count,
         channels=geometry.channels,
         cells_per_brick=geometry.cells_per_brick,
-        contains_text=request.scene.contains_text,
     )
 
 

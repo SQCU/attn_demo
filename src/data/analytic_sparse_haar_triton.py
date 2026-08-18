@@ -7,8 +7,7 @@ moments are reduced once; terminal rectangles are never replayed per scale.
 import torch
 
 from .analytic_field_triton import (
-    finalize_sparse_analytic_background,
-    prepare_sparse_analytic_overlay,
+    finalize_sparse_analytic_rms,
 )
 from .analytic_coefficient_tree_triton import (
     execute_analytic_coefficient_tree,
@@ -27,9 +26,7 @@ from .sparse_ztc_field_statistics import measure_sparse_ztc_critical_edges
 def execute_sparse_haar_production(
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
-    relative_epsilon: torch.Tensor,
     analysis_relative_epsilon: torch.Tensor,
-    rejection_budget: torch.Tensor,
     document_kind_ids: torch.Tensor,
     document_artifact_ids: torch.Tensor,
     document_float_values: torch.Tensor,
@@ -46,7 +43,6 @@ def execute_sparse_haar_production(
     maximum_root_row_count: int,
     channels: int,
     cells_per_brick: int,
-    contains_text: bool,
 ) -> None:
     """Produce one ancestor-closed packed coefficient publication."""
 
@@ -60,47 +56,7 @@ def execute_sparse_haar_production(
         workspace.contribution_values,
         workspace.contribution_count,
     )
-    prepare_sparse_analytic_overlay(
-        document_kind_ids,
-        document_artifact_ids,
-        document_float_values,
-        document_float_offsets,
-        document_integer_values,
-        document_integer_offsets,
-        artifact_float_values,
-        artifact_integer_values,
-        kind_artifact_descriptors,
-        image_sizes,
-        levels,
-        rejection_budget,
-        analysis_relative_epsilon,
-        workspace.document_square_sums,
-        workspace.document_rms,
-        workspace.region_document_ids,
-        workspace.region_rows,
-        workspace.region_columns,
-        workspace.region_sizes,
-        workspace.region_sums,
-        workspace.region_count,
-        workspace.text_hash_epoch,
-        workspace.text_glyph_counts,
-        workspace.text_glyph_offsets,
-        workspace.contribution_document_ids,
-        workspace.contribution_scale_ids,
-        workspace.contribution_ordinals,
-        workspace.contribution_values,
-        workspace.contribution_count,
-        workspace.metadata_counts,
-        workspace.metadata_prefix,
-        workspace.required_work_capacity,
-        workspace.required_row_capacity,
-        workspace.status,
-        scale_capacity=maximum_scale_count,
-        cells_per_brick=cells_per_brick,
-        maximum_root_cells=maximum_root_row_count * cells_per_brick,
-        maximum_morton_bit_count=maximum_morton_bit_count,
-        contains_text=False,
-    )
+    workspace.document_square_sums.zero_()
     execute_analytic_coefficient_tree(
         document_kind_ids,
         document_artifact_ids,
@@ -113,7 +69,6 @@ def execute_sparse_haar_production(
         kind_artifact_descriptors,
         image_sizes,
         levels,
-        rejection_budget,
         workspace.region_document_ids,
         workspace.region_rows,
         workspace.region_columns,
@@ -137,29 +92,10 @@ def execute_sparse_haar_production(
         maximum_root_cells=maximum_root_row_count * cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
     )
-    finalize_sparse_analytic_background(
-        document_kind_ids,
-        document_artifact_ids,
-        document_float_values,
-        document_float_offsets,
+    finalize_sparse_analytic_rms(
         image_sizes,
-        levels,
-        rejection_budget,
-        analysis_relative_epsilon,
         workspace.document_square_sums,
         workspace.document_rms,
-        workspace.contribution_document_ids,
-        workspace.contribution_scale_ids,
-        workspace.contribution_ordinals,
-        workspace.contribution_values,
-        workspace.contribution_count,
-        workspace.metadata_counts,
-        workspace.metadata_prefix,
-        workspace.required_row_capacity,
-        workspace.status,
-        scale_capacity=maximum_scale_count,
-        cells_per_brick=cells_per_brick,
-        maximum_morton_bit_count=maximum_morton_bit_count,
     )
     stable_reduce_sparse_keyed_sums(
         workspace.contribution_document_ids,
