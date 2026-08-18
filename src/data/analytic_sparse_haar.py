@@ -124,7 +124,6 @@ class PackedSparseHaarWorkspace(NamedTuple):
     text_hash_epoch: torch.Tensor
     text_glyph_counts: torch.Tensor
     text_glyph_offsets: torch.Tensor
-    text_morton_occupancy: torch.Tensor
     contribution_document_ids: torch.Tensor
     contribution_scale_ids: torch.Tensor
     contribution_ordinals: torch.Tensor
@@ -265,9 +264,6 @@ def allocate_sparse_haar_workspace(
         ),
         text_glyph_offsets=torch.empty(
             document_capacity + 1, dtype=torch.int64, device=device
-        ),
-        text_morton_occupancy=torch.zeros(
-            document_capacity, 1024, dtype=torch.int32, device=device
         ),
         contribution_document_ids=contribution_document_ids,
         contribution_scale_ids=rows(torch.int64),
