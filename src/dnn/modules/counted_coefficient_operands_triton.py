@@ -60,7 +60,7 @@ def allocate_counted_coefficient_projection_workspace(
 
 
 @triton.jit
-def _prepare_interval_kernel(
+def _prepare_interval_body(
     source_values,
     value_source_positions,
     value_source_present,
@@ -72,6 +72,8 @@ def _prepare_interval_kernel(
     logical_terminal,
     destination,
     detail_count,
+    row_program,
+    column_program,
     DETAIL: tl.constexpr,
     INDEXED: tl.constexpr,
     SCALE_STRIDE: tl.constexpr,
@@ -82,10 +84,10 @@ def _prepare_interval_kernel(
     BLOCK_ROWS: tl.constexpr,
     BLOCK_COLUMNS: tl.constexpr,
 ):
-    start = tl.program_id(0) * BLOCK_ROWS
-    columns = (
-        tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
-    )
+    """One scale class of the interval pack for one (row, column) program."""
+
+    start = row_program * BLOCK_ROWS
+    columns = column_program * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
     split = tl.minimum(tl.load(split_terminal), ROW_CAPACITY)
     terminal = tl.minimum(tl.load(logical_terminal), ROW_CAPACITY)
     count = terminal - split if DETAIL else split
@@ -133,7 +135,145 @@ def _prepare_interval_kernel(
         tl.store(
             detail_count,
             count,
-            mask=(tl.program_id(0) == 0) & (tl.program_id(1) == 0),
+            mask=(row_program == 0) & (column_program == 0),
+        )
+
+
+@triton.jit
+def _prepare_interval_kernel(
+    source_values,
+    value_source_positions,
+    value_source_present,
+    valid_counts,
+    document_ids,
+    scale_ids,
+    document_scale_input_scales,
+    split_terminal,
+    logical_terminal,
+    destination,
+    detail_count,
+    DETAIL: tl.constexpr,
+    INDEXED: tl.constexpr,
+    SCALE_STRIDE: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
+    SOURCE_WIDTH: tl.constexpr,
+    DESTINATION_WIDTH: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
+    BLOCK_ROWS: tl.constexpr,
+    BLOCK_COLUMNS: tl.constexpr,
+):
+    _prepare_interval_body(
+        source_values,
+        value_source_positions,
+        value_source_present,
+        valid_counts,
+        document_ids,
+        scale_ids,
+        document_scale_input_scales,
+        split_terminal,
+        logical_terminal,
+        destination,
+        detail_count,
+        tl.program_id(0),
+        tl.program_id(1),
+        DETAIL=DETAIL,
+        INDEXED=INDEXED,
+        SCALE_STRIDE=SCALE_STRIDE,
+        ROW_CAPACITY=ROW_CAPACITY,
+        SOURCE_WIDTH=SOURCE_WIDTH,
+        DESTINATION_WIDTH=DESTINATION_WIDTH,
+        ROW_PROGRAMS=ROW_PROGRAMS,
+        BLOCK_ROWS=BLOCK_ROWS,
+        BLOCK_COLUMNS=BLOCK_COLUMNS,
+    )
+
+
+@triton.jit
+def _prepare_interval_merged_kernel(
+    source_values,
+    value_source_positions,
+    value_source_present,
+    valid_counts,
+    document_ids,
+    scale_ids,
+    document_scale_input_scales,
+    split_terminal,
+    logical_terminal,
+    coarse_destination,
+    detail_destination,
+    detail_count,
+    INDEXED: tl.constexpr,
+    SCALE_STRIDE: tl.constexpr,
+    ROW_CAPACITY: tl.constexpr,
+    SOURCE_WIDTH: tl.constexpr,
+    COARSE_WIDTH: tl.constexpr,
+    DETAIL_WIDTH: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
+    COARSE_COLUMN_PROGRAMS: tl.constexpr,
+    DETAIL_COLUMN_PROGRAMS: tl.constexpr,
+    BLOCK_ROWS: tl.constexpr,
+    BLOCK_COLUMNS: tl.constexpr,
+):
+    """Both scale classes in one launch over a flattened program grid.
+
+    Fusion atomic ``static_tuple_constexpr_launch_merge``: the two-iteration
+    Python loop that launched ``_prepare_interval_kernel`` with
+    ``DETAIL=False`` then ``DETAIL=True`` becomes one launch whose flat
+    program id selects the constexpr-specialized body.
+    """
+
+    program = tl.program_id(0)
+    coarse_programs = ROW_PROGRAMS * COARSE_COLUMN_PROGRAMS
+    if program < coarse_programs:
+        _prepare_interval_body(
+            source_values,
+            value_source_positions,
+            value_source_present,
+            valid_counts,
+            document_ids,
+            scale_ids,
+            document_scale_input_scales,
+            split_terminal,
+            logical_terminal,
+            coarse_destination,
+            detail_count,
+            program // COARSE_COLUMN_PROGRAMS,
+            program % COARSE_COLUMN_PROGRAMS,
+            DETAIL=False,
+            INDEXED=INDEXED,
+            SCALE_STRIDE=SCALE_STRIDE,
+            ROW_CAPACITY=ROW_CAPACITY,
+            SOURCE_WIDTH=SOURCE_WIDTH,
+            DESTINATION_WIDTH=COARSE_WIDTH,
+            ROW_PROGRAMS=ROW_PROGRAMS,
+            BLOCK_ROWS=BLOCK_ROWS,
+            BLOCK_COLUMNS=BLOCK_COLUMNS,
+        )
+    else:
+        detail_program = program - coarse_programs
+        _prepare_interval_body(
+            source_values,
+            value_source_positions,
+            value_source_present,
+            valid_counts,
+            document_ids,
+            scale_ids,
+            document_scale_input_scales,
+            split_terminal,
+            logical_terminal,
+            detail_destination,
+            detail_count,
+            detail_program // DETAIL_COLUMN_PROGRAMS,
+            detail_program % DETAIL_COLUMN_PROGRAMS,
+            DETAIL=True,
+            INDEXED=INDEXED,
+            SCALE_STRIDE=SCALE_STRIDE,
+            ROW_CAPACITY=ROW_CAPACITY,
+            SOURCE_WIDTH=SOURCE_WIDTH,
+            DESTINATION_WIDTH=DETAIL_WIDTH,
+            ROW_PROGRAMS=ROW_PROGRAMS,
+            BLOCK_ROWS=BLOCK_ROWS,
+            BLOCK_COLUMNS=BLOCK_COLUMNS,
         )
 
 
@@ -186,6 +326,68 @@ def prepare_counted_coefficient_projection_operands(
             BLOCK_ROWS=16,
             BLOCK_COLUMNS=64,
         )
+    return (
+        (workspace.coarse_values, workspace.detail_values),
+        (split_terminal, workspace.detail_count),
+    )
+
+
+def prepare_counted_coefficient_projection_operands_merged(
+    workspace: CountedCoefficientProjectionWorkspace,
+    *,
+    values: torch.Tensor,
+    value_source_positions: torch.Tensor | None,
+    value_source_present: torch.Tensor | None,
+    valid_counts: torch.Tensor,
+    document_ids: torch.Tensor,
+    scale_ids: torch.Tensor,
+    document_scale_input_scales: torch.Tensor,
+    scale_offsets: torch.Tensor,
+    logical_row_count: torch.Tensor,
+) -> tuple[tuple[torch.Tensor, torch.Tensor], tuple[torch.Tensor, torch.Tensor]]:
+    """Same contract as the paired launch, as one merged launch.
+
+    This is the rewrite of fusion atomic ``static_tuple_constexpr_launch_merge``
+    found by ``tools/annotate_fusion_atomics.py`` on the Vine lowering of the
+    encoder call graph; ``tools/benchmark_prepare_interval_fusion.py`` measures
+    it against ``prepare_counted_coefficient_projection_operands``.
+    """
+
+    split_terminal = scale_offsets[1]
+    indexed = value_source_positions is not None
+    if value_source_positions is None:
+        value_source_positions = valid_counts
+        value_source_present = valid_counts
+    row_programs = min(triton.cdiv(workspace.row_capacity, 16), 128)
+    coarse_column_programs = triton.cdiv(workspace.coarse_values.shape[1], 64)
+    detail_column_programs = triton.cdiv(workspace.detail_values.shape[1], 64)
+    _prepare_interval_merged_kernel[(
+        row_programs * (coarse_column_programs + detail_column_programs),
+    )](
+        values,
+        value_source_positions,
+        value_source_present,
+        valid_counts,
+        document_ids,
+        scale_ids,
+        document_scale_input_scales,
+        split_terminal,
+        logical_row_count,
+        workspace.coarse_values,
+        workspace.detail_values,
+        workspace.detail_count,
+        INDEXED=indexed,
+        SCALE_STRIDE=document_scale_input_scales.stride(0),
+        ROW_CAPACITY=workspace.row_capacity,
+        SOURCE_WIDTH=values.shape[1],
+        COARSE_WIDTH=workspace.coarse_values.shape[1],
+        DETAIL_WIDTH=workspace.detail_values.shape[1],
+        ROW_PROGRAMS=row_programs,
+        COARSE_COLUMN_PROGRAMS=coarse_column_programs,
+        DETAIL_COLUMN_PROGRAMS=detail_column_programs,
+        BLOCK_ROWS=16,
+        BLOCK_COLUMNS=64,
+    )
     return (
         (workspace.coarse_values, workspace.detail_values),
         (split_terminal, workspace.detail_count),
@@ -406,5 +608,6 @@ __all__ = [
     "CountedCoefficientProjectionWorkspace",
     "allocate_counted_coefficient_projection_workspace",
     "prepare_counted_coefficient_projection_operands",
+    "prepare_counted_coefficient_projection_operands_merged",
     "scatter_counted_projected_rows",
 ]
