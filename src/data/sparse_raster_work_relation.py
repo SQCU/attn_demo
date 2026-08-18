@@ -44,13 +44,11 @@ def _maximum_units_by_scale(
         widths + spans - 1, spans, rounding_mode="floor"
     )
     cells = plane_heights * plane_widths
-    fine_units = torch.div(cells + 127, 128, rounding_mode="floor")
-    coarse_units = torch.div(
+    units = torch.div(
         cells + cells_per_brick - 1,
         cells_per_brick,
         rounding_mode="floor",
     )
-    units = torch.where(spans * spans <= 64, fine_units, coarse_units)
     units = torch.where(scales <= level_rows, units, 0)
     return units.amax(dim=1)
 
