@@ -336,7 +336,6 @@ class SparseMultiLODDataModule:
     ) -> (
         StagedAnalyticSparseBatch
         | StagedFrameSparseBatch
-        | StagedSparseHaarCandidateBatch
         | StagedSparseZTCChainBatch
     ):
         """Borrow one source-owned identity and tensor-program slot."""
@@ -348,7 +347,6 @@ class SparseMultiLODDataModule:
         staged: (
             StagedAnalyticSparseBatch
             | StagedFrameSparseBatch
-            | StagedSparseHaarCandidateBatch
             | StagedSparseZTCChainBatch
         ),
         maximum_scale_count: int,
@@ -362,7 +360,6 @@ class SparseMultiLODDataModule:
         staged: (
             StagedAnalyticSparseBatch
             | StagedFrameSparseBatch
-            | StagedSparseHaarCandidateBatch
             | StagedSparseZTCChainBatch
         ),
         *,
@@ -409,7 +406,6 @@ class SparseMultiLODDataModule:
         staged: (
             StagedAnalyticSparseBatch
             | StagedFrameSparseBatch
-            | StagedSparseHaarCandidateBatch
             | StagedSparseZTCChainBatch
         ),
     ) -> PackedSparseHaarCoefficients:
@@ -425,7 +421,6 @@ class SparseMultiLODDataModule:
         staged: (
             StagedAnalyticSparseBatch
             | StagedFrameSparseBatch
-            | StagedSparseHaarCandidateBatch
             | StagedSparseZTCChainBatch
         ),
     ) -> SparsityOperands:
@@ -438,7 +433,6 @@ class SparseMultiLODDataModule:
         staged: (
             StagedAnalyticSparseBatch
             | StagedFrameSparseBatch
-            | StagedSparseHaarCandidateBatch
             | StagedSparseZTCChainBatch
         ),
         consumer_stream: torch.cuda.Stream,
