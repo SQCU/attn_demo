@@ -392,10 +392,8 @@ def _expand_text_sample_hash_kernel(
     text_descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
     artifact = artifact_integer_values + tl.load(text_descriptor)
     phase_boxes = artifact + tl.load(artifact + 8)
-    coverage_offsets = artifact + tl.load(artifact + 9)
-    coverage_y = artifact + tl.load(artifact + 10)
-    coverage_x = artifact + tl.load(artifact + 11)
-    coverage_alpha = artifact + tl.load(artifact + 12)
+    dense_offsets = artifact + tl.load(artifact + 29)
+    dense_alpha = artifact + tl.load(artifact + 30)
     contrast = tl.load(artifact + 20).to(tl.float32) * (1.0 / 65536.0)
     epoch = tl.load(hash_epoch).to(tl.int64)
     glyph_total = tl.load(glyph_offsets + documents).to(tl.int64)
@@ -448,10 +446,7 @@ def _expand_text_sample_hash_kernel(
         phase_box = phase_boxes + phase_glyph * 6
         glyph_width = tl.load(phase_box + 4).to(tl.int64)
         glyph_height = tl.load(phase_box + 5).to(tl.int64)
-        coverage_start = tl.load(coverage_offsets + phase_glyph).to(tl.int64)
-        coverage_stop = tl.load(coverage_offsets + phase_glyph + 1).to(
-            tl.int64
-        )
+        dense_start = tl.load(dense_offsets + phase_glyph).to(tl.int64)
         for channel in range(CHANNELS_TL):
             channel_offset = channel - 1
             scene_row_low = tl.ceil(
@@ -548,44 +543,18 @@ def _expand_text_sample_hash_kernel(
                 ).to(tl.int64)
                 relative_row = sample_row - glyph_top
                 relative_column = sample_column - glyph_left
-                target = (relative_row << 32) | relative_column
-                low = coverage_start + tl.zeros(pixel.shape, tl.int64)
-                high = coverage_stop + tl.zeros(pixel.shape, tl.int64)
-                searching = pixel_live & (low < high)
-                while tl.sum(searching.to(tl.int32), axis=0) > 0:
-                    middle = (low + high) // 2
-                    candidate = (
-                        tl.load(
-                            coverage_y + middle,
-                            mask=searching,
-                            other=0,
-                        ).to(tl.int64)
-                        << 32
-                    ) | tl.load(
-                        coverage_x + middle,
-                        mask=searching,
-                        other=0,
-                    ).to(tl.int64)
-                    lower = searching & (candidate < target)
-                    low = tl.where(lower, middle + 1, low)
-                    high = tl.where(searching & ~lower, middle, high)
-                    searching = pixel_live & (low < high)
-                found = pixel_live & (low < coverage_stop)
-                found_key = (
-                    tl.load(
-                        coverage_y + low,
-                        mask=found,
-                        other=-1,
-                    ).to(tl.int64)
-                    << 32
-                ) | tl.load(
-                    coverage_x + low,
-                    mask=found,
-                    other=-1,
-                ).to(tl.int64)
-                found &= found_key == target
+                found = (
+                    pixel_live
+                    & (relative_row >= 0)
+                    & (relative_row < glyph_height)
+                    & (relative_column >= 0)
+                    & (relative_column < glyph_width)
+                )
+                dense_position = (
+                    dense_start + relative_row * glyph_width + relative_column
+                )
                 source_alpha = tl.load(
-                    coverage_alpha + low,
+                    dense_alpha + dense_position,
                     mask=found,
                     other=0,
                 ).to(tl.float32) * contrast
@@ -2677,473 +2646,6 @@ def _finalize_rms_kernel(
     )
 
 
-@triton.jit
-def _resolved_region_variation_bound(
-    parameter,
-    resolved_class,
-    size,
-    height,
-    width,
-    active,
-    ACTIVE_KIND: tl.constexpr,
-):
-    bound = tl.zeros(size.shape, tl.float32)
-    if (
-        ACTIVE_KIND == DRAGON_KIND_TL
-        or ACTIVE_KIND == TEXT_DRAGON_RENDERER_TL
-    ):
-        color_delta = tl.zeros(size.shape, tl.float32)
-        for channel in range(CHANNELS_TL):
-            color_delta = tl.maximum(
-                color_delta,
-                tl.abs(
-                    tl.load(parameter + 21 + channel, mask=active, other=0.0)
-                    - tl.load(
-                        parameter + 18 + channel, mask=active, other=0.0
-                    )
-                ),
-            )
-        horizontal = tl.sqrt(width.to(tl.float32) / height.to(tl.float32))
-        vertical = 1.0 / horizontal
-        phase_span = (
-            2.0
-            * horizontal
-            * tl.abs(tl.load(parameter + 25, mask=active, other=0.0))
-            * size.to(tl.float32)
-            / tl.maximum(width.to(tl.float32) - 1.0, 1.0)
-            + 2.0
-            * vertical
-            * tl.abs(tl.load(parameter + 26, mask=active, other=0.0))
-            * size.to(tl.float32)
-            / tl.maximum(height.to(tl.float32) - 1.0, 1.0)
-        )
-        bound = tl.where(
-            (resolved_class >= 1) & (resolved_class <= 3),
-            0.5 * color_delta * phase_span * size.to(tl.float32),
-            0.0,
-        )
-    return bound
-
-
-@triton.jit(
-    do_not_specialize=[
-        "region_capacity",
-        "maximum_root_cells",
-        "documents",
-        "maximum_morton_bit_count",
-    ],
-    do_not_specialize_on_alignment=["region_capacity"],
-)
-def _produce_sparse_regions_kernel(
-    document_kind_ids,
-    document_artifact_ids,
-    document_float_values,
-    document_float_offsets,
-    document_integer_values,
-    document_integer_offsets,
-    artifact_float_values,
-    artifact_integer_values,
-    descriptors,
-    image_sizes,
-    levels,
-    relative_epsilon,
-    document_rms,
-    document_energy,
-    region_document_ids,
-    region_rows,
-    region_columns,
-    region_sizes,
-    region_sums,
-    region_count,
-    required_capacity,
-    status,
-    region_capacity,
-    maximum_root_cells,
-    documents,
-    maximum_morton_bit_count,
-    STACK_SIZE: tl.constexpr,
-    ACTIVE_KIND: tl.constexpr,
-    ENERGY_PASS: tl.constexpr,
-    INCLUDE_TEXT: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    lane = tl.arange(0, BLOCK)
-    root_index = (tl.program_id(0) * BLOCK + lane).to(tl.int64)
-    root_lane_stride = (tl.num_programs(0) * BLOCK).to(tl.int64)
-    root_count = documents.to(tl.int64) * maximum_root_cells.to(tl.int64)
-    root_rank_stride = maximum_root_cells.to(tl.int64)
-    document = tl.zeros(lane.shape, tl.int64)
-    kind = tl.zeros(lane.shape, tl.int64)
-    artifact_id = tl.zeros(lane.shape, tl.int64)
-    height = tl.full(lane.shape, 1, tl.int64)
-    width = tl.full(lane.shape, 1, tl.int64)
-    level = tl.zeros(lane.shape, tl.int64)
-    float_offset = tl.zeros(lane.shape, tl.int64)
-    integer_offset = tl.zeros(lane.shape, tl.int64)
-    stack_slots = tl.arange(0, STACK_SIZE)[None, :]
-    top_stack = tl.zeros((BLOCK, STACK_SIZE), tl.int64)
-    left_stack = tl.zeros((BLOCK, STACK_SIZE), tl.int64)
-    size_stack = tl.full((BLOCK, STACK_SIZE), 1, tl.int64)
-    child_stack = tl.zeros((BLOCK, STACK_SIZE), tl.int32)
-    stack_pointer = tl.zeros((BLOCK,), tl.int32)
-    active = tl.zeros(lane.shape, tl.int1)
-    remaining = root_index < root_count
-    while tl.sum((active | remaining).to(tl.int32), axis=0) > 0:
-        acquire = ~active & remaining
-        next_document = root_index // root_rank_stride
-        next_root_rank = root_index - next_document * root_rank_stride
-        next_document_live = acquire & (next_document < documents)
-        next_kind = tl.load(
-            document_kind_ids + next_document,
-            mask=next_document_live,
-            other=0,
-        )
-        next_artifact_id = tl.load(
-            document_artifact_ids + next_document,
-            mask=next_document_live,
-            other=0,
-        )
-        if ACTIVE_KIND == MIXED_RENDERER_TL:
-            next_document_live &= (
-                (next_kind == DRAGON_KIND_TL)
-                | (next_kind == TEXT_KIND_TL)
-            )
-        elif ACTIVE_KIND == DRAGON_KIND_TL:
-            next_document_live &= next_kind == DRAGON_KIND_TL
-        else:
-            next_document_live &= (
-                (next_kind == TEXT_KIND_TL)
-                & (
-                    (next_artifact_id & 3)
-                    == (ACTIVE_KIND - TEXT_SOLID_RENDERER_TL)
-                )
-            )
-        next_height = tl.load(
-            image_sizes + next_document * 2,
-            mask=next_document_live,
-            other=1,
-        )
-        next_width = tl.load(
-            image_sizes + next_document * 2 + 1,
-            mask=next_document_live,
-            other=1,
-        )
-        next_level = tl.load(
-            levels + next_document,
-            mask=next_document_live,
-            other=0,
-        )
-        next_root_size = 1 << next_level
-        next_shape_height = (
-            next_height + next_root_size - 1
-        ) // next_root_size
-        next_shape_width = (
-            next_width + next_root_size - 1
-        ) // next_root_size
-        root_live = next_document_live & (
-            next_root_rank < next_shape_height * next_shape_width
-        )
-        next_root_row, next_root_column = _morton_coordinates(
-            next_root_rank,
-            next_shape_height,
-            next_shape_width,
-            maximum_morton_bit_count,
-        )
-        next_root_top = next_root_row * next_root_size
-        next_root_left = next_root_column * next_root_size
-        next_float_offset = tl.load(
-            document_float_offsets + next_document,
-            mask=root_live,
-            other=0,
-        )
-        next_integer_offset = tl.load(
-            document_integer_offsets + next_document,
-            mask=root_live,
-            other=0,
-        )
-        document = tl.where(acquire, next_document, document)
-        kind = tl.where(acquire, next_kind, kind)
-        artifact_id = tl.where(acquire, next_artifact_id, artifact_id)
-        height = tl.where(acquire, next_height, height)
-        width = tl.where(acquire, next_width, width)
-        level = tl.where(acquire, next_level, level)
-        float_offset = tl.where(acquire, next_float_offset, float_offset)
-        integer_offset = tl.where(
-            acquire, next_integer_offset, integer_offset
-        )
-        stack_pointer = tl.where(acquire, 0, stack_pointer)
-        top_stack = _stack_write(
-            top_stack,
-            stack_pointer,
-            stack_slots,
-            next_root_top,
-            root_live,
-        )
-        left_stack = _stack_write(
-            left_stack,
-            stack_pointer,
-            stack_slots,
-            next_root_left,
-            root_live,
-        )
-        size_stack = _stack_write(
-            size_stack,
-            stack_pointer,
-            stack_slots,
-            next_root_size,
-            root_live,
-        )
-        child_stack = _stack_write(
-            child_stack,
-            stack_pointer,
-            stack_slots,
-            tl.zeros(lane.shape, tl.int32),
-            root_live,
-        )
-        active |= root_live
-        skipped = acquire & ~root_live
-        root_index = tl.where(
-            skipped, root_index + root_lane_stride, root_index
-        )
-        parameter = document_float_values + float_offset
-        integer_parameter = document_integer_values + integer_offset
-        top = _stack_read(top_stack, stack_pointer, stack_slots)
-        left = _stack_read(left_stack, stack_pointer, stack_slots)
-        size = _stack_read(size_stack, stack_pointer, stack_slots)
-        child = _stack_read(child_stack, stack_pointer, stack_slots)
-        entering = active & (child == 0)
-        renderer_kind = tl.full(top.shape, ACTIVE_KIND, tl.int32)
-        if ACTIVE_KIND == MIXED_RENDERER_TL:
-            renderer_kind = tl.where(
-                kind == DRAGON_KIND_TL,
-                DRAGON_KIND_TL,
-                TEXT_SOLID_RENDERER_TL + (artifact_id & 3),
-            )
-            (
-                resolved,
-                resolved_class,
-                sum0,
-                sum1,
-                sum2,
-                square0,
-                square1,
-                square2,
-            ) = _evaluate_mixed_field_node(
-                renderer_kind,
-                artifact_id,
-                parameter,
-                integer_parameter,
-                artifact_float_values,
-                artifact_integer_values,
-                descriptors,
-                top,
-                left,
-                size,
-                height,
-                width,
-                entering,
-                maximum_morton_bit_count,
-                INCLUDE_TEXT=INCLUDE_TEXT,
-            )
-            variation = _resolved_region_variation_bound(
-                parameter,
-                resolved_class,
-                size,
-                height,
-                width,
-                entering,
-                ACTIVE_KIND=DRAGON_KIND_TL,
-            )
-            variation = tl.where(
-                (renderer_kind == DRAGON_KIND_TL)
-                | (renderer_kind == TEXT_DRAGON_RENDERER_TL),
-                variation,
-                0.0,
-            )
-        else:
-            (
-                resolved,
-                resolved_class,
-                sum0,
-                sum1,
-                sum2,
-                square0,
-                square1,
-                square2,
-            ) = _evaluate_field_node(
-                artifact_id,
-                parameter,
-                integer_parameter,
-                artifact_float_values,
-                artifact_integer_values,
-                descriptors,
-                top,
-                left,
-                size,
-                height,
-                width,
-                entering,
-                KIND=ACTIVE_KIND,
-                INCLUDE_TEXT=INCLUDE_TEXT,
-                max_bits=maximum_morton_bit_count,
-            )
-            variation = _resolved_region_variation_bound(
-                parameter,
-                resolved_class,
-                size,
-                height,
-                width,
-                entering,
-                ACTIVE_KIND=ACTIVE_KIND,
-            )
-        residual_renderer = (
-            (renderer_kind == DRAGON_KIND_TL)
-            | (renderer_kind == TEXT_DRAGON_RENDERER_TL)
-        )
-        (
-            background_area,
-            background_sine_sum,
-            background_sine_square,
-        ) = _background_phase_moments(
-            parameter, top, left, size, height, width
-        )
-        background_sum0, background_square0 = _background_channel_sums(
-            parameter,
-            background_area,
-            background_sine_sum,
-            background_sine_square,
-            0,
-        )
-        background_sum1, background_square1 = _background_channel_sums(
-            parameter,
-            background_area,
-            background_sine_sum,
-            background_sine_square,
-            1,
-        )
-        background_sum2, background_square2 = _background_channel_sums(
-            parameter,
-            background_area,
-            background_sine_sum,
-            background_sine_square,
-            2,
-        )
-        sum0 = tl.where(residual_renderer, sum0 - background_sum0, sum0)
-        sum1 = tl.where(residual_renderer, sum1 - background_sum1, sum1)
-        sum2 = tl.where(residual_renderer, sum2 - background_sum2, sum2)
-        square0 = tl.where(
-            residual_renderer, square0 - background_square0, square0
-        )
-        square1 = tl.where(
-            residual_renderer, square1 - background_square1, square1
-        )
-        square2 = tl.where(
-            residual_renderer, square2 - background_square2, square2
-        )
-        variation = tl.where(
-            residual_renderer & (resolved_class == 1), 0.0, variation
-        )
-        threshold = (
-            tl.load(document_rms + document, mask=entering, other=0.0)
-            * tl.load(relative_epsilon + document, mask=entering, other=0.0)
-        )
-        if ENERGY_PASS:
-            terminal = entering & resolved
-        else:
-            terminal = entering & resolved & (
-                (size == 1) | (variation <= threshold)
-            )
-        if ENERGY_PASS:
-            tl.atomic_add(
-                document_energy + document,
-                square0 + square1 + square2,
-                mask=terminal,
-            )
-        else:
-            emit = terminal & (resolved_class != 5) & (
-                (sum0 != 0.0) | (sum1 != 0.0) | (sum2 != 0.0)
-            )
-            prefix = tl.cumsum(emit.to(tl.int32), axis=0) - emit.to(tl.int32)
-            emit_count = tl.sum(emit.to(tl.int32), axis=0)
-            emit_base = tl.atomic_add(
-                region_count, emit_count, mask=emit_count != 0
-            )
-            output = emit_base + prefix
-            stored = emit & (output < region_capacity)
-            tl.store(region_document_ids + output, document, mask=stored)
-            tl.store(region_rows + output, top, mask=stored)
-            tl.store(region_columns + output, left, mask=stored)
-            tl.store(region_sizes + output, size, mask=stored)
-            tl.store(region_sums + output * 3, sum0, mask=stored)
-            tl.store(region_sums + output * 3 + 1, sum1, mask=stored)
-            tl.store(region_sums + output * 3 + 2, sum2, mask=stored)
-            tl.atomic_max(
-                required_capacity,
-                emit_base + emit_count,
-                mask=emit_count != 0,
-            )
-            tl.atomic_or(
-                status,
-                1,
-                mask=tl.sum((emit & ~stored).to(tl.int32), axis=0) != 0,
-            )
-        at_root = stack_pointer == 0
-        terminal_root = terminal & at_root
-        active &= ~terminal_root
-        stack_pointer = tl.where(
-            terminal & ~at_root, stack_pointer - 1, stack_pointer
-        )
-        child = _stack_read(child_stack, stack_pointer, stack_slots)
-        completed_branch = active & ~terminal & (child == 4)
-        completed_root = completed_branch & (stack_pointer == 0)
-        active &= ~completed_root
-        stack_pointer = tl.where(
-            completed_branch & ~completed_root,
-            stack_pointer - 1,
-            stack_pointer,
-        )
-        child = _stack_read(child_stack, stack_pointer, stack_slots)
-        split = active & ~terminal & ~completed_branch & (child < 4)
-        overflow = split & (stack_pointer + 1 >= STACK_SIZE)
-        tl.atomic_or(
-            status,
-            4,
-            mask=tl.sum(overflow.to(tl.int32), axis=0) != 0,
-        )
-        split &= ~overflow
-        active &= ~overflow
-        child_stack = _stack_write(
-            child_stack,
-            stack_pointer,
-            stack_slots,
-            child + 1,
-            split,
-        )
-        finished = terminal_root | completed_root | overflow
-        root_index = tl.where(
-            finished, root_index + root_lane_stride, root_index
-        )
-        remaining = root_index < root_count
-        child_size = size // 2
-        child_top = top + ((child & 2) != 0).to(tl.int64) * child_size
-        child_left = left + ((child & 1) != 0).to(tl.int64) * child_size
-        stack_pointer = tl.where(split, stack_pointer + 1, stack_pointer)
-        top_stack = _stack_write(
-            top_stack, stack_pointer, stack_slots, child_top, split
-        )
-        left_stack = _stack_write(
-            left_stack, stack_pointer, stack_slots, child_left, split
-        )
-        size_stack = _stack_write(
-            size_stack, stack_pointer, stack_slots, child_size, split
-        )
-        child_stack = _stack_write(
-            child_stack,
-            stack_pointer,
-            stack_slots,
-            tl.zeros(child.shape, tl.int32),
-            split,
-        )
 
 
 @triton.jit
@@ -3170,6 +2672,7 @@ def _initialize_dragon_background_kernel(
     document_float_offsets,
     image_sizes,
     levels,
+    rejection_budget,
     document_energy,
     output_document_ids,
     output_scale_ids,
@@ -3197,7 +2700,12 @@ def _initialize_dragon_background_kernel(
     artifact_id = tl.load(
         document_artifact_ids + document, mask=active, other=0
     )
-    live = active & _is_dragon_background_renderer(kind, artifact_id)
+    budget = tl.load(rejection_budget + document, mask=active, other=-1)
+    live = (
+        active
+        & (budget < 0)
+        & _is_dragon_background_renderer(kind, artifact_id)
+    )
     level = tl.load(levels + document, mask=live, other=0)
     span = 1 << level
     height = tl.load(image_sizes + document * 2, mask=live, other=1)
@@ -3272,7 +2780,8 @@ def _count_dragon_background_detail_cells_kernel(
     document_float_offsets,
     image_sizes,
     levels,
-    relative_epsilon,
+    rejection_budget,
+    analysis_relative_epsilon,
     document_rms,
     counts,
     documents,
@@ -3289,8 +2798,10 @@ def _count_dragon_background_detail_cells_kernel(
         document_artifact_ids + document, mask=live, other=0
     )
     level = tl.load(levels + document, mask=live, other=-1)
+    budget = tl.load(rejection_budget + document, mask=live, other=-1)
     detail = (
         live
+        & (budget < 0)
         & (scale > 0)
         & (scale < scale_capacity)
         & (scale <= level)
@@ -3328,7 +2839,7 @@ def _count_dragon_background_detail_cells_kernel(
     bound = 0.5 * color_delta * phase_span * half.to(tl.float32)
     threshold = (
         tl.load(document_rms + document, mask=detail, other=0.0)
-        * tl.load(relative_epsilon + document, mask=detail, other=0.0)
+        * tl.load(analysis_relative_epsilon + document, mask=detail, other=0.0)
     )
     admitted = detail & (bound > threshold)
     shape_height = (height + span - 1) // span
@@ -3655,82 +3166,6 @@ def _finalize_sparse_region_rms_kernel(
     )
 
 
-def _launch_sparse_region_pass(
-    document_kind_ids,
-    document_artifact_ids,
-    document_float_values,
-    document_float_offsets,
-    document_integer_values,
-    document_integer_offsets,
-    artifact_float_values,
-    artifact_integer_values,
-    descriptors,
-    image_sizes,
-    levels,
-    relative_epsilon,
-    document_rms,
-    document_energy,
-    region_document_ids,
-    region_rows,
-    region_columns,
-    region_sizes,
-    region_sums,
-    region_count,
-    required_capacity,
-    status,
-    *,
-    maximum_root_cells: int,
-    maximum_morton_bit_count: int,
-    energy_pass: bool,
-    include_text: bool,
-) -> None:
-    """Launch one all-renderer region traversal over the packed batch."""
-
-    documents = image_sizes.shape[0]
-    # A (document, root-cell) traversal has no dependency on another root.
-    # Keep a bounded resident grid and let every lane immediately advance to
-    # its next strided root when its current DFS completes.  This preserves a
-    # static launch geometry while preventing short roots from idling behind
-    # the longest root assigned to their warp.
-    block = 32
-    programs = min(
-        512,
-        triton.cdiv(documents * maximum_root_cells, block),
-    )
-    _produce_sparse_regions_kernel[(programs,)](
-        document_kind_ids,
-        document_artifact_ids,
-        document_float_values,
-        document_float_offsets,
-        document_integer_values,
-        document_integer_offsets,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        image_sizes,
-        levels,
-        relative_epsilon,
-        document_rms,
-        document_energy,
-        region_document_ids,
-        region_rows,
-        region_columns,
-        region_sizes,
-        region_sums,
-        region_count,
-        required_capacity,
-        status,
-        region_document_ids.shape[0],
-        maximum_root_cells,
-        documents,
-        maximum_morton_bit_count,
-        STACK_SIZE=FIELD_STACK_SIZE,
-        ACTIVE_KIND=MIXED_RENDERER,
-        ENERGY_PASS=energy_pass,
-        INCLUDE_TEXT=include_text,
-        BLOCK=block,
-        num_warps=1,
-    )
 
 
 def prepare_sparse_analytic_overlay(
@@ -3745,6 +3180,7 @@ def prepare_sparse_analytic_overlay(
     descriptors: torch.Tensor,
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
+    rejection_budget: torch.Tensor,
     relative_epsilon: torch.Tensor,
     document_energy: torch.Tensor,
     document_rms: torch.Tensor,
@@ -3774,7 +3210,7 @@ def prepare_sparse_analytic_overlay(
     maximum_morton_bit_count: int,
     contains_text: bool,
 ) -> None:
-    """Prepare exact background energy and a device-resident text delta hash."""
+    """Publish analytic background and text terms before shape lowering."""
 
     documents = image_sizes.shape[0]
     document_energy.zero_()
@@ -3787,6 +3223,7 @@ def prepare_sparse_analytic_overlay(
         document_float_offsets,
         image_sizes,
         levels,
+        rejection_budget,
         document_energy,
         output_document_ids,
         output_scale_ids,
@@ -3802,34 +3239,6 @@ def prepare_sparse_analytic_overlay(
         CELLS_PER_BRICK=cells_per_brick,
         ROW_WIDTH=output_values.shape[1],
         BLOCK=128,
-    )
-    _launch_sparse_region_pass(
-        document_kind_ids,
-        document_artifact_ids,
-        document_float_values,
-        document_float_offsets,
-        document_integer_values,
-        document_integer_offsets,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        image_sizes,
-        levels,
-        relative_epsilon,
-        document_rms,
-        document_energy,
-        region_document_ids,
-        region_rows,
-        region_columns,
-        region_sizes,
-        region_sums,
-        region_count,
-        required_work_capacity,
-        status,
-        maximum_root_cells=maximum_root_cells,
-        maximum_morton_bit_count=maximum_morton_bit_count,
-        energy_pass=True,
-        include_text=False,
     )
     if contains_text:
         hash_capacity = 1 << (
@@ -3928,6 +3337,36 @@ def prepare_sparse_analytic_overlay(
             ROW_WIDTH=output_values.shape[1],
             BLOCK=128,
         )
+
+
+def finalize_sparse_analytic_background(
+    document_kind_ids: torch.Tensor,
+    document_artifact_ids: torch.Tensor,
+    document_float_values: torch.Tensor,
+    document_float_offsets: torch.Tensor,
+    image_sizes: torch.Tensor,
+    levels: torch.Tensor,
+    rejection_budget: torch.Tensor,
+    analysis_relative_epsilon: torch.Tensor,
+    document_energy: torch.Tensor,
+    document_rms: torch.Tensor,
+    output_document_ids: torch.Tensor,
+    output_scale_ids: torch.Tensor,
+    output_ordinals: torch.Tensor,
+    output_values: torch.Tensor,
+    output_count: torch.Tensor,
+    group_counts: torch.Tensor,
+    group_prefix: torch.Tensor,
+    required_row_capacity: torch.Tensor,
+    status: torch.Tensor,
+    *,
+    scale_capacity: int,
+    cells_per_brick: int,
+    maximum_morton_bit_count: int,
+) -> None:
+    """Finish RMS and the closed-form Dragon background coefficients."""
+
+    documents = image_sizes.shape[0]
     _finalize_sparse_region_rms_kernel[(triton.cdiv(documents, 128),)](
         image_sizes,
         document_energy,
@@ -3945,7 +3384,8 @@ def prepare_sparse_analytic_overlay(
         document_float_offsets,
         image_sizes,
         levels,
-        relative_epsilon,
+        rejection_budget,
+        analysis_relative_epsilon,
         document_rms,
         group_counts,
         documents,
@@ -3982,64 +3422,19 @@ def prepare_sparse_analytic_overlay(
     )
 
 
-def emit_sparse_analytic_background_regions(
-    document_kind_ids: torch.Tensor,
-    document_artifact_ids: torch.Tensor,
-    document_float_values: torch.Tensor,
-    document_float_offsets: torch.Tensor,
-    document_integer_values: torch.Tensor,
-    document_integer_offsets: torch.Tensor,
-    artifact_float_values: torch.Tensor,
-    artifact_integer_values: torch.Tensor,
-    descriptors: torch.Tensor,
-    image_sizes: torch.Tensor,
-    levels: torch.Tensor,
-    relative_epsilon: torch.Tensor,
-    document_rms: torch.Tensor,
-    document_energy: torch.Tensor,
-    region_document_ids: torch.Tensor,
-    region_rows: torch.Tensor,
-    region_columns: torch.Tensor,
-    region_sizes: torch.Tensor,
-    region_sums: torch.Tensor,
-    region_count: torch.Tensor,
-    required_capacity: torch.Tensor,
-    status: torch.Tensor,
-    *,
-    maximum_root_cells: int,
-    maximum_morton_bit_count: int,
-) -> None:
-    """Emit only analytic backgrounds after sparse text deltas are scattered."""
 
-    region_count.zero_()
-    _launch_sparse_region_pass(
-        document_kind_ids,
-        document_artifact_ids,
-        document_float_values,
-        document_float_offsets,
-        document_integer_values,
-        document_integer_offsets,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        image_sizes,
-        levels,
-        relative_epsilon,
-        document_rms,
-        document_energy,
-        region_document_ids,
-        region_rows,
-        region_columns,
-        region_sizes,
-        region_sums,
-        region_count,
-        required_capacity,
-        status,
-        maximum_root_cells=maximum_root_cells,
-        maximum_morton_bit_count=maximum_morton_bit_count,
-        energy_pass=False,
-        include_text=False,
-    )
+
+# Public Triton functionals used by the coefficient-tree lowering.  They are
+# the one numerical definition of analytic field moments and Morton geometry;
+# the tree scheduler owns only address publication and reduction order.
+analytic_field_node_moments = _evaluate_mixed_field_node
+analytic_dragon_field_node_moments = _evaluate_dragon_field_node
+analytic_text_background_node_moments = _evaluate_text_background_node
+analytic_text_field_node_moments = _evaluate_text_field_node
+analytic_background_phase_moments = _background_phase_moments
+analytic_background_channel_sums = _background_channel_sums
+analytic_morton_coordinates = _morton_coordinates
+analytic_is_dragon_background_renderer = _is_dragon_background_renderer
 
 
 def _execute_cuda(
@@ -4187,6 +3582,14 @@ def _execute_cuda(
 
 
 __all__ = [
-    "emit_sparse_analytic_background_regions",
+    "analytic_dragon_field_node_moments",
+    "analytic_background_channel_sums",
+    "analytic_background_phase_moments",
+    "analytic_field_node_moments",
+    "analytic_is_dragon_background_renderer",
+    "analytic_morton_coordinates",
+    "analytic_text_background_node_moments",
+    "analytic_text_field_node_moments",
+    "finalize_sparse_analytic_background",
     "prepare_sparse_analytic_overlay",
 ]
