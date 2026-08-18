@@ -50,6 +50,7 @@ def _seed_analytic_tree_kernel(
     node_sums,
     node_first_children,
     node_count,
+    document_node_counts,
     wave_offsets,
     required_capacity,
     status,
@@ -88,6 +89,12 @@ def _seed_analytic_tree_kernel(
     tl.store(wave_offsets + 1, stored_total, mask=leader)
     tl.atomic_max(required_capacity, root_total, mask=leader)
     tl.atomic_or(status, 1, mask=leader & (root_total > node_capacity))
+    root_count = shape_height * shape_width
+    tl.store(
+        document_node_counts + document,
+        root_count,
+        mask=physical & (rank == 0),
+    )
 
 
 @triton.jit(
@@ -117,7 +124,9 @@ def _expand_analytic_tree_wave_kernel(
     node_sums,
     node_first_children,
     node_count,
+    document_node_counts,
     wave_offsets,
+    rejection_budget,
     document_energy,
     required_capacity,
     status,
@@ -126,6 +135,7 @@ def _expand_analytic_tree_wave_kernel(
     wave,
     maximum_morton_bit_count,
     SOURCE_KIND: tl.constexpr,
+    CELLS_PER_BRICK: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     lane = tl.arange(0, BLOCK)
@@ -221,17 +231,127 @@ def _expand_analytic_tree_wave_kernel(
             residual, moments[7] - background_square2, moments[7]
         )
         terminal = source_live & moments[0]
-        tl.store(node_sums + node * 3, sum0, mask=terminal)
-        tl.store(node_sums + node * 3 + 1, sum1, mask=terminal)
-        tl.store(node_sums + node * 3 + 2, sum2, mask=terminal)
-        tl.store(node_first_children + node, -1, mask=terminal)
+        requested_split = source_live & ~moments[0] & (size > 1)
+        budget = tl.load(rejection_budget + document, mask=source_live, other=-1)
+        node_limit = tl.maximum(budget * CELLS_PER_BRICK, 1)
+        reservation = tl.atomic_add(
+            document_node_counts + document,
+            4,
+            mask=requested_split & (budget >= 0),
+        )
+        split = requested_split & (
+            (budget < 0) | (reservation + 4 <= node_limit)
+        )
+        budget_terminal = requested_split & ~split
+
+        center_top = top + (size >> 1)
+        center_left = left + (size >> 1)
+        if SOURCE_KIND == DRAGON_KIND_TL:
+            estimate = analytic_dragon_field_node_moments(
+                artifact_id,
+                parameter,
+                integer_parameter,
+                artifact_float_values,
+                artifact_integer_values,
+                descriptors,
+                center_top,
+                center_left,
+                tl.full(size.shape, 1, tl.int64),
+                height,
+                width,
+                budget_terminal,
+                maximum_morton_bit_count,
+            )
+        else:
+            estimate = analytic_text_background_node_moments(
+                renderer_kind,
+                artifact_id,
+                parameter,
+                integer_parameter,
+                artifact_float_values,
+                artifact_integer_values,
+                descriptors,
+                center_top,
+                center_left,
+                tl.full(size.shape, 1, tl.int64),
+                height,
+                width,
+                budget_terminal,
+                maximum_morton_bit_count,
+            )
+        bounded_height = tl.maximum(tl.minimum(top + size, height) - top, 0)
+        bounded_width = tl.maximum(tl.minimum(left + size, width) - left, 0)
+        node_area = (bounded_height * bounded_width).to(tl.float32)
+        point_area, point_sine, point_sine_square = (
+            analytic_background_phase_moments(
+                parameter,
+                center_top,
+                center_left,
+                tl.full(size.shape, 1, tl.int64),
+                height,
+                width,
+            )
+        )
+        point_background0, point_background_square0 = (
+            analytic_background_channel_sums(
+                parameter, point_area, point_sine, point_sine_square, 0
+            )
+        )
+        point_background1, point_background_square1 = (
+            analytic_background_channel_sums(
+                parameter, point_area, point_sine, point_sine_square, 1
+            )
+        )
+        point_background2, point_background_square2 = (
+            analytic_background_channel_sums(
+                parameter, point_area, point_sine, point_sine_square, 2
+            )
+        )
+        estimate_sum0 = tl.where(
+            residual, estimate[2] - point_background0, estimate[2]
+        ) * node_area
+        estimate_sum1 = tl.where(
+            residual, estimate[3] - point_background1, estimate[3]
+        ) * node_area
+        estimate_sum2 = tl.where(
+            residual, estimate[4] - point_background2, estimate[4]
+        ) * node_area
+        estimate_square0 = tl.where(
+            residual, estimate[5] - point_background_square0, estimate[5]
+        ) * node_area
+        estimate_square1 = tl.where(
+            residual, estimate[6] - point_background_square1, estimate[6]
+        ) * node_area
+        estimate_square2 = tl.where(
+            residual, estimate[7] - point_background_square2, estimate[7]
+        ) * node_area
+        resolved = terminal | budget_terminal
+        tl.store(
+            node_sums + node * 3,
+            tl.where(budget_terminal, estimate_sum0, sum0),
+            mask=resolved,
+        )
+        tl.store(
+            node_sums + node * 3 + 1,
+            tl.where(budget_terminal, estimate_sum1, sum1),
+            mask=resolved,
+        )
+        tl.store(
+            node_sums + node * 3 + 2,
+            tl.where(budget_terminal, estimate_sum2, sum2),
+            mask=resolved,
+        )
+        tl.store(node_first_children + node, -1, mask=resolved)
         tl.atomic_add(
             document_energy + document,
-            square0 + square1 + square2,
-            mask=terminal,
+            tl.where(
+                budget_terminal,
+                estimate_square0 + estimate_square1 + estimate_square2,
+                square0 + square1 + square2,
+            ),
+            mask=resolved,
         )
 
-        split = source_live & ~moments[0] & (size > 1)
         prefix = tl.cumsum(split.to(tl.int64), axis=0) - split.to(tl.int64)
         split_count = tl.sum(split.to(tl.int64), axis=0)
         child_base = tl.atomic_add(
@@ -546,6 +666,7 @@ def execute_analytic_coefficient_tree(
     descriptors: torch.Tensor,
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
+    rejection_budget: torch.Tensor,
     node_documents: torch.Tensor,
     node_tops: torch.Tensor,
     node_lefts: torch.Tensor,
@@ -554,6 +675,7 @@ def execute_analytic_coefficient_tree(
     node_first_children: torch.Tensor,
     node_count: torch.Tensor,
     wave_offsets: torch.Tensor,
+    document_node_counts: torch.Tensor,
     document_energy: torch.Tensor,
     output_document_ids: torch.Tensor,
     output_scale_ids: torch.Tensor,
@@ -576,6 +698,7 @@ def execute_analytic_coefficient_tree(
     row_capacity = output_document_ids.shape[0]
     block = 128
     wave_offsets.zero_()
+    document_node_counts[:documents].zero_()
     _seed_analytic_tree_kernel[
         (triton.cdiv(documents * maximum_root_cells, block),)
     ](
@@ -588,6 +711,7 @@ def execute_analytic_coefficient_tree(
         node_sums,
         node_first_children,
         node_count,
+        document_node_counts,
         wave_offsets,
         required_work_capacity,
         status,
@@ -618,7 +742,9 @@ def execute_analytic_coefficient_tree(
                 node_sums,
                 node_first_children,
                 node_count,
+                document_node_counts,
                 wave_offsets,
+                rejection_budget,
                 document_energy,
                 required_work_capacity,
                 status,
@@ -627,6 +753,7 @@ def execute_analytic_coefficient_tree(
                 wave,
                 maximum_morton_bit_count,
                 SOURCE_KIND=source_kind,
+                CELLS_PER_BRICK=cells_per_brick,
                 BLOCK=block,
                 num_warps=4,
             )

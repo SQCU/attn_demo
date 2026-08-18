@@ -1770,7 +1770,7 @@ def _evaluate_text_background_node(
         width,
         active & (renderer_kind == TEXT_SOLID_RENDERER_TL),
         KIND=TEXT_SOLID_RENDERER_TL,
-        INCLUDE_TEXT=False,
+        INCLUDE_TEXT=True,
         max_bits=max_bits,
     )
     checker = _evaluate_field_node(
@@ -1787,7 +1787,7 @@ def _evaluate_text_background_node(
         width,
         active & (renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL),
         KIND=TEXT_CHECKERBOARD_RENDERER_TL,
-        INCLUDE_TEXT=False,
+        INCLUDE_TEXT=True,
         max_bits=max_bits,
     )
     dragon = _evaluate_field_node(
@@ -1804,7 +1804,7 @@ def _evaluate_text_background_node(
         width,
         active & (renderer_kind == TEXT_DRAGON_RENDERER_TL),
         KIND=TEXT_DRAGON_RENDERER_TL,
-        INCLUDE_TEXT=False,
+        INCLUDE_TEXT=True,
         max_bits=max_bits,
     )
     return (

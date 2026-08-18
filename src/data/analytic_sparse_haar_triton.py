@@ -29,6 +29,7 @@ def execute_sparse_haar_production(
     levels: torch.Tensor,
     relative_epsilon: torch.Tensor,
     analysis_relative_epsilon: torch.Tensor,
+    rejection_budget: torch.Tensor,
     document_kind_ids: torch.Tensor,
     document_artifact_ids: torch.Tensor,
     document_float_values: torch.Tensor,
@@ -97,7 +98,7 @@ def execute_sparse_haar_production(
         cells_per_brick=cells_per_brick,
         maximum_root_cells=maximum_root_row_count * cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
-        contains_text=contains_text,
+        contains_text=False,
     )
     execute_analytic_coefficient_tree(
         document_kind_ids,
@@ -111,6 +112,7 @@ def execute_sparse_haar_production(
         kind_artifact_descriptors,
         image_sizes,
         levels,
+        rejection_budget,
         workspace.region_document_ids,
         workspace.region_rows,
         workspace.region_columns,
@@ -119,6 +121,7 @@ def execute_sparse_haar_production(
         workspace.region_first_children,
         workspace.region_count,
         workspace.region_wave_offsets,
+        workspace.metadata_counts,
         workspace.document_square_sums,
         workspace.contribution_document_ids,
         workspace.contribution_scale_ids,

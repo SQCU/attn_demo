@@ -892,7 +892,11 @@ def _launch_production(
         document_capacity=slot.document_capacity,
     )
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        synthesize_sparse_document_coefficients(request, workspace)
+        synthesize_sparse_document_coefficients(
+            request,
+            workspace,
+            staged.coefficients.rejection_budget,
+        )
         staged.coefficients = publish_sampled_epsilon_support(
             staged.coefficients,
             slot.sampled,
