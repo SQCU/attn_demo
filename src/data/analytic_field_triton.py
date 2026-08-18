@@ -3684,7 +3684,7 @@ def _launch_sparse_region_pass(
     energy_pass: bool,
     include_text: bool,
 ) -> None:
-    """Launch independent renderer algebras over one packed relation."""
+    """Launch one all-renderer region traversal over the packed batch."""
 
     documents = image_sizes.shape[0]
     # A (document, root-cell) traversal has no dependency on another root.
@@ -3697,7 +3697,7 @@ def _launch_sparse_region_pass(
         512,
         triton.cdiv(documents * maximum_root_cells, block),
     )
-    operands = (
+    _produce_sparse_regions_kernel[(programs,)](
         document_kind_ids,
         document_artifact_ids,
         document_float_values,
@@ -3724,25 +3724,12 @@ def _launch_sparse_region_pass(
         maximum_root_cells,
         documents,
         maximum_morton_bit_count,
-    )
-    options = {
-        "STACK_SIZE": FIELD_STACK_SIZE,
-        "ENERGY_PASS": energy_pass,
-        "INCLUDE_TEXT": include_text,
-        "BLOCK": block,
-        "num_warps": 1,
-    }
-    _produce_sparse_regions_kernel[(programs,)](
-        *operands, ACTIVE_KIND=DRAGON_KIND, **options
-    )
-    _produce_sparse_regions_kernel[(programs,)](
-        *operands, ACTIVE_KIND=TEXT_SOLID_RENDERER, **options
-    )
-    _produce_sparse_regions_kernel[(programs,)](
-        *operands, ACTIVE_KIND=TEXT_CHECKERBOARD_RENDERER, **options
-    )
-    _produce_sparse_regions_kernel[(programs,)](
-        *operands, ACTIVE_KIND=TEXT_DRAGON_RENDERER, **options
+        STACK_SIZE=FIELD_STACK_SIZE,
+        ACTIVE_KIND=MIXED_RENDERER,
+        ENERGY_PASS=energy_pass,
+        INCLUDE_TEXT=include_text,
+        BLOCK=block,
+        num_warps=1,
     )
 
 
