@@ -39,6 +39,36 @@ def _find_segment(offsets, segment_count, index, active):
     return low
 
 
+@triton.jit
+def _find_segment_scalar(offsets, segment_count, index, active):
+    low = tl.zeros((), tl.int64)
+    high = segment_count.to(tl.int64)
+    searching = active & (low < high)
+    while searching:
+        middle = (low + high) // 2
+        stop = tl.load(offsets + middle + 1, mask=searching, other=0)
+        before_stop = index < stop
+        low = tl.where(searching & ~before_stop, middle + 1, low)
+        high = tl.where(searching & before_stop, middle, high)
+        searching = active & (low < high)
+    return low
+
+
+@triton.jit
+def _find_inclusive_prefix_scalar(prefix, segment_count, index, active):
+    low = tl.zeros((), tl.int64)
+    high = segment_count.to(tl.int64)
+    searching = active & (low < high)
+    while searching:
+        middle = (low + high) // 2
+        stop = tl.load(prefix + middle, mask=searching, other=0)
+        before_stop = index < stop
+        low = tl.where(searching & ~before_stop, middle + 1, low)
+        high = tl.where(searching & before_stop, middle, high)
+        searching = active & (low < high)
+    return low
+
+
 @triton.jit(do_not_specialize=["documents"])
 def _count_document_glyphs_kernel(
     document_kind_ids,
@@ -135,7 +165,7 @@ def _emit_sparse_text_samples_kernel(
     candidate_capacity,
     BLOCK: tl.constexpr,
 ):
-    sample = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    lane = tl.arange(0, BLOCK)
     sample_total = tl.load(glyph_sample_prefix + glyph_capacity - 1)
     glyph_total = tl.load(glyph_offsets + documents)
     available_glyphs = tl.minimum(glyph_total, glyph_capacity)
@@ -146,205 +176,222 @@ def _emit_sparse_text_samples_kernel(
     coverage_x = artifact + tl.load(artifact + 11)
     coverage_alpha = artifact + tl.load(artifact + 12)
     contrast = tl.load(artifact + 20).to(tl.float32) * (1.0 / 65536.0)
-    physical = sample < glyph_capacity
-    active = physical & (sample < sample_total)
-    leader = tl.program_id(0) == 0
-    tl.atomic_max(required_capacity, sample_total, mask=leader)
-    tl.atomic_or(status, 8, mask=leader & (sample_total > glyph_capacity))
-    glyph = _find_segment(
-        glyph_sample_prefix,
-        available_glyphs,
-        sample,
-        active,
-    )
-    active &= glyph < available_glyphs
-    prior = tl.load(
-        glyph_sample_prefix + glyph - 1,
-        mask=active & (glyph > 0),
-        other=0,
-    )
-    document = _find_segment(glyph_offsets, documents, glyph, active)
-    active &= document < documents
-    glyph_index = glyph - tl.load(
-        glyph_offsets + document, mask=active, other=0
-    )
-    integer_offset = tl.load(
-        document_integer_offsets + document,
-        mask=active,
-        other=0,
-    )
-    integer_parameter = document_integer_values + integer_offset
-    record = integer_parameter + 15 + glyph_index * 3
-    phase_glyph = tl.load(record, mask=active, other=0)
-    glyph_left = tl.load(record + 1, mask=active, other=0)
-    glyph_top = tl.load(record + 2, mask=active, other=0)
-    coverage_start = tl.load(
-        coverage_offsets + phase_glyph, mask=active, other=0
-    )
-    coverage_stop = tl.load(
-        coverage_offsets + phase_glyph + 1, mask=active, other=0
-    )
-    coverage = coverage_start + sample - prior
-    active &= (coverage >= coverage_start) & (coverage < coverage_stop)
-    relative_row = tl.load(coverage_y + coverage, mask=active, other=0)
-    relative_column = tl.load(coverage_x + coverage, mask=active, other=0)
-    source_alpha = tl.load(
-        coverage_alpha + coverage, mask=active, other=0
-    ).to(tl.float32) * contrast
-    alpha = tl.minimum(255, tl.floor(source_alpha + 0.5).to(tl.int64))
-    transmittance = tl.maximum(
-        1.0 - alpha.to(tl.float32) * (1.0 / 255.0),
-        1.0 / 255.0,
-    )
-    density = tl.where(
-        alpha == 255,
-        TEXT_OPTICAL_DENSITY_MASK_TL,
-        tl.minimum(
+    sample = tl.program_id(0).to(tl.int64)
+    sample_stride = tl.num_programs(0).to(tl.int64)
+    processing = sample < sample_total
+    while processing:
+        glyph = _find_inclusive_prefix_scalar(
+            glyph_sample_prefix,
+            available_glyphs,
+            sample,
+            processing,
+        )
+        active = processing & (glyph < available_glyphs)
+        prior = tl.load(
+            glyph_sample_prefix + glyph - 1,
+            mask=active & (glyph > 0),
+            other=0,
+        )
+        document = _find_segment_scalar(
+            glyph_offsets, documents, glyph, active
+        )
+        active &= document < documents
+        glyph_index = glyph - tl.load(
+            glyph_offsets + document, mask=active, other=0
+        )
+        integer_offset = tl.load(
+            document_integer_offsets + document,
+            mask=active,
+            other=0,
+        )
+        integer_parameter = document_integer_values + integer_offset
+        record = integer_parameter + 15 + glyph_index * 3
+        phase_glyph = tl.load(record, mask=active, other=0)
+        glyph_left = tl.load(record + 1, mask=active, other=0)
+        glyph_top = tl.load(record + 2, mask=active, other=0)
+        coverage_start = tl.load(
+            coverage_offsets + phase_glyph, mask=active, other=0
+        )
+        coverage_stop = tl.load(
+            coverage_offsets + phase_glyph + 1, mask=active, other=0
+        )
+        coverage = coverage_start + sample - prior
+        active &= (coverage >= coverage_start) & (coverage < coverage_stop)
+        relative_row = tl.load(coverage_y + coverage, mask=active, other=0)
+        relative_column = tl.load(
+            coverage_x + coverage, mask=active, other=0
+        )
+        source_alpha = tl.load(
+            coverage_alpha + coverage, mask=active, other=0
+        ).to(tl.float32) * contrast
+        alpha = tl.minimum(255, tl.floor(source_alpha + 0.5).to(tl.int64))
+        transmittance = tl.maximum(
+            1.0 - alpha.to(tl.float32) * (1.0 / 255.0),
+            1.0 / 255.0,
+        )
+        density = tl.where(
+            alpha == 255,
             TEXT_OPTICAL_DENSITY_MASK_TL,
-            tl.floor(
-                -libdevice.log(transmittance)
-                * TEXT_OPTICAL_DENSITY_SCALE_TL
-                + 0.5
-            ).to(tl.int64),
-        ),
-    )
-    shift_x = tl.load(integer_parameter + 3, mask=active, other=0).to(
-        tl.float32
-    ) * (1.0 / 65536.0)
-    shift_y = tl.load(integer_parameter + 4, mask=active, other=0).to(
-        tl.float32
-    ) * (1.0 / 65536.0)
-    scene_height = tl.load(
-        integer_parameter + 7, mask=active, other=1
-    ).to(tl.int64)
-    scene_width = tl.load(
-        integer_parameter + 8, mask=active, other=1
-    ).to(tl.int64)
-    glyph_scale = tl.load(
-        integer_parameter + 12, mask=active, other=65536
-    ).to(tl.float32) * (1.0 / 65536.0)
-    glyph_offset_x = tl.load(
-        integer_parameter + 13, mask=active, other=0
-    ).to(tl.float32) * (1.0 / 65536.0)
-    glyph_offset_y = tl.load(
-        integer_parameter + 14, mask=active, other=0
-    ).to(tl.float32) * (1.0 / 65536.0)
-    query_height = tl.maximum(
-        tl.load(image_sizes + document * 2, mask=active, other=1), 1
-    ).to(tl.int64)
-    query_width = tl.maximum(
-        tl.load(image_sizes + document * 2 + 1, mask=active, other=1), 1
-    ).to(tl.int64)
-    source_row = glyph_top + relative_row
-    source_column = glyph_left + relative_column
-    for channel in range(CHANNELS_TL):
-        channel_offset = channel - 1
-        scene_row_low = glyph_offset_y + glyph_scale * (
-            source_row.to(tl.float32) + channel_offset * shift_y
+            tl.minimum(
+                TEXT_OPTICAL_DENSITY_MASK_TL,
+                tl.floor(
+                    -libdevice.log(transmittance)
+                    * TEXT_OPTICAL_DENSITY_SCALE_TL
+                    + 0.5
+                ).to(tl.int64),
+            ),
         )
-        scene_row_high = scene_row_low + glyph_scale
-        scene_column_low = glyph_offset_x + glyph_scale * (
-            source_column.to(tl.float32) + channel_offset * shift_x
-        )
-        scene_column_high = scene_column_low + glyph_scale
-        row_start = tl.maximum(
-            0,
-            tl.floor(
-                scene_row_low
-                * query_height.to(tl.float32)
-                / scene_height.to(tl.float32)
-                - 0.5
-            ).to(tl.int64)
-            - 2,
-        )
-        row_stop = tl.minimum(
-            query_height - 1,
-            tl.ceil(
-                scene_row_high
-                * query_height.to(tl.float32)
-                / scene_height.to(tl.float32)
-                - 0.5
-            ).to(tl.int64)
-            + 2,
-        )
-        column_start = tl.maximum(
-            0,
-            tl.floor(
-                scene_column_low
-                * query_width.to(tl.float32)
-                / scene_width.to(tl.float32)
-                - 0.5
-            ).to(tl.int64)
-            - 2,
-        )
-        column_stop = tl.minimum(
-            query_width - 1,
-            tl.ceil(
-                scene_column_high
-                * query_width.to(tl.float32)
-                / scene_width.to(tl.float32)
-                - 0.5
-            ).to(tl.int64)
-            + 2,
-        )
-        rows = tl.maximum(row_stop - row_start + 1, 0)
-        columns = tl.maximum(column_stop - column_start + 1, 0)
-        pixel = tl.zeros(sample.shape, tl.int64)
-        pixel_count = rows * columns
-        pixel_live = active & (pixel < pixel_count) & (alpha > 0)
-        while tl.sum(pixel_live.to(tl.int32), axis=0) > 0:
-            row = row_start + pixel // tl.maximum(columns, 1)
-            column = column_start + pixel % tl.maximum(columns, 1)
-            sample_scene_row = tl.floor(
-                (row.to(tl.float32) + 0.5)
-                * scene_height.to(tl.float32)
-                / query_height.to(tl.float32)
+        shift_x = tl.load(integer_parameter + 3, mask=active, other=0).to(
+            tl.float32
+        ) * (1.0 / 65536.0)
+        shift_y = tl.load(integer_parameter + 4, mask=active, other=0).to(
+            tl.float32
+        ) * (1.0 / 65536.0)
+        scene_height = tl.load(
+            integer_parameter + 7, mask=active, other=1
+        ).to(tl.int64)
+        scene_width = tl.load(
+            integer_parameter + 8, mask=active, other=1
+        ).to(tl.int64)
+        glyph_scale = tl.load(
+            integer_parameter + 12, mask=active, other=65536
+        ).to(tl.float32) * (1.0 / 65536.0)
+        glyph_offset_x = tl.load(
+            integer_parameter + 13, mask=active, other=0
+        ).to(tl.float32) * (1.0 / 65536.0)
+        glyph_offset_y = tl.load(
+            integer_parameter + 14, mask=active, other=0
+        ).to(tl.float32) * (1.0 / 65536.0)
+        query_height = tl.maximum(
+            tl.load(image_sizes + document * 2, mask=active, other=1), 1
+        ).to(tl.int64)
+        query_width = tl.maximum(
+            tl.load(
+                image_sizes + document * 2 + 1,
+                mask=active,
+                other=1,
+            ),
+            1,
+        ).to(tl.int64)
+        source_row = glyph_top + relative_row
+        source_column = glyph_left + relative_column
+        for channel in range(CHANNELS_TL):
+            channel_offset = channel - 1
+            scene_row_low = (
+                glyph_offset_y
+                + glyph_scale
+                * (source_row.to(tl.float32) + channel_offset * shift_y)
             )
-            sample_scene_column = tl.floor(
-                (column.to(tl.float32) + 0.5)
-                * scene_width.to(tl.float32)
-                / query_width.to(tl.float32)
+            scene_row_high = scene_row_low + glyph_scale
+            scene_column_low = (
+                glyph_offset_x
+                + glyph_scale
+                * (source_column.to(tl.float32) + channel_offset * shift_x)
             )
-            selected_row = tl.floor(
-                (sample_scene_row - glyph_offset_y) / glyph_scale
-                - channel_offset * shift_y
-            ).to(tl.int64)
-            selected_column = tl.floor(
-                (sample_scene_column - glyph_offset_x) / glyph_scale
-                - channel_offset * shift_x
-            ).to(tl.int64)
-            selected = pixel_live & (selected_row == source_row) & (
-                selected_column == source_column
+            scene_column_high = scene_column_low + glyph_scale
+            row_start = tl.maximum(
+                0,
+                tl.floor(
+                    scene_row_low
+                    * query_height.to(tl.float32)
+                    / scene_height.to(tl.float32)
+                    - 0.5
+                ).to(tl.int64)
+                - 2,
             )
-            prefix = tl.cumsum(selected.to(tl.int64), axis=0) - selected.to(
-                tl.int64
+            row_stop = tl.minimum(
+                query_height - 1,
+                tl.ceil(
+                    scene_row_high
+                    * query_height.to(tl.float32)
+                    / scene_height.to(tl.float32)
+                    - 0.5
+                ).to(tl.int64)
+                + 2,
             )
-            selected_count = tl.sum(selected.to(tl.int64), axis=0)
-            base = tl.atomic_add(
-                output_count, selected_count, mask=selected_count != 0
+            column_start = tl.maximum(
+                0,
+                tl.floor(
+                    scene_column_low
+                    * query_width.to(tl.float32)
+                    / scene_width.to(tl.float32)
+                    - 0.5
+                ).to(tl.int64)
+                - 2,
             )
-            output = base + prefix
-            stored = selected & (output < candidate_capacity)
-            tl.store(output_documents + output, document, mask=stored)
-            tl.store(output_rows + output, row, mask=stored)
-            tl.store(output_columns + output, column, mask=stored)
-            for output_channel in range(CHANNELS_TL):
-                tl.store(
-                    output_densities + output * 3 + output_channel,
-                    tl.where(channel == output_channel, density, 0).to(
-                        tl.float32
-                    ),
-                    mask=stored,
-                )
-            required = base + selected_count
-            tl.atomic_max(required_capacity, required, mask=selected_count != 0)
-            tl.atomic_or(
-                status,
-                8,
-                mask=tl.sum((selected & ~stored).to(tl.int32), axis=0) != 0,
+            column_stop = tl.minimum(
+                query_width - 1,
+                tl.ceil(
+                    scene_column_high
+                    * query_width.to(tl.float32)
+                    / scene_width.to(tl.float32)
+                    - 0.5
+                ).to(tl.int64)
+                + 2,
             )
-            pixel += 1
+            rows = tl.maximum(row_stop - row_start + 1, 0)
+            columns = tl.maximum(column_stop - column_start + 1, 0)
+            pixel = lane.to(tl.int64)
+            pixel_count = rows * columns
             pixel_live = active & (pixel < pixel_count) & (alpha > 0)
+            while tl.sum(pixel_live.to(tl.int32), axis=0) > 0:
+                row = row_start + pixel // tl.maximum(columns, 1)
+                column = column_start + pixel % tl.maximum(columns, 1)
+                sample_scene_row = tl.floor(
+                    (row.to(tl.float32) + 0.5)
+                    * scene_height.to(tl.float32)
+                    / query_height.to(tl.float32)
+                )
+                sample_scene_column = tl.floor(
+                    (column.to(tl.float32) + 0.5)
+                    * scene_width.to(tl.float32)
+                    / query_width.to(tl.float32)
+                )
+                selected_row = tl.floor(
+                    (sample_scene_row - glyph_offset_y) / glyph_scale
+                    - channel_offset * shift_y
+                ).to(tl.int64)
+                selected_column = tl.floor(
+                    (sample_scene_column - glyph_offset_x) / glyph_scale
+                    - channel_offset * shift_x
+                ).to(tl.int64)
+                selected = pixel_live & (selected_row == source_row) & (
+                    selected_column == source_column
+                )
+                prefix = tl.cumsum(selected.to(tl.int64), axis=0) - selected.to(
+                    tl.int64
+                )
+                selected_count = tl.sum(selected.to(tl.int64), axis=0)
+                base = tl.atomic_add(
+                    output_count, selected_count, mask=selected_count != 0
+                )
+                output = base + prefix
+                stored = selected & (output < candidate_capacity)
+                tl.store(output_documents + output, document, mask=stored)
+                tl.store(output_rows + output, row, mask=stored)
+                tl.store(output_columns + output, column, mask=stored)
+                for output_channel in range(CHANNELS_TL):
+                    tl.store(
+                        output_densities + output * 3 + output_channel,
+                        tl.where(channel == output_channel, density, 0).to(
+                            tl.float32
+                        ),
+                        mask=stored,
+                    )
+                required = base + selected_count
+                tl.atomic_max(
+                    required_capacity, required, mask=selected_count != 0
+                )
+                failed = selected & ~stored
+                tl.atomic_or(
+                    status,
+                    8,
+                    mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+                )
+                pixel += BLOCK
+                pixel_live = active & (pixel < pixel_count) & (alpha > 0)
+        sample += sample_stride
+        processing = sample < sample_total
 
 
 @triton.jit(
@@ -506,7 +553,7 @@ def compile_sparse_text_points(
         BLOCK=128,
     )
     torch.cumsum(glyph_sample_counts, dim=0, out=glyph_sample_prefix)
-    _emit_sparse_text_samples_kernel[(triton.cdiv(glyph_capacity, 128),)](
+    _emit_sparse_text_samples_kernel[(min(2048, glyph_capacity),)](
         document_integer_values,
         document_integer_offsets,
         artifact_integer_values,
