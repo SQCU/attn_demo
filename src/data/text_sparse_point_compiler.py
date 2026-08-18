@@ -168,9 +168,9 @@ def _emit_sparse_text_samples_kernel(
     lane = tl.arange(0, BLOCK)
     sample_total = tl.load(glyph_sample_prefix + glyph_capacity - 1)
     glyph_total = tl.load(glyph_offsets + documents)
-    available_glyphs = tl.minimum(glyph_total, glyph_capacity)
     descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
     artifact = artifact_integer_values + tl.load(descriptor)
+    phase_boxes = artifact + tl.load(artifact + 8)
     coverage_offsets = artifact + tl.load(artifact + 9)
     coverage_y = artifact + tl.load(artifact + 10)
     coverage_x = artifact + tl.load(artifact + 11)
@@ -182,47 +182,42 @@ def _emit_sparse_text_samples_kernel(
     while processing:
         glyph = _find_inclusive_prefix_scalar(
             glyph_sample_prefix,
-            available_glyphs,
+            glyph_total,
             sample,
             processing,
         )
-        active = processing & (glyph < available_glyphs)
         prior = tl.load(
             glyph_sample_prefix + glyph - 1,
-            mask=active & (glyph > 0),
+            mask=processing & (glyph > 0),
             other=0,
         )
         document = _find_segment_scalar(
-            glyph_offsets, documents, glyph, active
+            glyph_offsets, documents, glyph, processing
         )
-        active &= document < documents
         glyph_index = glyph - tl.load(
-            glyph_offsets + document, mask=active, other=0
+            glyph_offsets + document, mask=processing, other=0
         )
         integer_offset = tl.load(
             document_integer_offsets + document,
-            mask=active,
+            mask=processing,
             other=0,
         )
         integer_parameter = document_integer_values + integer_offset
         record = integer_parameter + 15 + glyph_index * 3
-        phase_glyph = tl.load(record, mask=active, other=0)
-        glyph_left = tl.load(record + 1, mask=active, other=0)
-        glyph_top = tl.load(record + 2, mask=active, other=0)
+        phase_glyph = tl.load(record, mask=processing, other=0)
+        glyph_left = tl.load(record + 1, mask=processing, other=0)
+        glyph_top = tl.load(record + 2, mask=processing, other=0)
+        phase_box = phase_boxes + phase_glyph * 6
         coverage_start = tl.load(
-            coverage_offsets + phase_glyph, mask=active, other=0
-        )
-        coverage_stop = tl.load(
-            coverage_offsets + phase_glyph + 1, mask=active, other=0
+            coverage_offsets + phase_glyph, mask=processing, other=0
         )
         coverage = coverage_start + sample - prior
-        active &= (coverage >= coverage_start) & (coverage < coverage_stop)
-        relative_row = tl.load(coverage_y + coverage, mask=active, other=0)
+        relative_row = tl.load(coverage_y + coverage, mask=processing, other=0)
         relative_column = tl.load(
-            coverage_x + coverage, mask=active, other=0
+            coverage_x + coverage, mask=processing, other=0
         )
         source_alpha = tl.load(
-            coverage_alpha + coverage, mask=active, other=0
+            coverage_alpha + coverage, mask=processing, other=0
         ).to(tl.float32) * contrast
         alpha = tl.minimum(255, tl.floor(source_alpha + 0.5).to(tl.int64))
         transmittance = tl.maximum(
@@ -241,34 +236,34 @@ def _emit_sparse_text_samples_kernel(
                 ).to(tl.int64),
             ),
         )
-        shift_x = tl.load(integer_parameter + 3, mask=active, other=0).to(
+        shift_x = tl.load(integer_parameter + 3, mask=processing, other=0).to(
             tl.float32
         ) * (1.0 / 65536.0)
-        shift_y = tl.load(integer_parameter + 4, mask=active, other=0).to(
+        shift_y = tl.load(integer_parameter + 4, mask=processing, other=0).to(
             tl.float32
         ) * (1.0 / 65536.0)
         scene_height = tl.load(
-            integer_parameter + 7, mask=active, other=1
+            integer_parameter + 7, mask=processing, other=1
         ).to(tl.int64)
         scene_width = tl.load(
-            integer_parameter + 8, mask=active, other=1
+            integer_parameter + 8, mask=processing, other=1
         ).to(tl.int64)
         glyph_scale = tl.load(
-            integer_parameter + 12, mask=active, other=65536
+            integer_parameter + 12, mask=processing, other=65536
         ).to(tl.float32) * (1.0 / 65536.0)
         glyph_offset_x = tl.load(
-            integer_parameter + 13, mask=active, other=0
+            integer_parameter + 13, mask=processing, other=0
         ).to(tl.float32) * (1.0 / 65536.0)
         glyph_offset_y = tl.load(
-            integer_parameter + 14, mask=active, other=0
+            integer_parameter + 14, mask=processing, other=0
         ).to(tl.float32) * (1.0 / 65536.0)
         query_height = tl.maximum(
-            tl.load(image_sizes + document * 2, mask=active, other=1), 1
+            tl.load(image_sizes + document * 2, mask=processing, other=1), 1
         ).to(tl.int64)
         query_width = tl.maximum(
             tl.load(
                 image_sizes + document * 2 + 1,
-                mask=active,
+                mask=processing,
                 other=1,
             ),
             1,
@@ -333,7 +328,7 @@ def _emit_sparse_text_samples_kernel(
             columns = tl.maximum(column_stop - column_start + 1, 0)
             pixel = lane.to(tl.int64)
             pixel_count = rows * columns
-            pixel_live = active & (pixel < pixel_count) & (alpha > 0)
+            pixel_live = processing & (pixel < pixel_count) & (alpha > 0)
             while tl.sum(pixel_live.to(tl.int32), axis=0) > 0:
                 row = row_start + pixel // tl.maximum(columns, 1)
                 column = column_start + pixel % tl.maximum(columns, 1)
@@ -389,7 +384,7 @@ def _emit_sparse_text_samples_kernel(
                     mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
                 )
                 pixel += BLOCK
-                pixel_live = active & (pixel < pixel_count) & (alpha > 0)
+                pixel_live = processing & (pixel < pixel_count) & (alpha > 0)
         sample += sample_stride
         processing = sample < sample_total
 
