@@ -549,6 +549,7 @@ def _evaluate_text_points_kernel(
     logical_count = tl.load(point_count)
     live = physical & (point < logical_count)
     document = tl.load(point_documents + point, mask=live, other=0)
+    live &= (document >= 0) & (document < documents)
     artifact_id = tl.load(
         document_artifact_ids + document, mask=live, other=0
     )
