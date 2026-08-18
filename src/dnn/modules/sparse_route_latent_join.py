@@ -202,7 +202,14 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
         query_index_base,
         workspace,
     ):
-        output = workspace.output
+        if torch.compiler.is_compiling():
+            # Compile-visible path: publish a fresh output instead of the
+            # caller-owned arena (returning a graph-input alias leaks
+            # autograd identity across steps).  The kernel writes only live
+            # rows, so the tail must be defined: zeros_like.
+            output = torch.zeros_like(workspace.output)
+        else:
+            output = workspace.output
         if workspace.query_capacity != query_ordinals.shape[0]:
             raise ValueError("latent join query capacity does not match")
         if workspace.source_capacity != source_latents.shape[0]:
@@ -250,7 +257,14 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
         )
         ctx.source_index_base = source_index_base
         ctx.query_index_base = query_index_base
-        ctx.workspace = workspace
+        if torch.compiler.is_compiling():
+            # Do not keep the arena on ctx under compile; remember only the
+            # gradient buffer geometry so backward can allocate afresh.
+            ctx.workspace = None
+            ctx.source_gradient_shape = workspace.source_gradient.shape
+            ctx.source_gradient_dtype = workspace.source_gradient.dtype
+        else:
+            ctx.workspace = workspace
         return output
 
     @staticmethod
@@ -267,14 +281,24 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             logical_source_count,
             source_to_sequence,
         ) = ctx.saved_tensors
-        source_gradient = ctx.workspace.source_gradient
-        source_programs = row_program_count(source_gradient.shape[0])
-        zero_matrix_kernel[(source_programs,)](
-            source_gradient,
-            ROWS=source_gradient.shape[0],
-            WIDTH=source_gradient.shape[1],
-            BLOCK=triton.next_power_of_2(source_gradient.shape[1]),
-        )
+        if torch.compiler.is_compiling():
+            # Compile-visible path: a fresh zeroed gradient tensor of the
+            # arena buffer's shape/dtype instead of zeroing a graph input
+            # in place (the scatter below writes only present rows).
+            source_gradient = torch.zeros(
+                ctx.source_gradient_shape,
+                dtype=ctx.source_gradient_dtype,
+                device=output_gradient.device,
+            )
+        else:
+            source_gradient = ctx.workspace.source_gradient
+            source_programs = row_program_count(source_gradient.shape[0])
+            zero_matrix_kernel[(source_programs,)](
+                source_gradient,
+                ROWS=source_gradient.shape[0],
+                WIDTH=source_gradient.shape[1],
+                BLOCK=triton.next_power_of_2(source_gradient.shape[1]),
+            )
         row_programs = row_program_count(query_ordinals.shape[0])
         _latent_join_backward_kernel[(row_programs,)](
             query_documents,

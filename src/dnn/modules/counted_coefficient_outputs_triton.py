@@ -362,9 +362,24 @@ class _CountedHiddenOperands(torch.autograd.Function):
         terminal,
         workspace,
     ):
-        coarse_hidden = workspace.coarse_hidden
-        detail_hidden = workspace.detail_hidden
-        detail_count = workspace.detail_count
+        compiling = torch.compiler.is_compiling()
+        if compiling:
+            # Compile-visible ABI: the gather writes only live rows of each
+            # hidden operand (the detail count scalar is always written), so
+            # fresh tensors keep the tails defined without aliasing the
+            # caller-owned arena (returning a graph-input alias leaks autograd
+            # identity across steps under torch.compile). Record the arena
+            # gradient geometry so the backward can allocate its fresh buffer
+            # without holding the workspace on ctx.
+            coarse_hidden = torch.zeros_like(workspace.coarse_hidden)
+            detail_hidden = torch.zeros_like(workspace.detail_hidden)
+            detail_count = torch.empty_like(workspace.detail_count)
+            ctx.hidden_gradient_shape = workspace.hidden_gradient.shape
+            ctx.hidden_gradient_dtype = workspace.hidden_gradient.dtype
+        else:
+            coarse_hidden = workspace.coarse_hidden
+            detail_hidden = workspace.detail_hidden
+            detail_count = workspace.detail_count
         row_programs = min(128, triton.cdiv(workspace.row_capacity, 16))
         grid = (
             row_programs,
@@ -395,14 +410,25 @@ class _CountedHiddenOperands(torch.autograd.Function):
             detail_count,
         )
         ctx.hidden_shape = hidden.shape
-        ctx.workspace = workspace
+        ctx.workspace = None if compiling else workspace
         return coarse_hidden, detail_hidden, detail_count
 
     @staticmethod
     def backward(ctx, coarse_gradient, detail_gradient, _detail_count_gradient):
         source_to_sequence, split, terminal, detail_count = ctx.saved_tensors
-        hidden_gradient = ctx.workspace.hidden_gradient
-        hidden_gradient.zero_()
+        if torch.compiler.is_compiling():
+            # Compile-visible ABI: the scatter writes only routed rows, so
+            # allocate a fresh zero buffer with the arena gradient's geometry
+            # instead of zeroing the caller-owned arena in place (mutating a
+            # graph input inside the traced backward is not functionalizable).
+            hidden_gradient = torch.zeros(
+                ctx.hidden_gradient_shape,
+                dtype=ctx.hidden_gradient_dtype,
+                device=source_to_sequence.device,
+            )
+        else:
+            hidden_gradient = ctx.workspace.hidden_gradient
+            hidden_gradient.zero_()
         row_programs = min(128, triton.cdiv(ctx.hidden_shape[0], 16))
         grid = (
             row_programs,
@@ -446,9 +472,24 @@ class _CountedHiddenOperandsMerged(torch.autograd.Function):
         terminal,
         workspace,
     ):
-        coarse_hidden = workspace.coarse_hidden
-        detail_hidden = workspace.detail_hidden
-        detail_count = workspace.detail_count
+        compiling = torch.compiler.is_compiling()
+        if compiling:
+            # Compile-visible ABI: the gather writes only live rows of each
+            # hidden operand (the detail count scalar is always written), so
+            # fresh tensors keep the tails defined without aliasing the
+            # caller-owned arena (returning a graph-input alias leaks autograd
+            # identity across steps under torch.compile). Record the arena
+            # gradient geometry so the backward can allocate its fresh buffer
+            # without holding the workspace on ctx.
+            coarse_hidden = torch.zeros_like(workspace.coarse_hidden)
+            detail_hidden = torch.zeros_like(workspace.detail_hidden)
+            detail_count = torch.empty_like(workspace.detail_count)
+            ctx.hidden_gradient_shape = workspace.hidden_gradient.shape
+            ctx.hidden_gradient_dtype = workspace.hidden_gradient.dtype
+        else:
+            coarse_hidden = workspace.coarse_hidden
+            detail_hidden = workspace.detail_hidden
+            detail_count = workspace.detail_count
         row_programs = min(128, triton.cdiv(workspace.row_capacity, 16))
         column_programs = triton.cdiv(hidden.shape[1], 64)
         _gather_hidden_merged_kernel[(2 * row_programs * column_programs,)](
@@ -473,14 +514,25 @@ class _CountedHiddenOperandsMerged(torch.autograd.Function):
             detail_count,
         )
         ctx.hidden_shape = hidden.shape
-        ctx.workspace = workspace
+        ctx.workspace = None if compiling else workspace
         return coarse_hidden, detail_hidden, detail_count
 
     @staticmethod
     def backward(ctx, coarse_gradient, detail_gradient, _detail_count_gradient):
         source_to_sequence, split, terminal, detail_count = ctx.saved_tensors
-        hidden_gradient = ctx.workspace.hidden_gradient
-        hidden_gradient.zero_()
+        if torch.compiler.is_compiling():
+            # Compile-visible ABI: the scatter writes only routed rows, so
+            # allocate a fresh zero buffer with the arena gradient's geometry
+            # instead of zeroing the caller-owned arena in place (mutating a
+            # graph input inside the traced backward is not functionalizable).
+            hidden_gradient = torch.zeros(
+                ctx.hidden_gradient_shape,
+                dtype=ctx.hidden_gradient_dtype,
+                device=source_to_sequence.device,
+            )
+        else:
+            hidden_gradient = ctx.workspace.hidden_gradient
+            hidden_gradient.zero_()
         row_programs = min(128, triton.cdiv(ctx.hidden_shape[0], 16))
         column_programs = triton.cdiv(ctx.hidden_shape[1], 64)
         _scatter_hidden_gradient_merged_kernel[(
@@ -705,7 +757,22 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
         logical_row_count,
         workspace,
     ):
-        output = workspace.values
+        compiling = torch.compiler.is_compiling()
+        if compiling:
+            # Compile-visible ABI: the publish kernel writes only live rows, so
+            # a fresh zero tensor keeps the tail defined without aliasing the
+            # caller-owned arena (returning a graph-input alias leaks autograd
+            # identity across steps under torch.compile). Record the scalar
+            # capacity and arena gradient geometry the backward needs so the
+            # workspace is not held on ctx.
+            output = torch.zeros_like(workspace.values)
+            ctx.row_capacity = workspace.row_capacity
+            ctx.coarse_gradient_shape = workspace.coarse_gradient.shape
+            ctx.coarse_gradient_dtype = workspace.coarse_gradient.dtype
+            ctx.detail_gradient_shape = workspace.detail_gradient.shape
+            ctx.detail_gradient_dtype = workspace.detail_gradient.dtype
+        else:
+            output = workspace.values
         rows = output.shape[0]
         width = max(coarse.shape[1], detail.shape[1])
         if output.shape != (rows, width):
@@ -733,18 +800,37 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
             logical_row_count,
         )
         ctx.output_width = width
-        ctx.workspace = workspace
+        ctx.workspace = None if compiling else workspace
         return output
 
     @staticmethod
     def backward(ctx, output_gradient):
         split, logical_row_count = ctx.saved_tensors
-        coarse_gradient = ctx.workspace.coarse_gradient
-        detail_gradient = ctx.workspace.detail_gradient
-        coarse_gradient.zero_()
-        detail_gradient.zero_()
+        if torch.compiler.is_compiling():
+            # Compile-visible ABI: the backward writes only live rows of each
+            # scale-class gradient, so allocate fresh zero buffers with the
+            # arena gradients' geometry instead of zeroing the caller-owned
+            # arenas in place (mutating a graph input inside the traced
+            # backward is not functionalizable).
+            coarse_gradient = torch.zeros(
+                ctx.coarse_gradient_shape,
+                dtype=ctx.coarse_gradient_dtype,
+                device=output_gradient.device,
+            )
+            detail_gradient = torch.zeros(
+                ctx.detail_gradient_shape,
+                dtype=ctx.detail_gradient_dtype,
+                device=output_gradient.device,
+            )
+            row_capacity = ctx.row_capacity
+        else:
+            coarse_gradient = ctx.workspace.coarse_gradient
+            detail_gradient = ctx.workspace.detail_gradient
+            coarse_gradient.zero_()
+            detail_gradient.zero_()
+            row_capacity = ctx.workspace.row_capacity
         block = triton.next_power_of_2(ctx.output_width)
-        row_programs = min(128, ctx.workspace.row_capacity)
+        row_programs = min(128, row_capacity)
         for detail_path in (False, True):
             _publish_values_backward_kernel[(row_programs,)](
                 output_gradient,
@@ -753,7 +839,7 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
                 coarse_gradient,
                 detail_gradient,
                 DETAIL=detail_path,
-                ROWS=ctx.workspace.row_capacity,
+                ROWS=row_capacity,
                 COARSE_WIDTH=coarse_gradient.shape[1],
                 DETAIL_WIDTH=detail_gradient.shape[1],
                 OUTPUT_WIDTH=ctx.output_width,
@@ -787,7 +873,22 @@ class _PublishCountedDecoderValuesMerged(torch.autograd.Function):
         logical_row_count,
         workspace,
     ):
-        output = workspace.values
+        compiling = torch.compiler.is_compiling()
+        if compiling:
+            # Compile-visible ABI: the publish kernel writes only live rows, so
+            # a fresh zero tensor keeps the tail defined without aliasing the
+            # caller-owned arena (returning a graph-input alias leaks autograd
+            # identity across steps under torch.compile). Record the scalar
+            # capacity and arena gradient geometry the backward needs so the
+            # workspace is not held on ctx.
+            output = torch.zeros_like(workspace.values)
+            ctx.row_capacity = workspace.row_capacity
+            ctx.coarse_gradient_shape = workspace.coarse_gradient.shape
+            ctx.coarse_gradient_dtype = workspace.coarse_gradient.dtype
+            ctx.detail_gradient_shape = workspace.detail_gradient.shape
+            ctx.detail_gradient_dtype = workspace.detail_gradient.dtype
+        else:
+            output = workspace.values
         rows = output.shape[0]
         width = max(coarse.shape[1], detail.shape[1])
         if output.shape != (rows, width):
@@ -815,25 +916,44 @@ class _PublishCountedDecoderValuesMerged(torch.autograd.Function):
             logical_row_count,
         )
         ctx.output_width = width
-        ctx.workspace = workspace
+        ctx.workspace = None if compiling else workspace
         return output
 
     @staticmethod
     def backward(ctx, output_gradient):
         split, logical_row_count = ctx.saved_tensors
-        coarse_gradient = ctx.workspace.coarse_gradient
-        detail_gradient = ctx.workspace.detail_gradient
-        coarse_gradient.zero_()
-        detail_gradient.zero_()
+        if torch.compiler.is_compiling():
+            # Compile-visible ABI: the backward writes only live rows of each
+            # scale-class gradient, so allocate fresh zero buffers with the
+            # arena gradients' geometry instead of zeroing the caller-owned
+            # arenas in place (mutating a graph input inside the traced
+            # backward is not functionalizable).
+            coarse_gradient = torch.zeros(
+                ctx.coarse_gradient_shape,
+                dtype=ctx.coarse_gradient_dtype,
+                device=output_gradient.device,
+            )
+            detail_gradient = torch.zeros(
+                ctx.detail_gradient_shape,
+                dtype=ctx.detail_gradient_dtype,
+                device=output_gradient.device,
+            )
+            row_capacity = ctx.row_capacity
+        else:
+            coarse_gradient = ctx.workspace.coarse_gradient
+            detail_gradient = ctx.workspace.detail_gradient
+            coarse_gradient.zero_()
+            detail_gradient.zero_()
+            row_capacity = ctx.workspace.row_capacity
         block = triton.next_power_of_2(ctx.output_width)
-        row_programs = min(128, ctx.workspace.row_capacity)
+        row_programs = min(128, row_capacity)
         _publish_values_backward_merged_kernel[(2 * row_programs,)](
             output_gradient,
             split,
             logical_row_count,
             coarse_gradient,
             detail_gradient,
-            ROWS=ctx.workspace.row_capacity,
+            ROWS=row_capacity,
             COARSE_WIDTH=coarse_gradient.shape[1],
             DETAIL_WIDTH=detail_gradient.shape[1],
             OUTPUT_WIDTH=ctx.output_width,

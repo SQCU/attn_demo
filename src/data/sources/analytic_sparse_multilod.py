@@ -356,17 +356,6 @@ def _empty_slot(
         device_document_producer_ids=torch.empty(
             documents, dtype=torch.int64, device=device
         ),
-        device_producer_document_ids=torch.empty(
-            len(source.coefficient_functionals),
-            documents,
-            dtype=torch.int64,
-            device=device,
-        ),
-        device_producer_document_counts=torch.empty(
-            len(source.coefficient_functionals),
-            dtype=torch.int64,
-            device=device,
-        ),
         device_text_identities=torch.empty(
             documents, 32, dtype=torch.uint8, device=device
         ),
@@ -886,8 +875,6 @@ def _stage_operands(
             device_parameters,
             slot.device_artifact_ids[:count],
             slot.device_document_producer_ids[:count],
-            slot.device_producer_document_ids[:, :count],
-            slot.device_producer_document_counts,
             dragon_kind=DRAGON_KIND,
             text_kind=TEXT_KIND,
         )

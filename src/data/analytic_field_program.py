@@ -33,8 +33,6 @@ class PackedAnalyticSourceProgram(NamedTuple):
     artifact_integer_values: torch.Tensor
     kind_artifact_descriptors: torch.Tensor
     document_producer_ids: torch.Tensor
-    producer_document_ids: torch.Tensor
-    producer_document_counts: torch.Tensor
 
 
 __all__ = ["PackedAnalyticSourceProgram"]

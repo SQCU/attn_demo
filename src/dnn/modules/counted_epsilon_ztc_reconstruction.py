@@ -121,11 +121,25 @@ class _CountedReconstruction(torch.autograd.Function):
         logical_row_count,
         workspace,
     ):
-        reconstructed = workspace.reconstructed_vectors
-        public = workspace.public_vectors
         contribution_gradient = workspace.reconstruction_contribution_gradient
         source_gradient = workspace.reconstruction_source_gradient
         base_gradient = workspace.reconstruction_base_gradient
+        if torch.compiler.is_compiling():
+            # Compile-visible path: the kernel writes only live rows, so
+            # fresh zero-filled outputs keep the tail defined; nothing from
+            # the caller-owned workspace is returned or kept on ctx.
+            reconstructed = torch.zeros_like(workspace.reconstructed_vectors)
+            public = torch.zeros_like(workspace.public_vectors)
+            ctx.workspace = None
+            ctx.gradient_layouts = (
+                (tuple(contribution_gradient.shape), contribution_gradient.dtype),
+                (tuple(source_gradient.shape), source_gradient.dtype),
+                (tuple(base_gradient.shape), base_gradient.dtype),
+            )
+        else:
+            reconstructed = workspace.reconstructed_vectors
+            public = workspace.public_vectors
+            ctx.workspace = workspace
         _reconstruction_forward_kernel[
             (_rvq_program_count(contributions.shape[0], 32),)
         ](
@@ -140,22 +154,40 @@ class _CountedReconstruction(torch.autograd.Function):
         ctx.save_for_backward(
             logical_row_count,
         )
-        ctx.workspace = workspace
         ctx.shape = contributions.shape
         return reconstructed, public
 
     @staticmethod
     def backward(ctx, reconstructed_gradient, public_gradient):
         (logical_row_count,) = ctx.saved_tensors
-        workspace = ctx.workspace
-        contribution_gradient = workspace.reconstruction_contribution_gradient
-        source_gradient = workspace.reconstruction_source_gradient
-        base_gradient = workspace.reconstruction_base_gradient
         if reconstructed_gradient is None and public_gradient is None:
             return (None,) * 5
-        base_gradient.zero_()
-        contribution_gradient.zero_()
-        source_gradient.zero_()
+        if torch.compiler.is_compiling():
+            # Compile-visible path: fresh zeroed gradient tensors stand in
+            # for the workspace arena buffers (same shape and dtype).
+            device = logical_row_count.device
+            (
+                (contribution_shape, contribution_dtype),
+                (source_shape, source_dtype),
+                (base_shape, base_dtype),
+            ) = ctx.gradient_layouts
+            contribution_gradient = torch.zeros(
+                contribution_shape, dtype=contribution_dtype, device=device
+            )
+            source_gradient = torch.zeros(
+                source_shape, dtype=source_dtype, device=device
+            )
+            base_gradient = torch.zeros(
+                base_shape, dtype=base_dtype, device=device
+            )
+        else:
+            workspace = ctx.workspace
+            contribution_gradient = workspace.reconstruction_contribution_gradient
+            source_gradient = workspace.reconstruction_source_gradient
+            base_gradient = workspace.reconstruction_base_gradient
+            base_gradient.zero_()
+            contribution_gradient.zero_()
+            source_gradient.zero_()
         reconstructed_operand = (
             reconstructed_gradient
             if reconstructed_gradient is not None

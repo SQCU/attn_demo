@@ -24,8 +24,6 @@ def synthesize_sparse_document_coefficients(
         geometry.analysis_relative_epsilon,
         program.document_kind_ids,
         program.document_producer_ids,
-        program.producer_document_ids,
-        program.producer_document_counts,
         request.scene.coefficient_functionals,
         request.scene.text_coefficient_functionals,
         program.document_artifact_ids,

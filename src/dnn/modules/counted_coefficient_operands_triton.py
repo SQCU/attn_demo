@@ -700,7 +700,14 @@ class _CountedProjectionScatter(torch.autograd.Function):
         source_index_base,
         workspace,
     ):
-        output = workspace.projected_output
+        if torch.compiler.is_compiling():
+            # Compile-visible path: publish a fresh output instead of the
+            # caller-owned arena (returning a graph-input alias leaks
+            # autograd identity across steps).  The scatter writes only live
+            # rows, so the tail must be defined: zeros_like.
+            output = torch.zeros_like(workspace.projected_output)
+        else:
+            output = workspace.projected_output
         coarse_gradient = workspace.coarse_gradient
         detail_gradient = workspace.detail_gradient
         if output.shape != coarse.shape:
@@ -736,8 +743,15 @@ class _CountedProjectionScatter(torch.autograd.Function):
         )
         ctx.shape = output.shape
         ctx.source_index_base = source_index_base
-        ctx.coarse_gradient = coarse_gradient
-        ctx.detail_gradient = detail_gradient
+        if torch.compiler.is_compiling():
+            # Compile-visible path: do not keep the arena gradient buffers on
+            # ctx; backward allocates fresh tensors of their shape/dtype.
+            ctx.coarse_gradient = None
+            ctx.detail_gradient = None
+            ctx.gradient_dtype = coarse_gradient.dtype
+        else:
+            ctx.coarse_gradient = coarse_gradient
+            ctx.detail_gradient = detail_gradient
         return output
 
     @staticmethod
@@ -746,8 +760,20 @@ class _CountedProjectionScatter(torch.autograd.Function):
             ctx.saved_tensors
         )
         del logical_count
-        coarse_gradient = ctx.coarse_gradient
-        detail_gradient = ctx.detail_gradient
+        if torch.compiler.is_compiling():
+            # Compile-visible path: fresh gradient tensors of the arena
+            # buffers' shape/dtype instead of writing into graph inputs.  The
+            # gather writes every physical row (zeros past the live count), so
+            # the buffers need no initialisation.
+            coarse_gradient = torch.empty(
+                ctx.shape, dtype=ctx.gradient_dtype, device=output_gradient.device
+            )
+            detail_gradient = torch.empty(
+                ctx.shape, dtype=ctx.gradient_dtype, device=output_gradient.device
+            )
+        else:
+            coarse_gradient = ctx.coarse_gradient
+            detail_gradient = ctx.detail_gradient
         row_programs = min(triton.cdiv(ctx.shape[0], 16), 128)
         grid = (
             row_programs,
@@ -803,7 +829,14 @@ class _CountedProjectionScatterMerged(torch.autograd.Function):
         source_index_base,
         workspace,
     ):
-        output = workspace.projected_output
+        if torch.compiler.is_compiling():
+            # Compile-visible path: publish a fresh output instead of the
+            # caller-owned arena (returning a graph-input alias leaks
+            # autograd identity across steps).  The scatter writes only live
+            # rows, so the tail must be defined: zeros_like.
+            output = torch.zeros_like(workspace.projected_output)
+        else:
+            output = workspace.projected_output
         coarse_gradient = workspace.coarse_gradient
         detail_gradient = workspace.detail_gradient
         if output.shape != coarse.shape:
@@ -835,8 +868,15 @@ class _CountedProjectionScatterMerged(torch.autograd.Function):
         )
         ctx.shape = output.shape
         ctx.source_index_base = source_index_base
-        ctx.coarse_gradient = coarse_gradient
-        ctx.detail_gradient = detail_gradient
+        if torch.compiler.is_compiling():
+            # Compile-visible path: do not keep the arena gradient buffers on
+            # ctx; backward allocates fresh tensors of their shape/dtype.
+            ctx.coarse_gradient = None
+            ctx.detail_gradient = None
+            ctx.gradient_dtype = coarse_gradient.dtype
+        else:
+            ctx.coarse_gradient = coarse_gradient
+            ctx.detail_gradient = detail_gradient
         return output
 
     @staticmethod
@@ -845,8 +885,20 @@ class _CountedProjectionScatterMerged(torch.autograd.Function):
             ctx.saved_tensors
         )
         del logical_count
-        coarse_gradient = ctx.coarse_gradient
-        detail_gradient = ctx.detail_gradient
+        if torch.compiler.is_compiling():
+            # Compile-visible path: fresh gradient tensors of the arena
+            # buffers' shape/dtype instead of writing into graph inputs.  The
+            # gather writes every physical row (zeros past the live count), so
+            # the buffers need no initialisation.
+            coarse_gradient = torch.empty(
+                ctx.shape, dtype=ctx.gradient_dtype, device=output_gradient.device
+            )
+            detail_gradient = torch.empty(
+                ctx.shape, dtype=ctx.gradient_dtype, device=output_gradient.device
+            )
+        else:
+            coarse_gradient = ctx.coarse_gradient
+            detail_gradient = ctx.detail_gradient
         row_programs = min(triton.cdiv(ctx.shape[0], 16), 128)
         column_programs = triton.cdiv(ctx.shape[1], 64)
         _gather_projected_gradient_merged_kernel[(

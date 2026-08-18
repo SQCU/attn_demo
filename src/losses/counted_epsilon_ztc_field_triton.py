@@ -459,8 +459,13 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
         log_epsilon,
         workspace,
     ):
-        statistics = workspace.statistics
-        statistics.zero_()
+        if torch.compiler.is_compiling():
+            # Compile-visible: a fresh reduction target instead of the arena
+            # (returning a graph-input alias leaks autograd identity).
+            statistics = torch.zeros_like(workspace.statistics)
+        else:
+            statistics = workspace.statistics
+            statistics.zero_()
         block = 128
         _a_field_statistics_kernel[(triton.cdiv(a_target.shape[0], block),)](
             a_program_location,
@@ -513,7 +518,21 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             coefficient_layout_geometry,
             log_epsilon,
         )
-        ctx.workspace = workspace
+        if torch.compiler.is_compiling():
+            # Compile-visible: keep only the arena gradient geometry so the
+            # traced backward can allocate fresh gradient tensors.
+            ctx.workspace = None
+            ctx.gradient_geometry = tuple(
+                (tuple(gradient.shape), gradient.dtype)
+                for gradient in (
+                    workspace.b_location_gradient,
+                    workspace.b_precision_gradient,
+                    workspace.a_location_gradient,
+                    workspace.a_precision_gradient,
+                )
+            )
+        else:
+            ctx.workspace = workspace
         ctx.scale_count = scale_count
         return statistics
 
@@ -534,6 +553,23 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
         ) = ctx.saved_tensors
         workspace = ctx.workspace
         scale_count = ctx.scale_count
+        if torch.compiler.is_compiling():
+            # Compile-visible: fresh gradient tensors (live rows written by
+            # the kernels, tail defined at zero) instead of arena buffers.
+            (
+                b_location_gradient,
+                b_precision_gradient,
+                a_location_gradient,
+                a_precision_gradient,
+            ) = tuple(
+                torch.zeros(shape, dtype=dtype, device=b_target.device)
+                for shape, dtype in ctx.gradient_geometry
+            )
+        else:
+            b_location_gradient = workspace.b_location_gradient
+            b_precision_gradient = workspace.b_precision_gradient
+            a_location_gradient = workspace.a_location_gradient
+            a_precision_gradient = workspace.a_precision_gradient
         block = 128
         _b_field_gradient_kernel[(triton.cdiv(b_target.shape[0], block),)](
             b_location,
@@ -547,8 +583,8 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             scale_count,
             log_epsilon,
             statistic_gradient,
-            workspace.b_location_gradient,
-            workspace.b_precision_gradient,
+            b_location_gradient,
+            b_precision_gradient,
             b_target.shape[0],
             EPSILONS=log_epsilon.numel(),
             BLOCK=block,
@@ -568,8 +604,8 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             scale_count,
             log_epsilon,
             statistic_gradient,
-            workspace.a_location_gradient,
-            workspace.a_precision_gradient,
+            a_location_gradient,
+            a_precision_gradient,
             b_target.shape[0],
             EPSILONS=log_epsilon.numel(),
             BLOCK=block,
@@ -584,8 +620,8 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             None,
             None,
             None,
-            workspace.b_location_gradient,
-            workspace.b_precision_gradient,
+            b_location_gradient,
+            b_precision_gradient,
             None,
             None,
             None,
@@ -593,8 +629,8 @@ class _CountedEpsilonZTCFieldStatistics(torch.autograd.Function):
             None,
             None,
             None,
-            workspace.a_location_gradient,
-            workspace.a_precision_gradient,
+            a_location_gradient,
+            a_precision_gradient,
             None,
             None,
             None,

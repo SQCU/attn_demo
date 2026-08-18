@@ -128,9 +128,31 @@ class _CountedDocumentMoments(torch.autograd.Function):
         workspace,
         document_count,
     ):
-        output = workspace.document_moment_sums
-        source_gradient = workspace.document_source_gradient
-        feature_gradient = workspace.document_feature_gradient
+        if torch.compiler.is_compiling():
+            # Compile-visible path: publish a fresh output instead of the
+            # caller-owned arena (returning a graph-input alias leaks
+            # autograd identity across steps).  The kernel writes only the
+            # first ``document_count`` rows, so the tail must be defined:
+            # zeros_like.
+            output = torch.zeros_like(workspace.document_moment_sums)
+            ctx.workspace = None
+            ctx.source_gradient_shape = (
+                workspace.document_source_gradient.shape
+            )
+            ctx.source_gradient_dtype = (
+                workspace.document_source_gradient.dtype
+            )
+            ctx.feature_gradient_shape = (
+                workspace.document_feature_gradient.shape
+            )
+            ctx.feature_gradient_dtype = (
+                workspace.document_feature_gradient.dtype
+            )
+        else:
+            output = workspace.document_moment_sums
+            source_gradient = workspace.document_source_gradient
+            feature_gradient = workspace.document_feature_gradient
+            ctx.workspace = workspace
         width = source.shape[1]
         _document_moments_forward_kernel[
             (
@@ -155,7 +177,6 @@ class _CountedDocumentMoments(torch.autograd.Function):
             document_ids,
             logical_row_count,
         )
-        ctx.workspace = workspace
         ctx.document_count = document_count
         return output
 
@@ -167,8 +188,24 @@ class _CountedDocumentMoments(torch.autograd.Function):
             document_ids,
             logical_row_count,
         ) = ctx.saved_tensors
-        source_gradient = ctx.workspace.document_source_gradient
-        feature_gradient = ctx.workspace.document_feature_gradient
+        if torch.compiler.is_compiling():
+            # Compile-visible path: fresh gradient tensors of the arena
+            # buffers' shape/dtype instead of writing into graph inputs.
+            # The kernel writes only live rows, so the tail must be
+            # defined: zeros.
+            source_gradient = torch.zeros(
+                ctx.source_gradient_shape,
+                dtype=ctx.source_gradient_dtype,
+                device=source.device,
+            )
+            feature_gradient = torch.zeros(
+                ctx.feature_gradient_shape,
+                dtype=ctx.feature_gradient_dtype,
+                device=source.device,
+            )
+        else:
+            source_gradient = ctx.workspace.document_source_gradient
+            feature_gradient = ctx.workspace.document_feature_gradient
         width = source.shape[1]
         _document_moments_backward_kernel[
             (

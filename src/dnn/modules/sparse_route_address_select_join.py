@@ -218,7 +218,13 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
         source_index_base,
         workspace,
     ):
-        output = workspace.output
+        compiling = torch.compiler.is_compiling()
+        if compiling:
+            # Compile-visible ABI: return a fresh tensor instead of the arena.
+            # The kernel writes only live rows, so zero the tail explicitly.
+            output = torch.zeros_like(workspace.output)
+        else:
+            output = workspace.output
         if workspace.query_capacity != query_values.shape[0]:
             raise ValueError("address join query capacity does not match")
         if workspace.source_capacity != source_values.shape[0]:
@@ -267,7 +273,14 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             source_to_sequence,
         )
         ctx.source_index_base = source_index_base
-        ctx.workspace = workspace
+        if compiling:
+            ctx.workspace = None
+            ctx.query_gradient_shape = tuple(workspace.query_gradient.shape)
+            ctx.query_gradient_dtype = workspace.query_gradient.dtype
+            ctx.source_gradient_shape = tuple(workspace.source_gradient.shape)
+            ctx.source_gradient_dtype = workspace.source_gradient.dtype
+        else:
+            ctx.workspace = workspace
         return output
 
     @staticmethod
@@ -284,25 +297,43 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             logical_source_count,
             source_to_sequence,
         ) = ctx.saved_tensors
-        workspace = ctx.workspace
-        source_programs = row_program_count(workspace.source_gradient.shape[0])
-        zero_matrix_kernel[(source_programs,)](
-            workspace.source_gradient,
-            ROWS=workspace.source_gradient.shape[0],
-            WIDTH=workspace.source_gradient.shape[1],
-            BLOCK=triton.next_power_of_2(
-                workspace.source_gradient.shape[1]
-            ),
-        )
-        row_programs = row_program_count(workspace.query_gradient.shape[0])
-        zero_matrix_kernel[(row_programs,)](
-            workspace.query_gradient,
-            ROWS=workspace.query_gradient.shape[0],
-            WIDTH=workspace.query_gradient.shape[1],
-            BLOCK=triton.next_power_of_2(
-                workspace.query_gradient.shape[1]
-            ),
-        )
+        if torch.compiler.is_compiling():
+            # Compile-visible ABI: fresh zeroed gradients instead of zeroing
+            # and writing into the caller-owned arena buffers.
+            device = output_gradient.device
+            query_gradient = torch.zeros(
+                ctx.query_gradient_shape,
+                dtype=ctx.query_gradient_dtype,
+                device=device,
+            )
+            source_gradient = torch.zeros(
+                ctx.source_gradient_shape,
+                dtype=ctx.source_gradient_dtype,
+                device=device,
+            )
+            row_programs = row_program_count(query_gradient.shape[0])
+        else:
+            workspace = ctx.workspace
+            query_gradient = workspace.query_gradient
+            source_gradient = workspace.source_gradient
+            source_programs = row_program_count(source_gradient.shape[0])
+            zero_matrix_kernel[(source_programs,)](
+                source_gradient,
+                ROWS=source_gradient.shape[0],
+                WIDTH=source_gradient.shape[1],
+                BLOCK=triton.next_power_of_2(
+                    source_gradient.shape[1]
+                ),
+            )
+            row_programs = row_program_count(query_gradient.shape[0])
+            zero_matrix_kernel[(row_programs,)](
+                query_gradient,
+                ROWS=query_gradient.shape[0],
+                WIDTH=query_gradient.shape[1],
+                BLOCK=triton.next_power_of_2(
+                    query_gradient.shape[1]
+                ),
+            )
         _address_select_join_backward_kernel[(row_programs,)](
             query_scales,
             query_documents,
@@ -315,23 +346,23 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             logical_source_count,
             source_to_sequence,
             output_gradient,
-            workspace.query_gradient,
-            workspace.source_gradient,
+            query_gradient,
+            source_gradient,
             SOURCE_INDEX_BASE=ctx.source_index_base,
-            QUERY_CAPACITY=workspace.query_gradient.shape[0],
+            QUERY_CAPACITY=query_gradient.shape[0],
             SOURCE_CAPACITY=source_ordinals.shape[0],
-            SOURCE_VALUE_CAPACITY=workspace.source_gradient.shape[0],
-            WIDTH=workspace.query_gradient.shape[1],
+            SOURCE_VALUE_CAPACITY=source_gradient.shape[0],
+            WIDTH=query_gradient.shape[1],
             SEARCH_STEPS=32,
             OUTPUT_GRADIENT_ROW_STRIDE=output_gradient.stride(0),
             OUTPUT_GRADIENT_COLUMN_STRIDE=output_gradient.stride(1),
             BLOCK=triton.next_power_of_2(
-                workspace.query_gradient.shape[1]
+                query_gradient.shape[1]
             ),
         )
         return (
             (None,) * 10
-            + (workspace.query_gradient, workspace.source_gradient)
+            + (query_gradient, source_gradient)
             + (None,) * 2
         )
 

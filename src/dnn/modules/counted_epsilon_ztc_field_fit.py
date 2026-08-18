@@ -140,8 +140,20 @@ class _CountedFieldFitLoss(torch.autograd.Function):
         logical_row_count,
         workspace,
     ):
-        statistics = workspace.fit_statistics
-        output = workspace.fit_loss
+        compiling = torch.compiler.is_compiling()
+        if compiling:
+            # Compile-visible ABI: fresh outputs instead of arena aliases.
+            # The statistics kernel writes only the live program rows, so
+            # the tail must be defined; the finalize kernel writes the
+            # scalar output fully.
+            statistics = torch.zeros_like(workspace.fit_statistics)
+            output = torch.empty_like(workspace.fit_loss)
+            ctx.gradient_shape = tuple(workspace.fit_source_gradient.shape)
+            ctx.gradient_dtype = workspace.fit_source_gradient.dtype
+            ctx.gradient_device = workspace.fit_source_gradient.device
+        else:
+            statistics = workspace.fit_statistics
+            output = workspace.fit_loss
         source_gradient = workspace.fit_source_gradient
         reconstructed_gradient = workspace.fit_reconstructed_gradient
         statistic_blocks = _rvq_program_count(source.shape[0], 128)
@@ -167,7 +179,7 @@ class _CountedFieldFitLoss(torch.autograd.Function):
             logical_row_count,
             statistics,
         )
-        ctx.workspace = workspace
+        ctx.workspace = None if compiling else workspace
         return output, statistics
 
     @staticmethod
@@ -178,10 +190,24 @@ class _CountedFieldFitLoss(torch.autograd.Function):
             logical_row_count,
             statistics,
         ) = ctx.saved_tensors
-        source_gradient = ctx.workspace.fit_source_gradient
-        reconstructed_gradient = ctx.workspace.fit_reconstructed_gradient
-        source_gradient.zero_()
-        reconstructed_gradient.zero_()
+        if torch.compiler.is_compiling():
+            # Fresh gradient buffers matching the arena gradient shape and
+            # dtype; the backward kernel writes only live rows.
+            source_gradient = torch.zeros(
+                ctx.gradient_shape,
+                dtype=ctx.gradient_dtype,
+                device=ctx.gradient_device,
+            )
+            reconstructed_gradient = torch.zeros(
+                ctx.gradient_shape,
+                dtype=ctx.gradient_dtype,
+                device=ctx.gradient_device,
+            )
+        else:
+            source_gradient = ctx.workspace.fit_source_gradient
+            reconstructed_gradient = ctx.workspace.fit_reconstructed_gradient
+            source_gradient.zero_()
+            reconstructed_gradient.zero_()
         _fit_backward_kernel[
             (_rvq_program_count(source.shape[0], 128),)
         ](

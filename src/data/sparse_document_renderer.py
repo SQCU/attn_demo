@@ -45,8 +45,6 @@ def _schedule_sparse_document_producers_kernel(
     kind_schedule,
     artifact_schedule,
     document_producer_ids,
-    producer_document_ids,
-    producer_document_counts,
     documents,
     kind_count: tl.constexpr,
     artifact_count: tl.constexpr,
@@ -75,16 +73,6 @@ def _schedule_sparse_document_producers_kernel(
     )
     producer = tl.where(mode == 0, base, indirect_slot)
     scheduled = valid_kind & (producer >= 0) & (producer < producer_count)
-    position = tl.atomic_add(
-        producer_document_counts + producer,
-        1,
-        mask=scheduled,
-    )
-    tl.store(
-        producer_document_ids + producer * documents + position,
-        document,
-        mask=scheduled & (position < documents),
-    )
     tl.store(
         document_producer_ids + document,
         tl.where(scheduled, producer, -1),
@@ -98,13 +86,11 @@ def schedule_sparse_document_producers(
     kind_schedule: torch.Tensor,
     artifact_schedule: torch.Tensor,
     document_producer_ids: torch.Tensor,
-    producer_document_ids: torch.Tensor,
-    producer_document_counts: torch.Tensor,
+    producer_count: int,
 ) -> None:
-    """Compact document indices into configured producer segments."""
+    """Bind each document to one configured coefficient functional."""
 
     documents = document_kind_ids.shape[0]
-    producer_document_counts.zero_()
     _schedule_sparse_document_producers_kernel[
         (triton.cdiv(documents, 128),)
     ](
@@ -113,12 +99,10 @@ def schedule_sparse_document_producers(
         kind_schedule,
         artifact_schedule,
         document_producer_ids,
-        producer_document_ids,
-        producer_document_counts,
         documents,
         kind_count=kind_schedule.shape[0],
         artifact_count=artifact_schedule.shape[0],
-        producer_count=producer_document_counts.shape[0],
+        producer_count=producer_count,
         BLOCK=128,
     )
 
@@ -144,8 +128,6 @@ def render_sparse_document_scenes(
     output_parameters: torch.Tensor,
     output_artifact_ids: torch.Tensor,
     output_document_producer_ids: torch.Tensor,
-    output_producer_document_ids: torch.Tensor,
-    output_producer_document_counts: torch.Tensor,
     *,
     dragon_kind: int,
     text_kind: int,
@@ -176,8 +158,7 @@ def render_sparse_document_scenes(
         producer_kind_schedule,
         producer_artifact_schedule,
         output_document_producer_ids,
-        output_producer_document_ids,
-        output_producer_document_counts,
+        len(coefficient_functionals),
     )
     return PackedSparseDocumentScene(
         program=PackedAnalyticSourceProgram(
@@ -191,8 +172,6 @@ def render_sparse_document_scenes(
             artifact_integer_values=artifact_integer_values,
             kind_artifact_descriptors=kind_artifact_descriptors,
             document_producer_ids=output_document_producer_ids,
-            producer_document_ids=output_producer_document_ids,
-            producer_document_counts=output_producer_document_counts,
         ),
         coefficient_functionals=coefficient_functionals,
         text_coefficient_functionals=text_coefficient_functionals,

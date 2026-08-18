@@ -26,7 +26,7 @@ from .sparse_haar_addressing import (
     do_not_specialize=[
         "node_capacity",
         "maximum_root_cells",
-        "document_capacity",
+        "documents",
         "maximum_morton_bit_count",
     ],
     do_not_specialize_on_alignment=["node_capacity"],
@@ -34,8 +34,6 @@ from .sparse_haar_addressing import (
 def _seed_analytic_tree_kernel(
     image_sizes,
     levels,
-    producer_documents,
-    producer_document_count,
     node_documents,
     node_tops,
     node_lefts,
@@ -49,21 +47,15 @@ def _seed_analytic_tree_kernel(
     status,
     node_capacity,
     maximum_root_cells,
-    document_capacity,
+    documents,
     maximum_morton_bit_count,
     BLOCK: tl.constexpr,
 ):
     node = (tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)).to(tl.int64)
-    producer_count = tl.load(producer_document_count).to(tl.int64)
-    root_total = producer_count * maximum_root_cells.to(tl.int64)
+    root_total = documents.to(tl.int64) * maximum_root_cells.to(tl.int64)
     physical = node < tl.minimum(root_total, node_capacity)
-    producer_document = node // maximum_root_cells
-    document = tl.load(
-        producer_documents + producer_document,
-        mask=physical & (producer_document < document_capacity),
-        other=0,
-    )
-    rank = node - producer_document * maximum_root_cells
+    document = node // maximum_root_cells
+    rank = node - document * maximum_root_cells
     level = tl.load(levels + document, mask=physical, other=0)
     size = 1 << level
     height = tl.load(image_sizes + document * 2, mask=physical, other=1)
@@ -96,6 +88,69 @@ def _seed_analytic_tree_kernel(
     )
 
 
+@triton.jit
+def _evaluate_configured_moments(
+    producer,
+    artifact_id,
+    parameter,
+    integer_parameter,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    top,
+    left,
+    size,
+    height,
+    width,
+    active,
+    max_bits,
+    MOMENT_FUNCTIONS: tl.constexpr,
+):
+    terminal = tl.zeros(top.shape, tl.int1)
+    support = tl.zeros(top.shape, tl.int1)
+    sum0 = tl.zeros(top.shape, tl.float32)
+    sum1 = tl.zeros(top.shape, tl.float32)
+    sum2 = tl.zeros(top.shape, tl.float32)
+    square0 = tl.zeros(top.shape, tl.float32)
+    square1 = tl.zeros(top.shape, tl.float32)
+    square2 = tl.zeros(top.shape, tl.float32)
+    for index, functional in enumerate(MOMENT_FUNCTIONS):
+        selected = active & (producer == index)
+        values = functional(
+            artifact_id,
+            parameter,
+            integer_parameter,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            top,
+            left,
+            size,
+            height,
+            width,
+            selected,
+            max_bits,
+        )
+        terminal = tl.where(selected, values[0], terminal)
+        support = tl.where(selected, values[1], support)
+        sum0 = tl.where(selected, values[2], sum0)
+        sum1 = tl.where(selected, values[3], sum1)
+        sum2 = tl.where(selected, values[4], sum2)
+        square0 = tl.where(selected, values[5], square0)
+        square1 = tl.where(selected, values[6], square1)
+        square2 = tl.where(selected, values[7], square2)
+    return (
+        terminal,
+        support,
+        sum0,
+        sum1,
+        sum2,
+        square0,
+        square1,
+        square2,
+    )
+
+
 @triton.jit(
     do_not_specialize=[
         "node_capacity",
@@ -106,6 +161,7 @@ def _seed_analytic_tree_kernel(
     do_not_specialize_on_alignment=["node_capacity"],
 )
 def _expand_analytic_tree_wave_kernel(
+    document_producer_ids,
     document_artifact_ids,
     document_float_values,
     document_float_offsets,
@@ -131,7 +187,7 @@ def _expand_analytic_tree_wave_kernel(
     wave,
     maximum_morton_bit_count,
     CELLS_PER_BRICK: tl.constexpr,
-    MOMENT_FUNCTION: tl.constexpr,
+    MOMENT_FUNCTIONS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     lane = tl.arange(0, BLOCK)
@@ -146,6 +202,9 @@ def _expand_analytic_tree_wave_kernel(
         live = active & (document < documents) & (size > 0)
         top = tl.load(node_tops + node, mask=live, other=0)
         left = tl.load(node_lefts + node, mask=live, other=0)
+        producer = tl.load(
+            document_producer_ids + document, mask=live, other=-1
+        )
         artifact_id = tl.load(
             document_artifact_ids + document, mask=live, other=0
         )
@@ -159,7 +218,8 @@ def _expand_analytic_tree_wave_kernel(
         )
         parameter = document_float_values + float_offset
         integer_parameter = document_integer_values + integer_offset
-        moments = MOMENT_FUNCTION(
+        moments = _evaluate_configured_moments(
+            producer,
             artifact_id,
             parameter,
             integer_parameter,
@@ -173,6 +233,7 @@ def _expand_analytic_tree_wave_kernel(
             width,
             live,
             maximum_morton_bit_count,
+            MOMENT_FUNCTIONS=MOMENT_FUNCTIONS,
         )
         sum0 = moments[2]
         sum1 = moments[3]
@@ -508,8 +569,7 @@ def _reduce_analytic_tree_wave_kernel(
 
 
 def execute_analytic_coefficient_tree(
-    producer_document_ids: torch.Tensor,
-    producer_document_counts: torch.Tensor,
+    document_producer_ids: torch.Tensor,
     moment_functionals: tuple[object, ...],
     document_artifact_ids: torch.Tensor,
     document_float_values: torch.Tensor,
@@ -545,28 +605,53 @@ def execute_analytic_coefficient_tree(
     maximum_root_cells: int,
     maximum_morton_bit_count: int,
 ) -> None:
-    """Apply configured moment functionals to their counted document spans."""
+    """Apply configured moment functionals in one packed geometry pass."""
 
     documents = image_sizes.shape[0]
-    producer_document_capacity = producer_document_ids.shape[1]
     node_capacity = node_documents.shape[0]
     row_capacity = output_document_ids.shape[0]
     block = 128
+    wave_offsets.zero_()
     document_node_counts[:documents].zero_()
-    for producer, moment_function in enumerate(moment_functionals):
-        wave_offsets.zero_()
-        _seed_analytic_tree_kernel[
-            (
-                triton.cdiv(
-                    producer_document_capacity * maximum_root_cells,
-                    block,
-                ),
-            )
-        ](
+    _seed_analytic_tree_kernel[
+        (triton.cdiv(documents * maximum_root_cells, block),)
+    ](
+        image_sizes,
+        levels,
+        node_documents,
+        node_tops,
+        node_lefts,
+        node_sizes,
+        node_sums,
+        node_first_children,
+        node_count,
+        document_node_counts,
+        wave_offsets,
+        required_work_capacity,
+        status,
+        node_capacity,
+        maximum_root_cells,
+        documents,
+        maximum_morton_bit_count,
+        BLOCK=block,
+    )
+    for wave in range(scale_capacity):
+        wave_node_bound = min(
+            node_capacity,
+            documents * maximum_root_cells * (1 << (2 * wave)),
+        )
+        programs = max(1, triton.cdiv(wave_node_bound, block))
+        _expand_analytic_tree_wave_kernel[(programs,)](
+            document_producer_ids,
+            document_artifact_ids,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
             image_sizes,
-            levels,
-            producer_document_ids[producer],
-            producer_document_counts[producer : producer + 1],
             node_documents,
             node_tops,
             node_lefts,
@@ -574,97 +659,60 @@ def execute_analytic_coefficient_tree(
             node_sums,
             node_first_children,
             node_count,
-            document_node_counts,
+            wave_offsets,
+            document_energy,
+            required_work_capacity,
+            status,
+            node_capacity,
+            documents,
+            wave,
+            maximum_morton_bit_count,
+            CELLS_PER_BRICK=cells_per_brick,
+            MOMENT_FUNCTIONS=moment_functionals,
+            BLOCK=block,
+            num_warps=4,
+        )
+        _close_analytic_tree_wave_kernel[(1,)](
+            node_count,
             wave_offsets,
             required_work_capacity,
             status,
             node_capacity,
-            maximum_root_cells,
-            producer_document_capacity,
-            maximum_morton_bit_count,
-            BLOCK=block,
+            wave,
         )
-        for wave in range(scale_capacity):
-            wave_node_bound = min(
-                node_capacity,
-                producer_document_capacity
-                * maximum_root_cells
-                * (1 << (2 * wave)),
-            )
-            programs = max(1, triton.cdiv(wave_node_bound, block))
-            _expand_analytic_tree_wave_kernel[(programs,)](
-                document_artifact_ids,
-                document_float_values,
-                document_float_offsets,
-                document_integer_values,
-                document_integer_offsets,
-                artifact_float_values,
-                artifact_integer_values,
-                descriptors,
-                image_sizes,
-                node_documents,
-                node_tops,
-                node_lefts,
-                node_sizes,
-                node_sums,
-                node_first_children,
-                node_count,
-                wave_offsets,
-                document_energy,
-                required_work_capacity,
-                status,
-                node_capacity,
-                documents,
-                wave,
-                maximum_morton_bit_count,
-                CELLS_PER_BRICK=cells_per_brick,
-                MOMENT_FUNCTION=moment_function,
-                BLOCK=block,
-                num_warps=4,
-            )
-            _close_analytic_tree_wave_kernel[(1,)](
-                node_count,
-                wave_offsets,
-                required_work_capacity,
-                status,
-                node_capacity,
-                wave,
-            )
-        for wave in reversed(range(scale_capacity)):
-            wave_node_bound = min(
-                node_capacity,
-                producer_document_capacity
-                * maximum_root_cells
-                * (1 << (2 * wave)),
-            )
-            programs = max(1, triton.cdiv(wave_node_bound, block))
-            _reduce_analytic_tree_wave_kernel[(programs,)](
-                image_sizes,
-                levels,
-                node_documents,
-                node_tops,
-                node_lefts,
-                node_sizes,
-                node_sums,
-                node_first_children,
-                wave_offsets,
-                output_document_ids,
-                output_scale_ids,
-                output_ordinals,
-                output_values,
-                output_count,
-                required_row_capacity,
-                status,
-                node_capacity,
-                row_capacity,
-                documents,
-                wave,
-                maximum_morton_bit_count,
-                CELLS_PER_BRICK=cells_per_brick,
-                ROW_WIDTH=output_values.shape[1],
-                BLOCK=block,
-                num_warps=4,
-            )
+    for wave in reversed(range(scale_capacity)):
+        wave_node_bound = min(
+            node_capacity,
+            documents * maximum_root_cells * (1 << (2 * wave)),
+        )
+        programs = max(1, triton.cdiv(wave_node_bound, block))
+        _reduce_analytic_tree_wave_kernel[(programs,)](
+            image_sizes,
+            levels,
+            node_documents,
+            node_tops,
+            node_lefts,
+            node_sizes,
+            node_sums,
+            node_first_children,
+            wave_offsets,
+            output_document_ids,
+            output_scale_ids,
+            output_ordinals,
+            output_values,
+            output_count,
+            required_row_capacity,
+            status,
+            node_capacity,
+            row_capacity,
+            documents,
+            wave,
+            maximum_morton_bit_count,
+            CELLS_PER_BRICK=cells_per_brick,
+            ROW_WIDTH=output_values.shape[1],
+            BLOCK=block,
+            num_warps=4,
+        )
 
 
 __all__ = ["execute_analytic_coefficient_tree"]

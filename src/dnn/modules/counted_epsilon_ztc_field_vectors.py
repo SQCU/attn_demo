@@ -110,7 +110,28 @@ class _CountedFieldVectors(torch.autograd.Function):
         logical_row_count,
         workspace,
     ):
-        output = workspace.source_vectors
+        if torch.compiler.is_compiling():
+            # Compile-visible path: publish a fresh output instead of the
+            # caller-owned arena (returning a graph-input alias leaks
+            # autograd identity across steps).  The kernel writes only live
+            # rows, so the tail must be defined: zeros_like.
+            output = torch.zeros_like(workspace.source_vectors)
+            ctx.workspace = None
+            ctx.location_gradient_shape = (
+                workspace.field_location_gradient.shape
+            )
+            ctx.location_gradient_dtype = (
+                workspace.field_location_gradient.dtype
+            )
+            ctx.precision_gradient_shape = (
+                workspace.field_precision_gradient.shape
+            )
+            ctx.precision_gradient_dtype = (
+                workspace.field_precision_gradient.dtype
+            )
+        else:
+            output = workspace.source_vectors
+            ctx.workspace = workspace
         _field_vectors_forward_kernel[
             (_rvq_program_count(output.shape[0], 128),)
         ](
@@ -125,16 +146,29 @@ class _CountedFieldVectors(torch.autograd.Function):
             precision,
             logical_row_count,
         )
-        ctx.workspace = workspace
         return output
 
     @staticmethod
     def backward(ctx, output_gradient):
         precision, logical_row_count = ctx.saved_tensors
-        location_gradient = ctx.workspace.field_location_gradient
-        precision_gradient = ctx.workspace.field_precision_gradient
-        location_gradient.zero_()
-        precision_gradient.zero_()
+        if torch.compiler.is_compiling():
+            # Compile-visible path: fresh gradient tensors of the arena
+            # buffers' shape/dtype instead of zeroing graph inputs in place.
+            location_gradient = torch.zeros(
+                ctx.location_gradient_shape,
+                dtype=ctx.location_gradient_dtype,
+                device=precision.device,
+            )
+            precision_gradient = torch.zeros(
+                ctx.precision_gradient_shape,
+                dtype=ctx.precision_gradient_dtype,
+                device=precision.device,
+            )
+        else:
+            location_gradient = ctx.workspace.field_location_gradient
+            precision_gradient = ctx.workspace.field_precision_gradient
+            location_gradient.zero_()
+            precision_gradient.zero_()
         _field_vectors_backward_kernel[
             (_rvq_program_count(precision.shape[0], 128),)
         ](

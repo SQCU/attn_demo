@@ -100,8 +100,16 @@ def _public_precision_backward_kernel(
 class _CountedPublicPrecision(torch.autograd.Function):
     @staticmethod
     def forward(ctx, vectors, logical_row_count, workspace):
-        output = workspace.public_precision
-        vectors_gradient = workspace.public_vector_gradient
+        compiling = torch.compiler.is_compiling()
+        if compiling:
+            # Compile-visible ABI: the forward kernel writes only live rows, so
+            # a fresh zero tensor keeps the tail defined without aliasing the
+            # caller-owned arena (returning a graph-input alias leaks autograd
+            # identity across steps under torch.compile).
+            output = torch.zeros_like(workspace.public_precision)
+        else:
+            output = workspace.public_precision
+            vectors_gradient = workspace.public_vector_gradient
         _public_precision_forward_kernel[
             (_rvq_program_count(vectors.shape[0], 128),)
         ](
@@ -116,14 +124,24 @@ class _CountedPublicPrecision(torch.autograd.Function):
             output,
             logical_row_count,
         )
-        ctx.workspace = workspace
+        ctx.workspace = None if compiling else workspace
         return output
 
     @staticmethod
     def backward(ctx, output_gradient):
         vectors, output, logical_row_count = ctx.saved_tensors
-        vectors_gradient = ctx.workspace.public_vector_gradient
-        vectors_gradient.zero_()
+        if torch.compiler.is_compiling():
+            # Compile-visible ABI: the backward kernel writes only live rows of
+            # the (row_capacity, 8) public-vector gradient, so allocate a fresh
+            # zero buffer instead of zeroing the arena gradient in place.
+            vectors_gradient = torch.zeros(
+                (vectors.shape[0], 8),
+                dtype=vectors.dtype,
+                device=vectors.device,
+            )
+        else:
+            vectors_gradient = ctx.workspace.public_vector_gradient
+            vectors_gradient.zero_()
         _public_precision_backward_kernel[
             (_rvq_program_count(vectors.shape[0], 128),)
         ](
