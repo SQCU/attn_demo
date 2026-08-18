@@ -86,7 +86,7 @@ def publish_ground_truth_ztc(
         workspace.contribution_ordinals,
         workspace.route_mask_bits,
         workspace.contribution_count,
-        workspace.required_row_capacity,
+        workspace.required_work_capacity,
         workspace.status,
         scale_capacity=geometry.maximum_scale_count,
     )
@@ -101,6 +101,8 @@ def publish_ground_truth_ztc(
         workspace.reduced_route_mask_bits,
         workspace.logical_row_count,
         workspace.radix_workspace,
+        workspace.required_row_capacity,
+        workspace.status,
     )
     measured = measure_sparse_ztc_critical_edges(
         workspace.candidate_document_ids,

@@ -161,6 +161,8 @@ def produce_raster_sparse_haar_candidates(
         workspace.candidate_values,
         workspace.candidate_count,
         workspace.radix_workspace,
+        workspace.required_row_capacity,
+        workspace.status,
     )
     workspace.candidate_significant.fill_(True)
     initialize_sparse_keyed_rows(
@@ -181,7 +183,7 @@ def produce_raster_sparse_haar_candidates(
         workspace.contribution_ordinals,
         workspace.route_mask_bits,
         workspace.contribution_count,
-        workspace.required_row_capacity,
+        workspace.required_work_capacity,
         workspace.status,
         scale_capacity=maximum_scale_count,
     )
@@ -196,6 +198,8 @@ def produce_raster_sparse_haar_candidates(
         workspace.reduced_route_mask_bits,
         workspace.logical_row_count,
         workspace.radix_workspace,
+        workspace.required_row_capacity,
+        workspace.status,
     )
     workspace.candidate_scale_ids.copy_(workspace.scale_ids)
     workspace.candidate_document_ids.copy_(workspace.document_ids)
@@ -292,6 +296,8 @@ def produce_packed_sparse_haar_candidates(
         workspace.candidate_values,
         workspace.candidate_count,
         workspace.radix_workspace,
+        workspace.required_row_capacity,
+        workspace.status,
     )
 __all__ = [
     "PackedSparseHaarTransformOperands",

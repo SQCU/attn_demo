@@ -1239,12 +1239,12 @@ def retire_batch(
                 source,
                 row_capacity=(
                     max(required_rows, current.row_capacity * 2)
-                    if status & (16 | 32)
+                    if status & 16
                     else current.row_capacity
                 ),
                 work_capacity=(
                     max(required_work, current.work_capacity * 2)
-                    if status & (1 | 8)
+                    if status & (1 | 8 | 32)
                     else current.work_capacity
                 ),
                 text_point_capacity=(

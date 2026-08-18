@@ -336,13 +336,19 @@ def _reserve_workspace(
     slot: _FrameSlot,
     *,
     row_capacity: int,
+    work_capacity: int,
     scale_capacity: int,
     wait_for_reuse: bool,
 ) -> None:
     current = slot.workspace
     rows = max(row_capacity, current.row_capacity)
+    work = max(work_capacity, current.work_capacity)
     scales = max(scale_capacity, current.maximum_scale_count)
-    if rows == current.row_capacity and scales == current.maximum_scale_count:
+    if (
+        rows == current.row_capacity
+        and work == current.work_capacity
+        and scales == current.maximum_scale_count
+    ):
         return
     if wait_for_reuse:
         slot.reuse.synchronize()
@@ -350,7 +356,7 @@ def _reserve_workspace(
     slot.workspace = allocate_sparse_haar_workspace(
         reference,
         row_capacity=rows,
-        work_capacity=max(current.work_capacity, rows),
+        work_capacity=work,
         text_point_capacity=1,
         document_capacity=slot.document_capacity,
         maximum_scale_count=scales,
@@ -517,6 +523,7 @@ def stage_batch(
         source,
         slot,
         row_capacity=slot.workspace.row_capacity,
+        work_capacity=slot.workspace.work_capacity,
         scale_capacity=maximum_scale_count,
         wait_for_reuse=staged.reusing_slot,
     )
@@ -547,11 +554,12 @@ def retire_batch(
         slot.completion.synchronize()
         if int(slot.host_status) == 0:
             break
-        required = max(
-            int(slot.host_required_row_capacity),
-            int(slot.host_required_work_capacity),
-        )
-        if required <= slot.workspace.row_capacity:
+        required_rows = int(slot.host_required_row_capacity)
+        required_work = int(slot.host_required_work_capacity)
+        if (
+            required_rows <= slot.workspace.row_capacity
+            and required_work <= slot.workspace.work_capacity
+        ):
             raise RuntimeError(
                 "sparse frame publication failed without a larger "
                 f"operand-derived capacity: status={int(slot.host_status)}"
@@ -559,7 +567,8 @@ def retire_batch(
         _reserve_workspace(
             source,
             slot,
-            row_capacity=required,
+            row_capacity=max(required_rows, slot.workspace.row_capacity),
+            work_capacity=max(required_work, slot.workspace.work_capacity),
             scale_capacity=staged.maximum_scale_count,
             wait_for_reuse=False,
         )

@@ -123,6 +123,8 @@ def produce_analytic_sparse_haar_candidates(
         workspace.candidate_values,
         workspace.candidate_count,
         workspace.radix_workspace,
+        workspace.required_row_capacity,
+        workspace.status,
     )
     point_capacity = workspace.row_capacity // maximum_scale_count
     (
@@ -161,7 +163,7 @@ def produce_analytic_sparse_haar_candidates(
         workspace.text_spatial_radix_workspace,
         workspace.required_work_capacity,
         workspace.required_text_point_capacity,
-        workspace.required_row_capacity,
+        workspace.required_work_capacity,
         workspace.status,
         coefficient_scale_count=maximum_scale_count,
         output_point_capacity=point_capacity,
@@ -189,7 +191,7 @@ def produce_analytic_sparse_haar_candidates(
         workspace.contribution_scale_ids,
         workspace.contribution_ordinals,
         workspace.contribution_values,
-        workspace.required_row_capacity,
+        workspace.required_work_capacity,
         workspace.status,
         scale_capacity=maximum_scale_count,
         cells_per_brick=cells_per_brick,
@@ -206,6 +208,8 @@ def produce_analytic_sparse_haar_candidates(
         workspace.candidate_values,
         workspace.candidate_count,
         workspace.radix_workspace,
+        workspace.required_row_capacity,
+        workspace.status,
     )
 __all__ = [
     "AnalyticSparseHaarTransformOperands",

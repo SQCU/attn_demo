@@ -159,14 +159,18 @@ def allocate_sparse_haar_workspace(
     device = reference.device
     f32 = reference.dtype
     row_shape = (row_capacity,)
+    work_shape = (work_capacity,)
     scale_shape = (maximum_scale_count, document_capacity)
 
     def rows(dtype: torch.dtype) -> torch.Tensor:
         return torch.empty(row_shape, dtype=dtype, device=device)
 
-    contribution_document_ids = rows(torch.int64)
+    def work_rows(dtype: torch.dtype) -> torch.Tensor:
+        return torch.empty(work_shape, dtype=dtype, device=device)
+
+    contribution_document_ids = work_rows(torch.int64)
     contribution_values = torch.empty(
-        row_capacity, physical_row_width, dtype=f32, device=device
+        work_capacity, physical_row_width, dtype=f32, device=device
     )
     radix_workspace = sparse_keyed_segmented_reduction_workspace(
         contribution_document_ids, contribution_values
@@ -294,12 +298,12 @@ def allocate_sparse_haar_workspace(
         text_point_count=torch.zeros((), dtype=torch.int64, device=device),
         text_spatial_radix_workspace=text_spatial_radix_workspace,
         contribution_document_ids=contribution_document_ids,
-        contribution_scale_ids=rows(torch.int64),
-        contribution_ordinals=rows(torch.int64),
+        contribution_scale_ids=work_rows(torch.int64),
+        contribution_ordinals=work_rows(torch.int64),
         contribution_values=contribution_values,
         contribution_count=torch.zeros((), dtype=torch.int64, device=device),
         route_mask_bits=torch.empty(
-            row_capacity, 4, dtype=torch.int64, device=device
+            work_capacity, 4, dtype=torch.int64, device=device
         ),
         reduced_route_mask_bits=torch.empty(
             row_capacity, 4, dtype=torch.int64, device=device

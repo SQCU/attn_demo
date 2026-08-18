@@ -219,6 +219,18 @@ def _initialize_sparse_keyed_rows_kernel(
         tl.store(logical_count, 0)
 
 
+@triton.jit
+def _require_reduced_row_capacity_kernel(
+    logical_count,
+    required_capacity,
+    status,
+    output_capacity,
+):
+    required = tl.load(logical_count)
+    tl.atomic_max(required_capacity, required)
+    tl.atomic_or(status, 16, mask=required > output_capacity)
+
+
 
 @triton.jit(
     do_not_specialize=[
@@ -696,6 +708,8 @@ def stable_reduce_sparse_keyed_sums(
     output_values: torch.Tensor,
     output_logical_count: torch.Tensor,
     workspace: torch.Tensor,
+    required_capacity: torch.Tensor,
+    status: torch.Tensor,
 ) -> None:
     """Radix-sort equal sparse keys and sum their contiguous segments."""
 
@@ -710,6 +724,12 @@ def stable_reduce_sparse_keyed_sums(
         output_values,
         output_logical_count,
         workspace,
+    )
+    _require_reduced_row_capacity_kernel[(1,)](
+        output_logical_count,
+        required_capacity,
+        status,
+        output_document_ids.shape[0],
     )
 
 
