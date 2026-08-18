@@ -472,10 +472,11 @@ def _compact_text_sample_candidates_kernel(
     point_columns,
     point_densities,
     point_count,
-    required_capacity,
+    required_row_capacity,
     status,
     candidate_capacity,
     point_capacity,
+    coefficient_scale_count,
     BLOCK: tl.constexpr,
 ):
     candidate = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
@@ -512,8 +513,12 @@ def _compact_text_sample_candidates_kernel(
     leader = tl.program_id(0) == 0
     logical_count = tl.load(candidate_prefix + candidate_capacity - 1)
     tl.store(point_count, tl.minimum(logical_count, point_capacity), mask=leader)
-    tl.atomic_max(required_capacity, logical_count, mask=leader)
-    tl.atomic_or(status, 8, mask=leader & (logical_count > point_capacity))
+    tl.atomic_max(
+        required_row_capacity,
+        logical_count * coefficient_scale_count,
+        mask=leader,
+    )
+    tl.atomic_or(status, 16, mask=leader & (logical_count > point_capacity))
 
 
 @triton.jit(
@@ -714,10 +719,11 @@ def compile_sparse_text_points(
         point_columns,
         point_densities,
         point_count,
-        required_work_capacity,
+        required_row_capacity,
         status,
         candidate_capacity,
         point_capacity,
+        coefficient_scale_count,
         BLOCK=256,
     )
     sparse_keyed_segmented_reduce(
