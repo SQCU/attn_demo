@@ -10,22 +10,21 @@ def apply_counted_rejection_budget(
     selected_masks: torch.Tensor,
     document_ids: torch.Tensor,
     scale_ids: torch.Tensor,
-    ordinals: torch.Tensor,
-    row_base: torch.Tensor,
     logical_row_count: torch.Tensor,
     budgets: torch.Tensor,
     tiebreak_seeds: torch.Tensor,
     candidate_counts: torch.Tensor,
+    scale_document_row_counts: torch.Tensor,
+    scale_document_prefix: torch.Tensor,
+    scale_count: int,
     budget_minimum_scale: int,
 ) -> None:
-    """Apply one exact external row cap to every document/frontier.
+    """Apply one exact external row cap to every document.
 
     The carrier is already ordered by ``(scale, document, Morton ordinal)``.
-    Flattening its four successor bits therefore gives one segmented sparse
-    edge stream.  A device prefix scan assigns an exact rank in each segment;
-    the stored sampling seed rotates that order without changing cardinality.
-    No coefficient-domain tree, scale loop, sort, or host-visible terminal is
-    constructed.
+    Each selected successor is one retained child row. Per-scale/document
+    counts provide its coarse-to-fine global document rank without sorting or
+    enumerating rejected coefficient addresses.
     """
 
     row_capacity = selected_masks.shape[0]
@@ -36,7 +35,7 @@ def apply_counted_rejection_budget(
         device=selected_masks.device,
     )
     live_rows = rows < logical_row_count
-    absolute_rows = (rows + row_base).clamp_max(document_ids.shape[0] - 1)
+    absolute_rows = rows.clamp_max(document_ids.shape[0] - 1)
     documents = document_ids.index_select(0, absolute_rows)
     scales = scale_ids.index_select(0, absolute_rows)
     documents = torch.where(live_rows, documents, torch.zeros_like(documents))
@@ -52,7 +51,7 @@ def apply_counted_rejection_budget(
     ).bitwise_and_(1).to(torch.bool)
     selected.bitwise_and_(live_rows[:, None])
 
-    groups = (
+    parent_groups = (
         scales[:, None] * document_capacity + documents[:, None]
     ).expand(-1, 4).reshape(-1)
     flat_selected = selected.reshape(-1)
@@ -61,13 +60,13 @@ def apply_counted_rejection_budget(
     candidate_counts.zero_()
     candidate_counts.scatter_add_(
         0,
-        groups,
+        parent_groups,
         flat_selected.to(candidate_counts.dtype),
     )
 
     inclusive = flat_selected_i64.cumsum(0)
-    previous_groups = torch.roll(groups, 1)
-    boundaries = groups.ne(previous_groups)
+    previous_groups = torch.roll(parent_groups, 1)
+    boundaries = parent_groups.ne(previous_groups)
     boundaries[0] = True
     prefix_before = inclusive - flat_selected_i64
     segment_bases = torch.where(
@@ -79,14 +78,25 @@ def apply_counted_rejection_budget(
 
     flat_documents = documents[:, None].expand(-1, 4).reshape(-1)
     flat_scales = scales[:, None].expand(-1, 4).reshape(-1)
-    totals = candidate_counts.index_select(0, groups).to(torch.int64)
+    totals = candidate_counts.index_select(0, parent_groups).to(torch.int64)
     safe_totals = totals.clamp_min(1)
     seeds = tiebreak_seeds.index_select(0, flat_documents)
     rotations = torch.remainder(seeds ^ (flat_scales + 1), safe_totals)
     rotated_ranks = torch.remainder(ranks - rotations, safe_totals)
+    row_counts = scale_document_row_counts[: scale_count * document_capacity]
+    row_prefix = scale_document_prefix[: scale_count * document_capacity]
+    torch.cumsum(
+        row_counts.view(scale_count, document_capacity),
+        dim=0,
+        out=row_prefix.view(scale_count, document_capacity),
+    )
+    prior_rows = row_prefix.index_select(0, parent_groups)
+    global_ranks = prior_rows + rotated_ranks
     caps = budgets.index_select(0, flat_documents)
     uncapped = caps.lt(0) | (flat_scales + 1 < budget_minimum_scale)
-    kept = flat_selected & (uncapped | rotated_ranks.lt(caps.clamp_min(0)))
+    kept = flat_selected & (
+        uncapped | global_ranks.lt(caps.clamp_min(0))
+    )
 
     packed = (
         kept.reshape(row_capacity, 4).to(torch.int64)

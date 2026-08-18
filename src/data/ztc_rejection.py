@@ -30,8 +30,8 @@ class RejectionFamilyConfiguration(NamedTuple):
 
     ``minimum_threshold_scale`` protects the coarse prefix from the field-logit
     threshold. ``budget_minimum_scale`` independently protects all earlier
-    scales from budget sampling. A finite budget is an expected retained-row
-    budget for each document/scale wave, not a serial global top-k.
+    scales from budget sampling. A finite budget caps the total retained
+    coefficient-block rows of each document after its mandatory prefix.
     """
 
     sampling_seed: int

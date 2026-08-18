@@ -34,7 +34,7 @@
       "w_own": 1.0,
       "w_sibling_deviation": 0.0,
       "w_concentration": 0.0,
-      "budget": null,
+      "budget": 767,
       "sampling_seed": 20260813
     },
     "relative_epsilon_schedule": {

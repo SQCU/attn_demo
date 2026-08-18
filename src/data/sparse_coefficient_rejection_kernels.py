@@ -231,6 +231,78 @@ def _publish_sampled_epsilon_offsets_kernel(
 
 
 @triton.jit(
+    do_not_specialize=["row_capacity", "documents", "scale_count"],
+    do_not_specialize_on_alignment=["row_capacity"],
+)
+def _apply_budgeted_survival_kernel(
+    document_ids,
+    scale_ids,
+    ordinals,
+    selected_successor_masks,
+    logical_row_count,
+    survive,
+    scale_document_counts,
+    row_capacity,
+    documents,
+    scale_count,
+    budget_minimum_scale,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    logical = tl.minimum(tl.load(logical_row_count), row_capacity)
+    live = row < logical
+    document = tl.load(document_ids + row, mask=live, other=0)
+    scale = tl.load(scale_ids + row, mask=live, other=0)
+    ordinal = tl.load(ordinals + row, mask=live, other=0)
+    was_selected = tl.load(survive + row, mask=live, other=0) != 0
+
+    parent_scale = scale - 1
+    parent_ordinal = tl.where(scale == 1, ordinal, ordinal >> 2)
+    child_slot = tl.where(scale == 1, 0, ordinal & 3)
+    low = tl.zeros(row.shape, tl.int64)
+    high = tl.where(live & (scale > 0), logical, 0)
+    searching = low < high
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
+        middle = (low + high) // 2
+        candidate_scale = tl.load(scale_ids + middle, mask=searching, other=0)
+        candidate_document = tl.load(
+            document_ids + middle, mask=searching, other=0
+        )
+        candidate_ordinal = tl.load(ordinals + middle, mask=searching, other=0)
+        precedes = _key_precedes(
+            candidate_scale,
+            candidate_document,
+            candidate_ordinal,
+            parent_scale,
+            document,
+            parent_ordinal,
+        )
+        low = tl.where(searching & precedes, middle + 1, low)
+        high = tl.where(searching & ~precedes, middle, high)
+        searching = low < high
+
+    found = live & (scale > 0) & (low < logical)
+    found &= tl.load(scale_ids + low, mask=found, other=-1) == parent_scale
+    found &= tl.load(document_ids + low, mask=found, other=-1) == document
+    found &= tl.load(ordinals + low, mask=found, other=-1) == parent_ordinal
+    parent_mask = tl.load(
+        selected_successor_masks + low, mask=found, other=0
+    )
+    budget_selected = (
+        (scale < budget_minimum_scale)
+        | (found & ((parent_mask & (1 << child_slot)) != 0))
+    )
+    selected = live & was_selected & budget_selected
+    tl.store(survive + row, selected.to(tl.int64), mask=row < row_capacity)
+    group = scale * documents + document
+    tl.atomic_add(
+        scale_document_counts + group,
+        selected.to(tl.int64),
+        mask=live & (scale < scale_count),
+    )
+
+
+@triton.jit(
     do_not_specialize=["row_capacity"],
     do_not_specialize_on_alignment=["row_capacity"],
 )
@@ -465,6 +537,34 @@ def publish_sampled_epsilon_support(
         row_count,
         document_count,
         minimum_threshold_scale,
+        BLOCK=256,
+    )
+    apply_counted_rejection_budget(
+        selected_masks=arena.pruned_successor_masks[:row_count],
+        document_ids=document_ids,
+        scale_ids=scale_ids,
+        logical_row_count=coefficients.logical_row_count,
+        budgets=coefficients.rejection_budget,
+        tiebreak_seeds=coefficients.rejection_tiebreak_seed,
+        candidate_counts=arena.destinations[: scale_count * document_count],
+        scale_document_row_counts=arena.scale_document_counts,
+        scale_document_prefix=arena.scale_document_prefix,
+        scale_count=scale_count,
+        budget_minimum_scale=coefficients.rejection_budget_minimum_scale,
+    )
+    arena.scale_document_counts[: scale_count * document_count].zero_()
+    _apply_budgeted_survival_kernel[(triton.cdiv(row_count, 256),)](
+        document_ids,
+        scale_ids,
+        ordinals,
+        arena.pruned_successor_masks,
+        coefficients.logical_row_count,
+        arena.survive,
+        arena.scale_document_counts,
+        row_count,
+        document_count,
+        scale_count,
+        coefficients.rejection_budget_minimum_scale,
         BLOCK=256,
     )
     torch.cumsum(
