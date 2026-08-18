@@ -18,6 +18,7 @@ from .analytic_field_triton import (
     DRAGON_KIND_TL,
     TEXT_CHECKERBOARD_RENDERER,
     TEXT_DRAGON_RENDERER,
+    TEXT_DRAGON_RENDERER_TL,
     TEXT_KIND,
     TEXT_SOLID_RENDERER,
     TEXT_SOLID_RENDERER_TL,
@@ -215,7 +216,7 @@ def _expand_analytic_tree_wave_kernel(
         budget = tl.load(rejection_budget + document, mask=source_live, other=-1)
         residual = (budget < 0) & (
             (renderer_kind == DRAGON_KIND_TL)
-            | (renderer_kind == TEXT_DRAGON_RENDERER)
+            | (renderer_kind == TEXT_DRAGON_RENDERER_TL)
         )
         area, sine_sum, sine_square = analytic_background_phase_moments(
             parameter, top, left, size, height, width
