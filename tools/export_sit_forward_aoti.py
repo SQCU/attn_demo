@@ -25,6 +25,7 @@ accelerator; not part of any training path.
 from __future__ import annotations
 
 from argparse import ArgumentParser
+import dataclasses
 import json
 from pathlib import Path
 import sys
@@ -50,16 +51,35 @@ from src.data import (  # noqa: E402
 
 
 PRIMITIVE_LEAVES = (torch.Tensor, int, float, bool, str, type(None), torch.device, torch.dtype)
+BLOCK_MASK_TENSORS = (
+    "kv_num_blocks", "kv_indices", "full_kv_num_blocks", "full_kv_indices",
+    "q_num_blocks", "q_indices", "full_q_num_blocks", "full_q_indices",
+)
+
+
+def _block_mask_flatten(mask):
+    return [getattr(mask, name) for name in BLOCK_MASK_TENSORS], (mask.seq_lengths, mask.BLOCK_SIZE, mask.mask_mod)
+
+
+def _block_mask_unflatten(children, context):
+    from torch.nn.attention.flex_attention import BlockMask
+
+    seq_lengths, block_size, mask_mod = context
+    return BlockMask(seq_lengths, *children, BLOCK_SIZE=block_size, mask_mod=mask_mod)
 
 
 def register_pytree_types(*trees) -> list[str]:
     """Make the input trees export-flattenable.
 
-    NamedTuple classes are registered so their treespecs serialise; any other
-    non-primitive leaf (e.g. the publication workspace's CUDA-graph handle,
-    which the forward never touches) is registered as an opaque node with no
-    children so export sees no unsupported input.
+    NamedTuple classes are registered so their treespecs serialise; frozen
+    dataclasses (DFT layouts, counted route storage) through
+    ``torch.export.register_dataclass``; flex-attention ``BlockMask`` as a
+    node over its block tensors; any other non-primitive leaf (e.g. the
+    publication workspace's CUDA-graph handle, which the forward never
+    touches) as an opaque node with no children.
     """
+
+    from torch.nn.attention.flex_attention import BlockMask
 
     names: list[str] = []
 
@@ -89,7 +109,31 @@ def register_pytree_types(*trees) -> list[str]:
         elif isinstance(value, dict):
             for item in value.values():
                 visit(item)
-        elif not isinstance(value, PRIMITIVE_LEAVES):
+        elif isinstance(value, PRIMITIVE_LEAVES):
+            return
+        elif dataclasses.is_dataclass(value):
+            cls = type(value)
+            if cls not in pytree.SUPPORTED_NODES:
+                torch.export.register_dataclass(cls, serialized_type_name=f"{cls.__module__}.{cls.__qualname__}")
+                names.append(f"dataclass:{cls.__module__}.{cls.__qualname__}")
+            for field in dataclasses.fields(value):
+                visit(getattr(value, field.name))
+        elif isinstance(value, BlockMask):
+            if BlockMask not in pytree.SUPPORTED_NODES:
+                pytree.register_pytree_node(
+                    BlockMask,
+                    _block_mask_flatten,
+                    _block_mask_unflatten,
+                    serialized_type_name="torch.nn.attention.flex_attention.BlockMask",
+                    to_dumpable_context=lambda context: None,
+                    from_dumpable_context=lambda dumpable: None,
+                    flatten_with_keys_fn=lambda mask: (
+                        [(pytree.GetAttrKey(name), getattr(mask, name)) for name in BLOCK_MASK_TENSORS],
+                        (mask.seq_lengths, mask.BLOCK_SIZE, mask.mask_mod),
+                    ),
+                )
+                names.append("blockmask:torch.nn.attention.flex_attention.BlockMask")
+        else:
             cls = type(value)
             if cls not in pytree.SUPPORTED_NODES:
                 opaque(cls)
@@ -103,9 +147,9 @@ def register_pytree_types(*trees) -> list[str]:
 def leading_dynamic_spec(tree, dim):
     """dynamic_shapes mirror of ``tree``: {0: dim} for tensors with a row axis.
 
-    torch.export always maps NamedTuples as the builtin ``namedtuple`` node,
-    so the spec keeps the NamedTuple types (registration only affects
-    treespec serialisation).
+    torch.export always maps NamedTuples as the builtin ``namedtuple`` node
+    (the spec keeps the NamedTuple types); every other registered class maps
+    onto the list of its flattened children.
     """
 
     if isinstance(tree, torch.Tensor):
@@ -117,10 +161,12 @@ def leading_dynamic_spec(tree, dim):
         return [leading_dynamic_spec(item, dim) for item in tree]
     if isinstance(tree, dict):
         return {key: leading_dynamic_spec(item, dim) for key, item in tree.items()}
-    if not isinstance(tree, PRIMITIVE_LEAVES):
-        # opaque registered node: export maps it onto its (empty) flattened children
-        return []
-    return None
+    if isinstance(tree, PRIMITIVE_LEAVES):
+        return None
+    if type(tree) in pytree.SUPPORTED_NODES:
+        children, _context = pytree.SUPPORTED_NODES[type(tree)].flatten_fn(tree)
+        return [leading_dynamic_spec(child, dim) for child in children]
+    return []
 
 
 def tensor_leaves(tree) -> list[torch.Tensor]:
