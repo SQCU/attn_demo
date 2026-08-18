@@ -219,12 +219,12 @@ def _publish_sampled_epsilon_offsets_kernel(
     )
     tl.store(scale_offsets + scale, exclusive, mask=live & (document == 0))
     tl.store(
-        scale_offsets + scales,
+        scale_offsets + scales + (index - index),
         inclusive,
         mask=live & (index + 1 == terminal),
     )
     tl.store(
-        output_logical_row_count,
+        output_logical_row_count + (index - index),
         inclusive,
         mask=live & (index + 1 == terminal),
     )
