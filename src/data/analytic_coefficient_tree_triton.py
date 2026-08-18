@@ -16,14 +16,16 @@ from .analytic_field_triton import (
     CHANNELS_TL,
     DRAGON_KIND,
     DRAGON_KIND_TL,
+    TEXT_CHECKERBOARD_RENDERER,
+    TEXT_DRAGON_RENDERER,
     TEXT_KIND,
-    TEXT_DRAGON_RENDERER_TL,
+    TEXT_SOLID_RENDERER,
     TEXT_SOLID_RENDERER_TL,
     analytic_background_channel_sums,
     analytic_background_phase_moments,
     analytic_dragon_field_node_moments,
     analytic_morton_coordinates,
-    analytic_text_background_node_moments,
+    analytic_text_field_node_moments,
 )
 from .sparse_haar_addressing import (
     compact_rectangular_morton_rank,
@@ -169,7 +171,14 @@ def _expand_analytic_tree_wave_kernel(
             DRAGON_KIND_TL,
             TEXT_SOLID_RENDERER_TL + (artifact_id & 3),
         )
-        source_live = live & (kind == SOURCE_KIND)
+        if SOURCE_KIND == DRAGON_KIND_TL:
+            source_live = live & (kind == DRAGON_KIND_TL)
+        else:
+            source_live = (
+                live
+                & (kind == TEXT_KIND)
+                & (renderer_kind == SOURCE_KIND)
+            )
         if SOURCE_KIND == DRAGON_KIND_TL:
             moments = analytic_dragon_field_node_moments(
                 artifact_id,
@@ -187,8 +196,7 @@ def _expand_analytic_tree_wave_kernel(
                 maximum_morton_bit_count,
             )
         else:
-            moments = analytic_text_background_node_moments(
-                renderer_kind,
+            moments = analytic_text_field_node_moments(
                 artifact_id,
                 parameter,
                 integer_parameter,
@@ -202,11 +210,12 @@ def _expand_analytic_tree_wave_kernel(
                 width,
                 source_live,
                 maximum_morton_bit_count,
+                RENDERER_KIND=SOURCE_KIND,
             )
         budget = tl.load(rejection_budget + document, mask=source_live, other=-1)
         residual = (budget < 0) & (
             (renderer_kind == DRAGON_KIND_TL)
-            | (renderer_kind == TEXT_DRAGON_RENDERER_TL)
+            | (renderer_kind == TEXT_DRAGON_RENDERER)
         )
         area, sine_sum, sine_square = analytic_background_phase_moments(
             parameter, top, left, size, height, width
@@ -264,8 +273,7 @@ def _expand_analytic_tree_wave_kernel(
                 maximum_morton_bit_count,
             )
         else:
-            estimate = analytic_text_background_node_moments(
-                renderer_kind,
+            estimate = analytic_text_field_node_moments(
                 artifact_id,
                 parameter,
                 integer_parameter,
@@ -279,6 +287,7 @@ def _expand_analytic_tree_wave_kernel(
                 width,
                 budget_terminal,
                 maximum_morton_bit_count,
+                RENDERER_KIND=SOURCE_KIND,
             )
         bounded_height = tl.maximum(tl.minimum(top + size, height) - top, 0)
         bounded_width = tl.maximum(tl.minimum(left + size, width) - left, 0)
@@ -728,7 +737,12 @@ def execute_analytic_coefficient_tree(
         triton.cdiv(node_capacity, block),
     )
     for wave in range(scale_capacity):
-        for source_kind in (DRAGON_KIND, TEXT_KIND):
+        for source_kind in (
+            DRAGON_KIND,
+            TEXT_SOLID_RENDERER,
+            TEXT_CHECKERBOARD_RENDERER,
+            TEXT_DRAGON_RENDERER,
+        ):
             _expand_analytic_tree_wave_kernel[(programs,)](
                 document_kind_ids,
                 document_artifact_ids,

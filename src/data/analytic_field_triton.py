@@ -1828,6 +1828,44 @@ def _evaluate_text_background_node(
 
 
 @triton.jit
+def _evaluate_text_field_node(
+    artifact_id,
+    parameter,
+    integer_parameter,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    top,
+    left,
+    size,
+    height,
+    width,
+    active,
+    max_bits,
+    RENDERER_KIND: tl.constexpr,
+):
+    """Evaluate one text renderer without executing the other two algebras."""
+
+    return _evaluate_field_node(
+        artifact_id,
+        parameter,
+        integer_parameter,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        top,
+        left,
+        size,
+        height,
+        width,
+        active,
+        KIND=RENDERER_KIND,
+        INCLUDE_TEXT=True,
+        max_bits=max_bits,
+    )
+
+
+@triton.jit
 def _evaluate_roots_dfs_block(
     document_kind_ids,
     document_artifact_ids,
@@ -3392,6 +3430,7 @@ def finalize_sparse_analytic_background(
 analytic_field_node_moments = _evaluate_mixed_field_node
 analytic_dragon_field_node_moments = _evaluate_dragon_field_node
 analytic_text_background_node_moments = _evaluate_text_background_node
+analytic_text_field_node_moments = _evaluate_text_field_node
 analytic_background_phase_moments = _background_phase_moments
 analytic_background_channel_sums = _background_channel_sums
 analytic_morton_coordinates = _morton_coordinates
@@ -3550,6 +3589,7 @@ __all__ = [
     "analytic_is_dragon_background_renderer",
     "analytic_morton_coordinates",
     "analytic_text_background_node_moments",
+    "analytic_text_field_node_moments",
     "finalize_sparse_analytic_background",
     "prepare_sparse_analytic_overlay",
 ]
