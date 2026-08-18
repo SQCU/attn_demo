@@ -28,6 +28,7 @@ from .analytic_field_triton import (
     analytic_dragon_field_node_moments,
     analytic_morton_coordinates,
     analytic_text_field_node_moments,
+    analytic_text_morton_maybe,
 )
 from .sparse_haar_addressing import (
     compact_rectangular_morton_rank,
@@ -120,6 +121,7 @@ def _expand_analytic_tree_wave_kernel(
     artifact_float_values,
     artifact_integer_values,
     descriptors,
+    text_morton_occupancy,
     image_sizes,
     node_documents,
     node_tops,
@@ -198,6 +200,16 @@ def _expand_analytic_tree_wave_kernel(
                 maximum_morton_bit_count,
             )
         else:
+            text_active = analytic_text_morton_maybe(
+                text_morton_occupancy,
+                document,
+                wave,
+                top,
+                left,
+                size,
+                source_live,
+                WORDS=1024,
+            )
             moments = analytic_text_field_node_moments(
                 artifact_id,
                 parameter,
@@ -211,6 +223,7 @@ def _expand_analytic_tree_wave_kernel(
                 height,
                 width,
                 source_live,
+                text_active,
                 maximum_morton_bit_count,
                 RENDERER_KIND=SOURCE_KIND,
             )
@@ -288,6 +301,7 @@ def _expand_analytic_tree_wave_kernel(
                 height,
                 width,
                 budget_terminal,
+                budget_terminal & text_active,
                 maximum_morton_bit_count,
                 RENDERER_KIND=SOURCE_KIND,
             )
@@ -676,6 +690,7 @@ def execute_analytic_coefficient_tree(
     artifact_float_values: torch.Tensor,
     artifact_integer_values: torch.Tensor,
     descriptors: torch.Tensor,
+    text_morton_occupancy: torch.Tensor,
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
     rejection_budget: torch.Tensor,
@@ -755,6 +770,7 @@ def execute_analytic_coefficient_tree(
                 artifact_float_values,
                 artifact_integer_values,
                 descriptors,
+                text_morton_occupancy,
                 image_sizes,
                 node_documents,
                 node_tops,

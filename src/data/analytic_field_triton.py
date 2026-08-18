@@ -193,6 +193,178 @@ def _count_text_glyphs_kernel(
 
 
 @triton.jit
+def _build_text_morton_occupancy_kernel(
+    document_kind_ids,
+    document_integer_values,
+    document_integer_offsets,
+    artifact_integer_values,
+    descriptors,
+    image_sizes,
+    levels,
+    glyph_offsets,
+    occupancy,
+    documents,
+    maximum_morton_bit_count,
+    WORDS: tl.constexpr,
+    SCALE_CAPACITY: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    """Index glyph bounding boxes once for constant-time Morton rejection."""
+
+    lane = tl.arange(0, BLOCK)
+    text_descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
+    artifact = artifact_integer_values + tl.load(text_descriptor)
+    phase_boxes = artifact + tl.load(artifact + 8)
+    glyph_total = tl.load(glyph_offsets + documents).to(tl.int64)
+    glyph = tl.program_id(0).to(tl.int64)
+    glyph_stride = tl.num_programs(0).to(tl.int64)
+    while glyph < glyph_total:
+        lower = tl.zeros((), tl.int64)
+        upper = documents.to(tl.int64)
+        while lower < upper:
+            middle = (lower + upper) // 2
+            precedes = glyph >= tl.load(glyph_offsets + middle + 1)
+            lower = tl.where(precedes, middle + 1, lower)
+            upper = tl.where(precedes, upper, middle)
+        document = lower
+        integer_offset = tl.load(document_integer_offsets + document)
+        parameter = document_integer_values + integer_offset
+        glyph_index = glyph - tl.load(glyph_offsets + document)
+        record = parameter + 15 + glyph_index * 3
+        phase_glyph = tl.load(record).to(tl.int64)
+        glyph_left = tl.load(record + 1).to(tl.int64)
+        glyph_top = tl.load(record + 2).to(tl.int64)
+        phase_box = phase_boxes + phase_glyph * 6
+        glyph_width = tl.load(phase_box + 4).to(tl.int64)
+        glyph_height = tl.load(phase_box + 5).to(tl.int64)
+        shift_x = tl.abs(tl.load(parameter + 3).to(tl.float32)) * (
+            1.0 / 65536.0
+        )
+        shift_y = tl.abs(tl.load(parameter + 4).to(tl.float32)) * (
+            1.0 / 65536.0
+        )
+        scene_height = tl.load(parameter + 7).to(tl.int64)
+        scene_width = tl.load(parameter + 8).to(tl.int64)
+        glyph_scale = tl.load(parameter + 12).to(tl.float32) * (
+            1.0 / 65536.0
+        )
+        glyph_offset_x = tl.load(parameter + 13).to(tl.float32) * (
+            1.0 / 65536.0
+        )
+        glyph_offset_y = tl.load(parameter + 14).to(tl.float32) * (
+            1.0 / 65536.0
+        )
+        query_height = tl.maximum(tl.load(image_sizes + document * 2), 1)
+        query_width = tl.maximum(tl.load(image_sizes + document * 2 + 1), 1)
+        scene_top = glyph_offset_y + glyph_scale * glyph_top.to(tl.float32) - shift_y
+        scene_left = glyph_offset_x + glyph_scale * glyph_left.to(tl.float32) - shift_x
+        scene_bottom = (
+            glyph_offset_y
+            + glyph_scale * (glyph_top + glyph_height).to(tl.float32)
+            + shift_y
+        )
+        scene_right = (
+            glyph_offset_x
+            + glyph_scale * (glyph_left + glyph_width).to(tl.float32)
+            + shift_x
+        )
+        row_start = tl.maximum(
+            0,
+            tl.floor(
+                scene_top * query_height.to(tl.float32)
+                / scene_height.to(tl.float32)
+            ).to(tl.int64) - 2,
+        )
+        row_stop = tl.minimum(
+            query_height - 1,
+            tl.ceil(
+                scene_bottom * query_height.to(tl.float32)
+                / scene_height.to(tl.float32)
+            ).to(tl.int64) + 1,
+        )
+        column_start = tl.maximum(
+            0,
+            tl.floor(
+                scene_left * query_width.to(tl.float32)
+                / scene_width.to(tl.float32)
+            ).to(tl.int64) - 2,
+        )
+        column_stop = tl.minimum(
+            query_width - 1,
+            tl.ceil(
+                scene_right * query_width.to(tl.float32)
+                / scene_width.to(tl.float32)
+            ).to(tl.int64) + 1,
+        )
+        level = tl.load(levels + document)
+        for wave in range(SCALE_CAPACITY):
+            size = 1 << tl.maximum(level - wave, 0)
+            first_row = row_start // size
+            first_column = column_start // size
+            row_count = row_stop // size - first_row + 1
+            column_count = column_stop // size - first_column + 1
+            cells = tl.maximum(row_count * column_count, 0)
+            cell = lane.to(tl.int64)
+            cell_live = (
+                (wave <= level)
+                & (glyph_width > 0)
+                & (glyph_height > 0)
+                & (cell < cells)
+            )
+            while tl.sum(cell_live.to(tl.int32), axis=0) > 0:
+                cell_row = first_row + cell // column_count
+                cell_column = first_column + cell % column_count
+                key = _text_hash64(
+                    tl.full(cell_row.shape, wave, tl.uint64)
+                    ^ (cell_row.to(tl.uint64) << 21)
+                    ^ (cell_column.to(tl.uint64) << 43)
+                )
+                word = (key & (WORDS - 1)).to(tl.int64)
+                bit = ((key >> 10) & 31).to(tl.int32)
+                tl.atomic_or(
+                    occupancy + document * WORDS + word,
+                    1 << bit,
+                    mask=cell_live,
+                )
+                cell += BLOCK
+                cell_live = (
+                    (wave <= level)
+                    & (glyph_width > 0)
+                    & (glyph_height > 0)
+                    & (cell < cells)
+                )
+        glyph += glyph_stride
+
+
+@triton.jit
+def _text_morton_maybe(
+    occupancy,
+    document,
+    wave,
+    top,
+    left,
+    size,
+    active,
+    WORDS: tl.constexpr,
+):
+    row = top // size
+    column = left // size
+    key = _text_hash64(
+        wave.to(tl.uint64)
+        ^ (row.to(tl.uint64) << 21)
+        ^ (column.to(tl.uint64) << 43)
+    )
+    word = (key & (WORDS - 1)).to(tl.int64)
+    bit = ((key >> 10) & 31).to(tl.int32)
+    value = tl.load(
+        occupancy + document * WORDS + word,
+        mask=active,
+        other=0,
+    )
+    return active & ((value & (1 << bit)) != 0)
+
+
+@triton.jit
 def _combine_alpha(accumulated, incoming):
     return tl.minimum(
         TEXT_OPTICAL_DENSITY_MASK_TL,
@@ -1296,6 +1468,7 @@ def _evaluate_field_node(
     height,
     width,
     active,
+    text_active,
     KIND: tl.constexpr,
     INCLUDE_TEXT: tl.constexpr,
     max_bits,
@@ -1334,7 +1507,7 @@ def _evaluate_field_node(
                 size,
                 height,
                 width,
-                active,
+                text_active,
             )
         else:
             text_present = tl.zeros(top.shape, tl.int1)
@@ -1625,6 +1798,7 @@ def _evaluate_mixed_field_node(
         height,
         width,
         active & (renderer_kind == DRAGON_KIND_TL),
+        active & (renderer_kind == DRAGON_KIND_TL),
         KIND=DRAGON_KIND_TL,
         INCLUDE_TEXT=False,
         max_bits=max_bits,
@@ -1641,6 +1815,7 @@ def _evaluate_mixed_field_node(
         size,
         height,
         width,
+        active & (renderer_kind == TEXT_SOLID_RENDERER_TL),
         active & (renderer_kind == TEXT_SOLID_RENDERER_TL),
         KIND=TEXT_SOLID_RENDERER_TL,
         INCLUDE_TEXT=INCLUDE_TEXT,
@@ -1659,6 +1834,7 @@ def _evaluate_mixed_field_node(
         height,
         width,
         active & (renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL),
+        active & (renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL),
         KIND=TEXT_CHECKERBOARD_RENDERER_TL,
         INCLUDE_TEXT=INCLUDE_TEXT,
         max_bits=max_bits,
@@ -1675,6 +1851,7 @@ def _evaluate_mixed_field_node(
         size,
         height,
         width,
+        active & (renderer_kind == TEXT_DRAGON_RENDERER_TL),
         active & (renderer_kind == TEXT_DRAGON_RENDERER_TL),
         KIND=TEXT_DRAGON_RENDERER_TL,
         INCLUDE_TEXT=INCLUDE_TEXT,
@@ -1739,6 +1916,7 @@ def _evaluate_dragon_field_node(
         height,
         width,
         active,
+        active,
         KIND=DRAGON_KIND_TL,
         INCLUDE_TEXT=False,
         max_bits=max_bits,
@@ -1777,6 +1955,7 @@ def _evaluate_text_background_node(
         height,
         width,
         active & (renderer_kind == TEXT_SOLID_RENDERER_TL),
+        active & (renderer_kind == TEXT_SOLID_RENDERER_TL),
         KIND=TEXT_SOLID_RENDERER_TL,
         INCLUDE_TEXT=True,
         max_bits=max_bits,
@@ -1794,6 +1973,7 @@ def _evaluate_text_background_node(
         height,
         width,
         active & (renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL),
+        active & (renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL),
         KIND=TEXT_CHECKERBOARD_RENDERER_TL,
         INCLUDE_TEXT=True,
         max_bits=max_bits,
@@ -1810,6 +1990,7 @@ def _evaluate_text_background_node(
         size,
         height,
         width,
+        active & (renderer_kind == TEXT_DRAGON_RENDERER_TL),
         active & (renderer_kind == TEXT_DRAGON_RENDERER_TL),
         KIND=TEXT_DRAGON_RENDERER_TL,
         INCLUDE_TEXT=True,
@@ -1841,6 +2022,7 @@ def _evaluate_text_field_node(
     height,
     width,
     active,
+    text_active,
     max_bits,
     RENDERER_KIND: tl.constexpr,
 ):
@@ -1859,6 +2041,7 @@ def _evaluate_text_field_node(
         height,
         width,
         active,
+        text_active,
         KIND=RENDERER_KIND,
         INCLUDE_TEXT=True,
         max_bits=max_bits,
@@ -2020,6 +2203,7 @@ def _evaluate_roots_dfs_block(
             size,
             height,
             width,
+            entering,
             entering,
             KIND=ACTIVE_KIND,
             INCLUDE_TEXT=ACTIVE_KIND != DRAGON_KIND_TL,
@@ -3193,6 +3377,7 @@ def prepare_sparse_analytic_overlay(
     text_hash_epoch: torch.Tensor,
     text_glyph_counts: torch.Tensor,
     text_glyph_offsets: torch.Tensor,
+    text_morton_occupancy: torch.Tensor,
     output_document_ids: torch.Tensor,
     output_scale_ids: torch.Tensor,
     output_ordinals: torch.Tensor,
@@ -3214,6 +3399,39 @@ def prepare_sparse_analytic_overlay(
 
     documents = image_sizes.shape[0]
     document_energy.zero_()
+    text_morton_occupancy.zero_()
+    text_glyph_offsets[0].zero_()
+    _count_text_glyphs_kernel[(triton.cdiv(documents, 128),)](
+        document_kind_ids,
+        document_integer_values,
+        document_integer_offsets,
+        text_glyph_counts,
+        documents,
+        BLOCK=128,
+    )
+    torch.cumsum(
+        text_glyph_counts[:documents],
+        dim=0,
+        out=text_glyph_offsets[1 : documents + 1],
+    )
+    occupancy_programs = min(4096, text_glyph_counts.shape[0] * 32)
+    _build_text_morton_occupancy_kernel[(occupancy_programs,)](
+        document_kind_ids,
+        document_integer_values,
+        document_integer_offsets,
+        artifact_integer_values,
+        descriptors,
+        image_sizes,
+        levels,
+        text_glyph_offsets,
+        text_morton_occupancy,
+        documents,
+        maximum_morton_bit_count,
+        WORDS=text_morton_occupancy.shape[1],
+        SCALE_CAPACITY=scale_capacity,
+        BLOCK=128,
+        num_warps=4,
+    )
     _initialize_dragon_background_kernel[
         (triton.cdiv(documents * maximum_root_cells, 128),)
     ](
@@ -3247,20 +3465,6 @@ def prepare_sparse_analytic_overlay(
         active_slots = region_sizes[hash_capacity : 2 * hash_capacity]
         region_count.zero_()
         text_hash_epoch.add_(1)
-        text_glyph_offsets[0].zero_()
-        _count_text_glyphs_kernel[(triton.cdiv(documents, 128),)](
-            document_kind_ids,
-            document_integer_values,
-            document_integer_offsets,
-            text_glyph_counts,
-            documents,
-            BLOCK=128,
-        )
-        torch.cumsum(
-            text_glyph_counts[:documents],
-            dim=0,
-            out=text_glyph_offsets[1 : documents + 1],
-        )
         _expand_text_sample_hash_kernel[
             (min(2048, text_glyph_counts.shape[0] * 128),)
         ](
@@ -3431,6 +3635,7 @@ analytic_field_node_moments = _evaluate_mixed_field_node
 analytic_dragon_field_node_moments = _evaluate_dragon_field_node
 analytic_text_background_node_moments = _evaluate_text_background_node
 analytic_text_field_node_moments = _evaluate_text_field_node
+analytic_text_morton_maybe = _text_morton_maybe
 analytic_background_phase_moments = _background_phase_moments
 analytic_background_channel_sums = _background_channel_sums
 analytic_morton_coordinates = _morton_coordinates
@@ -3590,6 +3795,7 @@ __all__ = [
     "analytic_morton_coordinates",
     "analytic_text_background_node_moments",
     "analytic_text_field_node_moments",
+    "analytic_text_morton_maybe",
     "finalize_sparse_analytic_background",
     "prepare_sparse_analytic_overlay",
 ]
