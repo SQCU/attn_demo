@@ -20,6 +20,7 @@ from .analytic_field_triton import (
     TEXT_DRAGON_RENDERER,
     TEXT_DRAGON_RENDERER_TL,
     TEXT_KIND,
+    TEXT_KIND_TL,
     TEXT_SOLID_RENDERER,
     TEXT_SOLID_RENDERER_TL,
     analytic_background_channel_sums,
@@ -177,7 +178,7 @@ def _expand_analytic_tree_wave_kernel(
         else:
             source_live = (
                 live
-                & (kind == TEXT_KIND)
+                & (kind == TEXT_KIND_TL)
                 & (renderer_kind == SOURCE_KIND)
             )
         if SOURCE_KIND == DRAGON_KIND_TL:
