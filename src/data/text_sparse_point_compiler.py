@@ -581,7 +581,9 @@ def _evaluate_text_points_kernel(
     delta2 = tl.zeros(row.shape, tl.float32)
     correction = tl.zeros(row.shape, tl.float32)
     selected_any = tl.zeros(row.shape, tl.int1)
-    for producer_id, background in TEXT_FUNCTIONS:
+    for index in range(len(TEXT_FUNCTIONS)):
+        producer_id = TEXT_FUNCTIONS[index][0]
+        background = TEXT_FUNCTIONS[index][1]
         selected = live & (producer == producer_id)
         values = text_overlay_value(
             document,
