@@ -111,6 +111,51 @@ discussed below and does not include token preparation or a neural forward or
 backward pass.  Those are separate measured boundaries; neither may be folded
 into this number after a later change.
 
+### 100,608-document video/Dragon/text distribution receipt
+
+The follow-up source-rate measurement uses the same public four-call boundary,
+batch size 128, four admitted scales, and six excluded warm-up batches per
+source span.  It gives equal document mass to video frames, Dragon, and text:
+33,536 documents per arm.  The video arm is itself split equally between the
+two configured cel-media populations.  Source spans are batch-homogeneous;
+this measures a uniform source PDF without imposing the unrelated constraint
+that every physical batch contain all three source kinds.
+
+```text
+source          documents        seconds      documents/s     rows/document
+video              33,536        144.701           231.76       2,058.96 / 7,402.14
+Dragon             33,536          1.422        23,581.50         108.17
+text               33,536          3.256        10,299.04         147.65
+uniform total     100,608        149.379           673.51
+```
+
+Video accounts for 96.9% of the measured distribution wall time.  Its first
+population sustains 182.13 documents/s at 702.77 ms/batch: 597.69 ms issuing
+CPU PNG decode/host packing and 105.03 ms awaiting accelerator completion.
+The second sustains 318.57 documents/s at 401.77 ms/batch: 221.91 ms issuing
+and 179.79 ms awaiting completion.  The latter population's batch-latency
+coefficient of variation is 37.0%, above the 15% stability boundary.  The
+analytic text receipt remains stable at 2.46% CV.  Dragon's very small median
+latency (2.51 ms) is interrupted by content-dependent tails (10.95 ms p95), so
+its 204% CV must not be hidden by its high aggregate rate.
+
+This run also found a semantic error in the supposedly budgeted path.  The
+source configuration supplies a 128-row rejection budget, but
+`publish_sampled_epsilon_support` applies only the epsilon threshold.
+`apply_counted_rejection_budget` is imported and exported by the device leaf
+without being composed into the public rejection predicate.  The resulting
+2,059--7,402 video rows/document are therefore not a valid 128-row budget
+receipt.  They are useful specifically as the current rate-limit trace: PNG
+decoding and host packing dominate, while missing count rejection also bloats
+the coefficient relation delivered downstream.
+
+The exact measured attn-demo revision is
+`603268a686ec607df9d013eda7ade622225a91ed`; the DFT, DCA, PyTorch, CUDA,
+driver, and accelerator envelope is unchanged from the preceding receipt.
+The committed reproducer is
+`tools/benchmark_sparse_source_distribution.py` and accepts source spans as
+configuration operands rather than carrying a video-specific branch.
+
 The same receipt rejects the current decoded-PNG frame source as the acceptance
 implementation: it spends about 577 ms per 128 documents in CPU PNG
 decode/packing and 107--117 ms in full-raster coefficient discovery, for about
