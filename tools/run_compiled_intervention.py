@@ -165,6 +165,7 @@ class DeferredCompile:
         self.carriers = None
         self.growths = 0
         self.growth_log: list[str] = []
+        self.diagnose = False
         model.forward = self
 
     def _carrier(self, tensor: torch.Tensor) -> torch.Tensor:
@@ -233,6 +234,8 @@ class DeferredCompile:
     def __call__(self, *args, **kwargs):
         self.calls += 1
         if self.calls <= self.warmup_calls:
+            if self.diagnose:
+                self._bind(args, kwargs)
             return self.original_forward(*args, **kwargs)
         if self.compiled is None:
             print(f"[deferred compile] compiling forward at call {self.calls} with {self.arguments}", flush=True)
@@ -258,6 +261,7 @@ def main() -> None:
     parser.add_argument("--cache-size-limit", type=int, default=64)
     parser.add_argument("--carrier-headroom", type=float, default=1.0, help="leading-extent headroom for input carriers (rounded to 256 rows); 1.0 = exact high-water like graph capture")
     parser.add_argument("--triton-layout", default="flexible_layout", help="torch._inductor.config.triton_kernel_default_layout_constraint (empty to keep default)")
+    parser.add_argument("--diagnose-carriers", action="store_true", help="bind carriers during eager warmup too and log which operand leaves change shape")
     parser.add_argument(
         "--legacy-shims",
         action="store_true",
@@ -295,7 +299,7 @@ def main() -> None:
     @functools.wraps(original_build)
     def build_and_defer(self, *args, **kwargs):
         original_build(self, *args, **kwargs)
-        DeferredCompile(
+        deferred = DeferredCompile(
             self,
             warmup_calls=arguments.warmup_calls,
             backend=arguments.backend,
@@ -304,6 +308,7 @@ def main() -> None:
             options=options,
             headroom=arguments.carrier_headroom,
         )
+        deferred.diagnose = arguments.diagnose_carriers
 
     sparse_multilod_model.ContinuousSpectralImageTokenizer.__init__ = build_and_defer
 
