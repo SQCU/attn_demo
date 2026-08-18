@@ -99,7 +99,7 @@ def execute_sparse_haar_production(
         cells_per_brick=cells_per_brick,
         maximum_root_cells=maximum_root_row_count * cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
-        contains_text=False,
+        contains_text=contains_text,
     )
     execute_analytic_coefficient_tree(
         document_kind_ids,
@@ -136,6 +136,7 @@ def execute_sparse_haar_production(
         cells_per_brick=cells_per_brick,
         maximum_root_cells=maximum_root_row_count * cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
+        contains_text=contains_text,
     )
     finalize_sparse_analytic_background(
         document_kind_ids,
