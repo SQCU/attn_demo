@@ -1,0 +1,308 @@
+"""Export the public sparse codec forward through torch.export -> AOTInductor.
+
+The forward is the encode path (public evaluation runs the identical
+operation with every B selector true) and carries the decoder projection, so
+one exported program is the whole codec NFE.  This tool
+
+* builds the codec from a configuration (optionally a checkpoint's
+  ``model_state``), stages coefficient programs the way the trainer does,
+  allocates the execution workspace and the policy operand arena;
+* runs ``--warmup-calls`` eager forwards (arena reservation, weight packing,
+  lazy binds), then exports ``model.forward`` under ``torch.no_grad`` with
+  the leading extent of every prepared / operand tensor marked ``Dim.AUTO``
+  and the workspace static (the model writes into it: input mutation);
+* compiles the exported program with ``torch._inductor.aoti_compile_and_package``
+  into a ``.pt2``, reloads it through ``aoti_load_package`` and replays
+  ``--replay-batches`` fresh batches through eager and the AOT package on
+  separate but identically allocated workspaces, reporting per-leaf max
+  |difference| and per-call milliseconds.
+
+The AOT package needs no dynamo, no Inductor and no Triton JIT at load time,
+so it is the "load and go" flavour of the compiled forward.  Runs on the
+accelerator; not part of any training path.
+"""
+
+from __future__ import annotations
+
+from argparse import ArgumentParser
+import json
+from pathlib import Path
+import sys
+import time
+
+import torch
+import torch.utils._pytree as pytree
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from codec.sit_continuous_experiment import (  # noqa: E402
+    DTYPES,
+    build_codec,
+    load_configuration,
+)
+from src.data import (  # noqa: E402
+    allocate_sparse_coefficient_token_workspace,
+    allocate_sparse_policy_operand_arena,
+    open_sparse_multilod_autoencoding_data_module,
+    stage_sparse_policy_operand_arena,
+)
+
+
+def register_namedtuples(*trees) -> list[str]:
+    """Make every NamedTuple class in the trees serialisable as a pytree node."""
+
+    names: list[str] = []
+
+    def visit(value) -> None:
+        if isinstance(value, tuple) and hasattr(value, "_fields"):
+            cls = type(value)
+            if cls not in pytree.SUPPORTED_NODES:
+                name = f"{cls.__module__}.{cls.__qualname__}"
+                pytree._register_namedtuple(cls, serialized_type_name=name)
+                names.append(name)
+            for item in value:
+                visit(item)
+        elif isinstance(value, (tuple, list)):
+            for item in value:
+                visit(item)
+        elif isinstance(value, dict):
+            for item in value.values():
+                visit(item)
+
+    for tree in trees:
+        visit(tree)
+    return names
+
+
+def leading_dynamic_spec(tree, dim):
+    """dynamic_shapes mirror of ``tree``: {0: dim} for tensors with a row axis."""
+
+    def leaf(value):
+        if isinstance(value, torch.Tensor) and value.ndim >= 1:
+            return {0: dim}
+        return None
+
+    return pytree.tree_map(leaf, tree)
+
+
+def tensor_leaves(tree) -> list[torch.Tensor]:
+    return [leaf for leaf in pytree.tree_leaves(tree) if isinstance(leaf, torch.Tensor)]
+
+
+class ForwardWrapper(torch.nn.Module):
+    """Positional, tensor-only wrapper around the codec forward for export."""
+
+    def __init__(self, model: torch.nn.Module) -> None:
+        super().__init__()
+        self.model = model
+
+    def forward(self, prepared, sparsity_operands, workspace):
+        result = self.model(prepared, workspace=workspace, sparsity_operands=sparsity_operands)
+        return tensor_leaves(result)
+
+
+class BatchSource:
+    """Stage coefficient programs like the trainer, one slot at a time."""
+
+    def __init__(self, data_module, *, document_count: int, scale_capacity: int, descriptor_width: int) -> None:
+        self.data_module = data_module
+        self.document_count = document_count
+        self.scale_capacity = scale_capacity
+        self.descriptor_width = descriptor_width
+        self.token_workspace = None
+        self.token_capacity = (0, 0, 0)
+        self.offset = 0
+
+    def next(self):
+        staged = self.data_module.acquire_coefficient_program(self.document_count)
+        torch.arange(self.offset, self.offset + self.document_count, out=staged.sample_ids)
+        self.offset += self.document_count
+        self.data_module.stage_coefficient_program(staged, self.scale_capacity)
+        coefficients = self.data_module.retire_coefficient_program(staged)
+        rows = int(coefficients.values.shape[0])
+        documents = int(coefficients.field_geometry.shape[0])
+        scales = max(int(coefficients.ground_truth_scale_squared_sums.shape[1]), self.scale_capacity)
+        required = (rows, documents, scales)
+        if self.token_workspace is None or any(r > c for r, c in zip(required, self.token_capacity)):
+            self.token_capacity = tuple(max(r, c) for r, c in zip(required, self.token_capacity))
+            self.token_workspace = allocate_sparse_coefficient_token_workspace(
+                coefficients.values,
+                row_capacity=self.token_capacity[0],
+                document_capacity=self.token_capacity[1],
+                scale_capacity=self.token_capacity[2],
+                metadata_descriptor_width=self.descriptor_width,
+            )
+        prepared = self.data_module.prepare_ground_truth_batch(coefficients, self.token_workspace)
+        return staged, coefficients, prepared
+
+    def release(self, staged) -> None:
+        self.data_module.release_coefficient_program(staged, torch.cuda.current_stream())
+
+
+def stage_operands(arena, *, model, prepared, document_count: int, scale_capacity: int, probability: float, rng_counter: int) -> None:
+    stage_sparse_policy_operand_arena(
+        arena,
+        document_count=document_count,
+        a_estimator_probability=probability,
+        b_estimator_probability=probability,
+        rvq_sampling_temperature=0.0,
+        rvq_prefix_dropout_probability=0.0,
+        minimum_rvq_prefix_tokens=model.config.epsilon_ztc_field.rvq_stage_count,
+        maximum_rvq_prefix_tokens=model.config.epsilon_ztc_field.rvq_stage_count,
+        active_scale_count=scale_capacity,
+        minimum_threshold_scale=prepared.rejection_minimum_threshold_scale,
+        budget_minimum_scale=prepared.rejection_budget_minimum_scale,
+        rng_counter=rng_counter,
+        seed=0,
+    )
+
+
+def max_abs_diff(a: torch.Tensor, b: torch.Tensor) -> float:
+    if a.shape != b.shape:
+        return float("inf")
+    if a.numel() == 0:
+        return 0.0
+    if a.dtype.is_floating_point or b.dtype.is_floating_point:
+        return float((a.float() - b.float()).abs().max().item())
+    return float((a.to(torch.int64) - b.to(torch.int64)).abs().max().item())
+
+
+def timed(function, *args, **kwargs) -> tuple[object, float]:
+    start = torch.cuda.Event(enable_timing=True)
+    end = torch.cuda.Event(enable_timing=True)
+    start.record()
+    result = function(*args, **kwargs)
+    end.record()
+    torch.cuda.synchronize()
+    return result, start.elapsed_time(end)
+
+
+def main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("configuration", type=Path)
+    parser.add_argument("--checkpoint", type=Path, default=None, help="checkpoint whose model_state to load (else random init)")
+    parser.add_argument("--package", type=Path, default=ROOT / "runs" / "aoti" / "sit_forward.pt2")
+    parser.add_argument("--report", type=Path, default=None)
+    parser.add_argument("--warmup-calls", type=int, default=3)
+    parser.add_argument("--replay-batches", type=int, default=8)
+    parser.add_argument("--row-headroom", type=float, default=2.0, help="workspace row capacity relative to the first batch")
+    parser.add_argument("--estimator-probability", type=float, default=1.0, help="A/B estimator probability (1.0 = public codec)")
+    parser.add_argument("--strict", action="store_true", help="dynamo (strict) export; default non-strict")
+    parser.add_argument("--static", action="store_true", help="no dynamic leading extents (specialize on the export batch)")
+    parser.add_argument("--load-only", action="store_true", help="skip export; load --package and replay")
+    parser.add_argument("--triton-layout", default="flexible_layout")
+    arguments = parser.parse_args()
+
+    torch._inductor.config.triton_kernel_default_layout_constraint = arguments.triton_layout
+    configuration = load_configuration(arguments.configuration)
+    model_values = configuration["model"]
+    device = torch.device("cuda", 0)
+    torch.cuda.set_device(device)
+    dtype = DTYPES[str(model_values["dtype"])]
+    model = build_codec(model_values, (48, 144), device=device, dtype=dtype).to(device).eval()
+    if arguments.checkpoint is not None:
+        envelope = torch.load(arguments.checkpoint, map_location="cpu", weights_only=False)
+        model.load_state_dict(envelope["model_state"], strict=True)
+    data_module = open_sparse_multilod_autoencoding_data_module(
+        model_configuration=model_values, data_configuration=configuration["data"], device=device
+    )
+    training = configuration["training"]
+    document_count = int(training["physical_microbatch"])
+    scale_capacity = int(training["resolution_curriculum"]["initial_completed_scale_count"])
+    descriptor_width = int(model_values["metadata_rvq"]["descriptor_width"])
+    source = BatchSource(data_module, document_count=document_count, scale_capacity=scale_capacity, descriptor_width=descriptor_width)
+
+    staged, coefficients, prepared = source.next()
+    row_capacity = int(coefficients.values.shape[0] * arguments.row_headroom)
+    document_capacity = int(coefficients.field_geometry.shape[0])
+    scales = max(int(coefficients.ground_truth_scale_squared_sums.shape[1]), scale_capacity)
+    workspaces = {
+        name: model.allocate_execution_workspace(
+            coefficients.values, row_capacity=row_capacity, document_capacity=document_capacity, scale_capacity=scales
+        )
+        for name in ("eager", "aot")
+    }
+    arena = allocate_sparse_policy_operand_arena(coefficients.values, document_capacity=document_capacity)
+    stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=0)
+    operands = arena.operands
+    registered = register_namedtuples(prepared, operands, workspaces["eager"])
+    print(f"[export] registered {len(registered)} NamedTuple pytree nodes", flush=True)
+
+    report = {
+        "torch": torch.__version__,
+        "device": torch.cuda.get_device_name(device),
+        "document_count": document_count,
+        "row_capacity": row_capacity,
+        "strict": bool(arguments.strict),
+        "static": bool(arguments.static),
+        "package": str(arguments.package),
+    }
+    with torch.no_grad():
+        for call in range(arguments.warmup_calls):
+            _, milliseconds = timed(model, prepared, workspace=workspaces["eager"], sparsity_operands=operands)
+            print(f"[export] warmup {call}: {milliseconds:.1f} ms", flush=True)
+        # The AOT workspace needs the same eager preflight (reservations live in the model, not the workspace,
+        # but the workspace arenas are filled by the forward; a fresh one is fine to run into).
+        wrapper = ForwardWrapper(model)
+        if not arguments.load_only:
+            dim = None if arguments.static else torch.export.Dim.AUTO
+            dynamic_shapes = (leading_dynamic_spec(prepared, dim), leading_dynamic_spec(operands, dim), None) if dim is not None else None
+            started = time.perf_counter()
+            exported = torch.export.export(
+                wrapper,
+                (prepared, operands, workspaces["aot"]),
+                dynamic_shapes=dynamic_shapes,
+                strict=arguments.strict,
+            )
+            export_seconds = time.perf_counter() - started
+            graph = exported.graph_module.graph
+            report["export_seconds"] = export_seconds
+            report["graph_nodes"] = len(graph.nodes)
+            report["mutated_inputs"] = len(exported.graph_signature.user_inputs_to_mutate)
+            report["input_symbols"] = sorted({str(s) for s in exported.range_constraints})
+            print(f"[export] exported in {export_seconds:.1f} s: {len(graph.nodes)} nodes, {report['mutated_inputs']} mutated inputs, symbols {report['input_symbols']}", flush=True)
+            arguments.package.parent.mkdir(parents=True, exist_ok=True)
+            started = time.perf_counter()
+            torch._inductor.aoti_compile_and_package(
+                exported,
+                package_path=str(arguments.package),
+                inductor_configs={
+                    "triton_kernel_default_layout_constraint": arguments.triton_layout,
+                    "max_autotune": False,
+                },
+            )
+            report["aoti_seconds"] = time.perf_counter() - started
+            report["package_bytes"] = arguments.package.stat().st_size
+            print(f"[export] AOTInductor package {arguments.package} ({report['package_bytes']} bytes) in {report['aoti_seconds']:.1f} s", flush=True)
+        started = time.perf_counter()
+        loaded = torch._inductor.aoti_load_package(str(arguments.package))
+        report["load_seconds"] = time.perf_counter() - started
+        print(f"[export] loaded package in {report['load_seconds']:.2f} s", flush=True)
+
+        replays = []
+        for index in range(arguments.replay_batches):
+            if index > 0:
+                source.release(staged)
+                staged, coefficients, prepared = source.next()
+                stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=index)
+                operands = arena.operands
+            rows = int(coefficients.values.shape[0])
+            # Same operand rng state for both replays: the sampler mutates it, so re-stage before each.
+            eager_out, eager_ms = timed(wrapper, prepared, operands, workspaces["eager"])
+            stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=index)
+            aot_out, aot_ms = timed(loaded, prepared, arena.operands, workspaces["aot"])
+            diffs = [max_abs_diff(a, b) for a, b in zip(eager_out, aot_out)]
+            worst = max(diffs) if diffs else 0.0
+            mismatched = sum(1 for d in diffs if d > 0)
+            replays.append({"batch": index, "rows": rows, "eager_ms": eager_ms, "aot_ms": aot_ms, "max_abs_diff": worst, "mismatched_leaves": mismatched, "leaves": len(diffs)})
+            print(f"[replay {index}] rows={rows} eager {eager_ms:.1f} ms  aot {aot_ms:.1f} ms  max|d|={worst:.3g} ({mismatched}/{len(diffs)} leaves differ)", flush=True)
+        report["replays"] = replays
+    if arguments.report is not None:
+        arguments.report.parent.mkdir(parents=True, exist_ok=True)
+        arguments.report.write_text(json.dumps(report, indent=1) + "\n")
+        print(f"wrote {arguments.report}", flush=True)
+
+
+if __name__ == "__main__":
+    main()
