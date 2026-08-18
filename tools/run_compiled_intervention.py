@@ -263,6 +263,13 @@ def main() -> None:
     parser.add_argument("--triton-layout", default="flexible_layout", help="torch._inductor.config.triton_kernel_default_layout_constraint (empty to keep default)")
     parser.add_argument("--diagnose-carriers", action="store_true", help="bind carriers during eager warmup too and log which operand leaves change shape")
     parser.add_argument(
+        "--dynamo-precompile",
+        action="store_true",
+        help="also serialize dynamo bytecode/guards (torch._dynamo.config.caching_precompile); "
+        "guards on Python objects may not serialize on this model, so it is off by default and the "
+        "artifact bundle carries the FX-graph / AOTAutograd / Triton caches only",
+    )
+    parser.add_argument(
         "--precompile-artifacts",
         type=Path,
         default=None,
@@ -283,7 +290,7 @@ def main() -> None:
         install_idempotent_binds()
 
     if arguments.precompile_artifacts is not None:
-        torch._dynamo.config.caching_precompile = True
+        torch._dynamo.config.caching_precompile = arguments.dynamo_precompile
         if arguments.precompile_artifacts.exists():
             info = torch.compiler.load_cache_artifacts(arguments.precompile_artifacts.read_bytes())
             print(f"[precompile] loaded artifacts from {arguments.precompile_artifacts}: {info}", flush=True)
