@@ -116,6 +116,9 @@ def leading_dynamic_spec(tree, dim):
         return [leading_dynamic_spec(item, dim) for item in tree]
     if isinstance(tree, dict):
         return {key: leading_dynamic_spec(item, dim) for key, item in tree.items()}
+    if not isinstance(tree, PRIMITIVE_LEAVES):
+        # opaque registered node: export maps it onto its (empty) flattened children
+        return []
     return None
 
 
