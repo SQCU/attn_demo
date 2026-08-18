@@ -66,6 +66,7 @@ class StagedFrameSparseBatch:
         self.sample_ids = sample_ids
         self.document_count = document_count
         self.maximum_scale_count = 0
+        self.haar_stream: SparseHaarZTCInputStream | None = None
         self.coefficients: PackedSparseHaarCoefficients | None = None
         self.reusing_slot = False
 
@@ -297,6 +298,7 @@ def acquire_batch(
     staged.sample_ids = slot.sample_ids[:document_count]
     staged.document_count = document_count
     staged.maximum_scale_count = 0
+    staged.haar_stream = None
     staged.coefficients = None
     staged.reusing_slot = reusing
     return staged
@@ -546,6 +548,7 @@ def _bind_and_launch(
             geometry=geometry,
             output=staged.coefficients,
         )
+        staged.haar_stream = input_stream
         staged.coefficients, _continuation = (
             stream_sparse_haar_ground_truth_ztc(
                 input_stream,
