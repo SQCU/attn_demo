@@ -721,7 +721,11 @@ def execute_analytic_coefficient_tree(
         maximum_morton_bit_count,
         BLOCK=block,
     )
-    programs = min(128, triton.cdiv(node_capacity, block))
+    programs = min(
+        4096,
+        max(128, documents * 32),
+        triton.cdiv(node_capacity, block),
+    )
     for wave in range(scale_capacity):
         for source_kind in (DRAGON_KIND, TEXT_KIND):
             _expand_analytic_tree_wave_kernel[(programs,)](

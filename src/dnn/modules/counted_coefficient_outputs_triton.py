@@ -595,6 +595,106 @@ def _publish_values_backward_body(
         row += ROW_PROGRAMS
 
 
+@triton.jit
+def _publish_values_backward_kernel(
+    output_gradient,
+    split,
+    terminal,
+    coarse_gradient,
+    detail_gradient,
+    DETAIL: tl.constexpr,
+    ROWS: tl.constexpr,
+    COARSE_WIDTH: tl.constexpr,
+    DETAIL_WIDTH: tl.constexpr,
+    OUTPUT_WIDTH: tl.constexpr,
+    OUTPUT_GRADIENT_ROW_STRIDE: tl.constexpr,
+    OUTPUT_GRADIENT_COLUMN_STRIDE: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    _publish_values_backward_body(
+        output_gradient,
+        split,
+        terminal,
+        coarse_gradient,
+        detail_gradient,
+        tl.program_id(0),
+        DETAIL=DETAIL,
+        ROWS=ROWS,
+        COARSE_WIDTH=COARSE_WIDTH,
+        DETAIL_WIDTH=DETAIL_WIDTH,
+        OUTPUT_WIDTH=OUTPUT_WIDTH,
+        OUTPUT_GRADIENT_ROW_STRIDE=OUTPUT_GRADIENT_ROW_STRIDE,
+        OUTPUT_GRADIENT_COLUMN_STRIDE=OUTPUT_GRADIENT_COLUMN_STRIDE,
+        ROW_PROGRAMS=ROW_PROGRAMS,
+        BLOCK=BLOCK,
+    )
+
+
+@triton.jit
+def _publish_values_backward_merged_kernel(
+    output_gradient,
+    split,
+    terminal,
+    coarse_gradient,
+    detail_gradient,
+    ROWS: tl.constexpr,
+    COARSE_WIDTH: tl.constexpr,
+    DETAIL_WIDTH: tl.constexpr,
+    OUTPUT_WIDTH: tl.constexpr,
+    OUTPUT_GRADIENT_ROW_STRIDE: tl.constexpr,
+    OUTPUT_GRADIENT_COLUMN_STRIDE: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    """Both scale classes of the published-values backward in one launch.
+
+    Fusion atomic ``static_tuple_constexpr_launch_merge``: the two-iteration
+    Python loop that launched ``_publish_values_backward_kernel`` with
+    ``DETAIL=False`` then ``DETAIL=True`` over the same 1-D
+    ``(ROW_PROGRAMS,)`` grid becomes one launch over ``2 * ROW_PROGRAMS``
+    programs whose flat program id selects the constexpr-specialized body.
+    """
+
+    program = tl.program_id(0)
+    if program < ROW_PROGRAMS:
+        _publish_values_backward_body(
+            output_gradient,
+            split,
+            terminal,
+            coarse_gradient,
+            detail_gradient,
+            program,
+            DETAIL=False,
+            ROWS=ROWS,
+            COARSE_WIDTH=COARSE_WIDTH,
+            DETAIL_WIDTH=DETAIL_WIDTH,
+            OUTPUT_WIDTH=OUTPUT_WIDTH,
+            OUTPUT_GRADIENT_ROW_STRIDE=OUTPUT_GRADIENT_ROW_STRIDE,
+            OUTPUT_GRADIENT_COLUMN_STRIDE=OUTPUT_GRADIENT_COLUMN_STRIDE,
+            ROW_PROGRAMS=ROW_PROGRAMS,
+            BLOCK=BLOCK,
+        )
+    else:
+        _publish_values_backward_body(
+            output_gradient,
+            split,
+            terminal,
+            coarse_gradient,
+            detail_gradient,
+            program - ROW_PROGRAMS,
+            DETAIL=True,
+            ROWS=ROWS,
+            COARSE_WIDTH=COARSE_WIDTH,
+            DETAIL_WIDTH=DETAIL_WIDTH,
+            OUTPUT_WIDTH=OUTPUT_WIDTH,
+            OUTPUT_GRADIENT_ROW_STRIDE=OUTPUT_GRADIENT_ROW_STRIDE,
+            OUTPUT_GRADIENT_COLUMN_STRIDE=OUTPUT_GRADIENT_COLUMN_STRIDE,
+            ROW_PROGRAMS=ROW_PROGRAMS,
+            BLOCK=BLOCK,
+        )
+
+
 class _PublishCountedDecoderValues(torch.autograd.Function):
     @staticmethod
     def forward(
@@ -671,6 +771,86 @@ class _PublishCountedDecoderValues(torch.autograd.Function):
         )
 
 
+class _PublishCountedDecoderValuesMerged(torch.autograd.Function):
+    """``_PublishCountedDecoderValues`` with the backward pair merged.
+
+    Fusion atomic ``static_tuple_constexpr_launch_merge`` applied to the
+    backward loop; the forward is the unchanged single launch.
+    """
+
+    @staticmethod
+    def forward(
+        ctx,
+        coarse,
+        detail,
+        split,
+        logical_row_count,
+        workspace,
+    ):
+        output = workspace.values
+        rows = output.shape[0]
+        width = max(coarse.shape[1], detail.shape[1])
+        if output.shape != (rows, width):
+            raise ValueError("decoder output workspace has the wrong geometry")
+        row_programs = min(128, triton.cdiv(rows, 16))
+        _publish_values_kernel[(
+            row_programs,
+            triton.cdiv(width, 64),
+        )](
+            coarse,
+            detail,
+            split,
+            logical_row_count,
+            output,
+            ROWS=rows,
+            COARSE_WIDTH=coarse.shape[1],
+            DETAIL_WIDTH=detail.shape[1],
+            OUTPUT_WIDTH=width,
+            ROW_PROGRAMS=row_programs,
+            BLOCK_ROWS=16,
+            BLOCK_COLUMNS=64,
+        )
+        ctx.save_for_backward(
+            split,
+            logical_row_count,
+        )
+        ctx.output_width = width
+        ctx.workspace = workspace
+        return output
+
+    @staticmethod
+    def backward(ctx, output_gradient):
+        split, logical_row_count = ctx.saved_tensors
+        coarse_gradient = ctx.workspace.coarse_gradient
+        detail_gradient = ctx.workspace.detail_gradient
+        coarse_gradient.zero_()
+        detail_gradient.zero_()
+        block = triton.next_power_of_2(ctx.output_width)
+        row_programs = min(128, ctx.workspace.row_capacity)
+        _publish_values_backward_merged_kernel[(2 * row_programs,)](
+            output_gradient,
+            split,
+            logical_row_count,
+            coarse_gradient,
+            detail_gradient,
+            ROWS=ctx.workspace.row_capacity,
+            COARSE_WIDTH=coarse_gradient.shape[1],
+            DETAIL_WIDTH=detail_gradient.shape[1],
+            OUTPUT_WIDTH=ctx.output_width,
+            OUTPUT_GRADIENT_ROW_STRIDE=output_gradient.stride(0),
+            OUTPUT_GRADIENT_COLUMN_STRIDE=output_gradient.stride(1),
+            ROW_PROGRAMS=row_programs,
+            BLOCK=block,
+        )
+        return (
+            coarse_gradient,
+            detail_gradient,
+            None,
+            None,
+            None,
+        )
+
+
 def prepare_counted_decoder_hidden_operands(
     workspace: CountedCoefficientOutputWorkspace,
     *,
@@ -706,9 +886,59 @@ def publish_counted_decoder_values(
     )
 
 
+def prepare_counted_decoder_hidden_operands_merged(
+    workspace: CountedCoefficientOutputWorkspace,
+    *,
+    hidden: torch.Tensor,
+    source_to_sequence: torch.Tensor,
+    scale_offsets: torch.Tensor,
+    logical_row_count: torch.Tensor,
+):
+    """Same contract as ``prepare_counted_decoder_hidden_operands``.
+
+    Rewrite of fusion atomic ``static_tuple_constexpr_launch_merge``: the
+    forward gather pair and the backward scatter pair each run as one
+    flat-grid launch.
+    """
+
+    coarse, detail, detail_count = _CountedHiddenOperandsMerged.apply(
+        hidden,
+        source_to_sequence,
+        scale_offsets[1],
+        logical_row_count,
+        workspace,
+    )
+    return (coarse, detail), (scale_offsets[1], detail_count)
+
+
+def publish_counted_decoder_values_merged(
+    coarse: torch.Tensor,
+    detail: torch.Tensor,
+    *,
+    scale_offsets: torch.Tensor,
+    logical_row_count: torch.Tensor,
+    workspace: CountedCoefficientOutputWorkspace,
+) -> torch.Tensor:
+    """Same contract as ``publish_counted_decoder_values``.
+
+    Rewrite of fusion atomic ``static_tuple_constexpr_launch_merge``: the
+    backward launch pair runs as one flat-grid launch.
+    """
+
+    return _PublishCountedDecoderValuesMerged.apply(
+        coarse,
+        detail,
+        scale_offsets[1],
+        logical_row_count,
+        workspace,
+    )
+
+
 __all__ = [
     "CountedCoefficientOutputWorkspace",
     "allocate_counted_coefficient_output_workspace",
     "prepare_counted_decoder_hidden_operands",
+    "prepare_counted_decoder_hidden_operands_merged",
     "publish_counted_decoder_values",
+    "publish_counted_decoder_values_merged",
 ]
