@@ -119,9 +119,7 @@ def _lower_independent_root_trees_kernel(
     STACK_SIZE: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    root = (
-        tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    ).to(tl.int64)
+    root = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     physical = root < documents * maximum_root_cells
     document = root // maximum_root_cells
     root_rank = root - document * maximum_root_cells
