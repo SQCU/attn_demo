@@ -77,11 +77,152 @@ def counted_route_from_workspace(
     )
 
 
-# The carrier sampler is a host-scheduled program of cute-compiled policy
-# kernels writing caller-owned route storage under no_grad; it is one opaque
-# boundary for whole-forward compilation rather than a set of untraceable
-# launches inside the traced region.
-@torch.compiler.disable
+def _sample_carrier_program(
+    *,
+    sample_weighting: EpsilonZTCSampleWeighting,
+    workspace: CountedEpsilonZTCRouteWorkspace,
+    supervision_field: ContinuousEpsilonZTCField,
+    log_relative_epsilon: torch.Tensor,
+    target_documents: torch.Tensor,
+    target_scales: torch.Tensor,
+    target_ordinals: torch.Tensor,
+    target_successor_masks: torch.Tensor,
+    target_source_to_sequence: torch.Tensor,
+    selected_successor_masks: torch.Tensor,
+    target_count: torch.Tensor,
+    root_capacities: torch.Tensor,
+    estimator_selections: torch.Tensor,
+    rejection_w_own: torch.Tensor,
+    rejection_w_sibling_deviation: torch.Tensor,
+    rejection_w_concentration: torch.Tensor,
+    rejection_budget: torch.Tensor,
+    rejection_rng_state: torch.Tensor,
+    active_scale_count: torch.Tensor,
+    minimum_threshold_scale: torch.Tensor,
+    budget_minimum_scale: torch.Tensor,
+    scale_count: int,
+) -> None:
+    """The host-scheduled sampling program: writes caller-owned route storage."""
+
+    with torch.no_grad():
+        document_count = estimator_selections.shape[0]
+        workspace.publication.active_document_count.fill_(document_count)
+        active_documents = workspace.publication.active_documents[
+            :document_count
+        ]
+        published_budgets = workspace.publication.rejection_budget[
+            :document_count
+        ]
+        sample_weighting.publish_document_budgets(
+            active_documents=active_documents,
+            supplied_budgets=rejection_budget,
+            minimum_scale=budget_minimum_scale,
+            root_capacities=root_capacities,
+            document_count=workspace.publication.active_document_count,
+            rng_state=rejection_rng_state,
+            output_budgets=published_budgets,
+        )
+        sample_sparse_tree_policy_masks_out(
+            sample_weighting.tree_function,
+            sample_weighting.tree_operands(
+                field=supervision_field,
+                source_to_sequence=target_source_to_sequence,
+                estimator_selections=estimator_selections,
+                active_documents=active_documents,
+                document_log_epsilon=log_relative_epsilon,
+                w_own=rejection_w_own,
+                w_sibling_deviation=rejection_w_sibling_deviation,
+                w_concentration=rejection_w_concentration,
+                minimum_threshold_scale=minimum_threshold_scale,
+                published_budgets=published_budgets,
+                budget_minimum_scale=budget_minimum_scale,
+            ),
+            target_scales,
+            target_documents,
+            target_ordinals,
+            target_successor_masks,
+            target_count,
+            document_count,
+            rejection_rng_state,
+            active_scale_count,
+            selected_successor_masks,
+            workspace.rejection_candidate_counts,
+        )
+        publish_counted_selected_route(
+            workspace,
+            source_document_ids=target_documents,
+            source_scale_ids=target_scales,
+            source_ordinals=target_ordinals,
+            source_logical_row_count=target_count,
+            selected_successor_masks=(
+                selected_successor_masks
+            ),
+            document_count=estimator_selections.shape[0],
+            scale_count=scale_count,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Compile-visible boundary for the sampling program.
+#
+# The program is a host-scheduled sequence of cute-compiled policy kernels and
+# Triton publications that write caller-owned route storage under no_grad.
+# Under torch.compile it is one opaque mutating custom op over the flattened
+# tensor leaves of its operands; non-tensor operands (the weighting function,
+# capacities, structure) are captured in a context registry keyed by an
+# integer handle that dynamo guards on.  Everything after it (the route views)
+# is ordinary traced code, so the whole forward can be captured without a
+# graph break.
+# ---------------------------------------------------------------------------
+
+_SAMPLER_CONTEXTS: dict[int, tuple[object, list[object], list[bool]]] = {}
+_SAMPLER_HANDLES: dict[tuple[object, ...], int] = {}
+
+
+def _sampler_flatten(arguments: dict[str, object]) -> tuple[list[torch.Tensor], int]:
+    from torch.utils import _pytree as pytree
+
+    leaves, spec = pytree.tree_flatten(arguments)
+    is_tensor = [isinstance(leaf, torch.Tensor) for leaf in leaves]
+    tensors = [leaf for leaf in leaves if isinstance(leaf, torch.Tensor)]
+    constants = [leaf for leaf in leaves if not isinstance(leaf, torch.Tensor)]
+    key = (
+        str(spec),
+        tuple(
+            id(leaf) if not isinstance(leaf, (int, float, bool, str, type(None))) else leaf
+            for leaf in constants
+        ),
+    )
+    handle = _SAMPLER_HANDLES.get(key)
+    if handle is None:
+        handle = len(_SAMPLER_HANDLES)
+        _SAMPLER_HANDLES[key] = handle
+        _SAMPLER_CONTEXTS[handle] = (spec, constants, is_tensor)
+    return tensors, handle
+
+
+def _sampler_unflatten(tensors: list[torch.Tensor], handle: int) -> dict[str, object]:
+    from torch.utils import _pytree as pytree
+
+    spec, constants, is_tensor = _SAMPLER_CONTEXTS[handle]
+    tensor_iter = iter(tensors)
+    constant_iter = iter(constants)
+    leaves = [next(tensor_iter) if flag else next(constant_iter) for flag in is_tensor]
+    return pytree.tree_unflatten(leaves, spec)
+
+
+@torch.library.custom_op(
+    "attn_demo_route::sample_carrier_program", mutates_args=("tensors",)
+)
+def _op_sample_carrier_program(tensors: list[torch.Tensor], handle: int) -> None:
+    _sample_carrier_program(**_sampler_unflatten(tensors, handle))
+
+
+@_op_sample_carrier_program.register_fake
+def _(tensors, handle) -> None:
+    return None
+
+
 def sample_counted_epsilon_ztc_carrier(
     *,
     sample_weighting: EpsilonZTCSampleWeighting,
@@ -143,62 +284,37 @@ def sample_counted_epsilon_ztc_carrier(
         target_count,
         workspace.mask,
     )
-    with torch.no_grad():
-        document_count = estimator_selections.shape[0]
-        workspace.publication.active_document_count.fill_(document_count)
-        active_documents = workspace.publication.active_documents[
-            :document_count
-        ]
-        published_budgets = workspace.publication.rejection_budget[
-            :document_count
-        ]
-        sample_weighting.publish_document_budgets(
-            active_documents=active_documents,
-            supplied_budgets=rejection_budget,
-            minimum_scale=budget_minimum_scale,
-            root_capacities=target_route.root_capacities,
-            document_count=workspace.publication.active_document_count,
-            rng_state=rejection_rng_state,
-            output_budgets=published_budgets,
-        )
-        sample_sparse_tree_policy_masks_out(
-            sample_weighting.tree_function,
-            sample_weighting.tree_operands(
-                field=supervision_field,
-                source_to_sequence=target_source_to_sequence,
-                estimator_selections=estimator_selections,
-                active_documents=active_documents,
-                document_log_epsilon=log_relative_epsilon,
-                w_own=rejection_w_own,
-                w_sibling_deviation=rejection_w_sibling_deviation,
-                w_concentration=rejection_w_concentration,
-                minimum_threshold_scale=minimum_threshold_scale,
-                published_budgets=published_budgets,
-                budget_minimum_scale=budget_minimum_scale,
-            ),
-            target_scales,
-            target_documents,
-            target_ordinals,
-            target_successor_masks,
-            target_count,
-            document_count,
-            rejection_rng_state,
-            active_scale_count,
-            selected_successor_masks,
-            workspace.rejection_candidate_counts,
-        )
-        publish_counted_selected_route(
-            workspace,
-            source_document_ids=target_documents,
-            source_scale_ids=target_scales,
-            source_ordinals=target_ordinals,
-            source_logical_row_count=target_count,
-            selected_successor_masks=(
-                selected_successor_masks
-            ),
-            document_count=estimator_selections.shape[0],
-            scale_count=scale_count,
-        )
+    program_arguments = dict(
+        sample_weighting=sample_weighting,
+        workspace=workspace,
+        supervision_field=supervision_field,
+        log_relative_epsilon=log_relative_epsilon,
+        target_documents=target_documents,
+        target_scales=target_scales,
+        target_ordinals=target_ordinals,
+        target_successor_masks=target_successor_masks,
+        target_source_to_sequence=target_source_to_sequence,
+        selected_successor_masks=selected_successor_masks,
+        target_count=target_count,
+        root_capacities=target_route.root_capacities,
+        estimator_selections=estimator_selections,
+        rejection_w_own=rejection_w_own,
+        rejection_w_sibling_deviation=rejection_w_sibling_deviation,
+        rejection_w_concentration=rejection_w_concentration,
+        rejection_budget=rejection_budget,
+        rejection_rng_state=rejection_rng_state,
+        active_scale_count=active_scale_count,
+        minimum_threshold_scale=minimum_threshold_scale,
+        budget_minimum_scale=budget_minimum_scale,
+        scale_count=scale_count,
+    )
+    # Registering the context eagerly means the traced path only performs a
+    # dictionary lookup on constants.
+    tensors, handle = _sampler_flatten(program_arguments)
+    if torch.compiler.is_compiling():
+        torch.ops.attn_demo_route.sample_carrier_program(tensors, handle)
+    else:
+        _sample_carrier_program(**program_arguments)
     return counted_route_from_workspace(
         workspace,
         document_count=estimator_selections.shape[0],

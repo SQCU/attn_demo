@@ -27,6 +27,15 @@ class _CountedRouteSupervision(torch.autograd.Function):
     ):
         location_gradient = workspace.location_gradient
         precision_gradient = workspace.precision_gradient
+        compiling = torch.compiler.is_compiling()
+        # Compile-visible path: the inverted map and the gradient carriers are
+        # fresh tensors instead of arena aliases (Inductor cannot functionalize
+        # kernels that write caller-owned arena storage).
+        sequence_to_source = (
+            torch.zeros_like(workspace.sequence_to_source)
+            if compiling
+            else workspace.sequence_to_source
+        )
         nll_sum = torch.zeros((), dtype=torch.float32, device=locations.device)
         correct_count = torch.zeros(
             (), dtype=torch.int64, device=locations.device
@@ -37,14 +46,14 @@ class _CountedRouteSupervision(torch.autograd.Function):
         _invert_source_to_sequence_kernel[(row_programs,)](
             source_to_sequence,
             target_logical_count,
-            workspace.sequence_to_source,
+            sequence_to_source,
             CARRIER_CAPACITY=location_gradient.shape[0],
             BLOCK=128,
         )
         _route_supervision_forward_kernel[(row_programs,)](
             locations,
             precisions,
-            workspace.sequence_to_source,
+            sequence_to_source,
             document_log_epsilon,
             target_documents,
             target_log_critical_epsilon,
@@ -58,15 +67,19 @@ class _CountedRouteSupervision(torch.autograd.Function):
         ctx.save_for_backward(
             locations,
             precisions,
-            workspace.sequence_to_source,
+            sequence_to_source,
             document_log_epsilon,
             target_documents,
             target_log_critical_epsilon,
             target_logical_count,
         )
         ctx.row_capacity = location_gradient.shape[0]
-        ctx.location_gradient = location_gradient
-        ctx.precision_gradient = precision_gradient
+        ctx.location_gradient = None if compiling else location_gradient
+        ctx.precision_gradient = None if compiling else precision_gradient
+        ctx.gradient_geometry = (
+            (tuple(location_gradient.shape), location_gradient.dtype),
+            (tuple(precision_gradient.shape), precision_gradient.dtype),
+        )
         return nll_sum, correct_count, supervised_count
 
     @staticmethod
@@ -81,20 +94,33 @@ class _CountedRouteSupervision(torch.autograd.Function):
         source_to_sequence = operands[2]
         target_operands = operands[3:]
         row_programs = triton.cdiv(ctx.row_capacity, 128)
+        if torch.compiler.is_compiling() or ctx.location_gradient is None:
+            (location_shape, location_dtype), (precision_shape, precision_dtype) = (
+                ctx.gradient_geometry
+            )
+            location_gradient = torch.zeros(
+                location_shape, dtype=location_dtype, device=locations.device
+            )
+            precision_gradient = torch.zeros(
+                precision_shape, dtype=precision_dtype, device=locations.device
+            )
+        else:
+            location_gradient = ctx.location_gradient
+            precision_gradient = ctx.precision_gradient
         _route_supervision_backward_kernel[(row_programs,)](
             locations,
             precisions,
             source_to_sequence,
             *target_operands,
             nll_gradient,
-            ctx.location_gradient,
-            ctx.precision_gradient,
+            location_gradient,
+            precision_gradient,
             CARRIER_CAPACITY=ctx.row_capacity,
             BLOCK=128,
         )
         return (
-            ctx.location_gradient,
-            ctx.precision_gradient,
+            location_gradient,
+            precision_gradient,
         ) + (None,) * 6
 
 
