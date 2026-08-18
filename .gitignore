@@ -81,3 +81,7 @@ uv.lock
 
 # Browser automation diagnostics are per-workstation runtime output.
 .playwright-mcp/
+
+# The flow-typed Vine lowering dump is ~40 MB and regenerated from the
+# committed .vi program by tools/vine_lowering (see docs/vine-lowering-encoder-callgraph.md).
+figures/vine_lowering/**/*_flow.lowering.json

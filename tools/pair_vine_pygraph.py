@@ -38,6 +38,7 @@ DEFAULT_DIR = PROJECT_ROOT / "figures" / "vine_lowering" / "encoder_callgraph"
 
 HOIST_RE = re.compile(r"^\s*let (l_[A-Za-z0-9_]+): .* = _;$")
 TEMP_RE = re.compile(r"^\s*let (t_[0-9]+)[:\s]")
+ASSIGN_RE = re.compile(r"^\s*((?:l|p)_[A-Za-z0-9_]+) = ")
 FN_RE = re.compile(r"^\s*pub fn (f_[A-Za-z0-9_]+)\(")
 
 
@@ -207,6 +208,25 @@ def main() -> None:
                 previous = live.get(local_name, [False, False, False])
                 live[local_name] = [a or b for a, b in zip(previous, flags)]
         header_layers = [layer for layer in distilled["layers"] if any(stage["id"] in stages_in_loop for stage in distilled["stages"] if stage["id"] in layer["stages"])]
+        # Loop-carried = live read+write across the loop's interfaces AND
+        # reassigned inside the loop body.  Read+write without a reassignment
+        # is Vine's place semantics for a field projection (the container is
+        # borrowed and written back), not a carried dependency.
+        assigned_in_loop = {
+            match.group(1)
+            for line in lines
+            if 0 < line <= len(vine_lines)
+            for match in [ASSIGN_RE.match(vine_lines[line - 1])]
+            if match
+        }
+        carried = sorted(
+            name for name, flags in live.items()
+            if flags[0] and flags[1] and name in assigned_in_loop and name.startswith(("l_", "p_"))
+        )
+        borrowed = sorted(
+            name for name, flags in live.items()
+            if flags[0] and flags[1] and name not in assigned_in_loop and name.startswith(("l_", "p_"))
+        )
         loops.append(
             {
                 "py_node": node["id"],
@@ -221,6 +241,9 @@ def main() -> None:
                 "interface_kinds": dict(loop_kinds),
                 "layer_depth": max((layer["depth"] for layer in header_layers), default=0),
                 "live_across": live,
+                "carried_locals": carried,
+                "borrowed_locals": borrowed,
+                "iterations_independent": not carried,
             }
         )
 
@@ -295,13 +318,15 @@ def main() -> None:
     print(f"loops: {len(loops)} ({Counter(l['kind'] for l in loops)})")
     with_kernels = [l for l in loops if l["kernel_sequence"]]
     print(f"loops with kernel calls: {len(with_kernels)}")
-    for loop in sorted(with_kernels, key=lambda l: -len(l["kernel_sequence"]))[:12]:
-        live = ", ".join(f"{k}{''.join(c for c, f in zip('rwb', v) if f)}" for k, v in sorted(loop["live_across"].items()))
+    independent = [l for l in with_kernels if l["iterations_independent"]]
+    print(f"loops whose iterations are independent (no reassigned local live across the loop): {len(independent)}")
+    for loop in sorted(with_kernels, key=lambda l: (not l["iterations_independent"], -len(l["kernel_sequence"]))):
+        compute = [k for k in loop["kernel_sequence"] if not k.startswith(("k_op_unpack", "k_getattr", "k_op_getitem", "k_int", "k_len"))]
         print(
-            f"  {loop['kind']:13s} {loop['py']['file']}:{loop['py']['line']} depth {loop['layer_depth']} "
-            f"ifaces {loop['interface_kinds']} kernels {len(loop['kernel_sequence'])}: {loop['kernel_sequence'][:6]}{'...' if len(loop['kernel_sequence']) > 6 else ''}"
+            f"  {'INDEP' if loop['iterations_independent'] else 'CARRY'} {loop['kind']:13s} "
+            f"{loop['py']['file'].replace('.venv/lib/python3.12/site-packages/', '')}:{loop['py']['line']} depth {loop['layer_depth']} "
+            f"kernels {len(loop['kernel_sequence'])} carried={loop['carried_locals'][:5]} borrowed={loop['borrowed_locals'][:3]} compute={compute[:5]}"
         )
-        print(f"                live across: {live[:200]}")
     print(f"repeated loop kernel sequences: {len(paired['repeated_loop_sequences'])}")
     for entry in paired["repeated_loop_sequences"][:6]:
         print("  ", entry["sequence"][:6], [f"{s['py']['file']}:{s['py']['line']}" for s in entry["sites"]])

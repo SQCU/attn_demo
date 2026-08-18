@@ -181,3 +181,105 @@ What the stacked flow graph shows that a Python graph compile does not:
 Caveats: conditions and loop iterables are holes, so no branch is
 constant‑folded and every `if` produces a `Branch`; call arguments still use
 first‑same‑typed‑local selection; nested defs/lambdas are skipped (8).
+
+## Flow-typed mirror paired with the Python graph (`encoder_callgraph_flow.*`)
+
+Third emitter generation (the current default). Bodies are mirrored
+statement by statement with real dataflow, and every Vine line is tagged
+with the Python AST node it came from:
+
+- Python locals → hoisted Vine locals (`let l_x: T = _;` at fn top, then
+  `l_x = …;` assignments), so Python's function-scoped rebinding survives
+  Vine's block scoping and the analyzer's per-interface liveness tables name
+  real Python variables.
+- In-set calls keep their argument dataflow: positional + keyword mapping by
+  parameter, method receivers (`self.f(...)`, `model(...)` → `forward`),
+  `X` flowing into `Option[X]` slots wrapped as `Some(x)`.
+- NamedTuple construction → Vine struct construction over an object;
+  attribute reads through NamedTuple types → Vine field paths
+  (`l_forward.a_route.status`); everything else (torch/Triton calls,
+  methods, operators, subscripts, attribute reads of opaque objects) → one
+  generic leaf kernel per name/arity in `mod leaves`
+  (`pub fn k_torch_maximum_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R`).
+- Leaf result types are unified (union‑find) with the typed slots they flow
+  into (in‑set params, returns, conditions, struct fields, annotations),
+  with hints for builtins/comparisons/arithmetic; unresolved → `T_Tensor`
+  for tensor‑ish leaves, else `T_Any`. Type arguments are passed explicitly
+  at every leaf call because Vine searches Fork/Drop/Default impls at the
+  call site (leaving `R` to inference hit the impl search limit).
+- Sidecar `*.pygraph.json`: 3585 Python nodes (leaf 1674, call 888, assign
+  463, expr 174, function 137, return 128, if 48, raise 17, if‑expr 15,
+  short‑circuit 14, comprehension 13, for 10, with 2, while 1, continue 1),
+  3108 dataflow edges, control edges, 341 leaf kernels, 597 recorded type
+  conflicts. `tools/vine_lowering` records the Vine line of every TIR
+  expression and VIR step/stage; `tools/pair_vine_pygraph.py` joins them
+  into `*.paired.json`.
+
+Result: 0 Vine errors (1385 unused warnings), 424 holes substituted at type
+conflicts. 479 fragments (137 fns + 341 leaves + main), 14401 TIR exprs
+(Local 4810, Let 2442, Call 1911, Hole 1847, Field 643, Rewrap 649, Assign
+575, Seq 674, N32 439, If 79, For 23, While 1), distilled 582 layers / depth
+4 / Branch 79 / Match 23; final 895 stages, 22007 steps, 31518 wires
+(BarrierWrite 5004, Read 3660, Link 3087, Call 2607, Const 1930, Composite
+1534, Rewrap 1255, ReadBarrier 766, Write 598, ReadWrite 576, Ref 576,
+Transfer 339).
+
+Reproduce:
+
+```sh
+.venv/bin/python tools/emit_encoder_callgraph_vine.py            # *_flow.vi/.manifest/.pygraph
+tools/vine_lowering/target/release/vine-lowering-dump \
+  figures/vine_lowering/encoder_callgraph/encoder_callgraph_flow.vi \
+  --out figures/vine_lowering/encoder_callgraph/encoder_callgraph_flow.lowering.json  # ~40 MB, git-ignored
+.venv/bin/python tools/pair_vine_pygraph.py                      # *_flow.paired.json + report
+```
+
+### What the pairing lets you ask
+
+**Loops, classified by Vine's per‑interface liveness.** A local that is
+read+written across the loop's interfaces *and* reassigned inside the loop
+is loop‑carried; read+write without reassignment is Vine's place semantics
+for a field projection (`p_workspace.coarse_values` borrows and writes back
+the container), reported separately as "borrowed". 24 loops carry kernel
+calls; **14 have independent iterations**, 10 are carried:
+
+| loop | class | carried | kernels in body |
+| --- | --- | --- | --- |
+| `counted_coefficient_operands_triton.py:160` (`for detail, destination in ((False, coarse), (True, detail))` → `_prepare_interval_kernel[grid](…)`) | INDEP | — (borrows `workspace`) | 16 |
+| `spectral_image_tokenizer_encoder.py:249` (`for stage_count in range(…)`: two `torch.full` + `metadata_rvq(...)`) | INDEP | — | 13 |
+| `dc_attention/rope.py:281` (per‑position frequency application) | INDEP | — | 21 |
+| `factorized_projection.py:1221/1373` (comprehension over `forward_with_terminal_offsets`) | INDEP | — | 4 (repeated sequence, 2 sites) |
+| `integer_metadata_rvq.py:307/276` (digit‑plane loop) | CARRY | `work`, `active` | 20 / 11 |
+| `integer_metadata_rvq.py:217` (RVQ stages) | CARRY | `residual` | 43 |
+| `sit_capacity_execution.py:36` (`while True` grow‑and‑replay) | CARRY | `forward`, `row_capacity`, `workspace` | 11 |
+| `spectral_image_tokenizer_transformer.py:286` (block stack) | CARRY | `states` | 4 |
+| `dc_attention/rope.py:111` (Householder Q accumulation) | CARRY | `Q` | 9 |
+| `sm90_dispatch.py:323/354/340/355` (host CSR building) | CARRY | `counts`, `indices`, … | 33 / 20 / 4 / 6 |
+
+INDEP loops are the grid‑merge / batch‑launch candidates (same kernel,
+static tuple of operands and a constexpr flag; same module call per stage
+count); CARRY loops are vertical‑fusion or replay candidates. Every row is
+addressed to the Python statement (`py` span) and to the VIR stages /
+interfaces / layer depth in `paired.json`.
+
+**Repeated kernel windows across distinct sites** (152 three‑kernel windows;
+top: `getitem→shape→getitem` ×20, `make_fake_tensor` ×3 ×16,
+`torch.empty` ×3 ×13, `device→empty→device` ×9). The recurring structure in
+this kernel set is *allocation and shape plumbing*, not repeated compute
+chains — the compute lives inside the loops above.
+
+**Fork / drop of Python locals.** 1228 named Python locals reach VIR; 484
+are forked (read >1: `p_workspace` ×43 in `forward`, `l_device` ×31 in the
+RVQ workspace allocator, `l_a_route` ×31), 99 are dropped unread.
+
+**Type gaps Vine sees in the Python dataflow.** Top unification conflicts:
+`N32↔T_Tensor` 103, `Bool↔T_Tensor` 69+53, `N32↔Bool` 32+20,
+`(N32,)↔T_Any` 20, `N32↔Option[T_Tensor]` 17, `Option[N32]↔N32` 14 — mostly
+Python duck typing (0‑d tensors used as ints/bools, optional ints) plus the
+mapping's coarseness; each is addressed to a `file:line` in
+`pygraph.type_conflicts`.
+
+Caveats: conditions/iterables that are not locals stay holes (no constant
+folding); leaf kernels have no shapes; lambdas/nested defs skipped (8);
+`.venv` sources are read from the working tree, so counts move with
+concurrent edits.
