@@ -117,7 +117,7 @@ def _compact_rectangular_morton_rank(row, column, height, width, bit_count):
 
 @triton.jit(
     do_not_specialize=[
-        "point_slot_capacity",
+        "point_capacity",
         "scale_capacity",
         "maximum_morton_bit_count",
     ],
