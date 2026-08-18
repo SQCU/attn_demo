@@ -679,7 +679,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         """Embed public RVQ IDs with their stage identity for causal prefixes."""
 
         codebook_size = self.config.epsilon_ztc_field.rvq_codebook_size
-        fill_route_embedding_ids(
+        filled_ids = fill_route_embedding_ids(
             workspace,
             code.token_ids,
             code.token_document_offsets,
@@ -687,6 +687,9 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             output_ids,
             codebook_size=codebook_size,
         )
+        if filled_ids is not None:
+            # Compile-visible path publishes fresh ids instead of the arena.
+            output_ids = filled_ids
         return self.route_token_embedding(output_ids)
 
     def _estimate_epsilon_ztc_program(
@@ -1051,7 +1054,17 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 prepared.metadata_rvq_rows.document_row_offsets
             ),
         )
-        fill_field_geometry_log2(workspace.indices, ground_truth.field_geometry)
+        fresh_geometry_log2 = fill_field_geometry_log2(
+            workspace.indices, ground_truth.field_geometry
+        )
+        if fresh_geometry_log2 is not None:
+            # Compile-visible path: carry the fresh table in the index workspace
+            # value so every downstream reader sees it.
+            workspace = workspace._replace(
+                indices=workspace.indices._replace(
+                    field_geometry_log2=fresh_geometry_log2
+                )
+            )
         document_scale_input_scales = sparse_scale_input_scales_from_metadata_rows(
             decoded_metadata_rows,
             document_scale_counts=ground_truth.field_geometry[:, 4],
@@ -1094,7 +1107,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             )
         )
         a_program = a_estimate.program
-        select_transport_route_code(
+        a_transport = select_transport_route_code(
             workspace.indices,
             source_token_ids=a_program.token_ids,
             source_document_offsets=a_program.token_document_offsets,
@@ -1106,15 +1119,19 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             output_stage_counts=workspace.indices.a_transport_stage_counts,
         )
+        if a_transport is None:
+            a_transport = (
+                workspace.indices.a_transport_token_ids,
+                workspace.indices.a_transport_document_offsets,
+                workspace.indices.a_transport_stage_counts,
+            )
         a_transport_code = EpsilonZTCFieldRVQCode(
-            token_ids=workspace.indices.a_transport_token_ids,
+            token_ids=a_transport[0],
             token_document_offsets=(
-                workspace.indices.a_transport_document_offsets[:
-                    a_program.active_stage_counts.shape[0] + 1
-                ]
+                a_transport[1][: a_program.active_stage_counts.shape[0] + 1]
             ),
-            active_stage_counts=workspace.indices.a_transport_stage_counts[:
-                a_program.active_stage_counts.shape[0]
+            active_stage_counts=a_transport[2][
+                : a_program.active_stage_counts.shape[0]
             ],
         )
         a_route, a_targets = self._sample_policy_presentation(
@@ -1185,7 +1202,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             )
         )
         b_program = b_estimate.program
-        select_transport_route_code(
+        b_transport = select_transport_route_code(
             workspace.indices,
             source_token_ids=b_program.token_ids,
             source_document_offsets=b_program.token_document_offsets,
@@ -1197,15 +1214,19 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             output_stage_counts=workspace.indices.b_transport_stage_counts,
         )
+        if b_transport is None:
+            b_transport = (
+                workspace.indices.b_transport_token_ids,
+                workspace.indices.b_transport_document_offsets,
+                workspace.indices.b_transport_stage_counts,
+            )
         b_transport_code = EpsilonZTCFieldRVQCode(
-            token_ids=workspace.indices.b_transport_token_ids,
+            token_ids=b_transport[0],
             token_document_offsets=(
-                workspace.indices.b_transport_document_offsets[:
-                    b_program.active_stage_counts.shape[0] + 1
-                ]
+                b_transport[1][: b_program.active_stage_counts.shape[0] + 1]
             ),
-            active_stage_counts=workspace.indices.b_transport_stage_counts[:
-                b_program.active_stage_counts.shape[0]
+            active_stage_counts=b_transport[2][
+                : b_program.active_stage_counts.shape[0]
             ],
         )
         a_log_critical_epsilon_target = counted_scatter_rows(
@@ -1448,7 +1469,15 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         """
 
         geometry = encoding.geometry
-        fill_field_geometry_log2(workspace.indices, geometry.values)
+        fresh_geometry_log2 = fill_field_geometry_log2(
+            workspace.indices, geometry.values
+        )
+        if fresh_geometry_log2 is not None:
+            workspace = workspace._replace(
+                indices=workspace.indices._replace(
+                    field_geometry_log2=fresh_geometry_log2
+                )
+            )
         counted = decode_counted_epsilon_ztc_public_route(
             workspace=workspace.b_route,
             field_decode_workspace=workspace.route_field_decode,
