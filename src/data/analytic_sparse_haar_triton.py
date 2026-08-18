@@ -129,6 +129,7 @@ def execute_sparse_haar_production(
         workspace.region_rows,
         workspace.region_columns,
         workspace.region_sums,
+        workspace.region_count,
         workspace.document_ids[:point_capacity],
         workspace.scale_ids[:point_capacity],
         workspace.ordinals[:point_capacity],
