@@ -148,7 +148,11 @@ def copy_counted_epsilon_ztc_features(
     the same live-row mask, leaving rows past the terminal at zero.
     """
 
-    if torch.compiler.is_compiling():
+    if torch.compiler.is_compiling() or destination._is_view():
+        # A view destination cannot take the detach_/mark_dirty arena
+        # contract (detach_ is illegal on views); the de-aliased export
+        # wrapper hands arena views, and the functional masked publication
+        # is the same program.
         live = (
             torch.arange(source.shape[0], device=source.device)
             < logical_row_count.to(torch.int64)
