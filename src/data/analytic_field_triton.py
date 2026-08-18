@@ -2859,7 +2859,9 @@ def _initialize_dragon_background_kernel(
     ROW_WIDTH: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    logical = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    logical = (
+        tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    ).to(tl.int64)
     terminal = documents * maximum_root_cells
     active = logical < terminal
     document = logical // maximum_root_cells
@@ -3041,7 +3043,9 @@ def _emit_dragon_background_detail_kernel(
     ROW_WIDTH: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    logical = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    logical = (
+        tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    ).to(tl.int64)
     stride = tl.num_programs(0) * BLOCK
     total = tl.load(group_prefix + groups - 1)
     active = logical < total
