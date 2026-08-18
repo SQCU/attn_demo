@@ -13,6 +13,7 @@ from .sparse_frame_ingress_cute import (
     raster_document_rms_out,
     raster_haar_retained_values_out,
     raster_haar_significant_keys_out,
+    raster_work_group_counts_out,
 )
 from .sparse_haar_functional import (
     initialize_sparse_keyed_rows,
@@ -30,6 +31,9 @@ class RasterSparseHaarTransformOperands(NamedTuple):
     document_count: torch.Tensor
     active_scale_count: torch.Tensor
     analysis_relative_epsilon: torch.Tensor
+    work_group_counts: torch.Tensor
+    work_group_offsets: torch.Tensor
+    active_group_control: torch.Tensor
     input_scale: float
     maximum_scale_count: int
     channels: int
@@ -52,6 +56,32 @@ class PackedSparseHaarTransformOperands(NamedTuple):
     cells_per_brick: int
 
 
+def prepare_raster_work_groups(
+    image_sizes: torch.Tensor,
+    levels: torch.Tensor,
+    document_count: torch.Tensor,
+    active_scale_count: torch.Tensor,
+    work_group_counts: torch.Tensor,
+    work_group_offsets: torch.Tensor,
+    active_group_control: torch.Tensor,
+    cells_per_brick: int,
+) -> None:
+    """Publish the scale-parallel schedule without host-shaped temporaries."""
+
+    raster_work_group_counts_out(
+        image_sizes,
+        levels,
+        document_count,
+        active_scale_count,
+        work_group_counts,
+        active_group_control,
+        cells_per_brick,
+    )
+    flat = work_group_counts.reshape(-1)
+    work_group_offsets[0].zero_()
+    torch.cumsum(flat, dim=0, out=work_group_offsets[1 : flat.numel() + 1])
+
+
 def produce_raster_sparse_haar_candidates(
     operands: RasterSparseHaarTransformOperands,
     workspace: PackedSparseHaarWorkspace,
@@ -64,6 +94,9 @@ def produce_raster_sparse_haar_candidates(
     document_count = operands.document_count
     active_scale_count = operands.active_scale_count
     analysis_relative_epsilon = operands.analysis_relative_epsilon
+    work_group_counts = operands.work_group_counts
+    work_group_offsets = operands.work_group_offsets
+    active_group_control = operands.active_group_control
     input_scale = operands.input_scale
     maximum_scale_count = operands.maximum_scale_count
     channels = operands.channels
@@ -72,6 +105,16 @@ def produce_raster_sparse_haar_candidates(
     workspace.status.zero_()
     workspace.required_row_capacity.zero_()
     workspace.required_work_capacity.zero_()
+    prepare_raster_work_groups(
+        image_sizes,
+        levels,
+        document_count,
+        active_scale_count,
+        work_group_counts,
+        work_group_offsets,
+        active_group_control,
+        cells_per_brick,
+    )
     raster_document_rms_out(
         raster_pointers,
         image_sizes,
@@ -94,8 +137,8 @@ def produce_raster_sparse_haar_candidates(
         levels,
         analysis_relative_epsilon,
         workspace.document_rms,
-        document_count,
-        active_scale_count,
+        work_group_offsets,
+        active_group_control,
         workspace.contribution_scale_ids,
         workspace.contribution_document_ids,
         workspace.contribution_ordinals,
@@ -104,7 +147,6 @@ def produce_raster_sparse_haar_candidates(
         workspace.required_work_capacity,
         workspace.status,
         input_scale,
-        maximum_scale_count,
         cells_per_brick,
         channels,
     )
@@ -170,8 +212,8 @@ def produce_raster_sparse_haar_candidates(
         levels,
         analysis_relative_epsilon,
         workspace.document_rms,
-        document_count,
-        active_scale_count,
+        work_group_offsets,
+        active_group_control,
         workspace.candidate_scale_ids,
         workspace.candidate_document_ids,
         workspace.candidate_ordinals,
@@ -180,7 +222,6 @@ def produce_raster_sparse_haar_candidates(
         workspace.required_work_capacity,
         workspace.status,
         input_scale,
-        maximum_scale_count,
         cells_per_brick,
         channels,
     )
@@ -261,6 +302,7 @@ def produce_packed_sparse_haar_candidates(
 __all__ = [
     "PackedSparseHaarTransformOperands",
     "RasterSparseHaarTransformOperands",
+    "prepare_raster_work_groups",
     "produce_packed_sparse_haar_candidates",
     "produce_raster_sparse_haar_candidates",
 ]
