@@ -52,27 +52,182 @@ class SampledEpsilonPublicationArena(NamedTuple):
     logical_row_count: torch.Tensor
     scale_offsets: torch.Tensor
     scale_document_offsets: torch.Tensor
-
-
-class SampledEpsilonPublicationPlan(NamedTuple):
-    """One arena's publication decision, ready for storage arrangement.
-
-    ``destinations`` maps every arena row to its stable compacted
-    position; dropped rows map to the one-past-the-end sentinel
-    ``row_count``, so a caller scattering with ``index_copy_`` needs one
-    spare row past the arena's logical extent.  Offsets are the
-    recompacted scale-major layout, ``logical_row_count`` is the device
-    scalar surviving-row count, and ``document_row_counts`` is the
-    per-document count of ADMITTED rows (callers may publish it).
-    """
-
     survive: torch.Tensor
     destinations: torch.Tensor
-    successor_masks: torch.Tensor
-    scale_offsets: torch.Tensor
-    scale_document_offsets: torch.Tensor
-    logical_row_count: torch.Tensor
-    document_row_counts: torch.Tensor
+    pruned_successor_masks: torch.Tensor
+    scale_document_counts: torch.Tensor
+    scale_document_prefix: torch.Tensor
+
+
+@triton.jit
+def _key_precedes(
+    candidate_scale,
+    candidate_document,
+    candidate_ordinal,
+    scale,
+    document,
+    ordinal,
+):
+    return (
+        (candidate_scale < scale)
+        | (
+            (candidate_scale == scale)
+            & (candidate_document < document)
+        )
+        | (
+            (candidate_scale == scale)
+            & (candidate_document == document)
+            & (candidate_ordinal < ordinal)
+        )
+    )
+
+
+@triton.jit(
+    do_not_specialize=[
+        "row_capacity",
+        "documents",
+        "minimum_threshold_scale",
+    ],
+    do_not_specialize_on_alignment=["row_capacity"],
+)
+def _plan_sampled_epsilon_rows_kernel(
+    document_ids,
+    scale_ids,
+    ordinals,
+    log_critical_epsilon,
+    successor_masks,
+    logical_row_count,
+    log_relative_epsilon,
+    survive,
+    pruned_successor_masks,
+    scale_document_counts,
+    row_capacity,
+    documents,
+    minimum_threshold_scale,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    logical = tl.minimum(tl.load(logical_row_count), row_capacity)
+    live = row < logical
+    document = tl.load(document_ids + row, mask=live, other=0)
+    scale = tl.load(scale_ids + row, mask=live, other=0)
+    ordinal = tl.load(ordinals + row, mask=live, other=0)
+    log_epsilon = tl.load(
+        log_relative_epsilon + document, mask=live, other=0.0
+    )
+
+    parent_scale = scale - 1
+    parent_ordinal = tl.where(scale == 1, ordinal, ordinal >> 2)
+    child_slot = tl.where(scale == 1, 0, ordinal & 3)
+    low = tl.zeros(row.shape, tl.int64)
+    high = tl.where(live & (scale > 0), logical, 0)
+    searching = low < high
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
+        middle = (low + high) // 2
+        candidate_scale = tl.load(
+            scale_ids + middle, mask=searching, other=0
+        )
+        candidate_document = tl.load(
+            document_ids + middle, mask=searching, other=0
+        )
+        candidate_ordinal = tl.load(
+            ordinals + middle, mask=searching, other=0
+        )
+        precedes = _key_precedes(
+            candidate_scale,
+            candidate_document,
+            candidate_ordinal,
+            parent_scale,
+            document,
+            parent_ordinal,
+        )
+        low = tl.where(searching & precedes, middle + 1, low)
+        high = tl.where(searching & ~precedes, middle, high)
+        searching = low < high
+
+    found = live & (scale > 0) & (low < logical)
+    found &= tl.load(scale_ids + low, mask=found, other=-1) == parent_scale
+    found &= tl.load(document_ids + low, mask=found, other=-1) == document
+    found &= tl.load(ordinals + low, mask=found, other=-1) == parent_ordinal
+    parent_edge = tl.load(
+        log_critical_epsilon + low * 4 + child_slot,
+        mask=found,
+        other=-float("inf"),
+    )
+    selected = live & (
+        (scale < minimum_threshold_scale)
+        | (found & (parent_edge >= log_epsilon))
+    )
+    tl.store(survive + row, selected.to(tl.int64), mask=row < row_capacity)
+
+    source_mask = tl.load(successor_masks + row, mask=live, other=0).to(
+        tl.int32
+    )
+    threshold_mask = tl.zeros(row.shape, tl.int32)
+    for slot in range(4):
+        edge = tl.load(
+            log_critical_epsilon + row * 4 + slot,
+            mask=live,
+            other=-float("inf"),
+        )
+        threshold_mask |= (edge >= log_epsilon).to(tl.int32) << slot
+    forced_children = scale + 1 < minimum_threshold_scale
+    output_mask = source_mask & tl.where(
+        forced_children, tl.full(row.shape, 15, tl.int32), threshold_mask
+    )
+    tl.store(
+        pruned_successor_masks + row,
+        tl.where(live, output_mask, 0).to(tl.uint8),
+        mask=row < row_capacity,
+    )
+    tl.atomic_add(
+        scale_document_counts + scale * documents + document,
+        1,
+        mask=selected,
+    )
+
+
+@triton.jit(
+    do_not_specialize=["documents", "scales"],
+    do_not_specialize_on_alignment=["documents", "scales"],
+)
+def _publish_sampled_epsilon_offsets_kernel(
+    counts,
+    inclusive_prefix,
+    scale_offsets,
+    scale_document_offsets,
+    output_logical_row_count,
+    documents,
+    scales,
+    document_stride,
+    BLOCK: tl.constexpr,
+):
+    index = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    terminal = documents * scales
+    live = index < terminal
+    scale = index // documents
+    document = index - scale * documents
+    inclusive = tl.load(inclusive_prefix + index, mask=live, other=0)
+    count = tl.load(counts + index, mask=live, other=0)
+    exclusive = inclusive - count
+    output = scale * document_stride + document
+    tl.store(scale_document_offsets + output, exclusive, mask=live)
+    tl.store(
+        scale_document_offsets + output + 1,
+        inclusive,
+        mask=live & (document + 1 == documents),
+    )
+    tl.store(scale_offsets + scale, exclusive, mask=live & (document == 0))
+    tl.store(
+        scale_offsets + scales,
+        inclusive,
+        mask=live & (index + 1 == terminal),
+    )
+    tl.store(
+        output_logical_row_count,
+        inclusive,
+        mask=live & (index + 1 == terminal),
+    )
 
 
 @triton.jit(
@@ -90,7 +245,7 @@ def _publish_sampled_epsilon_rows_kernel(
     source_log_critical_epsilon,
     source_logical_row_count,
     survive,
-    destinations,
+    inclusive_destinations,
     output_values,
     output_document_ids,
     output_scale_ids,
@@ -112,8 +267,12 @@ def _publish_sampled_epsilon_rows_kernel(
     logical = tl.minimum(tl.load(source_logical_row_count), row_capacity)
     active = row < logical
     while tl.sum(active.to(tl.int32), axis=0) > 0:
-        selected = active & tl.load(survive + row, mask=active, other=False)
-        destination = tl.load(destinations + row, mask=selected, other=0)
+        selected = active & (
+            tl.load(survive + row, mask=active, other=0) != 0
+        )
+        destination = tl.load(
+            inclusive_destinations + row, mask=selected, other=1
+        ) - 1
         for base in range(0, VALUE_WIDTH, 32):
             column = base + lane
             value_live = selected & (column < VALUE_WIDTH)
@@ -210,6 +369,21 @@ def allocate_sampled_epsilon_publication_arena(
             dtype=torch.int64,
             device=device,
         ),
+        survive=torch.empty(rows, dtype=torch.int64, device=device),
+        destinations=torch.empty(rows, dtype=torch.int64, device=device),
+        pruned_successor_masks=torch.empty(
+            rows, dtype=torch.uint8, device=device
+        ),
+        scale_document_counts=torch.empty(
+            scale_capacity * document_capacity,
+            dtype=torch.int64,
+            device=device,
+        ),
+        scale_document_prefix=torch.empty(
+            scale_capacity * document_capacity,
+            dtype=torch.int64,
+            device=device,
+        ),
     )
 
 
@@ -261,97 +435,6 @@ def compact_sampled_epsilon_publication(
     )
 
 
-def plan_sampled_epsilon_publication(
-    *,
-    document_ids: torch.Tensor,
-    scale_ids: torch.Tensor,
-    ordinals: torch.Tensor,
-    log_critical_epsilon: torch.Tensor,
-    successor_masks: torch.Tensor,
-    logical_row_count: torch.Tensor,
-    log_relative_epsilon: torch.Tensor,
-    minimum_threshold_scale: int,
-    document_count: int,
-    scale_count: int,
-) -> SampledEpsilonPublicationPlan:
-    """Publish the ground-truth sampled-epsilon subtree in O(rows).
-
-    This is source presentation, not the learned A/B rejection policy. The
-    measured critical field is subtree-monotone, so every row's parent-edge
-    comparison is independent and already entails ancestor closure. No scale
-    loop, sort, host read, or coefficient-capacity mask participates.
-    """
-
-    row_count = scale_ids.shape[0]
-    rows = torch.arange(row_count, dtype=torch.int64, device=scale_ids.device)
-    live = rows < logical_row_count
-    safe_document_ids = torch.where(live, document_ids, 0)
-    safe_scale_ids = torch.where(live, scale_ids, scale_count)
-    safe_ordinals = torch.where(live, ordinals, 0)
-    log_epsilon = log_relative_epsilon.index_select(0, safe_document_ids)
-    parent_rows, child_slots = parent_topology(
-        safe_scale_ids,
-        safe_document_ids,
-        safe_ordinals,
-        document_count,
-    )
-    parent_edges = log_critical_epsilon[parent_rows, child_slots]
-    survive = live & (
-        safe_scale_ids.lt(minimum_threshold_scale)
-        | parent_edges.ge(log_epsilon)
-    )
-    survivors = survive.to(torch.int64)
-    inclusive_rows = survivors.cumsum(0)
-    destinations = torch.where(
-        survive,
-        inclusive_rows - 1,
-        torch.full_like(inclusive_rows, row_count),
-    )
-    edge_bits = log_critical_epsilon.ge(log_epsilon[:, None]).to(torch.uint8)
-    threshold_masks = (
-        edge_bits[:, 0]
-        | (edge_bits[:, 1] << 1)
-        | (edge_bits[:, 2] << 2)
-        | (edge_bits[:, 3] << 3)
-    )
-    child_is_forced = safe_scale_ids.add(1).lt(minimum_threshold_scale)
-    pruned_masks = successor_masks & torch.where(
-        child_is_forced,
-        torch.full_like(successor_masks, 15),
-        threshold_masks,
-    )
-    counts = torch.zeros(
-        scale_count * document_count,
-        dtype=torch.int64,
-        device=scale_ids.device,
-    )
-    count_indices = torch.where(
-        live,
-        safe_scale_ids * document_count + safe_document_ids,
-        0,
-    )
-    counts.scatter_add_(0, count_indices, survivors)
-    inclusive = counts.cumsum(0).view(scale_count, document_count)
-    exclusive = inclusive - counts.view(scale_count, document_count)
-    scale_document_offsets = torch.cat(
-        (exclusive, inclusive[:, -1:]), dim=1
-    )
-    scale_offsets = torch.cat(
-        (exclusive[:, 0], inclusive[-1:, -1])
-    )
-    return SampledEpsilonPublicationPlan(
-        survive=survive,
-        destinations=destinations,
-        successor_masks=pruned_masks,
-        scale_offsets=scale_offsets,
-        scale_document_offsets=scale_document_offsets,
-        logical_row_count=inclusive_rows[-1],
-        document_row_counts=counts.view(
-            scale_count, document_count
-        ).sum(0),
-    )
-
-
 def publish_sampled_epsilon_support(
     coefficients: PackedSparseHaarCoefficients,
     arena: SampledEpsilonPublicationArena,
@@ -367,19 +450,34 @@ def publish_sampled_epsilon_support(
     scale_ids = coefficients.scale_ids[:row_count]
     ordinals = coefficients.ordinals[:row_count]
     edges = coefficients.log_critical_epsilon[:row_count]
-    plan = plan_sampled_epsilon_publication(
-        document_ids=document_ids,
-        scale_ids=scale_ids,
-        ordinals=ordinals,
-        log_critical_epsilon=edges,
-        successor_masks=coefficients.successor_masks[:row_count],
-        logical_row_count=coefficients.logical_row_count,
-        log_relative_epsilon=coefficients.log_relative_epsilon,
-        minimum_threshold_scale=minimum_threshold_scale,
-        document_count=document_count,
-        scale_count=scale_count,
+    arena.scale_document_counts[: scale_count * document_count].zero_()
+    _plan_sampled_epsilon_rows_kernel[(triton.cdiv(row_count, 256),)](
+        document_ids,
+        scale_ids,
+        ordinals,
+        edges,
+        coefficients.successor_masks,
+        coefficients.logical_row_count,
+        coefficients.log_relative_epsilon,
+        arena.survive,
+        arena.pruned_successor_masks,
+        arena.scale_document_counts,
+        row_count,
+        document_count,
+        minimum_threshold_scale,
+        BLOCK=256,
     )
-    destinations = plan.destinations
+    torch.cumsum(
+        arena.survive[:row_count],
+        dim=0,
+        out=arena.destinations[:row_count],
+    )
+    group_count = scale_count * document_count
+    torch.cumsum(
+        arena.scale_document_counts[:group_count],
+        dim=0,
+        out=arena.scale_document_prefix[:group_count],
+    )
     block = 256
     warps = block // 32
     _publish_sampled_epsilon_rows_kernel[(
@@ -391,11 +489,11 @@ def publish_sampled_epsilon_support(
         ordinals,
         coefficients.valid_counts,
         coefficients.significant,
-        plan.successor_masks,
+        arena.pruned_successor_masks,
         edges,
         coefficients.logical_row_count,
-        plan.survive,
-        destinations,
+        arena.survive,
+        arena.destinations,
         arena.values,
         arena.document_ids,
         arena.scale_ids,
@@ -409,13 +507,23 @@ def publish_sampled_epsilon_support(
         BLOCK=block,
         num_warps=8,
     )
+    _publish_sampled_epsilon_offsets_kernel[(
+        triton.cdiv(group_count, 256),
+    )](
+        arena.scale_document_counts,
+        arena.scale_document_prefix,
+        arena.scale_offsets,
+        arena.scale_document_offsets,
+        arena.logical_row_count,
+        document_count,
+        scale_count,
+        arena.scale_document_offsets.shape[1],
+        BLOCK=256,
+    )
     scale_offsets = arena.scale_offsets[: scale_count + 1]
     scale_document_offsets = arena.scale_document_offsets[
         :scale_count, : document_count + 1
     ]
-    scale_offsets.copy_(plan.scale_offsets)
-    scale_document_offsets.copy_(plan.scale_document_offsets)
-    arena.logical_row_count.copy_(plan.logical_row_count)
     return coefficients._replace(
         values=arena.values[:row_count],
         document_ids=arena.document_ids[:row_count],
@@ -440,7 +548,6 @@ __all__ = [
     "REJECTION_W_SIBLING_DEVIATION_STREAM",
     "RejectionFamilyConfiguration",
     "SampledEpsilonPublicationArena",
-    "SampledEpsilonPublicationPlan",
     "allocate_sampled_epsilon_publication_arena",
     "apply_counted_rejection_budget",
     "compact_sampled_epsilon_publication",
@@ -448,7 +555,6 @@ __all__ = [
     "mix_u64",
     "parent_critical_edges",
     "parse_rejection_family",
-    "plan_sampled_epsilon_publication",
     "publish_sampled_epsilon_support",
     "reserve_sampled_epsilon_publication_arena",
     "rejection_score",
