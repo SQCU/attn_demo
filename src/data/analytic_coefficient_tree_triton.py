@@ -78,7 +78,7 @@ def _seed_analytic_tree_kernel(
     tl.store(node_first_children + node, -2, mask=physical)
     for channel in range(CHANNELS_TL):
         tl.store(node_sums + node * 3 + channel, 0.0, mask=physical)
-    leader = (tl.program_id(0) == 0) & (tl.arange(0, BLOCK) == 0)
+    leader = tl.program_id(0) == 0
     stored_total = tl.minimum(root_total, node_capacity)
     tl.store(node_count, stored_total, mask=leader)
     tl.store(wave_offsets, 0, mask=leader)

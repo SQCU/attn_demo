@@ -2829,20 +2829,17 @@ mod m_src_data_sparse_coefficient_statistics {
     l_statistic_count = t_2;
     let t_3: N32 = leaves::k_max_a2[Bool, T_Tensor, N32](l_statistic_count, l_document_count);
     let t_4: Bool = leaves::k_triton_cdiv_a2[N32, N32, Bool](t_3, 128);
-    let t_5: T_Tensor = leaves::k_op_getitem_a2[T_Any, (Bool,), T_Tensor](_[T_Any], (t_4,));
-    let t_6: N32 = leaves::k_dynamic_a6[T_Tensor, T_Tensor, T_Tensor, Bool, T_Tensor, N32, N32](p_document_energy, p_scale_squared_sums, p_scale_nonzero_counts, l_statistic_count, l_document_count, 128);
-    let t_7: N32 = leaves::k_getattr_shape_a1[T_Tensor, N32](p_document_ids);
-    let t_8: Bool = leaves::k_op_getitem_a2[N32, N32, Bool](t_7, 0);
-    let t_9: T_Tensor = leaves::k_triton_cdiv_a2[Bool, N32, T_Tensor](t_8, 128);
-    let t_10: T_ContinuousSITEncoder = leaves::k_op_getitem_a2[T_Any, (T_Tensor,), T_ContinuousSITEncoder](_[T_Any], (t_9,));
-    let t_11: N32 = leaves::k_getattr_shape_a1[T_Tensor, N32](p_document_ids);
-    let t_12: N32 = leaves::k_op_getitem_a2[N32, N32, N32](t_11, 0);
-    let t_13: N32 = leaves::k_getattr_shape_a1[T_Tensor, N32](p_values);
-    let t_14: T_Tensor = leaves::k_op_getitem_a2[N32, N32, T_Tensor](t_13, 1);
-    let t_15: N32 = leaves::k_dynamic_a14[T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32, T_Tensor, N32, N32](p_document_ids, p_scale_ids, p_values, p_source_positions, p_source_present, p_valid_counts, p_logical_row_count, p_document_energy, p_scale_squared_sums, p_scale_nonzero_counts, t_12, p_scale_count, t_14, 128);
-    let t_16: T_Tensor = leaves::k_triton_cdiv_a2[T_Tensor, N32, T_Tensor](l_document_count, 128);
-    let t_17: T_Tensor = leaves::k_op_getitem_a2[T_Any, (T_Tensor,), T_Tensor](_[T_Any], (t_16,));
-    let t_18: T_Tensor = leaves::k_dynamic_a5[T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, T_Tensor](p_coefficient_layout_geometry, p_document_energy, p_document_rms, l_document_count, 128);
+    let t_5: T_Tensor = leaves::k_launch__zero_selected_coefficient_statistics_kernel_a7[(Bool,), T_Tensor, T_Tensor, T_Tensor, Bool, T_Tensor, N32, T_Tensor]((t_4,), p_document_energy, p_scale_squared_sums, p_scale_nonzero_counts, l_statistic_count, l_document_count, 128);
+    let t_6: N32 = leaves::k_getattr_shape_a1[T_Tensor, N32](p_document_ids);
+    let t_7: N32 = leaves::k_op_getitem_a2[N32, N32, N32](t_6, 0);
+    let t_8: Bool = leaves::k_triton_cdiv_a2[N32, N32, Bool](t_7, 128);
+    let t_9: T_Tensor = leaves::k_getattr_shape_a1[T_Tensor, T_Tensor](p_document_ids);
+    let t_10: T_ContinuousSITEncoder = leaves::k_op_getitem_a2[T_Tensor, N32, T_ContinuousSITEncoder](t_9, 0);
+    let t_11: N32 = leaves::k_getattr_shape_a1[T_Tensor, N32](p_values);
+    let t_12: N32 = leaves::k_op_getitem_a2[N32, N32, N32](t_11, 1);
+    let t_13: N32 = leaves::k_launch__accumulate_selected_coefficient_statistics_kernel_a15[(Bool,), T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_ContinuousSITEncoder, N32, N32, N32, N32]((t_8,), p_document_ids, p_scale_ids, p_values, p_source_positions, p_source_present, p_valid_counts, p_logical_row_count, p_document_energy, p_scale_squared_sums, p_scale_nonzero_counts, t_10, p_scale_count, t_12, 128);
+    let t_14: T_Tensor = leaves::k_triton_cdiv_a2[T_Tensor, N32, T_Tensor](l_document_count, 128);
+    let t_15: N32 = leaves::k_launch__finalize_selected_document_rms_kernel_a6[(T_Tensor,), T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32]((t_14,), p_coefficient_layout_geometry, p_document_energy, p_document_rms, l_document_count, 128);
     _
   }
 
@@ -2907,20 +2904,18 @@ mod m_src_data_sparse_ztc_field_statistics {
       p_coefficient_source_present = Some(p_coefficient_ordinals);
     }
     let t_6: N32 = leaves::k_triton_cdiv_a2[N32, N32, N32](l_link_capacity, 128);
-    let t_7: N32 = leaves::k_op_getitem_a2[T_Any, (N32,), N32](_[T_Any], (t_6,));
-    let t_8: Bool = leaves::k_getattr_shape_a1[T_Tensor, Bool](p_route_document_ids);
-    let t_9: T_Tensor = leaves::k_op_getitem_a2[Bool, N32, T_Tensor](t_8, 0);
-    let t_10: T_ContinuousSITEncoder = leaves::k_getattr_shape_a1[T_Tensor, T_ContinuousSITEncoder](p_coefficient_values);
-    let t_11: N32 = leaves::k_op_getitem_a2[T_ContinuousSITEncoder, N32, N32](t_10, 1);
-    let t_12: N32 = leaves::k_dynamic_a18[T_Tensor, T_Tensor, T_Tensor, T_Tensor, Option[T_Tensor], Option[T_Tensor], T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, Bool, T_Tensor, N32, N32, Bool, N32, N32](p_coefficient_document_ids, p_coefficient_scale_ids, p_coefficient_ordinals, p_coefficient_values, p_coefficient_source_positions, p_coefficient_source_present, p_coefficient_count, p_route_document_ids, p_route_scale_ids, p_route_ordinals, p_route_count, p_log_critical_epsilon, l_coefficient_capacity, t_9, p_scale_capacity, t_11, l_indexed, 128);
-    let t_13: N32 = leaves::k_getattr_shape_a1[T_Tensor, N32](p_route_document_ids);
-    let t_14: T_Tensor = leaves::k_op_getitem_a2[N32, N32, T_Tensor](t_13, 0);
-    let t_15: N32 = leaves::k_op_mult_a2[T_Tensor, N32, N32](t_14, 4);
-    let t_16: T_Tensor = leaves::k_triton_cdiv_a2[N32, N32, T_Tensor](t_15, 128);
-    let t_17: T_Tensor = leaves::k_op_getitem_a2[T_Any, (T_Tensor,), T_Tensor](_[T_Any], (t_16,));
-    let t_18: T_Tensor = leaves::k_getattr_shape_a1[T_Tensor, T_Tensor](p_route_document_ids);
-    let t_19: N32 = leaves::k_op_getitem_a2[T_Tensor, N32, N32](t_18, 0);
-    let t_20: T_Tensor = leaves::k_dynamic_a6[T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32, T_Tensor](p_route_document_ids, p_route_count, p_document_rms, p_log_critical_epsilon, t_19, 128);
+    let t_7: N32 = leaves::k_getattr_shape_a1[T_Tensor, N32](p_route_document_ids);
+    let t_8: Bool = leaves::k_op_getitem_a2[N32, N32, Bool](t_7, 0);
+    let t_9: T_Tensor = leaves::k_getattr_shape_a1[T_Tensor, T_Tensor](p_coefficient_values);
+    let t_10: T_ContinuousSITEncoder = leaves::k_op_getitem_a2[T_Tensor, N32, T_ContinuousSITEncoder](t_9, 1);
+    let t_11: N32 = leaves::k_launch__measure_sparse_ztc_critical_edges_kernel_a19[(N32,), T_Tensor, T_Tensor, T_Tensor, T_Tensor, Option[T_Tensor], Option[T_Tensor], T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, Bool, Bool, N32, T_ContinuousSITEncoder, Bool, N32, N32]((t_6,), p_coefficient_document_ids, p_coefficient_scale_ids, p_coefficient_ordinals, p_coefficient_values, p_coefficient_source_positions, p_coefficient_source_present, p_coefficient_count, p_route_document_ids, p_route_scale_ids, p_route_ordinals, p_route_count, p_log_critical_epsilon, l_coefficient_capacity, t_8, p_scale_capacity, t_10, l_indexed, 128);
+    let t_12: N32 = leaves::k_getattr_shape_a1[T_Tensor, N32](p_route_document_ids);
+    let t_13: N32 = leaves::k_op_getitem_a2[N32, N32, N32](t_12, 0);
+    let t_14: T_Tensor = leaves::k_op_mult_a2[N32, N32, T_Tensor](t_13, 4);
+    let t_15: N32 = leaves::k_triton_cdiv_a2[T_Tensor, N32, N32](t_14, 128);
+    let t_16: T_Tensor = leaves::k_getattr_shape_a1[T_Tensor, T_Tensor](p_route_document_ids);
+    let t_17: T_Tensor = leaves::k_op_getitem_a2[T_Tensor, N32, T_Tensor](t_16, 0);
+    let t_18: T_Tensor = leaves::k_launch__normalize_sparse_ztc_critical_edges_kernel_a7[(N32,), T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, T_Tensor]((t_15,), p_route_document_ids, p_route_count, p_document_rms, p_log_critical_epsilon, t_17, 128);
     _
   }
 
@@ -2946,7 +2941,7 @@ mod m_src_dnn_modules_counted_coefficient_operands_triton {
     t_12
   }
 
-  // src/dnn/modules/counted_coefficient_operands_triton.py:140 depth 3
+  // src/dnn/modules/counted_coefficient_operands_triton.py:280 depth 3
   pub fn f_prepare_counted_coefficient_projection_operands(p_workspace: T_CountedCoefficientProjectionWorkspace, p_values: T_Tensor, p_value_source_positions: Option[T_Tensor], p_value_source_present: Option[T_Tensor], p_valid_counts: T_Tensor, p_document_ids: T_Tensor, p_scale_ids: T_Tensor, p_document_scale_input_scales: T_Tensor, p_scale_offsets: T_Tensor, p_logical_row_count: T_Tensor) -> ((T_Tensor, T_Tensor), (T_Tensor, T_Tensor)) {
     let l_split_terminal: Bool = _;
     let l_indexed: T_Tensor = _;
@@ -2971,20 +2966,19 @@ mod m_src_dnn_modules_counted_coefficient_operands_triton {
       let t_8: Bool = leaves::k_getattr_shape_a1[T_Tensor, Bool](l_destination);
       let t_9: T_Tensor = leaves::k_op_getitem_a2[Bool, N32, T_Tensor](t_8, 1);
       let t_10: T_ContinuousSITEncoder = leaves::k_triton_cdiv_a2[T_Tensor, N32, T_ContinuousSITEncoder](t_9, 64);
-      let t_11: N32 = leaves::k_op_getitem_a2[T_Any, (N32, T_ContinuousSITEncoder), N32](_[T_Any], (t_7, t_10));
-      let t_12: N32 = leaves::k_m_stride_a2[T_Tensor, N32, N32](p_document_scale_input_scales, 0);
-      let t_13: N32 = leaves::k_getattr_shape_a1[T_Tensor, N32](p_values);
-      let t_14: T_Tensor = leaves::k_op_getitem_a2[N32, N32, T_Tensor](t_13, 1);
-      let t_15: N32 = leaves::k_getattr_shape_a1[T_Tensor, N32](l_destination);
-      let t_16: T_Tensor = leaves::k_op_getitem_a2[N32, N32, T_Tensor](t_15, 1);
-      let t_17: T_Tensor = leaves::k_triton_cdiv_a2[N32, N32, T_Tensor](p_workspace.row_capacity, 16);
-      let t_18: T_Tensor = leaves::k_min_a2[T_Tensor, N32, T_Tensor](t_17, 128);
-      let t_19: N32 = leaves::k_dynamic_a20[T_Tensor, Option[T_Tensor], Option[T_Tensor], T_Tensor, T_Tensor, T_Tensor, T_Tensor, Bool, T_Tensor, T_Tensor, T_Tensor, Bool, T_Tensor, N32, N32, T_Tensor, T_Tensor, T_Tensor, N32, N32, N32](p_values, p_value_source_positions, p_value_source_present, p_valid_counts, p_document_ids, p_scale_ids, p_document_scale_input_scales, l_split_terminal, p_logical_row_count, l_destination, p_workspace.detail_count, l_detail, l_indexed, t_12, p_workspace.row_capacity, t_14, t_16, t_18, 16, 64);
+      let t_11: N32 = leaves::k_m_stride_a2[T_Tensor, N32, N32](p_document_scale_input_scales, 0);
+      let t_12: N32 = leaves::k_getattr_shape_a1[T_Tensor, N32](p_values);
+      let t_13: N32 = leaves::k_op_getitem_a2[N32, N32, N32](t_12, 1);
+      let t_14: T_Tensor = leaves::k_getattr_shape_a1[T_Tensor, T_Tensor](l_destination);
+      let t_15: N32 = leaves::k_op_getitem_a2[T_Tensor, N32, N32](t_14, 1);
+      let t_16: T_Tensor = leaves::k_triton_cdiv_a2[N32, N32, T_Tensor](p_workspace.row_capacity, 16);
+      let t_17: T_Tensor = leaves::k_min_a2[T_Tensor, N32, T_Tensor](t_16, 128);
+      let t_18: T_Tensor = leaves::k_launch__prepare_interval_kernel_a21[(N32, T_ContinuousSITEncoder), T_Tensor, Option[T_Tensor], Option[T_Tensor], T_Tensor, T_Tensor, T_Tensor, T_Tensor, Bool, T_Tensor, T_Tensor, T_Tensor, Bool, T_Tensor, N32, N32, N32, N32, T_Tensor, N32, N32, T_Tensor]((t_7, t_10), p_values, p_value_source_positions, p_value_source_present, p_valid_counts, p_document_ids, p_scale_ids, p_document_scale_input_scales, l_split_terminal, p_logical_row_count, l_destination, p_workspace.detail_count, l_detail, l_indexed, t_11, p_workspace.row_capacity, t_13, t_15, t_17, 16, 64);
     }
     _
   }
 
-  // src/dnn/modules/counted_coefficient_operands_triton.py:380 depth 3
+  // src/dnn/modules/counted_coefficient_operands_triton.py:582 depth 3
   pub fn f_scatter_counted_projected_rows(p_workspace: T_CountedCoefficientProjectionWorkspace, p_coarse: T_Tensor, p_detail: T_Tensor, p_source_to_sequence: T_Tensor, p_scale_offsets: T_Tensor, p_detail_count: T_Tensor, p_logical_row_count: T_Tensor, p_source_index_base: N32) -> T_Tensor {
     let t_0: Bool = leaves::k_op_getitem_a2[T_Tensor, N32, Bool](p_scale_offsets, 1);
     let t_1: T_Tensor = leaves::k__CountedProjectionScatter_apply_a8[T_Tensor, T_Tensor, T_Tensor, Bool, T_Tensor, T_Tensor, N32, T_CountedCoefficientProjectionWorkspace, T_Tensor](p_coarse, p_detail, p_source_to_sequence, t_0, p_detail_count, p_logical_row_count, p_source_index_base, p_workspace);
@@ -3106,14 +3100,13 @@ mod m_src_dnn_modules_counted_epsilon_ztc_position_embedding {
     l_offset2bag = p_workspace.position_offset2bag;
     let t_2: Bool = leaves::k_op_add_a2[N32, N32, Bool](p_workspace.row_capacity, 1);
     let t_3: N32 = leaves::k_triton_cdiv_a2[Bool, T_Any, N32](t_2, _[T_Any]);
-    let t_4: Bool = leaves::k_op_getitem_a2[T_Any, (N32,), Bool](_[T_Any], (t_3,));
-    let t_5: T_Tensor = leaves::k_dynamic_a11[T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32, T_Any, Bool, N32, T_Tensor](p_scale_ids, p_ordinals, p_address_row_base, p_logical_row_count, l_indices, l_offset2bag, p_workspace.row_capacity, p_radix_count, _[T_Any], l_bag_width, 4);
-    let t_6: N32 = leaves::k_getattr_weight_a1[T_EmbeddingBag, N32](p_embedding);
-    let t_7: N32 = leaves::k_getattr_num_embeddings_a1[T_EmbeddingBag, N32](p_embedding);
-    let t_8: Bool = leaves::k_op_usub_a1[F32, Bool](0.5);
-    let t_9: T_Tensor = leaves::k_op_pow_a2[Bool, Bool, T_Tensor](l_bag_width, t_8);
-    let t_10 = m_de_fault_transformer_counted_terminal::f_counted_embedding_bag(l_indices, _, p_logical_row_count, l_offset2bag, p_workspace.position_empty_bag_metadata, t_7, _);
-    t_10
+    let t_4: Bool = leaves::k_launch__position_embedding_indices_kernel_a12[(N32,), T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32, T_Any, Bool, N32, Bool]((t_3,), p_scale_ids, p_ordinals, p_address_row_base, p_logical_row_count, l_indices, l_offset2bag, p_workspace.row_capacity, p_radix_count, _[T_Any], l_bag_width, 4);
+    let t_5: T_Tensor = leaves::k_getattr_weight_a1[T_EmbeddingBag, T_Tensor](p_embedding);
+    let t_6: N32 = leaves::k_getattr_num_embeddings_a1[T_EmbeddingBag, N32](p_embedding);
+    let t_7: N32 = leaves::k_op_usub_a1[F32, N32](0.5);
+    let t_8: Bool = leaves::k_op_pow_a2[Bool, N32, Bool](l_bag_width, t_7);
+    let t_9 = m_de_fault_transformer_counted_terminal::f_counted_embedding_bag(l_indices, t_5, p_logical_row_count, l_offset2bag, p_workspace.position_empty_bag_metadata, t_6, _);
+    t_9
   }
 
 }
@@ -3186,17 +3179,14 @@ mod m_src_dnn_modules_counted_epsilon_ztc_reconstruction {
 mod m_src_dnn_modules_counted_epsilon_ztc_route_execution {
   // src/dnn/modules/counted_epsilon_ztc_route_execution.py:16 depth 6
   pub fn f_finalize_counted_route(p_workspace: T_CountedEpsilonZTCRouteWorkspace, p_document_count: N32, p_scale_count: N32) {
-    let l_row_programs: N32 = _;
-    let t_0: Bool = leaves::k_op_getitem_a2[T_Any, (N32,), Bool](_[T_Any], (p_document_count,));
-    let t_1: T_Tensor = leaves::k_triton_next_power_of_2_a1[N32, T_Tensor](p_workspace.scale_capacity);
-    let t_2: Bool = leaves::k_dynamic_a7[N32, T_Tensor, T_Tensor, T_Tensor, N32, N32, T_Tensor, Bool](p_scale_count, p_workspace.scale_document_offsets, p_workspace.document_scale_prefixes, p_workspace.next_document_counts, p_document_count, p_workspace.document_capacity, t_1);
-    let t_3: N32 = leaves::k_op_getitem_a2[T_Any, (N32,), N32](_[T_Any], (1,));
-    let t_4: Bool = leaves::k_triton_next_power_of_2_a1[N32, Bool](p_workspace.document_capacity);
-    let t_5: T_Tensor = leaves::k_dynamic_a4[T_Tensor, T_Tensor, N32, Bool, T_Tensor](p_workspace.next_document_counts, p_workspace.content_document_offsets, p_document_count, t_4);
-    let t_6: N32 = leaves::k_triton_cdiv_a2[N32, N32, N32](p_workspace.row_capacity, 128);
-    l_row_programs = t_6;
-    let t_7: N32 = leaves::k_op_getitem_a2[T_Any, (N32,), N32](_[T_Any], (l_row_programs,));
-    let t_8: Bool = leaves::k_dynamic_a14[T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32, N32, N32, Bool](p_workspace.route_document_ids, p_workspace.route_scale_ids, p_workspace.route_ordinals, p_workspace.logical_row_count, p_workspace.scale_document_offsets, p_workspace.document_scale_prefixes, p_workspace.content_document_offsets, p_workspace.source_to_sequence, p_workspace.sequence_scale_ids, p_workspace.sequence_ordinals, p_document_count, p_workspace.document_capacity, p_workspace.row_capacity, 128);
+    let l_row_programs: Bool = _;
+    let t_0: Bool = leaves::k_triton_next_power_of_2_a1[N32, Bool](p_workspace.scale_capacity);
+    let t_1: T_Tensor = leaves::k_launch__document_scale_prefixes_kernel_a8[(N32,), N32, T_Tensor, T_Tensor, T_Tensor, N32, N32, Bool, T_Tensor]((p_document_count,), p_scale_count, p_workspace.scale_document_offsets, p_workspace.document_scale_prefixes, p_workspace.next_document_counts, p_document_count, p_workspace.document_capacity, t_0);
+    let t_2: Bool = leaves::k_triton_next_power_of_2_a1[N32, Bool](p_workspace.document_capacity);
+    let t_3: N32 = leaves::k_launch__document_offsets_kernel_a5[(N32,), T_Tensor, T_Tensor, N32, Bool, N32]((1,), p_workspace.next_document_counts, p_workspace.content_document_offsets, p_document_count, t_2);
+    let t_4: Bool = leaves::k_triton_cdiv_a2[N32, N32, Bool](p_workspace.row_capacity, 128);
+    l_row_programs = t_4;
+    let t_5: T_Tensor = leaves::k_launch__final_layout_kernel_a15[(Bool,), T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32, N32, N32, T_Tensor]((l_row_programs,), p_workspace.route_document_ids, p_workspace.route_scale_ids, p_workspace.route_ordinals, p_workspace.logical_row_count, p_workspace.scale_document_offsets, p_workspace.document_scale_prefixes, p_workspace.content_document_offsets, p_workspace.source_to_sequence, p_workspace.sequence_scale_ids, p_workspace.sequence_ordinals, p_document_count, p_workspace.document_capacity, p_workspace.row_capacity, 128);
     _
   }
 
@@ -3360,15 +3350,13 @@ mod m_src_dnn_modules_counted_epsilon_ztc_rvq_documents {
     }
     let t_5: T_Tensor = leaves::k_op_add_a2[Bool, N32, T_Tensor](l_document_count, 1);
     let t_6 = m_src_dnn_modules_counted_epsilon_ztc_rvq_workspace::f__rvq_program_count(_, 128);
-    let t_7: N32 = leaves::k_op_getitem_a2[T_Any, (N32,), N32](_[T_Any], (t_6,));
-    let t_8: Bool = leaves::k_dynamic_a6[T_Tensor, T_Tensor, T_Tensor, Bool, N32, N32, Bool](p_document_offsets, p_logical_row_count, p_workspace.document_offsets, l_document_count, p_workspace.row_capacity, 128);
-    let t_9 = m_src_dnn_modules_counted_epsilon_ztc_rvq_workspace::f__rvq_program_count(p_workspace.row_capacity, 128);
-    let t_10: T_ContinuousSITEncoder = leaves::k_op_getitem_a2[T_Any, (N32,), T_ContinuousSITEncoder](_[T_Any], (t_9,));
-    let t_11: N32 = leaves::k_m_bit_length_a1[Bool, N32](l_document_count);
-    let t_12: N32 = leaves::k_max_a2[N32, N32, N32](1, t_11);
-    let t_13: N32 = leaves::k_dynamic_a7[T_Tensor, T_Tensor, T_Tensor, Bool, N32, N32, N32, N32](p_workspace.document_offsets, p_logical_row_count, p_workspace.document_ids, l_document_count, p_workspace.row_capacity, t_12, 128);
-    let t_14: T_Tensor = leaves::k_op_add_a2[Bool, N32, T_Tensor](l_document_count, 1);
-    let t_15: N32 = leaves::k_op_getitem_a2[T_Tensor, T_Any, N32](p_workspace.document_offsets, _[T_Any]);
+    let t_7: N32 = leaves::k_launch__bound_document_offsets_kernel_a7[(N32,), T_Tensor, T_Tensor, T_Tensor, Bool, N32, N32, N32]((t_6,), p_document_offsets, p_logical_row_count, p_workspace.document_offsets, l_document_count, p_workspace.row_capacity, 128);
+    let t_8 = m_src_dnn_modules_counted_epsilon_ztc_rvq_workspace::f__rvq_program_count(p_workspace.row_capacity, 128);
+    let t_9: T_Tensor = leaves::k_m_bit_length_a1[Bool, T_Tensor](l_document_count);
+    let t_10: T_ContinuousSITEncoder = leaves::k_max_a2[N32, T_Tensor, T_ContinuousSITEncoder](1, t_9);
+    let t_11: N32 = leaves::k_launch__document_ids_kernel_a8[(N32,), T_Tensor, T_Tensor, T_Tensor, Bool, N32, T_ContinuousSITEncoder, N32, N32]((t_8,), p_workspace.document_offsets, p_logical_row_count, p_workspace.document_ids, l_document_count, p_workspace.row_capacity, t_10, 128);
+    let t_12: N32 = leaves::k_op_add_a2[Bool, N32, N32](l_document_count, 1);
+    let t_13: N32 = leaves::k_op_getitem_a2[T_Tensor, T_Any, N32](p_workspace.document_offsets, _[T_Any]);
     _
   }
 
@@ -3388,26 +3376,21 @@ mod m_src_dnn_modules_counted_epsilon_ztc_rvq_program {
     let t_4: Bool = leaves::k_max_a2[Bool, N32, Bool](t_2, t_3);
     l_item_count = t_4;
     let t_5 = m_src_dnn_modules_counted_epsilon_ztc_rvq_workspace::f__rvq_program_count(_, 128);
-    let t_6: N32 = leaves::k_op_getitem_a2[T_Any, (N32,), N32](_[T_Any], (t_5,));
-    let t_7: N32 = leaves::k_dynamic_a6[T_Tensor, T_Tensor, T_Tensor, N32, N32, N32, N32](p_workspace.entropy_counts, p_workspace.entropy_bits_per_document, l_document_count, p_workspace.stage_count, p_workspace.codebook_size, 128);
-    let t_8: Bool = leaves::k_op_getitem_a2[T_Any, (N32,), Bool](_[T_Any], (1,));
-    let t_9: T_Tensor = leaves::k_op_add_a2[T_Tensor, N32, T_Tensor](l_document_count, 1);
-    let t_10: T_ContinuousSITEncoder = leaves::k_triton_next_power_of_2_a1[T_Tensor, T_ContinuousSITEncoder](t_9);
-    let t_11: N32 = leaves::k_dynamic_a4[T_Tensor, T_Tensor, T_Tensor, T_ContinuousSITEncoder, N32](p_active_stage_counts, p_workspace.token_document_offsets, l_document_count, t_10);
-    let t_12: N32 = leaves::k_op_getitem_a2[T_Any, (T_Tensor,), N32](_[T_Any], (l_document_count,));
-    let t_13: N32 = leaves::k_triton_next_power_of_2_a1[N32, N32](p_workspace.stage_count);
-    let t_14: T_Tensor = leaves::k_dynamic_a7[T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32, T_Tensor](p_stage_ids, p_active_stage_counts, p_workspace.token_document_offsets, p_workspace.token_ids, l_document_count, p_workspace.stage_count, t_13);
-    let t_15 = m_src_dnn_modules_counted_epsilon_ztc_rvq_workspace::f__rvq_program_count(_, 1);
-    let t_16: T_Tensor = leaves::k_op_getitem_a2[T_Any, (N32, N32), T_Tensor](_[T_Any], (t_15, p_workspace.stage_count));
-    let t_17: T_Tensor = leaves::k_dynamic_a6[T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32, T_Tensor](p_stage_ids, p_active_stage_counts, p_workspace.entropy_counts, l_document_count, p_workspace.stage_count, p_workspace.codebook_size);
-    let t_18: T_Tensor = leaves::k_op_getitem_a2[T_Any, (N32,), T_Tensor](_[T_Any], (p_workspace.stage_count,));
-    let t_19: N32 = leaves::k_triton_next_power_of_2_a1[N32, N32](p_workspace.codebook_size);
-    let t_20: T_Tensor = leaves::k_dynamic_a5[T_Tensor, T_Tensor, T_Tensor, N32, N32, T_Tensor](p_workspace.entropy_counts, p_workspace.entropy_bits_per_document, l_document_count, p_workspace.codebook_size, t_19);
-    let t_21: T_Tensor = leaves::k_op_mult_a2[T_Tensor, N32, T_Tensor](l_document_count, p_workspace.stage_count);
-    let t_22: T_Tensor = leaves::k_op_getitem_a2[T_Tensor, T_Any, T_Tensor](p_workspace.token_ids, _[T_Any]);
-    let t_23: T_Tensor = leaves::k_op_add_a2[T_Tensor, N32, T_Tensor](l_document_count, 1);
-    let t_24: T_Tensor = leaves::k_op_getitem_a2[T_Tensor, T_Any, T_Tensor](p_workspace.token_document_offsets, _[T_Any]);
-    (t_22, t_24, p_workspace.entropy_bits_per_document)
+    let t_6: N32 = leaves::k_launch__initialize_program_statistics_kernel_a7[(N32,), T_Tensor, T_Tensor, T_Tensor, N32, N32, N32, N32]((t_5,), p_workspace.entropy_counts, p_workspace.entropy_bits_per_document, l_document_count, p_workspace.stage_count, p_workspace.codebook_size, 128);
+    let t_7: N32 = leaves::k_op_add_a2[T_Tensor, N32, N32](l_document_count, 1);
+    let t_8: Bool = leaves::k_triton_next_power_of_2_a1[N32, Bool](t_7);
+    let t_9: T_Tensor = leaves::k_launch__program_token_offsets_kernel_a5[(N32,), T_Tensor, T_Tensor, T_Tensor, Bool, T_Tensor]((1,), p_active_stage_counts, p_workspace.token_document_offsets, l_document_count, t_8);
+    let t_10: T_ContinuousSITEncoder = leaves::k_triton_next_power_of_2_a1[N32, T_ContinuousSITEncoder](p_workspace.stage_count);
+    let t_11: N32 = leaves::k_launch__pack_program_ids_kernel_a8[(T_Tensor,), T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, T_ContinuousSITEncoder, N32]((l_document_count,), p_stage_ids, p_active_stage_counts, p_workspace.token_document_offsets, p_workspace.token_ids, l_document_count, p_workspace.stage_count, t_10);
+    let t_12 = m_src_dnn_modules_counted_epsilon_ztc_rvq_workspace::f__rvq_program_count(_, 1);
+    let t_13: N32 = leaves::k_launch__count_program_ids_kernel_a7[(N32, N32), T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32, N32]((t_12, p_workspace.stage_count), p_stage_ids, p_active_stage_counts, p_workspace.entropy_counts, l_document_count, p_workspace.stage_count, p_workspace.codebook_size);
+    let t_14: T_Tensor = leaves::k_triton_next_power_of_2_a1[N32, T_Tensor](p_workspace.codebook_size);
+    let t_15: N32 = leaves::k_launch__program_entropy_kernel_a6[(N32,), T_Tensor, T_Tensor, T_Tensor, N32, T_Tensor, N32]((p_workspace.stage_count,), p_workspace.entropy_counts, p_workspace.entropy_bits_per_document, l_document_count, p_workspace.codebook_size, t_14);
+    let t_16: T_Tensor = leaves::k_op_mult_a2[T_Tensor, N32, T_Tensor](l_document_count, p_workspace.stage_count);
+    let t_17: T_Tensor = leaves::k_op_getitem_a2[T_Tensor, T_Any, T_Tensor](p_workspace.token_ids, _[T_Any]);
+    let t_18: T_Tensor = leaves::k_op_add_a2[T_Tensor, N32, T_Tensor](l_document_count, 1);
+    let t_19: N32 = leaves::k_op_getitem_a2[T_Tensor, T_Any, N32](p_workspace.token_document_offsets, _[T_Any]);
+    _
   }
 
 }
@@ -3994,9 +3977,8 @@ mod m_src_dnn_modules_sparse_multilod_indices_triton {
   pub fn f_fill_field_geometry_log2(p_workspace: T_SparseMultiLODIndexWorkspace, p_geometry: T_Tensor) {
     let t_0: Bool = leaves::k_m_numel_a1[T_Tensor, Bool](p_geometry);
     let t_1: T_Tensor = leaves::k_triton_cdiv_a2[Bool, N32, T_Tensor](t_0, 128);
-    let t_2: Bool = leaves::k_op_getitem_a2[T_Any, (T_Tensor,), Bool](_[T_Any], (t_1,));
-    let t_3: N32 = leaves::k_m_numel_a1[T_Tensor, N32](p_geometry);
-    let t_4: Bool = leaves::k_dynamic_a4[T_Tensor, T_Tensor, N32, N32, Bool](p_geometry, p_workspace.field_geometry_log2, t_3, 128);
+    let t_2: Bool = leaves::k_m_numel_a1[T_Tensor, Bool](p_geometry);
+    let t_3: N32 = leaves::k_launch__geometry_log2_kernel_a5[(T_Tensor,), T_Tensor, T_Tensor, Bool, N32, N32]((t_1,), p_geometry, p_workspace.field_geometry_log2, t_2, 128);
     _
   }
 
@@ -4006,11 +3988,10 @@ mod m_src_dnn_modules_sparse_multilod_indices_triton {
     let t_0: Bool = leaves::k_getattr_shape_a1[T_Tensor, Bool](p_active_stage_counts);
     let t_1: T_Tensor = leaves::k_op_getitem_a2[Bool, N32, T_Tensor](t_0, 0);
     l_document_count = t_1;
-    let t_2: Bool = leaves::k_op_getitem_a2[T_Any, (T_Tensor,), Bool](_[T_Any], (l_document_count,));
-    let t_3: N32 = leaves::k_getattr_shape_a1[T_Tensor, N32](p_output);
-    let t_4: Bool = leaves::k_op_getitem_a2[N32, N32, Bool](t_3, 0);
-    let t_5: T_Tensor = leaves::k_triton_next_power_of_2_a1[N32, T_Tensor](p_workspace.route_stage_count);
-    let t_6: N32 = leaves::k_dynamic_a8[T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32, Bool, T_Tensor, N32](p_token_ids, p_token_document_offsets, p_active_stage_counts, p_output, p_codebook_size, p_workspace.route_stage_count, t_4, t_5);
+    let t_2: Bool = leaves::k_getattr_shape_a1[T_Tensor, Bool](p_output);
+    let t_3: N32 = leaves::k_op_getitem_a2[Bool, N32, N32](t_2, 0);
+    let t_4: Bool = leaves::k_triton_next_power_of_2_a1[N32, Bool](p_workspace.route_stage_count);
+    let t_5: T_Tensor = leaves::k_launch__route_embedding_ids_kernel_a9[(T_Tensor,), T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32, N32, Bool, T_Tensor]((l_document_count,), p_token_ids, p_token_document_offsets, p_active_stage_counts, p_output, p_codebook_size, p_workspace.route_stage_count, t_3, t_4);
     _
   }
 
@@ -4024,11 +4005,9 @@ mod m_src_dnn_modules_sparse_multilod_indices_triton {
     let t_2: Bool = leaves::k_max_a2[T_Tensor, N32, Bool](l_document_count, 1);
     let t_3: N32 = leaves::k_triton_next_power_of_2_a1[Bool, N32](t_2);
     l_block = t_3;
-    let t_4: Bool = leaves::k_op_getitem_a2[T_Any, (N32,), Bool](_[T_Any], (1,));
-    let t_5: T_Tensor = leaves::k_dynamic_a6[T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, T_Tensor](p_source_stage_counts, p_selections, p_output_stage_counts, p_output_document_offsets, l_document_count, l_block);
-    let t_6: N32 = leaves::k_op_getitem_a2[T_Any, (T_Tensor,), N32](_[T_Any], (l_document_count,));
-    let t_7: N32 = leaves::k_triton_next_power_of_2_a1[N32, N32](p_workspace.route_stage_count);
-    let t_8: Bool = leaves::k_dynamic_a8[T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, N32, Bool](p_source_token_ids, p_source_document_offsets, p_output_token_ids, p_output_document_offsets, p_output_stage_counts, l_document_count, p_workspace.route_stage_count, t_7);
+    let t_4: Bool = leaves::k_launch__transport_route_offsets_kernel_a7[(N32,), T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, Bool]((1,), p_source_stage_counts, p_selections, p_output_stage_counts, p_output_document_offsets, l_document_count, l_block);
+    let t_5: T_Tensor = leaves::k_triton_next_power_of_2_a1[N32, T_Tensor](p_workspace.route_stage_count);
+    let t_6: N32 = leaves::k_launch__transport_route_tokens_kernel_a9[(T_Tensor,), T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, T_Tensor, N32, T_Tensor, N32]((l_document_count,), p_source_token_ids, p_source_document_offsets, p_output_token_ids, p_output_document_offsets, p_output_stage_counts, l_document_count, p_workspace.route_stage_count, t_5);
     _
   }
 
@@ -5050,15 +5029,6 @@ mod leaves {
   pub fn k_dict_a6[A0*, A1*, A2*, A3*, A4*, A5*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5) -> R { _ }
   pub fn k_document_float_a0[R*; Default[R]]() -> R { _ }
   pub fn k_document_integer_a0[R*; Default[R]]() -> R { _ }
-  pub fn k_dynamic_a4[A0*, A1*, A2*, A3*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3) -> R { _ }
-  pub fn k_dynamic_a5[A0*, A1*, A2*, A3*, A4*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4) -> R { _ }
-  pub fn k_dynamic_a6[A0*, A1*, A2*, A3*, A4*, A5*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5) -> R { _ }
-  pub fn k_dynamic_a7[A0*, A1*, A2*, A3*, A4*, A5*, A6*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6) -> R { _ }
-  pub fn k_dynamic_a8[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7) -> R { _ }
-  pub fn k_dynamic_a11[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, A8*, A9*, A10*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7, a8: A8, a9: A9, a10: A10) -> R { _ }
-  pub fn k_dynamic_a14[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, A8*, A9*, A10*, A11*, A12*, A13*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7, a8: A8, a9: A9, a10: A10, a11: A11, a12: A12, a13: A13) -> R { _ }
-  pub fn k_dynamic_a18[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, A8*, A9*, A10*, A11*, A12*, A13*, A14*, A15*, A16*, A17*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7, a8: A8, a9: A9, a10: A10, a11: A11, a12: A12, a13: A13, a14: A14, a15: A15, a16: A16, a17: A17) -> R { _ }
-  pub fn k_dynamic_a20[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, A8*, A9*, A10*, A11*, A12*, A13*, A14*, A15*, A16*, A17*, A18*, A19*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7, a8: A8, a9: A9, a10: A10, a11: A11, a12: A12, a13: A13, a14: A14, a15: A15, a16: A16, a17: A17, a18: A18, a19: A19) -> R { _ }
   pub fn k_empty_output_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
   pub fn k_empty_shared_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
   pub fn k_enumerate_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
@@ -5187,6 +5157,27 @@ mod leaves {
   pub fn k_getattr_word_count_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
   pub fn k_int_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
   pub fn k_isinstance_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+  pub fn k_launch__accumulate_selected_coefficient_statistics_kernel_a15[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, A8*, A9*, A10*, A11*, A12*, A13*, A14*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7, a8: A8, a9: A9, a10: A10, a11: A11, a12: A12, a13: A13, a14: A14) -> R { _ }
+  pub fn k_launch__bound_document_offsets_kernel_a7[A0*, A1*, A2*, A3*, A4*, A5*, A6*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6) -> R { _ }
+  pub fn k_launch__count_program_ids_kernel_a7[A0*, A1*, A2*, A3*, A4*, A5*, A6*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6) -> R { _ }
+  pub fn k_launch__document_ids_kernel_a8[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7) -> R { _ }
+  pub fn k_launch__document_offsets_kernel_a5[A0*, A1*, A2*, A3*, A4*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4) -> R { _ }
+  pub fn k_launch__document_scale_prefixes_kernel_a8[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7) -> R { _ }
+  pub fn k_launch__final_layout_kernel_a15[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, A8*, A9*, A10*, A11*, A12*, A13*, A14*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7, a8: A8, a9: A9, a10: A10, a11: A11, a12: A12, a13: A13, a14: A14) -> R { _ }
+  pub fn k_launch__finalize_selected_document_rms_kernel_a6[A0*, A1*, A2*, A3*, A4*, A5*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5) -> R { _ }
+  pub fn k_launch__geometry_log2_kernel_a5[A0*, A1*, A2*, A3*, A4*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4) -> R { _ }
+  pub fn k_launch__initialize_program_statistics_kernel_a7[A0*, A1*, A2*, A3*, A4*, A5*, A6*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6) -> R { _ }
+  pub fn k_launch__measure_sparse_ztc_critical_edges_kernel_a19[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, A8*, A9*, A10*, A11*, A12*, A13*, A14*, A15*, A16*, A17*, A18*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7, a8: A8, a9: A9, a10: A10, a11: A11, a12: A12, a13: A13, a14: A14, a15: A15, a16: A16, a17: A17, a18: A18) -> R { _ }
+  pub fn k_launch__normalize_sparse_ztc_critical_edges_kernel_a7[A0*, A1*, A2*, A3*, A4*, A5*, A6*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6) -> R { _ }
+  pub fn k_launch__pack_program_ids_kernel_a8[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7) -> R { _ }
+  pub fn k_launch__position_embedding_indices_kernel_a12[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, A8*, A9*, A10*, A11*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7, a8: A8, a9: A9, a10: A10, a11: A11) -> R { _ }
+  pub fn k_launch__prepare_interval_kernel_a21[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, A8*, A9*, A10*, A11*, A12*, A13*, A14*, A15*, A16*, A17*, A18*, A19*, A20*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7, a8: A8, a9: A9, a10: A10, a11: A11, a12: A12, a13: A13, a14: A14, a15: A15, a16: A16, a17: A17, a18: A18, a19: A19, a20: A20) -> R { _ }
+  pub fn k_launch__program_entropy_kernel_a6[A0*, A1*, A2*, A3*, A4*, A5*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5) -> R { _ }
+  pub fn k_launch__program_token_offsets_kernel_a5[A0*, A1*, A2*, A3*, A4*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4) -> R { _ }
+  pub fn k_launch__route_embedding_ids_kernel_a9[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, A8*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7, a8: A8) -> R { _ }
+  pub fn k_launch__transport_route_offsets_kernel_a7[A0*, A1*, A2*, A3*, A4*, A5*, A6*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6) -> R { _ }
+  pub fn k_launch__transport_route_tokens_kernel_a9[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, A8*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7, a8: A8) -> R { _ }
+  pub fn k_launch__zero_selected_coefficient_statistics_kernel_a7[A0*, A1*, A2*, A3*, A4*, A5*, A6*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6) -> R { _ }
   pub fn k_len_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
   pub fn k_m__native_attention_a8[A0*, A1*, A2*, A3*, A4*, A5*, A6*, A7*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6, a7: A7) -> R { _ }
   pub fn k_m_allocate_counted_route_storage_a3[A0*, A1*, A2*, R*; Default[R]](a0: A0, a1: A1, a2: A2) -> R { _ }

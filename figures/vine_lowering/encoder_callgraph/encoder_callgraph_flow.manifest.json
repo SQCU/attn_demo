@@ -126,7 +126,7 @@
     },
     "src.dnn.modules.sparse_multilod_indices_triton:fill_field_geometry_log2": {
       "constructs": {
-        "leaf_call": 5
+        "leaf_call": 4
       },
       "holes_at_type_conflicts": 0,
       "static_edges": 0,
@@ -134,7 +134,7 @@
     },
     "src.dnn.modules.sparse_multilod_indices_triton:select_transport_route_code": {
       "constructs": {
-        "leaf_call": 9
+        "leaf_call": 7
       },
       "holes_at_type_conflicts": 0,
       "static_edges": 0,
@@ -345,7 +345,7 @@
       "constructs": {
         "for": 1,
         "if": 1,
-        "leaf_call": 19
+        "leaf_call": 18
       },
       "holes_at_type_conflicts": 1,
       "static_edges": 0,
@@ -576,7 +576,7 @@
     },
     "src.data.sparse_coefficient_statistics:selected_sparse_coefficient_statistics": {
       "constructs": {
-        "leaf_call": 19
+        "leaf_call": 16
       },
       "holes_at_type_conflicts": 0,
       "static_edges": 0,
@@ -585,7 +585,7 @@
     "src.data.sparse_ztc_field_statistics:measure_sparse_ztc_critical_edges": {
       "constructs": {
         "if": 1,
-        "leaf_call": 21
+        "leaf_call": 19
       },
       "holes_at_type_conflicts": 1,
       "static_edges": 0,
@@ -652,7 +652,7 @@
     },
     "src.dnn.modules.sparse_multilod_indices_triton:fill_route_embedding_ids": {
       "constructs": {
-        "leaf_call": 7
+        "leaf_call": 6
       },
       "holes_at_type_conflicts": 0,
       "static_edges": 0,
@@ -774,7 +774,7 @@
       "constructs": {
         "call": 2,
         "if": 1,
-        "leaf_call": 14,
+        "leaf_call": 12,
         "raise": 1
       },
       "holes_at_type_conflicts": 3,
@@ -784,9 +784,9 @@
     "src.dnn.modules.counted_epsilon_ztc_rvq_program:publish_counted_epsilon_ztc_program_statistics": {
       "constructs": {
         "call": 2,
-        "leaf_call": 23
+        "leaf_call": 18
       },
-      "holes_at_type_conflicts": 2,
+      "holes_at_type_conflicts": 3,
       "static_edges": 1,
       "python_locals": 2
     },
@@ -1002,15 +1002,15 @@
     "src.dnn.modules.counted_epsilon_ztc_position_embedding:counted_epsilon_ztc_field_position_embedding": {
       "constructs": {
         "call": 1,
-        "leaf_call": 10
+        "leaf_call": 9
       },
-      "holes_at_type_conflicts": 2,
+      "holes_at_type_conflicts": 1,
       "static_edges": 1,
       "python_locals": 3
     },
     "src.dnn.modules.counted_epsilon_ztc_route_execution:finalize_counted_route": {
       "constructs": {
-        "leaf_call": 9
+        "leaf_call": 6
       },
       "holes_at_type_conflicts": 0,
       "static_edges": 0,
@@ -2686,7 +2686,7 @@
       "callees": [],
       "depth": 3,
       "source": "src/dnn/modules/counted_coefficient_operands_triton.py",
-      "line": 140
+      "line": 280
     },
     {
       "key": "src.dnn.modules.counted_coefficient_operands_triton:scatter_counted_projected_rows",
@@ -2729,7 +2729,7 @@
       "callees": [],
       "depth": 3,
       "source": "src/dnn/modules/counted_coefficient_operands_triton.py",
-      "line": 380
+      "line": 582
     },
     {
       "key": "src.dnn.modules.counted_epsilon_ztc_publication_workspace:allocate_counted_epsilon_ztc_publication_workspace",

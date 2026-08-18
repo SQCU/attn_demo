@@ -1,0 +1,1446 @@
+{
+ "atomics": {
+  "static_tuple_constexpr_launch_merge": {
+   "description": "Independent-iteration `for` over a static tuple literal whose body is one Triton launch of the same kernel with a constexpr flag varying per iteration and no loop-carried local.",
+   "rewrite": "One launch over a flattened grid; the flag becomes a program-id-derived branch selecting a constexpr-specialized jit body (identical operand list, per-branch destination/width)."
+  },
+  "independent_call_batch": {
+   "description": "Independent-iteration loop (range or comprehension) whose body calls the same in-set function or module method each iteration with no carried local.",
+   "rewrite": "Batch the per-iteration operands along a new leading axis and call once; or capture the body once as a CUDA graph and replay with rebased pointers."
+  },
+  "carried_pointwise_chain": {
+   "description": "Loop-carried loop whose body is only pointwise/bitwise operators on the carried tensors (a digit-plane or residual recurrence).",
+   "rewrite": "Vertical fusion of the whole recurrence into one elementwise kernel over the fixed trip count (Inductor also reaches this only after unrolling)."
+  },
+  "grow_and_replay_capture": {
+   "description": "`while` loop carrying a workspace/capacity with an in-body return: the arena grow-and-replay boundary.",
+   "rewrite": "Capture the body once per capacity as a CUDA graph; replay until the status scalar exits; re-capture only when the capacity grows."
+  },
+  "carried_sequential_stack": {
+   "description": "Loop-carried loop whose body is one in-set call consuming and producing the carried state (a block stack).",
+   "rewrite": "No cross-iteration fusion; candidate for per-block capture only."
+  }
+ },
+ "annotations": [
+  {
+   "py_node": 5,
+   "python": "codec/sit_capacity_execution.py:36",
+   "span": {
+    "file": "codec/sit_capacity_execution.py",
+    "line": 36,
+    "col": 4,
+    "end_line": 68,
+    "end_col": 24
+   },
+   "text": "while True:\n    if workspace is None:\n        workspace = model.allocate_execution_workspace(referen",
+   "kind": "while",
+   "iterations_independent": false,
+   "vine_lines": [
+    828,
+    852
+   ],
+   "vir_stages": [
+    0,
+    2,
+    3,
+    10,
+    11
+   ],
+   "vir_interfaces": [
+    0,
+    2,
+    3,
+    8,
+    9
+   ],
+   "evidence": {
+    "kernel_count": 11,
+    "compute": [
+     "k_op_is_a2",
+     "f_ContinuousSpectralImageTokenizer_forward",
+     "k_torch_bitwise_or_a2",
+     "f_terminal_host_scalar",
+     "k_op_eq_a2",
+     "k_torch_maximum_a2",
+     "f_terminal_host_scalar",
+     "k_op_mult_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [
+     "f_ContinuousSpectralImageTokenizer_forward",
+     "f_terminal_host_scalar",
+     "f_terminal_host_scalar"
+    ],
+    "carried": [
+     "l_forward",
+     "l_row_capacity",
+     "p_workspace"
+    ],
+    "borrowed": [],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 5
+    }
+   },
+   "atomic": "grow_and_replay_capture",
+   "rewrite": "Capture the body once per capacity as a CUDA graph; replay until the status scalar exits; re-capture only when the capacity grows."
+  },
+  {
+   "py_node": 891,
+   "python": "src/dnn/modules/spectral_image_tokenizer_transformer.py:262",
+   "span": {
+    "file": "src/dnn/modules/spectral_image_tokenizer_transformer.py",
+    "line": 262,
+    "col": 32,
+    "end_line": 268,
+    "end_col": 13
+   },
+   "text": "(layer.mlp.network.allocate_counted_route_storage(row_capacity, device) for layer in self.layers)",
+   "kind": "comprehension",
+   "iterations_independent": true,
+   "vine_lines": [
+    4899,
+    4905
+   ],
+   "vir_stages": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "vir_interfaces": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "evidence": {
+    "kernel_count": 3,
+    "compute": [
+     "k_m_allocate_counted_route_storage_a3"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [],
+    "borrowed": [],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   },
+   "atomic": "independent_call_batch",
+   "rewrite": "Batch the per-iteration operands along a new leading axis and call once; or capture the body once as a CUDA graph and replay with rebased pointers."
+  },
+  {
+   "py_node": 935,
+   "python": ".venv/lib/python3.12/site-packages/de_fault_transformer/factorized_projection.py:1221",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/de_fault_transformer/factorized_projection.py",
+    "line": 1221,
+    "col": 20,
+    "end_line": 1229,
+    "end_col": 9
+   },
+   "text": "(operation.forward_with_terminal_offsets(scale_values, terminals) for operation, scale_values, termi",
+   "kind": "comprehension",
+   "iterations_independent": true,
+   "vine_lines": [
+    1831,
+    1840
+   ],
+   "vir_stages": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "vir_interfaces": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "evidence": {
+    "kernel_count": 4,
+    "compute": [
+     "k_m_forward_with_terminal_offsets_a3"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [],
+    "borrowed": [],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   },
+   "atomic": "independent_call_batch",
+   "rewrite": "Batch the per-iteration operands along a new leading axis and call once; or capture the body once as a CUDA graph and replay with rebased pointers."
+  },
+  {
+   "py_node": 961,
+   "python": "src/dnn/modules/counted_coefficient_operands_triton.py:300",
+   "span": {
+    "file": "src/dnn/modules/counted_coefficient_operands_triton.py",
+    "line": 300,
+    "col": 4,
+    "end_line": 328,
+    "end_col": 9
+   },
+   "text": "for detail, destination in ((False, workspace.coarse_values), (True, workspace.detail_values)):\n    ",
+   "kind": "for",
+   "iterations_independent": true,
+   "vine_lines": [
+    2959,
+    2977
+   ],
+   "vir_stages": [
+    0,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "vir_interfaces": [
+    0,
+    3,
+    4,
+    5,
+    6
+   ],
+   "evidence": {
+    "kernel_count": 15,
+    "compute": [
+     "k_launch__prepare_interval_kernel_a21"
+    ],
+    "launches": [
+     "k_launch__prepare_interval_kernel_a21"
+    ],
+    "in_set_calls": [],
+    "carried": [],
+    "borrowed": [
+     "p_workspace"
+    ],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   },
+   "atomic": "static_tuple_constexpr_launch_merge",
+   "rewrite": "One launch over a flattened grid; the flag becomes a program-id-derived branch selecting a constexpr-specialized jit body (identical operand list, per-branch destination/width)."
+  },
+  {
+   "py_node": 1246,
+   "python": "src/dnn/modules/spectral_image_tokenizer_encoder.py:249",
+   "span": {
+    "file": "src/dnn/modules/spectral_image_tokenizer_encoder.py",
+    "line": 249,
+    "col": 12,
+    "end_line": 270,
+    "end_col": 17
+   },
+   "text": "for stage_count in range(self.config.metadata_rvq_stage_count + 1):\n    candidate = self.metadata_rv",
+   "kind": "for",
+   "iterations_independent": true,
+   "vine_lines": [
+    4818,
+    4834
+   ],
+   "vir_stages": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "vir_interfaces": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "evidence": {
+    "kernel_count": 13,
+    "compute": [
+     "k_torch_full_a4",
+     "k_torch_full_a4",
+     "f_IntegerMetadataRVQ_forward",
+     "k_op_sub_a2",
+     "k_m_append_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [
+     "f_IntegerMetadataRVQ_forward"
+    ],
+    "carried": [],
+    "borrowed": [
+     "p_metadata_rows"
+    ],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   },
+   "atomic": "independent_call_batch",
+   "rewrite": "Batch the per-iteration operands along a new leading axis and call once; or capture the body once as a CUDA graph and replay with rebased pointers."
+  },
+  {
+   "py_node": 1297,
+   "python": "src/dnn/modules/spectral_image_tokenizer_transformer.py:286",
+   "span": {
+    "file": "src/dnn/modules/spectral_image_tokenizer_transformer.py",
+    "line": 286,
+    "col": 8,
+    "end_line": 301,
+    "end_col": 13
+   },
+   "text": "for layer, route_storage in zip(self.layers, workspace.route_storages, strict=True):\n    states = tr",
+   "kind": "for",
+   "iterations_independent": false,
+   "vine_lines": [
+    4931,
+    4939
+   ],
+   "vir_stages": [
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+   ],
+   "vir_interfaces": [
+    3,
+    4,
+    5,
+    6,
+    7
+   ],
+   "evidence": {
+    "kernel_count": 4,
+    "compute": [
+     "f_transformer_block"
+    ],
+    "launches": [],
+    "in_set_calls": [
+     "f_transformer_block"
+    ],
+    "carried": [
+     "p_states"
+    ],
+    "borrowed": [
+     "p_workspace"
+    ],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   },
+   "atomic": "carried_sequential_stack",
+   "rewrite": "No cross-iteration fusion; candidate for per-block capture only."
+  },
+  {
+   "py_node": 1393,
+   "python": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py:305",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py",
+    "line": 305,
+    "col": 23,
+    "end_line": 305,
+    "end_col": 61
+   },
+   "text": "(value.dim() == 1 for value in cached)",
+   "kind": "comprehension",
+   "iterations_independent": true,
+   "vine_lines": [
+    1331,
+    1336
+   ],
+   "vir_stages": [
+    29,
+    41,
+    42,
+    43,
+    44,
+    45
+   ],
+   "vir_interfaces": [
+    20,
+    29,
+    30,
+    31,
+    32
+   ],
+   "evidence": {
+    "kernel_count": 2,
+    "compute": [
+     "k_m_dim_a1",
+     "k_op_eq_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [],
+    "borrowed": [],
+    "layer_depth": 4,
+    "interfaces": {
+     "Branch": 1,
+     "Unconditional": 3,
+     "Match": 1
+    }
+   },
+   "atomic": "independent_call_batch",
+   "rewrite": "Batch the per-iteration operands along a new leading axis and call once; or capture the body once as a CUDA graph and replay with rebased pointers."
+  },
+  {
+   "py_node": 1404,
+   "python": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py:307",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py",
+    "line": 307,
+    "col": 23,
+    "end_line": 307,
+    "end_col": 66
+   },
+   "text": "(value.is_contiguous() for value in cached)",
+   "kind": "comprehension",
+   "iterations_independent": true,
+   "vine_lines": [
+    1345,
+    1349
+   ],
+   "vir_stages": [
+    29,
+    46,
+    47,
+    48,
+    49,
+    50
+   ],
+   "vir_interfaces": [
+    20,
+    33,
+    34,
+    35,
+    36
+   ],
+   "evidence": {
+    "kernel_count": 1,
+    "compute": [
+     "k_m_is_contiguous_a1"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [],
+    "borrowed": [],
+    "layer_depth": 4,
+    "interfaces": {
+     "Branch": 1,
+     "Unconditional": 3,
+     "Match": 1
+    }
+   },
+   "atomic": "independent_call_batch",
+   "rewrite": "Batch the per-iteration operands along a new leading axis and call once; or capture the body once as a CUDA graph and replay with rebased pointers."
+  },
+  {
+   "py_node": 1484,
+   "python": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py:340",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py",
+    "line": 340,
+    "col": 25,
+    "end_line": 344,
+    "end_col": 9
+   },
+   "text": "[(qt, count) for qt, count in enumerate(count_list) if count < 0 or count > max_blocks]",
+   "kind": "comprehension",
+   "iterations_independent": false,
+   "vine_lines": [
+    1435,
+    1449
+   ],
+   "vir_stages": [
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    137
+   ],
+   "vir_interfaces": [
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    103
+   ],
+   "evidence": {
+    "kernel_count": 4,
+    "compute": [
+     "k_op_lt_a2",
+     "k_op_gt_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [
+     "l_count"
+    ],
+    "borrowed": [
+     "l_counts",
+     "l_indices",
+     "l_max_blocks"
+    ],
+    "layer_depth": 3,
+    "interfaces": {
+     "Unconditional": 6,
+     "Match": 1,
+     "Branch": 2
+    }
+   },
+   "atomic": "carried_pointwise_chain",
+   "rewrite": "Vertical fusion of the whole recurrence into one elementwise kernel over the fixed trip count (Inductor also reaches this only after unrolling)."
+  },
+  {
+   "py_node": 1505,
+   "python": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py:355",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py",
+    "line": 355,
+    "col": 20,
+    "end_line": 359,
+    "end_col": 9
+   },
+   "text": "[indices[qt, :counts[qt]] for counts, indices in rows_by_component if counts[qt] > 0]",
+   "kind": "comprehension",
+   "iterations_independent": false,
+   "vine_lines": [
+    1462,
+    1474
+   ],
+   "vir_stages": [
+    91,
+    95,
+    96,
+    97,
+    98,
+    99,
+    100,
+    101,
+    102
+   ],
+   "vir_interfaces": [
+    66,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74
+   ],
+   "evidence": {
+    "kernel_count": 6,
+    "compute": [
+     "k_op_gt_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [
+     "l_counts",
+     "l_indices"
+    ],
+    "borrowed": [
+     "l_qt"
+    ],
+    "layer_depth": 3,
+    "interfaces": {
+     "Unconditional": 5,
+     "Match": 1,
+     "Branch": 1
+    }
+   },
+   "atomic": "carried_pointwise_chain",
+   "rewrite": "Vertical fusion of the whole recurrence into one elementwise kernel over the fixed trip count (Inductor also reaches this only after unrolling)."
+  },
+  {
+   "py_node": 1629,
+   "python": ".venv/lib/python3.12/site-packages/de_fault_transformer/factorized_projection.py:1373",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/de_fault_transformer/factorized_projection.py",
+    "line": 1373,
+    "col": 20,
+    "end_line": 1381,
+    "end_col": 9
+   },
+   "text": "(operation.forward_with_terminal_offsets(scale_hidden, terminal) for operation, scale_hidden, termin",
+   "kind": "comprehension",
+   "iterations_independent": true,
+   "vine_lines": [
+    1852,
+    1861
+   ],
+   "vir_stages": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "vir_interfaces": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "evidence": {
+    "kernel_count": 4,
+    "compute": [
+     "k_m_forward_with_terminal_offsets_a3"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [],
+    "borrowed": [],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   },
+   "atomic": "independent_call_batch",
+   "rewrite": "Batch the per-iteration operands along a new leading axis and call once; or capture the body once as a CUDA graph and replay with rebased pointers."
+  },
+  {
+   "py_node": 2800,
+   "python": ".venv/lib/python3.12/site-packages/de_fault_transformer/causal_auxiliary_head.py:463",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/de_fault_transformer/causal_auxiliary_head.py",
+    "line": 463,
+    "col": 33,
+    "end_line": 466,
+    "end_col": 9
+   },
+   "text": "(component.permute(1, 0, 2).unsqueeze(0) for component in qkv.unbind(1))",
+   "kind": "comprehension",
+   "iterations_independent": true,
+   "vine_lines": [
+    1634,
+    1639
+   ],
+   "vir_stages": [
+    0,
+    4,
+    5,
+    6,
+    7,
+    8
+   ],
+   "vir_interfaces": [
+    0,
+    3,
+    4,
+    5,
+    6
+   ],
+   "evidence": {
+    "kernel_count": 2,
+    "compute": [
+     "k_m_permute_a4",
+     "k_m_unsqueeze_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [],
+    "borrowed": [],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   },
+   "atomic": "independent_call_batch",
+   "rewrite": "Batch the per-iteration operands along a new leading axis and call once; or capture the body once as a CUDA graph and replay with rebased pointers."
+  },
+  {
+   "py_node": 3439,
+   "python": ".venv/lib/python3.12/site-packages/dc_attention/rope.py:281",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/dc_attention/rope.py",
+    "line": 281,
+    "col": 8,
+    "end_line": 289,
+    "end_col": 51
+   },
+   "text": "for i, d in enumerate(self.dims):\n    inv_freq = self._get_inv_freq(i).to(x.dtype)\n    pos = positio",
+   "kind": "for",
+   "iterations_independent": true,
+   "vine_lines": [
+    1134,
+    1166
+   ],
+   "vir_stages": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "vir_interfaces": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "evidence": {
+    "kernel_count": 21,
+    "compute": [
+     "f_HouseholderRoPE__get_inv_freq",
+     "k_m_to_a2",
+     "k_m_dim_a1",
+     "k_op_eq_a2",
+     "k_op_usub_a1",
+     "k_m_unsqueeze_a2",
+     "k_m_unsqueeze_a2",
+     "k_m_unsqueeze_a2",
+     "k_op_mult_a2",
+     "k_m_cos_a1",
+     "k_op_add_a2",
+     "k_op_setitem_a3"
+    ],
+    "launches": [],
+    "in_set_calls": [
+     "f_HouseholderRoPE__get_inv_freq"
+    ],
+    "carried": [],
+    "borrowed": [],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   },
+   "atomic": "independent_call_batch",
+   "rewrite": "Batch the per-iteration operands along a new leading axis and call once; or capture the body once as a CUDA graph and replay with rebased pointers."
+  }
+ ],
+ "unmatched_loops": [
+  {
+   "py_node": 1383,
+   "python": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py:303",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py",
+    "line": 303,
+    "col": 23,
+    "end_line": 303,
+    "end_col": 76
+   },
+   "text": "(isinstance(value, torch.Tensor) for value in cached)",
+   "kind": "comprehension",
+   "iterations_independent": true,
+   "vine_lines": [
+    1316,
+    1320
+   ],
+   "vir_stages": [
+    29,
+    31,
+    32,
+    33,
+    34,
+    35
+   ],
+   "vir_interfaces": [
+    20,
+    21,
+    22,
+    23,
+    24
+   ],
+   "evidence": {
+    "kernel_count": 1,
+    "compute": [
+     "k_isinstance_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [],
+    "borrowed": [],
+    "layer_depth": 4,
+    "interfaces": {
+     "Branch": 1,
+     "Unconditional": 3,
+     "Match": 1
+    }
+   }
+  },
+  {
+   "py_node": 1388,
+   "python": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py:304",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py",
+    "line": 304,
+    "col": 23,
+    "end_line": 304,
+    "end_col": 71
+   },
+   "text": "(value.dtype == torch.int32 for value in cached)",
+   "kind": "comprehension",
+   "iterations_independent": true,
+   "vine_lines": [
+    1323,
+    1328
+   ],
+   "vir_stages": [
+    29,
+    36,
+    37,
+    38,
+    39,
+    40
+   ],
+   "vir_interfaces": [
+    20,
+    25,
+    26,
+    27,
+    28
+   ],
+   "evidence": {
+    "kernel_count": 2,
+    "compute": [
+     "k_op_eq_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [],
+    "borrowed": [],
+    "layer_depth": 4,
+    "interfaces": {
+     "Branch": 1,
+     "Unconditional": 3,
+     "Match": 1
+    }
+   }
+  },
+  {
+   "py_node": 1438,
+   "python": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py:323",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py",
+    "line": 323,
+    "col": 4,
+    "end_line": 350,
+    "end_col": 59
+   },
+   "text": "for label, counts, indices in components:\n    if counts.device != dev or indices.device != dev or co",
+   "kind": "for",
+   "iterations_independent": false,
+   "vine_lines": [
+    1384,
+    1456
+   ],
+   "vir_stages": [
+    60,
+    61,
+    62,
+    63,
+    64,
+    65,
+    66,
+    67,
+    71,
+    72,
+    73,
+    74,
+    75,
+    76,
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    83,
+    84,
+    85,
+    86,
+    134,
+    136,
+    137,
+    139
+   ],
+   "vir_interfaces": [
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    100,
+    102,
+    103,
+    105
+   ],
+   "evidence": {
+    "kernel_count": 33,
+    "compute": [
+     "k_op_noteq_a2",
+     "k_op_noteq_a2",
+     "k_m_dim_a1",
+     "k_op_noteq_a2",
+     "k_m_dim_a1",
+     "k_op_noteq_a2",
+     "k_op_noteq_a2",
+     "k_op_noteq_a2",
+     "k_m_tolist_a1",
+     "k_m_to_a2",
+     "k_enumerate_a1",
+     "k_op_lt_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [
+     "l_count",
+     "l_count_list",
+     "l_counts",
+     "l_indices",
+     "l_max_blocks",
+     "l_row_indices"
+    ],
+    "borrowed": [
+     "l_dev",
+     "l_n_qtiles",
+     "l_rows_by_component"
+    ],
+    "layer_depth": 3,
+    "interfaces": {
+     "Unconditional": 16,
+     "Match": 3,
+     "Branch": 3
+    }
+   }
+  },
+  {
+   "py_node": 1468,
+   "python": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py:337",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py",
+    "line": 337,
+    "col": 21,
+    "end_line": 337,
+    "end_col": 68
+   },
+   "text": "[int(value) for value in counts[0, 0].tolist()]",
+   "kind": "comprehension",
+   "iterations_independent": true,
+   "vine_lines": [
+    1421,
+    1425
+   ],
+   "vir_stages": [
+    71,
+    72,
+    73,
+    74,
+    75,
+    137
+   ],
+   "vir_interfaces": [
+    51,
+    52,
+    53,
+    54,
+    103
+   ],
+   "evidence": {
+    "kernel_count": 1,
+    "compute": [],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [],
+    "borrowed": [
+     "l_counts",
+     "l_indices"
+    ],
+    "layer_depth": 2,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   }
+  },
+  {
+   "py_node": 1501,
+   "python": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py:354",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py",
+    "line": 354,
+    "col": 4,
+    "end_line": 368,
+    "end_col": 24
+   },
+   "text": "for qt in range(n_qtiles):\n    row_parts = [indices[qt, :counts[qt]] for counts, indices in rows_by_",
+   "kind": "for",
+   "iterations_independent": false,
+   "vine_lines": [
+    1460,
+    1504
+   ],
+   "vir_stages": [
+    90,
+    91,
+    92,
+    93,
+    94,
+    95,
+    96,
+    97,
+    98,
+    99,
+    100,
+    101,
+    102,
+    106,
+    107,
+    108,
+    136,
+    141
+   ],
+   "vir_interfaces": [
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    77,
+    78,
+    102,
+    107
+   ],
+   "evidence": {
+    "kernel_count": 20,
+    "compute": [
+     "k_op_gt_a2",
+     "k_op_not_a1",
+     "k_op_eq_a2",
+     "k_torch_cat_a1",
+     "k_torch_unique_a2",
+     "k_m_to_a2",
+     "k_op_usub_a1",
+     "k_m_numel_a1",
+     "k_op_add_a2",
+     "k_m_append_a2",
+     "k_m_append_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [
+     "l_counts",
+     "l_indices",
+     "l_qt",
+     "l_row_parts"
+    ],
+    "borrowed": [
+     "l_host_offsets",
+     "l_rows"
+    ],
+    "layer_depth": 3,
+    "interfaces": {
+     "Unconditional": 10,
+     "Match": 2,
+     "Branch": 2
+    }
+   }
+  },
+  {
+   "py_node": 1616,
+   "python": ".venv/lib/python3.12/site-packages/de_fault_transformer/factorized_projection.py:1209",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/de_fault_transformer/factorized_projection.py",
+    "line": 1209,
+    "col": 20,
+    "end_line": 1212,
+    "end_col": 9
+   },
+   "text": "(operation(scale_values) for operation, scale_values in zip(self.operations, values))",
+   "kind": "comprehension",
+   "iterations_independent": true,
+   "vine_lines": [
+    1812,
+    1819
+   ],
+   "vir_stages": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "vir_interfaces": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "evidence": {
+    "kernel_count": 3,
+    "compute": [
+     "k_operation_a1"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [],
+    "borrowed": [],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   }
+  },
+  {
+   "py_node": 2199,
+   "python": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:217",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py",
+    "line": 217,
+    "col": 8,
+    "end_line": 244,
+    "end_col": 53
+   },
+   "text": "for stage_index, codebook in enumerate(self.codebooks):\n    residual_before = residual\n    integer_a",
+   "kind": "for",
+   "iterations_independent": false,
+   "vine_lines": [
+    1965,
+    2023
+   ],
+   "vir_stages": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "vir_interfaces": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "evidence": {
+    "kernel_count": 43,
+    "compute": [
+     "f_straight_through_integer_atoms",
+     "k_m_to_a2",
+     "k_op_sub_a2",
+     "k_m_square_a1",
+     "k_op_usub_a1",
+     "k_m_mean_a2",
+     "k_op_usub_a1",
+     "k_torch_argmin_a2",
+     "k_m_append_a2",
+     "k_m_detach_a1",
+     "k_torch_round_a1",
+     "k_m_to_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [
+     "f_straight_through_integer_atoms"
+    ],
+    "carried": [
+     "l_residual"
+    ],
+    "borrowed": [],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   }
+  },
+  {
+   "py_node": 2834,
+   "python": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:307",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py",
+    "line": 307,
+    "col": 8,
+    "end_line": 320,
+    "end_col": 30
+   },
+   "text": "for _digit_index in range(config.exact_residual_max_digits):\n    digit = work & radix_mask\n    shift",
+   "kind": "for",
+   "iterations_independent": false,
+   "vine_lines": [
+    2079,
+    2108
+   ],
+   "vir_stages": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "vir_interfaces": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "evidence": {
+    "kernel_count": 20,
+    "compute": [
+     "k_op_bitand_a2",
+     "k_op_rshift_a2",
+     "k_op_bitand_a2",
+     "k_op_noteq_a2",
+     "k_op_eq_a2",
+     "k_op_invert_a1",
+     "k_op_bitand_a2",
+     "k_op_usub_a1",
+     "k_op_eq_a2",
+     "k_op_bitand_a2",
+     "k_op_bitor_a2",
+     "k_op_invert_a1"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [
+     "l_active",
+     "l_work"
+    ],
+    "borrowed": [],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   }
+  },
+  {
+   "py_node": 2890,
+   "python": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:276",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py",
+    "line": 276,
+    "col": 8,
+    "end_line": 285,
+    "end_col": 30
+   },
+   "text": "for _digit_index in range(max_digits):\n    digit = work & radix_mask\n    shifted = work >> config.ex",
+   "kind": "for",
+   "iterations_independent": false,
+   "vine_lines": [
+    2144,
+    2162
+   ],
+   "vir_stages": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "vir_interfaces": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "evidence": {
+    "kernel_count": 11,
+    "compute": [
+     "k_op_bitand_a2",
+     "k_op_rshift_a2",
+     "k_op_noteq_a2",
+     "k_op_bitand_a2",
+     "k_op_add_a2",
+     "k_m_to_a2",
+     "k_op_mult_a2",
+     "k_op_add_a2",
+     "k_m_append_a2",
+     "k_m_append_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [
+     "l_active",
+     "l_work"
+    ],
+    "borrowed": [],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   }
+  },
+  {
+   "py_node": 3217,
+   "python": ".venv/lib/python3.12/site-packages/quack/compile_utils.py:23",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/quack/compile_utils.py",
+    "line": 23,
+    "col": 18,
+    "end_line": 26,
+    "end_col": 5
+   },
+   "text": "(cute.sym_int64(divisibility=divisibility) if i != leading_dim else 1 for i in range(len(shape)))",
+   "kind": "comprehension",
+   "iterations_independent": true,
+   "vine_lines": [
+    2481,
+    2492
+   ],
+   "vir_stages": [
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18
+   ],
+   "vir_interfaces": [
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+   ],
+   "evidence": {
+    "kernel_count": 2,
+    "compute": [
+     "k_op_noteq_a2",
+     "k_cute_sym_int64_a1"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [],
+    "borrowed": [
+     "p_leading_dim"
+    ],
+    "layer_depth": 2,
+    "interfaces": {
+     "Unconditional": 5,
+     "Match": 1,
+     "Branch": 1
+    }
+   }
+  },
+  {
+   "py_node": 3544,
+   "python": ".venv/lib/python3.12/site-packages/dc_attention/rope.py:111",
+   "span": {
+    "file": ".venv/lib/python3.12/site-packages/dc_attention/rope.py",
+    "line": 111,
+    "col": 8,
+    "end_line": 115,
+    "end_col": 61
+   },
+   "text": "for i in range(self.num_reflections):\n    v = self.vs[i]\n    v_norm_sq = (v * v).sum()\n    Q = Q - 2",
+   "kind": "for",
+   "iterations_independent": false,
+   "vine_lines": [
+    1074,
+    1088
+   ],
+   "vir_stages": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "vir_interfaces": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "evidence": {
+    "kernel_count": 9,
+    "compute": [
+     "k_op_mult_a2",
+     "k_m_sum_a1",
+     "k_op_div_a2",
+     "k_op_matmult_a2",
+     "k_torch_outer_a2",
+     "k_op_mult_a2",
+     "k_op_sub_a2"
+    ],
+    "launches": [],
+    "in_set_calls": [],
+    "carried": [
+     "l_Q"
+    ],
+    "borrowed": [],
+    "layer_depth": 1,
+    "interfaces": {
+     "Unconditional": 4,
+     "Match": 1
+    }
+   }
+  }
+ ]
+}
