@@ -263,6 +263,14 @@ def main() -> None:
     parser.add_argument("--triton-layout", default="flexible_layout", help="torch._inductor.config.triton_kernel_default_layout_constraint (empty to keep default)")
     parser.add_argument("--diagnose-carriers", action="store_true", help="bind carriers during eager warmup too and log which operand leaves change shape")
     parser.add_argument(
+        "--precompile-artifacts",
+        type=Path,
+        default=None,
+        help="path of a torch.compiler cache-artifact bundle: loaded before the run if it exists, "
+        "saved at exit (dynamo caching_precompile + FX graph / AOTAutograd / Triton caches), so a "
+        "fresh process replays compiled code instead of recompiling",
+    )
+    parser.add_argument(
         "--legacy-shims",
         action="store_true",
         help="install the pre-upstream Python shims (functional hsand out-ops, idempotent binds); "
@@ -274,6 +282,24 @@ def main() -> None:
         install_functional_hsand_ops()
         install_idempotent_binds()
 
+    if arguments.precompile_artifacts is not None:
+        torch._dynamo.config.caching_precompile = True
+        if arguments.precompile_artifacts.exists():
+            info = torch.compiler.load_cache_artifacts(arguments.precompile_artifacts.read_bytes())
+            print(f"[precompile] loaded artifacts from {arguments.precompile_artifacts}: {info}", flush=True)
+        import atexit
+
+        def _save_artifacts() -> None:
+            bundle = torch.compiler.save_cache_artifacts()
+            if bundle is None:
+                print("[precompile] no artifacts to save", flush=True)
+                return
+            data, info = bundle
+            arguments.precompile_artifacts.parent.mkdir(parents=True, exist_ok=True)
+            arguments.precompile_artifacts.write_bytes(data)
+            print(f"[precompile] saved {len(data)} bytes to {arguments.precompile_artifacts}: {info}", flush=True)
+
+        atexit.register(_save_artifacts)
     if arguments.static:
         torch._dynamo.config.automatic_dynamic_shapes = False
     if arguments.triton_layout:
