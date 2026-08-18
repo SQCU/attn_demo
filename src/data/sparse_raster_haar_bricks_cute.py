@@ -37,47 +37,6 @@ def cta_sum(value: Float32, shared: cute.Tensor, thread: Int32):
 
 
 @cute.jit
-def raster_component_sample(
-    raster_pointers: cute.Tensor,
-    document: Int64,
-    height: Int64,
-    width: Int64,
-    image_row: Int64,
-    image_column: Int64,
-    local_row: Int64,
-    local_column: Int64,
-    span: Int64,
-    channel: Int64,
-    orientation: Int64,
-    channels: Int64,
-    input_scale: Float32,
-):
-    half = span >> Int64(1)
-    sample = Float32(0.0)
-    if image_row < height and image_column < width:
-        source = (image_row * width + image_column) * channels + channel
-        pointer = cute.make_ptr(
-            Uint8,
-            Int64(raster_pointers[document]) + source,
-            cute.AddressSpace.gmem,
-            assumed_align=1,
-        )
-        sample = (
-            Float32(cute.make_tensor(pointer, cute.make_layout(1))[0])
-            * input_scale
-        )
-    if orientation == 1 and local_column >= half:
-        sample = -sample
-    elif orientation == 2 and local_row >= half:
-        sample = -sample
-    elif orientation == 3 and (
-        (local_row >= half) != (local_column >= half)
-    ):
-        sample = -sample
-    return sample
-
-
-@cute.jit
 def raster_component_sum(
     raster_pointers: cute.Tensor,
     document: Int64,
@@ -98,6 +57,7 @@ def raster_component_sum(
     support = span * span
     pixel = Int64(thread)
     partial = Float32(0.0)
+    half = span >> Int64(1)
     top = coefficient_row * span
     left = coefficient_column * span
     while pixel < support:
@@ -105,83 +65,32 @@ def raster_component_sum(
         local_column = pixel - local_row * span
         image_row = top + local_row
         image_column = left + local_column
-        partial = partial + raster_component_sample(
-            raster_pointers,
-            document,
-            height,
-            width,
-            image_row,
-            image_column,
-            local_row,
-            local_column,
-            span,
-            channel,
-            orientation,
-            channels,
-            input_scale,
-        )
+        sample = Float32(0.0)
+        if image_row < height and image_column < width:
+            source = (image_row * width + image_column) * channels + channel
+            pointer = cute.make_ptr(
+                Uint8,
+                Int64(raster_pointers[document]) + source,
+                cute.AddressSpace.gmem,
+                assumed_align=1,
+            )
+            sample = (
+                Float32(cute.make_tensor(pointer, cute.make_layout(1))[0])
+                * input_scale
+            )
+        if orientation == 0:
+            partial = partial + sample
+        elif orientation == 1:
+            partial = partial + (
+                -sample if local_column >= half else sample
+            )
+        elif orientation == 2:
+            partial = partial + (-sample if local_row >= half else sample)
+        else:
+            diagonal = (local_row >= half) != (local_column >= half)
+            partial = partial + (-sample if diagonal else sample)
         pixel = pixel + Int64(THREADS)
     return cta_sum(partial, shared, thread) / Float32(span)
-
-
-@cute.jit
-def raster_fine_brick_component_sum(
-    raster_pointers: cute.Tensor,
-    document: Int64,
-    height: Int64,
-    width: Int64,
-    coefficient_row: Int64,
-    coefficient_column: Int64,
-    cell_live,
-    span: Int64,
-    channel: Int64,
-    orientation: Int64,
-    channels: Int64,
-    input_scale: Float32,
-    shared: cute.Tensor,
-    thread: Int32,
-    cell: Int32,
-    lane: Int32,
-    lanes_per_cell: Int32,
-):
-    """Reduce every cell in a fine brick concurrently."""
-
-    support = span * span
-    pixel = Int64(lane)
-    partial = Float32(0.0)
-    top = coefficient_row * span
-    left = coefficient_column * span
-    while pixel < support:
-        local_row = pixel // span
-        local_column = pixel - local_row * span
-        if cell_live:
-            partial = partial + raster_component_sample(
-                raster_pointers,
-                document,
-                height,
-                width,
-                top + local_row,
-                left + local_column,
-                local_row,
-                local_column,
-                span,
-                channel,
-                orientation,
-                channels,
-                input_scale,
-            )
-        pixel = pixel + Int64(lanes_per_cell)
-    shared[thread] = partial
-    cute.arch.sync_threads()
-    stride = lanes_per_cell >> Int32(1)
-    while stride > 0:
-        if lane < stride:
-            shared[thread] = Float32(shared[thread]) + Float32(
-                shared[thread + stride]
-            )
-        cute.arch.sync_threads()
-        stride = stride >> Int32(1)
-    return Float32(shared[cell * lanes_per_cell]) / Float32(span)
 
 
 class RasterHaarRetainedBricks:
@@ -266,15 +175,9 @@ class RasterHaarRetainedBricks:
                 cute.make_layout((THREADS,)),
                 byte_alignment=16,
             )
-            fine = (
-                span * span
-                <= Int64(THREADS // self.cells_per_brick)
-            )
-            if fine:
-                lanes_per_cell = Int32(THREADS // self.cells_per_brick)
-                cell_index = thread // lanes_per_cell
-                lane = thread - cell_index * lanes_per_cell
-                morton_cell = brick_first_cell + Int64(cell_index)
+            cell = Int64(0)
+            while cell < self.cells_per_brick:
+                morton_cell = brick_first_cell + cell
                 cell_live = morton_cell < plane_cells
                 coefficient_row = Int64(0)
                 coefficient_column = Int64(0)
@@ -294,29 +197,26 @@ class RasterHaarRetainedBricks:
                     if scale != 0:
                         orientation = component // Int64(self.channels) + Int64(1)
                         channel = component % Int64(self.channels)
-                    value = raster_fine_brick_component_sum(
-                        raster_pointers,
-                        document,
-                        height,
-                        width,
-                        coefficient_row,
-                        coefficient_column,
-                        cell_live,
-                        span,
-                        channel,
-                        orientation,
-                        Int64(self.channels),
-                        input_scale,
-                        reduction,
-                        thread,
-                        cell_index,
-                        lane,
-                        lanes_per_cell,
-                    )
-                    if lane == 0 and cell_live:
+                    value = Float32(0.0)
+                    if cell_live:
+                        value = raster_component_sum(
+                            raster_pointers,
+                            document,
+                            height,
+                            width,
+                            coefficient_row,
+                            coefficient_column,
+                            span,
+                            channel,
+                            orientation,
+                            Int64(self.channels),
+                            input_scale,
+                            reduction,
+                            thread,
+                        )
+                    if thread == 0 and cell_live:
                         column = (
-                            channel * Int64(self.cells_per_brick)
-                            + Int64(cell_index)
+                            channel * Int64(self.cells_per_brick) + cell
                             if scale == 0
                             else (
                                 (orientation - Int64(1))
@@ -324,67 +224,11 @@ class RasterHaarRetainedBricks:
                                 + channel
                             )
                             * Int64(self.cells_per_brick)
-                            + Int64(cell_index)
+                            + cell
                         )
                         values[row, column] = value
                     component = component + Int64(1)
-            else:
-                cell = Int64(0)
-                while cell < self.cells_per_brick:
-                    morton_cell = brick_first_cell + cell
-                    cell_live = morton_cell < plane_cells
-                    coefficient_row = Int64(0)
-                    coefficient_column = Int64(0)
-                    if cell_live:
-                        coefficient_row, coefficient_column = (
-                            inverse_compact_rectangular_morton(
-                                morton_cell, plane_height, plane_width
-                            )
-                        )
-                    component_count = Int64(
-                        self.channels if scale == 0 else 3 * self.channels
-                    )
-                    component = Int64(0)
-                    while component < component_count:
-                        orientation = Int64(0)
-                        channel = component
-                        if scale != 0:
-                            orientation = (
-                                component // Int64(self.channels) + Int64(1)
-                            )
-                            channel = component % Int64(self.channels)
-                        value = Float32(0.0)
-                        if cell_live:
-                            value = raster_component_sum(
-                                raster_pointers,
-                                document,
-                                height,
-                                width,
-                                coefficient_row,
-                                coefficient_column,
-                                span,
-                                channel,
-                                orientation,
-                                Int64(self.channels),
-                                input_scale,
-                                reduction,
-                                thread,
-                            )
-                        if thread == 0 and cell_live:
-                            column = (
-                                channel * Int64(self.cells_per_brick) + cell
-                                if scale == 0
-                                else (
-                                    (orientation - Int64(1))
-                                    * Int64(self.channels)
-                                    + channel
-                                )
-                                * Int64(self.cells_per_brick)
-                                + cell
-                            )
-                            values[row, column] = value
-                        component = component + Int64(1)
-                    cell = cell + Int64(1)
+                cell = cell + Int64(1)
 
 
 @jit_cache
@@ -462,7 +306,6 @@ def raster_haar_retained_bricks_out(
 __all__ = [
     "THREADS",
     "cta_sum",
-    "raster_component_sample",
     "raster_component_sum",
     "raster_haar_retained_bricks_out",
 ]
