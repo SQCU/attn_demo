@@ -2391,7 +2391,7 @@ def _resolved_region_variation_bound(
             / tl.maximum(height.to(tl.float32) - 1.0, 1.0)
         )
         bound = tl.where(
-            resolved_class == 1,
+            (resolved_class >= 1) & (resolved_class <= 3),
             0.5 * color_delta * phase_span * size.to(tl.float32),
             0.0,
         )
@@ -2585,6 +2585,7 @@ def _produce_sparse_regions_kernel(
         size = _stack_read(size_stack, stack_pointer, stack_slots)
         child = _stack_read(child_stack, stack_pointer, stack_slots)
         entering = active & (child == 0)
+        renderer_kind = tl.full(top.shape, ACTIVE_KIND, tl.int32)
         if ACTIVE_KIND == MIXED_RENDERER_TL:
             renderer_kind = tl.where(
                 kind == DRAGON_KIND_TL,
@@ -2668,6 +2669,53 @@ def _produce_sparse_regions_kernel(
                 entering,
                 ACTIVE_KIND=ACTIVE_KIND,
             )
+        residual_renderer = (
+            (renderer_kind == DRAGON_KIND_TL)
+            | (renderer_kind == TEXT_DRAGON_RENDERER_TL)
+        )
+        (
+            background_area,
+            background_sine_sum,
+            background_sine_square,
+        ) = _background_phase_moments(
+            parameter, top, left, size, height, width
+        )
+        background_sum0, background_square0 = _background_channel_sums(
+            parameter,
+            background_area,
+            background_sine_sum,
+            background_sine_square,
+            0,
+        )
+        background_sum1, background_square1 = _background_channel_sums(
+            parameter,
+            background_area,
+            background_sine_sum,
+            background_sine_square,
+            1,
+        )
+        background_sum2, background_square2 = _background_channel_sums(
+            parameter,
+            background_area,
+            background_sine_sum,
+            background_sine_square,
+            2,
+        )
+        sum0 = tl.where(residual_renderer, sum0 - background_sum0, sum0)
+        sum1 = tl.where(residual_renderer, sum1 - background_sum1, sum1)
+        sum2 = tl.where(residual_renderer, sum2 - background_sum2, sum2)
+        square0 = tl.where(
+            residual_renderer, square0 - background_square0, square0
+        )
+        square1 = tl.where(
+            residual_renderer, square1 - background_square1, square1
+        )
+        square2 = tl.where(
+            residual_renderer, square2 - background_square2, square2
+        )
+        variation = tl.where(
+            residual_renderer & (resolved_class == 1), 0.0, variation
+        )
         threshold = (
             tl.load(document_rms + document, mask=entering, other=0.0)
             * tl.load(relative_epsilon + document, mask=entering, other=0.0)
@@ -2769,6 +2817,346 @@ def _produce_sparse_regions_kernel(
             tl.zeros(child.shape, tl.int32),
             split,
         )
+
+
+@triton.jit
+def _is_dragon_background_renderer(kind, artifact_id):
+    return (kind == DRAGON_KIND_TL) | (
+        (kind == TEXT_KIND_TL)
+        & ((artifact_id & 3) == (TEXT_DRAGON_RENDERER_TL - TEXT_SOLID_RENDERER_TL))
+    )
+
+
+@triton.jit(
+    do_not_specialize=[
+        "output_capacity",
+        "maximum_root_cells",
+        "documents",
+        "maximum_morton_bit_count",
+    ],
+    do_not_specialize_on_alignment=["output_capacity"],
+)
+def _initialize_dragon_background_kernel(
+    document_kind_ids,
+    document_artifact_ids,
+    document_float_values,
+    document_float_offsets,
+    image_sizes,
+    levels,
+    document_energy,
+    output_document_ids,
+    output_scale_ids,
+    output_ordinals,
+    output_values,
+    output_count,
+    required_capacity,
+    status,
+    output_capacity,
+    maximum_root_cells,
+    documents,
+    maximum_morton_bit_count,
+    CELLS_PER_BRICK: tl.constexpr,
+    ROW_WIDTH: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    logical = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    terminal = documents * maximum_root_cells
+    active = logical < terminal
+    document = logical // maximum_root_cells
+    rank = logical - document * maximum_root_cells
+    kind = tl.load(document_kind_ids + document, mask=active, other=0)
+    artifact_id = tl.load(
+        document_artifact_ids + document, mask=active, other=0
+    )
+    live = active & _is_dragon_background_renderer(kind, artifact_id)
+    level = tl.load(levels + document, mask=live, other=0)
+    span = 1 << level
+    height = tl.load(image_sizes + document * 2, mask=live, other=1)
+    width = tl.load(image_sizes + document * 2 + 1, mask=live, other=1)
+    shape_height = (height + span - 1) // span
+    shape_width = (width + span - 1) // span
+    live &= rank < shape_height * shape_width
+    cell_row, cell_column = _morton_coordinates(
+        rank, shape_height, shape_width, maximum_morton_bit_count
+    )
+    top = cell_row * span
+    left = cell_column * span
+    offset = tl.load(document_float_offsets + document, mask=live, other=0)
+    parameter = document_float_values + offset
+    area, sine_sum, sine_square = _background_phase_moments(
+        parameter, top, left, span, height, width
+    )
+    brick = rank // CELLS_PER_BRICK
+    cell = rank - brick * CELLS_PER_BRICK
+    output, stored, created = find_or_insert_sparse_coefficient_key(
+        output_document_ids,
+        output_scale_ids,
+        output_ordinals,
+        document,
+        tl.zeros(document.shape, tl.int64),
+        brick,
+        live,
+        output_capacity,
+    )
+    inverse_span = 1.0 / span.to(tl.float32)
+    for channel in range(CHANNELS_TL):
+        value_sum, square_sum = _background_channel_sums(
+            parameter, area, sine_sum, sine_square, channel
+        )
+        value = value_sum * inverse_span
+        tl.atomic_add(
+            output_values
+            + output * ROW_WIDTH
+            + channel * CELLS_PER_BRICK
+            + cell,
+            value,
+            mask=stored,
+        )
+        tl.atomic_add(document_energy + document, square_sum, mask=live)
+    created_count = tl.sum(created.to(tl.int32), axis=0)
+    logical_base = tl.atomic_add(
+        output_count, created_count, mask=created_count != 0
+    )
+    tl.atomic_max(
+        required_capacity,
+        logical_base + created_count,
+        mask=created_count != 0,
+    )
+    failed = live & ~stored
+    tl.atomic_max(
+        required_capacity,
+        output_capacity * 2,
+        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+    )
+    tl.atomic_or(
+        status,
+        16,
+        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+    )
+
+
+@triton.jit
+def _count_dragon_background_detail_cells_kernel(
+    document_kind_ids,
+    document_artifact_ids,
+    document_float_values,
+    document_float_offsets,
+    image_sizes,
+    levels,
+    analysis_relative_epsilon,
+    document_rms,
+    counts,
+    documents,
+    scale_capacity,
+    BLOCK: tl.constexpr,
+):
+    group = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    groups = documents * scale_capacity
+    live = group < groups
+    scale = group // documents
+    document = group - scale * documents
+    kind = tl.load(document_kind_ids + document, mask=live, other=0)
+    artifact_id = tl.load(
+        document_artifact_ids + document, mask=live, other=0
+    )
+    level = tl.load(levels + document, mask=live, other=-1)
+    detail = (
+        live
+        & (scale > 0)
+        & (scale < scale_capacity)
+        & (scale <= level)
+        & _is_dragon_background_renderer(kind, artifact_id)
+    )
+    span = 1 << tl.maximum(level - scale + 1, 0)
+    half = span >> 1
+    height = tl.load(image_sizes + document * 2, mask=detail, other=1)
+    width = tl.load(image_sizes + document * 2 + 1, mask=detail, other=1)
+    offset = tl.load(document_float_offsets + document, mask=detail, other=0)
+    parameter = document_float_values + offset
+    color_delta = tl.zeros(group.shape, tl.float32)
+    for channel in range(CHANNELS_TL):
+        color_delta = tl.maximum(
+            color_delta,
+            tl.abs(
+                tl.load(parameter + 21 + channel, mask=detail, other=0.0)
+                - tl.load(parameter + 18 + channel, mask=detail, other=0.0)
+            ),
+        )
+    horizontal = tl.sqrt(width.to(tl.float32) / height.to(tl.float32))
+    vertical = 1.0 / horizontal
+    phase_span = (
+        2.0
+        * horizontal
+        * tl.abs(tl.load(parameter + 25, mask=detail, other=0.0))
+        * half.to(tl.float32)
+        / tl.maximum(width.to(tl.float32) - 1.0, 1.0)
+        + 2.0
+        * vertical
+        * tl.abs(tl.load(parameter + 26, mask=detail, other=0.0))
+        * half.to(tl.float32)
+        / tl.maximum(height.to(tl.float32) - 1.0, 1.0)
+    )
+    bound = 0.5 * color_delta * phase_span * half.to(tl.float32)
+    threshold = (
+        tl.load(document_rms + document, mask=detail, other=0.0)
+        * tl.load(analysis_relative_epsilon + document, mask=detail, other=0.0)
+    )
+    admitted = detail & (bound > threshold)
+    shape_height = (height + span - 1) // span
+    shape_width = (width + span - 1) // span
+    tl.store(
+        counts + group,
+        tl.where(admitted, shape_height * shape_width, 0),
+        mask=live,
+    )
+
+
+@triton.jit(
+    do_not_specialize=[
+        "output_capacity",
+        "groups",
+        "documents",
+        "maximum_morton_bit_count",
+    ],
+    do_not_specialize_on_alignment=["output_capacity"],
+)
+def _emit_dragon_background_detail_kernel(
+    document_float_values,
+    document_float_offsets,
+    image_sizes,
+    levels,
+    group_prefix,
+    output_document_ids,
+    output_scale_ids,
+    output_ordinals,
+    output_values,
+    output_count,
+    required_capacity,
+    status,
+    output_capacity,
+    groups,
+    documents,
+    maximum_morton_bit_count,
+    CELLS_PER_BRICK: tl.constexpr,
+    ROW_WIDTH: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    logical = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    stride = tl.num_programs(0) * BLOCK
+    total = tl.load(group_prefix + groups - 1)
+    active = logical < total
+    while tl.sum(active.to(tl.int32), axis=0) > 0:
+        low = tl.zeros(logical.shape, tl.int64)
+        high = tl.full(logical.shape, groups, tl.int64)
+        while tl.sum((low < high).to(tl.int32), axis=0) > 0:
+            middle = (low + high) // 2
+            stop = tl.load(group_prefix + middle, mask=active, other=total)
+            before = logical < stop
+            low = tl.where(before, low, middle + 1)
+            high = tl.where(before, middle, high)
+        group = low
+        scale = group // documents
+        document = group - scale * documents
+        start = tl.load(
+            group_prefix + group - 1,
+            mask=active & (group > 0),
+            other=0,
+        )
+        rank = logical - start
+        level = tl.load(levels + document, mask=active, other=0)
+        span = 1 << tl.maximum(level - scale + 1, 0)
+        half = span >> 1
+        height = tl.load(image_sizes + document * 2, mask=active, other=1)
+        width = tl.load(image_sizes + document * 2 + 1, mask=active, other=1)
+        shape_height = (height + span - 1) // span
+        shape_width = (width + span - 1) // span
+        live = active & (group < groups) & (rank < shape_height * shape_width)
+        cell_row, cell_column = _morton_coordinates(
+            rank, shape_height, shape_width, maximum_morton_bit_count
+        )
+        top = cell_row * span
+        left = cell_column * span
+        offset = tl.load(document_float_offsets + document, mask=live, other=0)
+        parameter = document_float_values + offset
+        ul_area, ul_sine, ul_square = _background_phase_moments(
+            parameter, top, left, half, height, width
+        )
+        ur_area, ur_sine, ur_square = _background_phase_moments(
+            parameter, top, left + half, half, height, width
+        )
+        ll_area, ll_sine, ll_square = _background_phase_moments(
+            parameter, top + half, left, half, height, width
+        )
+        lr_area, lr_sine, lr_square = _background_phase_moments(
+            parameter, top + half, left + half, half, height, width
+        )
+        brick = rank // CELLS_PER_BRICK
+        cell = rank - brick * CELLS_PER_BRICK
+        output, stored, created = find_or_insert_sparse_coefficient_key(
+            output_document_ids,
+            output_scale_ids,
+            output_ordinals,
+            document,
+            scale,
+            brick,
+            live,
+            output_capacity,
+        )
+        inverse_span = 1.0 / span.to(tl.float32)
+        for channel in range(CHANNELS_TL):
+            ul, _ = _background_channel_sums(
+                parameter, ul_area, ul_sine, ul_square, channel
+            )
+            ur, _ = _background_channel_sums(
+                parameter, ur_area, ur_sine, ur_square, channel
+            )
+            ll, _ = _background_channel_sums(
+                parameter, ll_area, ll_sine, ll_square, channel
+            )
+            lr, _ = _background_channel_sums(
+                parameter, lr_area, lr_sine, lr_square, channel
+            )
+            values0 = (ul - ur + ll - lr) * inverse_span
+            values1 = (ul + ur - ll - lr) * inverse_span
+            values2 = (ul - ur - ll + lr) * inverse_span
+            for orientation in range(3):
+                value = tl.where(
+                    orientation == 0,
+                    values0,
+                    tl.where(orientation == 1, values1, values2),
+                )
+                column = (
+                    orientation * CHANNELS_TL * CELLS_PER_BRICK
+                    + channel * CELLS_PER_BRICK
+                    + cell
+                )
+                tl.atomic_add(
+                    output_values + output * ROW_WIDTH + column,
+                    value,
+                    mask=stored & (value != 0.0),
+                )
+        created_count = tl.sum(created.to(tl.int32), axis=0)
+        logical_base = tl.atomic_add(
+            output_count, created_count, mask=created_count != 0
+        )
+        tl.atomic_max(
+            required_capacity,
+            logical_base + created_count,
+            mask=created_count != 0,
+        )
+        failed = live & ~stored
+        tl.atomic_max(
+            required_capacity,
+            output_capacity * 2,
+            mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+        )
+        tl.atomic_or(
+            status,
+            16,
+            mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+        )
+        logical += stride
+        active = logical < total
 
 
 @triton.jit(
@@ -3166,6 +3554,8 @@ def prepare_sparse_analytic_overlay(
     output_ordinals: torch.Tensor,
     output_values: torch.Tensor,
     output_count: torch.Tensor,
+    group_counts: torch.Tensor,
+    group_prefix: torch.Tensor,
     required_work_capacity: torch.Tensor,
     required_row_capacity: torch.Tensor,
     status: torch.Tensor,
@@ -3180,6 +3570,31 @@ def prepare_sparse_analytic_overlay(
 
     documents = image_sizes.shape[0]
     document_energy.zero_()
+    _initialize_dragon_background_kernel[
+        (triton.cdiv(documents * maximum_root_cells, 128),)
+    ](
+        document_kind_ids,
+        document_artifact_ids,
+        document_float_values,
+        document_float_offsets,
+        image_sizes,
+        levels,
+        document_energy,
+        output_document_ids,
+        output_scale_ids,
+        output_ordinals,
+        output_values,
+        output_count,
+        required_row_capacity,
+        status,
+        output_document_ids.shape[0],
+        maximum_root_cells,
+        documents,
+        maximum_morton_bit_count,
+        CELLS_PER_BRICK=cells_per_brick,
+        ROW_WIDTH=output_values.shape[1],
+        BLOCK=128,
+    )
     _launch_sparse_region_pass(
         document_kind_ids,
         document_artifact_ids,
@@ -3298,6 +3713,51 @@ def prepare_sparse_analytic_overlay(
         document_energy,
         document_rms,
         documents,
+        BLOCK=128,
+    )
+    groups = documents * scale_capacity
+    _count_dragon_background_detail_cells_kernel[
+        (triton.cdiv(groups, 128),)
+    ](
+        document_kind_ids,
+        document_artifact_ids,
+        document_float_values,
+        document_float_offsets,
+        image_sizes,
+        levels,
+        relative_epsilon,
+        document_rms,
+        group_counts,
+        documents,
+        scale_capacity,
+        BLOCK=128,
+    )
+    torch.cumsum(
+        group_counts[:groups], dim=0, out=group_prefix[:groups]
+    )
+    detail_programs = min(
+        2048,
+        triton.cdiv(output_document_ids.shape[0] * cells_per_brick, 128),
+    )
+    _emit_dragon_background_detail_kernel[(detail_programs,)](
+        document_float_values,
+        document_float_offsets,
+        image_sizes,
+        levels,
+        group_prefix,
+        output_document_ids,
+        output_scale_ids,
+        output_ordinals,
+        output_values,
+        output_count,
+        required_row_capacity,
+        status,
+        output_document_ids.shape[0],
+        groups,
+        documents,
+        maximum_morton_bit_count,
+        CELLS_PER_BRICK=cells_per_brick,
+        ROW_WIDTH=output_values.shape[1],
         BLOCK=128,
     )
 

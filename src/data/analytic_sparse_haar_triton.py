@@ -88,6 +88,8 @@ def execute_sparse_haar_production(
         workspace.contribution_ordinals,
         workspace.contribution_values,
         workspace.contribution_count,
+        workspace.metadata_counts,
+        workspace.metadata_prefix,
         workspace.required_work_capacity,
         workspace.required_row_capacity,
         workspace.status,
