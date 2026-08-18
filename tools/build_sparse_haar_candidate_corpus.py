@@ -6,6 +6,7 @@ from pathlib import Path
 
 import torch
 
+from codec.sit_configuration_io import load_configuration
 from src.data.configuration import load_data_source_configuration
 from src.data.frame_manifest import load_frame_manifest_paths
 from src.data.image_serialization import ImageCoefficientSerialization
@@ -78,15 +79,22 @@ def _document_major_shard(staged, workspace, rows: int):
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("configuration")
+    parser.add_argument("experiment_configuration")
     parser.add_argument("output_directory")
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--scale-count", type=int, default=4)
     parser.add_argument("--maximum-documents", type=int)
     parser.add_argument("--device", default="cuda:0")
     args = parser.parse_args()
-    source_section = load_data_source_configuration(args.configuration)
+    experiment = load_configuration(Path(args.experiment_configuration))
+    model = experiment["model"]
+    source_section = load_data_source_configuration(
+        experiment["data"]["configuration"]
+    )
     config = source_section["config"]
+    serialization = ImageCoefficientSerialization.from_mapping(
+        model["coefficient_serialization"]
+    )
     counts = _population_counts(config)
     remaining = (
         sum(counts) if args.maximum_documents is None else args.maximum_documents
@@ -97,12 +105,15 @@ def main() -> None:
     data_module = open_sparse_multilod_data_module(
         config=config,
         device=device,
-        serialization=ImageCoefficientSerialization(
-            "haar", None, int(config["channels"] and 16),
-            "scale_major_morton_minor", True,
+        serialization=serialization,
+        metadata_descriptor_width=int(
+            model["metadata_rvq"]["descriptor_width"]
         ),
-        metadata_descriptor_width=64,
-        scale_normalization_fractional_bits=8,
+        scale_normalization_fractional_bits=int(
+            model["sparse_multilod"][
+                "scale_normalization_fractional_bits"
+            ]
+        ),
     )
     stride = int(config.get("population_stride", 1 << 62))
     for population, count in enumerate(counts):
@@ -131,8 +142,8 @@ def main() -> None:
         Path(args.output_directory),
         tuple(shards),
         population_counts=tuple(emitted_counts),
-        channels=int(config["channels"]),
-        cells_per_brick=16,
+        channels=int(model["coefficient_channels"]),
+        cells_per_brick=serialization.cells_per_brick,
     )
     print(manifest)
 
