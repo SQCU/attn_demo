@@ -78,15 +78,16 @@ def register_namedtuples(*trees) -> list[str]:
 def leading_dynamic_spec(tree, dim):
     """dynamic_shapes mirror of ``tree``: {0: dim} for tensors with a row axis.
 
-    torch.export maps a pytree-registered class (our NamedTuples, once
-    ``register_namedtuples`` ran) onto the *flattened* form of its children,
-    so registered NamedTuples become plain tuples of child specs here.
+    torch.export always maps NamedTuples as the builtin ``namedtuple`` node,
+    so the spec keeps the NamedTuple types (registration only affects
+    treespec serialisation).
     """
 
     if isinstance(tree, torch.Tensor):
         return {0: dim} if tree.ndim >= 1 else None
     if isinstance(tree, tuple):
-        return tuple(leading_dynamic_spec(item, dim) for item in tree)
+        items = [leading_dynamic_spec(item, dim) for item in tree]
+        return type(tree)(*items) if hasattr(tree, "_fields") else tuple(items)
     if isinstance(tree, list):
         return [leading_dynamic_spec(item, dim) for item in tree]
     if isinstance(tree, dict):
