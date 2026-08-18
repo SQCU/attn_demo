@@ -232,6 +232,145 @@ def _scatter_sparse_point_haar_kernel(
         )
 
 
+@triton.jit(
+    do_not_specialize=[
+        "point_capacity",
+        "scale_capacity",
+        "output_capacity",
+        "maximum_morton_bit_count",
+        "document_count",
+    ],
+    do_not_specialize_on_alignment=["point_capacity", "output_capacity"],
+)
+def _scatter_sparse_hashed_point_haar_kernel(
+    point_document_ids,
+    point_rows,
+    point_columns,
+    point_values,
+    image_sizes,
+    levels,
+    output_document_ids,
+    output_scale_ids,
+    output_ordinals,
+    output_values,
+    output_count,
+    required_capacity,
+    status,
+    point_capacity,
+    scale_capacity,
+    output_capacity,
+    maximum_morton_bit_count,
+    document_count,
+    CELLS_PER_BRICK: tl.constexpr,
+    CHANNELS: tl.constexpr,
+    ROW_WIDTH: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    point = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    scale = tl.program_id(1)
+    physical = point < point_capacity
+    document = tl.load(
+        point_document_ids + point, mask=physical, other=document_count
+    )
+    live = physical & (document >= 0) & (document < document_count)
+    row = tl.load(point_rows + point, mask=live, other=0)
+    column = tl.load(point_columns + point, mask=live, other=0)
+    level = tl.load(levels + document, mask=live, other=-1)
+    live &= scale <= level
+    nonzero = tl.zeros(point.shape, tl.int1)
+    for channel in range(CHANNELS):
+        nonzero |= tl.load(
+            point_values + point * CHANNELS + channel,
+            mask=live,
+            other=0.0,
+        ) != 0.0
+    live &= nonzero
+    height = tl.load(image_sizes + document * 2, mask=live, other=1)
+    width = tl.load(image_sizes + document * 2 + 1, mask=live, other=1)
+    exponent = tl.where(scale <= 1, level, level - scale + 1)
+    span = 1 << tl.maximum(exponent, 0)
+    shape_height = (height + span - 1) // span
+    shape_width = (width + span - 1) // span
+    cell_row = row // span
+    cell_column = column // span
+    cell_rank = _compact_rectangular_morton_rank(
+        cell_row,
+        cell_column,
+        shape_height,
+        shape_width,
+        maximum_morton_bit_count,
+    )
+    brick = cell_rank // CELLS_PER_BRICK
+    cell = cell_rank - brick * CELLS_PER_BRICK
+    output, stored, created = _find_or_insert_sparse_key(
+        output_document_ids,
+        output_scale_ids,
+        output_ordinals,
+        document,
+        scale,
+        brick,
+        live,
+        output_capacity,
+    )
+    inverse_span = 1.0 / span.to(tl.float32)
+    half = span >> 1
+    column_sign = tl.where((column % span) < half, 1.0, -1.0)
+    row_sign = tl.where((row % span) < half, 1.0, -1.0)
+    for channel in range(CHANNELS):
+        source = tl.load(
+            point_values + point * CHANNELS + channel,
+            mask=live,
+            other=0.0,
+        ).to(tl.float32) * inverse_span
+        approximation_column = channel * CELLS_PER_BRICK + cell
+        tl.atomic_add(
+            output_values + output * ROW_WIDTH + approximation_column,
+            source,
+            mask=stored & (scale == 0) & (source != 0.0),
+        )
+        for orientation in range(3):
+            detail_column = (
+                orientation * CHANNELS * CELLS_PER_BRICK
+                + channel * CELLS_PER_BRICK
+                + cell
+            )
+            sign = tl.where(
+                orientation == 0,
+                column_sign,
+                tl.where(
+                    orientation == 1,
+                    row_sign,
+                    row_sign * column_sign,
+                ),
+            )
+            detail = source * sign
+            tl.atomic_add(
+                output_values + output * ROW_WIDTH + detail_column,
+                detail,
+                mask=stored & (scale != 0) & (detail != 0.0),
+            )
+    created_count = tl.sum(created.to(tl.int32), axis=0)
+    logical_base = tl.atomic_add(
+        output_count, created_count, mask=created_count != 0
+    )
+    tl.atomic_max(
+        required_capacity,
+        logical_base + created_count,
+        mask=created_count != 0,
+    )
+    failed = live & ~stored
+    tl.atomic_max(
+        required_capacity,
+        output_capacity * 2,
+        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+    )
+    tl.atomic_or(
+        status,
+        16,
+        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+    )
+
+
 @triton.jit
 def _scatter_sparse_region_haar_block(
     region_document_ids,
@@ -909,6 +1048,56 @@ def scatter_sparse_point_haar_contributions(
     )
 
 
+def scatter_sparse_hashed_point_haar_contributions(
+    point_document_ids: torch.Tensor,
+    point_rows: torch.Tensor,
+    point_columns: torch.Tensor,
+    point_values: torch.Tensor,
+    image_sizes: torch.Tensor,
+    levels: torch.Tensor,
+    output_document_ids: torch.Tensor,
+    output_scale_ids: torch.Tensor,
+    output_ordinals: torch.Tensor,
+    output_values: torch.Tensor,
+    output_count: torch.Tensor,
+    required_capacity: torch.Tensor,
+    status: torch.Tensor,
+    *,
+    scale_capacity: int,
+    cells_per_brick: int,
+    maximum_morton_bit_count: int,
+) -> None:
+    """Scatter a sparse point hash directly into one keyed Haar arena."""
+
+    point_capacity = point_document_ids.shape[0]
+    _scatter_sparse_hashed_point_haar_kernel[
+        (triton.cdiv(point_capacity, 128), scale_capacity)
+    ](
+        point_document_ids,
+        point_rows,
+        point_columns,
+        point_values,
+        image_sizes,
+        levels,
+        output_document_ids,
+        output_scale_ids,
+        output_ordinals,
+        output_values,
+        output_count,
+        required_capacity,
+        status,
+        point_capacity,
+        scale_capacity,
+        output_document_ids.shape[0],
+        maximum_morton_bit_count,
+        image_sizes.shape[0],
+        CELLS_PER_BRICK=cells_per_brick,
+        CHANNELS=point_values.shape[1],
+        ROW_WIDTH=output_values.shape[1],
+        BLOCK=128,
+    )
+
+
 def initialize_sparse_keyed_rows(
     document_ids: torch.Tensor,
     scale_ids: torch.Tensor,
@@ -1260,6 +1449,7 @@ __all__ = [
     "initialize_sparse_keyed_rows",
     "pack_reduced_ztc_masks",
     "scatter_sparse_point_haar_contributions",
+    "scatter_sparse_hashed_point_haar_contributions",
     "scatter_sparse_region_haar_contributions",
     "scatter_sparse_ztc_closure",
     "sparse_parseval_rms",

@@ -1435,6 +1435,7 @@ def _evaluate_mixed_field_node(
     width,
     active,
     max_bits,
+    INCLUDE_TEXT: tl.constexpr,
 ):
     """Evaluate every renderer kind in one mixed-document launch."""
 
@@ -1469,7 +1470,7 @@ def _evaluate_mixed_field_node(
         width,
         active & (renderer_kind == TEXT_SOLID_RENDERER_TL),
         KIND=TEXT_SOLID_RENDERER_TL,
-        INCLUDE_TEXT=True,
+        INCLUDE_TEXT=INCLUDE_TEXT,
         max_bits=max_bits,
     )
     checker = _evaluate_field_node(
@@ -1486,7 +1487,7 @@ def _evaluate_mixed_field_node(
         width,
         active & (renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL),
         KIND=TEXT_CHECKERBOARD_RENDERER_TL,
-        INCLUDE_TEXT=True,
+        INCLUDE_TEXT=INCLUDE_TEXT,
         max_bits=max_bits,
     )
     text_dragon = _evaluate_field_node(
@@ -1503,7 +1504,7 @@ def _evaluate_mixed_field_node(
         width,
         active & (renderer_kind == TEXT_DRAGON_RENDERER_TL),
         KIND=TEXT_DRAGON_RENDERER_TL,
-        INCLUDE_TEXT=True,
+        INCLUDE_TEXT=INCLUDE_TEXT,
         max_bits=max_bits,
     )
     return (
@@ -2402,6 +2403,7 @@ def _produce_sparse_regions_kernel(
     STACK_SIZE: tl.constexpr,
     ACTIVE_KIND: tl.constexpr,
     ENERGY_PASS: tl.constexpr,
+    INCLUDE_TEXT: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     lane = tl.arange(0, BLOCK)
@@ -2579,6 +2581,7 @@ def _produce_sparse_regions_kernel(
                 width,
                 entering,
                 maximum_morton_bit_count,
+                INCLUDE_TEXT=INCLUDE_TEXT,
             )
             variation = _resolved_region_variation_bound(
                 parameter,
@@ -2619,7 +2622,7 @@ def _produce_sparse_regions_kernel(
                 width,
                 entering,
                 KIND=ACTIVE_KIND,
-                INCLUDE_TEXT=ACTIVE_KIND != DRAGON_KIND_TL,
+                INCLUDE_TEXT=INCLUDE_TEXT,
                 max_bits=maximum_morton_bit_count,
             )
             variation = _resolved_region_variation_bound(
@@ -2735,67 +2738,10 @@ def _produce_sparse_regions_kernel(
 
 
 @triton.jit(
-    do_not_specialize=["hash_capacity", "point_capacity"],
-    do_not_specialize_on_alignment=["hash_capacity", "point_capacity"],
-)
-def _compact_text_sample_hash_kernel(
-    hash_documents,
-    hash_rows,
-    hash_columns,
-    hash_alphas,
-    point_document_ids,
-    point_rows,
-    point_columns,
-    point_values,
-    point_count,
-    required_capacity,
-    status,
-    hash_capacity,
-    point_capacity,
-    BLOCK: tl.constexpr,
-):
-    slot = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    active = slot < hash_capacity
-    document = tl.load(hash_documents + slot, mask=active, other=-1)
-    active &= document >= 0
-    row = tl.load(hash_rows + slot, mask=active, other=0)
-    column = tl.load(hash_columns + slot, mask=active, other=0)
-    packed_alpha = tl.load(hash_alphas + slot, mask=active, other=0)
-    active &= packed_alpha != 0
-    prefix = tl.cumsum(active.to(tl.int32), axis=0) - active.to(tl.int32)
-    active_count = tl.sum(active.to(tl.int32), axis=0)
-    active_base = tl.atomic_add(
-        point_count,
-        active_count,
-        mask=active_count != 0,
-    )
-    output = active_base + prefix
-    stored = active & (output < point_capacity)
-    tl.store(point_document_ids + output, document, mask=stored)
-    tl.store(point_rows + output, row, mask=stored)
-    tl.store(point_columns + output, column, mask=stored)
-    tl.store(
-        point_values + output * 4 + 3,
-        packed_alpha.to(tl.float32),
-        mask=stored,
-    )
-    tl.atomic_max(
-        required_capacity,
-        active_base + active_count,
-        mask=active_count != 0,
-    )
-    tl.atomic_or(
-        status,
-        16,
-        mask=tl.sum((active & ~stored).to(tl.int32), axis=0) != 0,
-    )
-
-
-@triton.jit(
     do_not_specialize=["point_capacity", "maximum_morton_bit_count"],
     do_not_specialize_on_alignment=["point_capacity"],
 )
-def _evaluate_text_overlay_kernel(
+def _evaluate_text_overlay_hash_kernel(
     document_artifact_ids,
     document_float_values,
     document_float_offsets,
@@ -2809,16 +2755,18 @@ def _evaluate_text_overlay_kernel(
     point_document_ids,
     point_rows,
     point_columns,
+    point_alphas,
     point_values,
-    point_count,
     point_capacity,
+    documents,
     maximum_morton_bit_count,
     ACTIVE_KIND: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     point = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    active = (point < point_capacity) & (point < tl.load(point_count))
+    active = point < point_capacity
     document = tl.load(point_document_ids + point, mask=active, other=0)
+    active &= (document >= 0) & (document < documents)
     artifact_id = tl.load(
         document_artifact_ids + document,
         mask=active,
@@ -2830,7 +2778,7 @@ def _evaluate_text_overlay_kernel(
     row = tl.load(point_rows + point, mask=active, other=0)
     column = tl.load(point_columns + point, mask=active, other=0)
     packed_alpha = tl.load(
-        point_values + point * 4 + 3,
+        point_alphas + point,
         mask=active,
         other=0.0,
     ).to(tl.int64)
@@ -2887,93 +2835,9 @@ def _evaluate_text_overlay_kernel(
         - base[7]
     )
     tl.atomic_add(document_energy + document, correction, mask=active)
-    tl.store(point_values + point * 4, delta0, mask=active)
-    tl.store(point_values + point * 4 + 1, delta1, mask=active)
-    tl.store(point_values + point * 4 + 2, delta2, mask=active)
-    tl.store(
-        point_values + point * 4 + 3,
-        (
-            (delta0 != 0.0) | (delta1 != 0.0) | (delta2 != 0.0)
-        ).to(tl.float32),
-        mask=active,
-    )
-
-
-@triton.jit(
-    do_not_specialize=["point_capacity", "region_capacity"],
-    do_not_specialize_on_alignment=["point_capacity", "region_capacity"],
-)
-def _append_text_overlay_regions_kernel(
-    point_document_ids,
-    point_rows,
-    point_columns,
-    point_values,
-    point_count,
-    region_document_ids,
-    region_rows,
-    region_columns,
-    region_sizes,
-    region_sums,
-    region_count,
-    required_capacity,
-    status,
-    point_capacity,
-    region_capacity,
-    BLOCK: tl.constexpr,
-):
-    point = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = (point < point_capacity) & (point < tl.load(point_count))
-    live &= tl.load(
-        point_values + point * 4 + 3,
-        mask=live,
-        other=0.0,
-    ) != 0.0
-    prefix = tl.cumsum(live.to(tl.int32), axis=0) - live.to(tl.int32)
-    live_count = tl.sum(live.to(tl.int32), axis=0)
-    base = tl.atomic_add(region_count, live_count, mask=live_count != 0)
-    output = base + prefix
-    stored = live & (output < region_capacity)
-    tl.store(
-        region_document_ids + output,
-        tl.load(point_document_ids + point, mask=live, other=0),
-        mask=stored,
-    )
-    tl.store(
-        region_rows + output,
-        tl.load(point_rows + point, mask=live, other=0),
-        mask=stored,
-    )
-    tl.store(
-        region_columns + output,
-        tl.load(point_columns + point, mask=live, other=0),
-        mask=stored,
-    )
-    tl.store(region_sizes + output, 1, mask=stored)
-    tl.store(
-        region_sums + output * 3,
-        tl.load(point_values + point * 4, mask=live, other=0.0),
-        mask=stored,
-    )
-    tl.store(
-        region_sums + output * 3 + 1,
-        tl.load(point_values + point * 4 + 1, mask=live, other=0.0),
-        mask=stored,
-    )
-    tl.store(
-        region_sums + output * 3 + 2,
-        tl.load(point_values + point * 4 + 2, mask=live, other=0.0),
-        mask=stored,
-    )
-    tl.atomic_max(
-        required_capacity,
-        base + live_count,
-        mask=live_count != 0,
-    )
-    tl.atomic_or(
-        status,
-        1,
-        mask=tl.sum((live & ~stored).to(tl.int32), axis=0) != 0,
-    )
+    tl.store(point_values + point * 3, delta0, mask=active)
+    tl.store(point_values + point * 3 + 1, delta1, mask=active)
+    tl.store(point_values + point * 3 + 2, delta2, mask=active)
 
 
 @triton.jit
@@ -3025,6 +2889,7 @@ def _launch_sparse_region_pass(
     maximum_root_cells: int,
     maximum_morton_bit_count: int,
     energy_pass: bool,
+    include_text: bool,
 ) -> None:
     """Launch one all-renderer region traversal over the packed batch."""
 
@@ -3069,12 +2934,13 @@ def _launch_sparse_region_pass(
         STACK_SIZE=FIELD_STACK_SIZE,
         ACTIVE_KIND=MIXED_RENDERER,
         ENERGY_PASS=energy_pass,
+        INCLUDE_TEXT=include_text,
         BLOCK=block,
         num_warps=1,
     )
 
 
-def produce_sparse_analytic_regions(
+def prepare_sparse_analytic_overlay(
     document_kind_ids: torch.Tensor,
     document_artifact_ids: torch.Tensor,
     document_float_values: torch.Tensor,
@@ -3095,20 +2961,14 @@ def produce_sparse_analytic_regions(
     region_sizes: torch.Tensor,
     region_sums: torch.Tensor,
     region_count: torch.Tensor,
-    point_document_ids: torch.Tensor,
-    point_rows: torch.Tensor,
-    point_columns: torch.Tensor,
-    point_values: torch.Tensor,
-    point_count: torch.Tensor,
     required_capacity: torch.Tensor,
-    required_point_capacity: torch.Tensor,
     status: torch.Tensor,
     *,
     maximum_root_cells: int,
     maximum_morton_bit_count: int,
     contains_text: bool,
 ) -> None:
-    """Emit one sparse partition shared by every analytic source renderer."""
+    """Prepare exact background energy and a device-resident text delta hash."""
 
     documents = image_sizes.shape[0]
     document_energy.zero_()
@@ -3138,7 +2998,104 @@ def produce_sparse_analytic_regions(
         maximum_root_cells=maximum_root_cells,
         maximum_morton_bit_count=maximum_morton_bit_count,
         energy_pass=True,
+        include_text=False,
     )
+    if contains_text:
+        hash_capacity = 1 << (region_document_ids.shape[0].bit_length() - 1)
+        _initialize_text_sample_hash_kernel[
+            (triton.cdiv(hash_capacity, 256),)
+        ](
+            region_document_ids,
+            hash_capacity,
+            BLOCK=256,
+        )
+        _expand_text_sample_hash_kernel[
+            (documents * TEXT_GLYPH_TILES_PER_DOCUMENT,)
+        ](
+            document_kind_ids,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_integer_values,
+            descriptors,
+            image_sizes,
+            region_document_ids,
+            region_rows,
+            region_columns,
+            region_sizes,
+            required_capacity,
+            status,
+            documents,
+            hash_capacity,
+            BLOCK=128,
+            num_warps=4,
+        )
+        overlay_grid = (triton.cdiv(hash_capacity, 128),)
+        _evaluate_text_overlay_hash_kernel[overlay_grid](
+            document_artifact_ids,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            image_sizes,
+            document_energy,
+            region_document_ids,
+            region_rows,
+            region_columns,
+            region_sizes,
+            region_sums,
+            hash_capacity,
+            documents,
+            maximum_morton_bit_count,
+            ACTIVE_KIND=TEXT_SOLID_RENDERER,
+            BLOCK=128,
+        )
+        _evaluate_text_overlay_hash_kernel[overlay_grid](
+            document_artifact_ids,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            image_sizes,
+            document_energy,
+            region_document_ids,
+            region_rows,
+            region_columns,
+            region_sizes,
+            region_sums,
+            hash_capacity,
+            documents,
+            maximum_morton_bit_count,
+            ACTIVE_KIND=TEXT_CHECKERBOARD_RENDERER,
+            BLOCK=128,
+        )
+        _evaluate_text_overlay_hash_kernel[overlay_grid](
+            document_artifact_ids,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            image_sizes,
+            document_energy,
+            region_document_ids,
+            region_rows,
+            region_columns,
+            region_sizes,
+            region_sums,
+            hash_capacity,
+            documents,
+            maximum_morton_bit_count,
+            ACTIVE_KIND=TEXT_DRAGON_RENDERER,
+            BLOCK=128,
+        )
     _finalize_sparse_region_rms_kernel[(triton.cdiv(documents, 128),)](
         image_sizes,
         document_energy,
@@ -3146,6 +3103,37 @@ def produce_sparse_analytic_regions(
         documents,
         BLOCK=128,
     )
+
+
+def emit_sparse_analytic_background_regions(
+    document_kind_ids: torch.Tensor,
+    document_artifact_ids: torch.Tensor,
+    document_float_values: torch.Tensor,
+    document_float_offsets: torch.Tensor,
+    document_integer_values: torch.Tensor,
+    document_integer_offsets: torch.Tensor,
+    artifact_float_values: torch.Tensor,
+    artifact_integer_values: torch.Tensor,
+    descriptors: torch.Tensor,
+    image_sizes: torch.Tensor,
+    levels: torch.Tensor,
+    relative_epsilon: torch.Tensor,
+    document_rms: torch.Tensor,
+    document_energy: torch.Tensor,
+    region_document_ids: torch.Tensor,
+    region_rows: torch.Tensor,
+    region_columns: torch.Tensor,
+    region_sizes: torch.Tensor,
+    region_sums: torch.Tensor,
+    region_count: torch.Tensor,
+    required_capacity: torch.Tensor,
+    status: torch.Tensor,
+    *,
+    maximum_root_cells: int,
+    maximum_morton_bit_count: int,
+) -> None:
+    """Emit only analytic backgrounds after sparse text deltas are scattered."""
+
     region_count.zero_()
     _launch_sparse_region_pass(
         document_kind_ids,
@@ -3173,6 +3161,7 @@ def produce_sparse_analytic_regions(
         maximum_root_cells=maximum_root_cells,
         maximum_morton_bit_count=maximum_morton_bit_count,
         energy_pass=False,
+        include_text=False,
     )
 
 
@@ -3320,4 +3309,7 @@ def _execute_cuda(
     )
 
 
-__all__ = ["produce_sparse_analytic_regions"]
+__all__ = [
+    "emit_sparse_analytic_background_regions",
+    "prepare_sparse_analytic_overlay",
+]

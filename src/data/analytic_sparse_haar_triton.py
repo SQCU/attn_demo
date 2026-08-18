@@ -8,12 +8,16 @@ never Python control flow or a kernel specialization.
 
 import torch
 
-from .analytic_field_triton import produce_sparse_analytic_regions
+from .analytic_field_triton import (
+    emit_sparse_analytic_background_regions,
+    prepare_sparse_analytic_overlay,
+)
 from .analytic_sparse_haar import PackedSparseHaarWorkspace
 from .sparse_haar_functional import (
     epsilon_support_from_sparse_coefficients,
     finalize_sparse_ztc_rows,
     initialize_sparse_keyed_rows,
+    scatter_sparse_hashed_point_haar_contributions,
     scatter_sparse_region_haar_contributions,
     scatter_sparse_ztc_closure,
     stable_reduce_sparse_keyed_sums,
@@ -49,7 +53,14 @@ def execute_sparse_haar_production(
     workspace.status.zero_()
     workspace.required_row_capacity.zero_()
     workspace.required_work_capacity.zero_()
-    produce_sparse_analytic_regions(
+    initialize_sparse_keyed_rows(
+        workspace.contribution_document_ids,
+        workspace.contribution_scale_ids,
+        workspace.contribution_ordinals,
+        workspace.contribution_values,
+        workspace.contribution_count,
+    )
+    prepare_sparse_analytic_overlay(
         document_kind_ids,
         document_artifact_ids,
         document_float_values,
@@ -70,24 +81,57 @@ def execute_sparse_haar_production(
         workspace.region_sizes,
         workspace.region_sums,
         workspace.region_count,
-        workspace.document_ids,
-        workspace.scale_ids,
-        workspace.ordinals,
-        workspace.log_critical_epsilon,
-        workspace.candidate_count,
         workspace.required_work_capacity,
-        workspace.required_row_capacity,
         workspace.status,
         maximum_root_cells=maximum_root_row_count * cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
         contains_text=contains_text,
     )
-    initialize_sparse_keyed_rows(
-        workspace.contribution_document_ids,
-        workspace.contribution_scale_ids,
-        workspace.contribution_ordinals,
-        workspace.contribution_values,
-        workspace.contribution_count,
+    if contains_text:
+        text_hash_capacity = 1 << (workspace.work_capacity.bit_length() - 1)
+        scatter_sparse_hashed_point_haar_contributions(
+            workspace.region_document_ids[:text_hash_capacity],
+            workspace.region_rows[:text_hash_capacity],
+            workspace.region_columns[:text_hash_capacity],
+            workspace.region_sums[:text_hash_capacity],
+            image_sizes,
+            levels,
+            workspace.contribution_document_ids,
+            workspace.contribution_scale_ids,
+            workspace.contribution_ordinals,
+            workspace.contribution_values,
+            workspace.contribution_count,
+            workspace.required_row_capacity,
+            workspace.status,
+            scale_capacity=maximum_scale_count,
+            cells_per_brick=cells_per_brick,
+            maximum_morton_bit_count=maximum_morton_bit_count,
+        )
+    emit_sparse_analytic_background_regions(
+        document_kind_ids,
+        document_artifact_ids,
+        document_float_values,
+        document_float_offsets,
+        document_integer_values,
+        document_integer_offsets,
+        artifact_float_values,
+        artifact_integer_values,
+        kind_artifact_descriptors,
+        image_sizes,
+        levels,
+        analysis_relative_epsilon,
+        workspace.document_rms,
+        workspace.document_square_sums,
+        workspace.region_document_ids,
+        workspace.region_rows,
+        workspace.region_columns,
+        workspace.region_sizes,
+        workspace.region_sums,
+        workspace.region_count,
+        workspace.required_work_capacity,
+        workspace.status,
+        maximum_root_cells=maximum_root_row_count * cells_per_brick,
+        maximum_morton_bit_count=maximum_morton_bit_count,
     )
     scatter_sparse_region_haar_contributions(
         workspace.region_document_ids,
