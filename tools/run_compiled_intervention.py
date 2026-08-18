@@ -1,0 +1,214 @@
+"""Run the sparse trainer with whole-forward compilation after eager warmup.
+
+Experiment runner for the "whole issued-forward compilation" intervention.
+Two things stop `nn.Module.compile` from working on the sparse SIT model
+today, and both live in the sibling libraries; this runner installs the
+minimal Python-level shims so the compiler can be measured before those
+fixes are upstreamed:
+
+1. ``dc_attention::hsand_dequantize_grouped_*_out`` are registered as
+   out-variant custom ops returning their alias (``Tensor(a!) output ->
+   Tensor(a!)``), which inductor's functionalization rejects.  The shim
+   re-exposes each as a mutating custom op that returns nothing
+   (``mutates_args=("output",)``), which inductor auto-functionalizes.
+2. Lazy binds inside the forward (``load_hsand_tensor_dispatcher`` reading
+   the native artifact index, ``bind_selfopt_cuda_extension`` under an RLock)
+   graph-break dynamo.  The shim makes both idempotent through plain
+   module-global guards.
+
+Compilation is deferred until ``--warmup-calls`` eager forwards have run so
+one-time preflights (workspace reservation, weight packing) happen outside
+the traced region.  Everything here is experiment scaffolding; the durable
+fixes belong in dc_attention / de_fault_transformer.
+"""
+
+from __future__ import annotations
+
+from argparse import ArgumentParser
+import functools
+from pathlib import Path
+import sys
+
+import torch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
+
+
+def install_functional_hsand_ops() -> None:
+    import dc_attention.hsand_nvfp4_sm120 as hsand
+
+    hsand.load_hsand_tensor_dispatcher()
+
+    @torch.library.custom_op(
+        "attn_demo_shim::hsand_dequantize_grouped_activation_out",
+        mutates_args=("output",),
+    )
+    def activation_out(
+        packed: torch.Tensor,
+        scales: torch.Tensor,
+        amax: torch.Tensor,
+        terminal_offsets: torch.Tensor,
+        output: torch.Tensor,
+    ) -> None:
+        torch.ops.dc_attention.hsand_dequantize_grouped_activation_out(
+            packed, scales, amax, terminal_offsets, output
+        )
+
+    @activation_out.register_fake
+    def _(packed, scales, amax, terminal_offsets, output) -> None:
+        return None
+
+    @torch.library.custom_op(
+        "attn_demo_shim::hsand_dequantize_grouped_weight_out",
+        mutates_args=("output",),
+    )
+    def weight_out(
+        packed: torch.Tensor,
+        scales: torch.Tensor,
+        amax: torch.Tensor,
+        output: torch.Tensor,
+    ) -> None:
+        torch.ops.dc_attention.hsand_dequantize_grouped_weight_out(
+            packed, scales, amax, output
+        )
+
+    @weight_out.register_fake
+    def _(packed, scales, amax, output) -> None:
+        return None
+
+    def dequantize_activation(activation_packed, activation_scales, activation_amax, terminal_offsets, output):
+        torch.ops.attn_demo_shim.hsand_dequantize_grouped_activation_out(
+            activation_packed, activation_scales, activation_amax, terminal_offsets, output
+        )
+        return output
+
+    def dequantize_weight(weight_packed, weight_interleaved_scales, weight_amax, output):
+        torch.ops.attn_demo_shim.hsand_dequantize_grouped_weight_out(
+            weight_packed, weight_interleaved_scales, weight_amax, output
+        )
+        return output
+
+    replace_everywhere(hsand, "hsand_nvfp4_dequantize_grouped_activation_out", dequantize_activation)
+    replace_everywhere(hsand, "hsand_nvfp4_dequantize_grouped_weight_out", dequantize_weight)
+
+
+def install_idempotent_binds() -> None:
+    import dc_attention.hsand_nvfp4_sm120 as hsand
+
+    original_load = hsand.load_hsand_tensor_dispatcher
+    state = {"loaded": False}
+
+    @functools.wraps(original_load)
+    def load_once() -> None:
+        if state["loaded"]:
+            return
+        original_load()
+        state["loaded"] = True
+
+    replace_everywhere(hsand, "load_hsand_tensor_dispatcher", load_once)
+
+    try:
+        import de_fault_transformer.selfopt_nvfp4.selfopt_cuda_ops as selfopt
+    except ImportError:
+        return
+    original_bind = selfopt.bind_selfopt_cuda_extension
+    bound: dict[int, object] = {}
+
+    @functools.wraps(original_bind)
+    def bind_once(device_index, *, extension=None):
+        if extension is None and device_index in bound:
+            return bound[device_index]
+        result = original_bind(device_index, extension=extension)
+        bound[device_index] = result
+        return result
+
+    replace_everywhere(selfopt, "bind_selfopt_cuda_extension", bind_once)
+
+
+def replace_everywhere(module, name: str, replacement) -> None:
+    """Rebind a module attribute and every `from module import name` alias."""
+    original = getattr(module, name)
+    setattr(module, name, replacement)
+    for other in list(sys.modules.values()):
+        if other is None or other is module:
+            continue
+        if getattr(other, name, None) is original:
+            setattr(other, name, replacement)
+
+
+class DeferredCompile:
+    """Compile a module's forward after a number of eager calls."""
+
+    def __init__(self, model: torch.nn.Module, *, warmup_calls: int, backend: str, dynamic: bool, fullgraph: bool, options: dict) -> None:
+        self.model = model
+        self.warmup_calls = warmup_calls
+        self.calls = 0
+        self.original_forward = model.forward
+        self.compiled = None
+        self.arguments = {"backend": backend, "dynamic": dynamic, "fullgraph": fullgraph, "options": options}
+        model.forward = self
+
+    def __call__(self, *args, **kwargs):
+        self.calls += 1
+        if self.calls <= self.warmup_calls:
+            return self.original_forward(*args, **kwargs)
+        if self.compiled is None:
+            print(f"[deferred compile] compiling forward at call {self.calls} with {self.arguments}", flush=True)
+            self.compiled = torch.compile(self.original_forward, **self.arguments)
+        return self.compiled(*args, **kwargs)
+
+
+def main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("configuration", type=Path)
+    parser.add_argument("--warmup-calls", type=int, default=2)
+    parser.add_argument("--backend", default="inductor")
+    parser.add_argument("--dynamic", action="store_true")
+    parser.add_argument("--fullgraph", action="store_true")
+    parser.add_argument("--cudagraphs", action="store_true", help="inductor triton.cudagraphs (reduce-overhead style)")
+    parser.add_argument("--no-shims", action="store_true")
+    arguments = parser.parse_args()
+
+    if not arguments.no_shims:
+        install_functional_hsand_ops()
+        install_idempotent_binds()
+
+    options = {
+        "max_autotune": False,
+        "max_autotune_gemm": False,
+        "coordinate_descent_tuning": False,
+        "triton.cudagraphs": bool(arguments.cudagraphs),
+    }
+    import src.dnn.modules.sparse_multilod_model as sparse_multilod_model
+
+    original_build = sparse_multilod_model.ContinuousSpectralImageTokenizer.__init__
+
+    @functools.wraps(original_build)
+    def build_and_defer(self, *args, **kwargs):
+        original_build(self, *args, **kwargs)
+        DeferredCompile(
+            self,
+            warmup_calls=arguments.warmup_calls,
+            backend=arguments.backend,
+            dynamic=arguments.dynamic,
+            fullgraph=arguments.fullgraph,
+            options=options,
+        )
+
+    sparse_multilod_model.ContinuousSpectralImageTokenizer.__init__ = build_and_defer
+
+    from train_sit_sparse_multilod import train  # noqa: E402
+
+    train(
+        arguments.configuration,
+        fold_index=None,
+        resume_path=None,
+        deployment_path=None,
+        island_name=None,
+    )
+
+
+if __name__ == "__main__":
+    main()
