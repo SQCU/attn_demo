@@ -84,7 +84,7 @@ def leading_dynamic_spec(tree, dim):
     """
 
     if isinstance(tree, torch.Tensor):
-        return {0: dim} if tree.ndim >= 1 else None
+        return {0: dim} if dim is not None and tree.ndim >= 1 else None
     if isinstance(tree, tuple):
         items = [leading_dynamic_spec(item, dim) for item in tree]
         return type(tree)(*items) if hasattr(tree, "_fields") else tuple(items)
@@ -256,7 +256,13 @@ def main() -> None:
         wrapper = ForwardWrapper(model)
         if not arguments.load_only:
             dim = None if arguments.static else torch.export.Dim.AUTO
-            dynamic_shapes = (leading_dynamic_spec(prepared, dim), leading_dynamic_spec(operands, dim), None) if dim is not None else None
+            # The spec mirrors every input structurally (a bare None for a whole NamedTuple is rejected);
+            # the workspace mirror is all-None: its arenas are static capacities the model writes into.
+            dynamic_shapes = (
+                leading_dynamic_spec(prepared, dim),
+                leading_dynamic_spec(operands, dim),
+                leading_dynamic_spec(workspaces["aot"], None),
+            )
             started = time.perf_counter()
             exported = torch.export.export(
                 wrapper,
