@@ -168,10 +168,15 @@ def main() -> None:
     parser.add_argument("--dynamic", action="store_true")
     parser.add_argument("--fullgraph", action="store_true")
     parser.add_argument("--cudagraphs", action="store_true", help="inductor triton.cudagraphs (reduce-overhead style)")
-    parser.add_argument("--no-shims", action="store_true")
+    parser.add_argument(
+        "--legacy-shims",
+        action="store_true",
+        help="install the pre-upstream Python shims (functional hsand out-ops, idempotent binds); "
+        "off by default now that dc_attention/de_fault_transformer carry compile-visible paths",
+    )
     arguments = parser.parse_args()
 
-    if not arguments.no_shims:
+    if arguments.legacy_shims:
         install_functional_hsand_ops()
         install_idempotent_binds()
 
