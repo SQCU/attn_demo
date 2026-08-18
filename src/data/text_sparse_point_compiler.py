@@ -545,7 +545,7 @@ def compile_sparse_text_points(
         artifact_integer_values,
         descriptors,
         document_glyph_offsets,
-        glyph_sample_counts,
+        candidate_count,
         required_work_capacity,
         status,
         documents,
