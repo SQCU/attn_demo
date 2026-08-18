@@ -113,3 +113,71 @@ Per-fragment expanded type depth histogram (fragments): 1:1, 2:33, 3:23,
   the distiller's output before normalization.
 - `fragments[*].vir_final`: `Compiler.vir` after normalizer + analyzer.
 - Step/interface/header/port kinds mirror `structures/vir.rs` variant names.
+
+## Control-flow mirror (`encoder_callgraph_cf.*`)
+
+The default emitter mode now walks each function body in evaluation order
+and mirrors its control flow around the call sites (`--flat` reproduces the
+edge-only program above): `if`/`match`/`try` → Vine `if` on a `Bool` hole,
+`for`/`while`/comprehensions → Vine `for _ in _[List[N32]]` / `while`,
+`return`/`raise` → `return _`, `break`/`continue` kept, `let` results scoped
+to their Vine block. Constructs found in the 137 reachable bodies: if 48,
+if‑expression 15, short‑circuit 10, for 10, comprehension loops 13, while 1,
+return 11 (non‑tail), raise 17, continue 1; 212 call sites over 163 static
+edges. Compiles with 0 errors.
+
+| measure | flat | control flow |
+| --- | --- | --- |
+| TIR exprs | 1344 | 2137 (If 73, For 23, While 1, Return 28, Continue 1, Seq 91) |
+| distilled: layers / interfaces / stages / steps | 139 / 139 / 139 / 2550 | 235 / 378 / 475 / 4335 |
+| distilled max layer depth | 0 | 4 |
+| distilled `Diverge` steps | 0 | 29 (28 return + 1 continue) |
+| distilled interface kinds | Unconditional 139 | Unconditional 281, Branch 74, Match 23 |
+| final: interfaces / stages / steps / wires | 139 / 139 / 2550 / 2247 | 439 / 536 / 4536 / 3893 |
+| final `Transfer` steps | 0 | 327 (97 before normalization) |
+| final interfaces with 0 incoming (dead) / >1 incoming (joins) | 0 / 0 | 29 / 25 |
+| final interfaces marked inlineable | 0 | 150 |
+| interface↔local wire flags (read, write, barrier) | none | (·,w,b) 95, (r,·,·) 83, (r,w,·) 78, (·,w,·) 46 |
+
+What the stacked flow graph shows that a Python graph compile does not:
+
+- **Loops are layers with re‑entry, not back edges on a CFG.** The entry
+  fragment `execute_sit_with_capacity_growth` distills to layers
+  L0(fn) ⊃ L1(`while`) ⊃ {L2(`if workspace is None`), L3(`if status == 0`)};
+  the loop body stage transfers to the loop header interface `i1`.
+- **Non‑local exit is `Diverge(layer)`.** The `return` inside the nested `if`
+  inside the loop is one step, `Diverge(L0)`, after `BarrierWrite` of the
+  return local — a jump *to the function's layer* across three nested layers.
+- **The normalizer is a CPS/basic‑block split.** It deletes every layer
+  (final VIR has none), removes all 29 `Diverge`s, and splits the code that
+  followed an interior `Transfer` into continuation stages: 61 new stages,
+  230 new `Transfer`s. Every final stage ends in at most one `Transfer`; a
+  stage with none is a function exit.
+- **Unreachable continuations are explicit.** Each divergence leaves the
+  stage that would have followed it as an interface with `incoming = 0`;
+  the analyzer's reachability sweep marks 29 of them (one per return /
+  continue). Loop headers and if‑joins appear as `incoming ≥ 2` (25).
+- **Liveness across control‑flow boundaries is a per‑interface table.** The
+  analyzer's `wires` map lists, for each interface, which locals cross it and
+  whether they are read / written / barriered — e.g. `model` is read across
+  every interface of the entry loop, the return local is written+barriered,
+  and `prepared`, `document_capacity`, `scale_capacity`, `workspace` cross
+  none (dead after the header in the mirror). 1285 of 1391 locals cross no
+  interface; one crosses 38.
+- **`for` is a `Match` on the iterator's `Option` with the iterator state
+  threaded as data.** Match stage headers carry `()` and `(~N32, ~Iter[N32])`,
+  and the body writes the iterator local back before re‑entering the header;
+  the fn rels show `Iterate::iter` / `Iterator::advance` plus one
+  `Fork::fork` / `Drop::drop` pair per loop‑carried local.
+- **Control flow is an expression, so it has a value that must be dropped.**
+  160 of 1391 VIR locals are `()`‑typed results of `if`/`while`/`for`, each
+  with an explicit `Drop::drop` call.
+- The most complex SFG in the set is a leaf with no call edges into the set:
+  `dc_attention.sm90_dispatch.lower_block_mask_to_csr` (9 raises, 7
+  comprehension loops, 15 ifs, 6 short‑circuits) → 112 → 136 stages, layer
+  depth 4, 11 dead continuations, 10 joins. Edge count and lowering
+  complexity are uncorrelated.
+
+Caveats: conditions and loop iterables are holes, so no branch is
+constant‑folded and every `if` produces a `Branch`; call arguments still use
+first‑same‑typed‑local selection; nested defs/lambdas are skipped (8).
