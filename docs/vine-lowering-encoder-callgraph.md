@@ -370,3 +370,52 @@ mutated arenas and input gradients.
 The paired launches stay the default: the merged variants
 (`*_merged`) are proven and available, but the production path runs under
 CUDA graphs where the measured gain is nil except for the interval pack.
+
+## Scale of the next interventions (measured, ws‑1 RTX 5090, batch 128)
+
+Both candidate interventions were tried on the real trainer
+(`configs/sit_sparse_multilod_intervention_*_{30,90}s.json`, single GPU,
+`interventions_ws1.json`):
+
+**(B) whole issued‑forward compilation** (`compile_codec_model` now wired into
+the sparse trainer; the sparse candidate chain sets `compiler.enabled: false`)
+— **fails today**: inductor rejects
+`dc_attention::hsand_dequantize_grouped_activation_out` (out‑variant custom
+op returning its alias, `Tensor(a!) output -> Tensor(a!)`; inductor's
+functionalization needs functional custom ops), and dynamo graph‑breaks on
+lazy artifact/extension binding inside the forward
+(`dc_attention.native_artifacts.native_artifact_path` → `pathlib.read_text`
+×9, `selfopt_cuda_ops.bind_selfopt_cuda_extension`,
+`hsand_nvfp4_sm120.preflight_…` `lru_cache`). Prerequisites live in
+dc_attention / de_fault_transformer: register functional variants (or
+`torch.library.custom_op` wrappers) for the hsand out‑ops and hoist the lazy
+binds to model build. Until then the DCA kernel is not yet a *boundary*.
+
+**Steady‑state step budget** (per‑telemetry‑row wall time after warmup):
+
+| variant | steady ms/step | mean ms/step incl. warmup (90 s) | images/s tail |
+| --- | --- | --- | --- |
+| eager | 130 | 660 | 912 |
+| CUDA‑graph training update (production) | **45** | 231 | 2798 |
+| graph, telemetry/control every 32 | 52 | 254 | 2563 |
+
+Graph capture is the existing vLLM‑style advantage: 2.9× steady over eager
+(eager is host‑bound: ~875 launches/step, autograd‑Function CPU cost of
+1–5 ms per call). The mean is dominated by **warmup/capture**: ~2.1 s/step for
+the first ~24 steps (≈50 of 90 s) — one‑time per capacity slot, but it
+means 30‑second candidate runs mostly measure capture, not training.
+
+Under graphs the 45 ms step is fully accounted: model fwd+bwd 38 ms (device
+≈25–28 ms; eager‑profile device‑time split Triton/custom 47 %, aten 20 %,
+other (flex/DCA/rope/memcpy) 24 %, GEMM 9 %), optimizer 6.3 ms, staging 2 ms.
+So the interventions rank, per step:
+
+| lever | ms/step | share | status |
+| --- | --- | --- | --- |
+| eager → CUDA graphs | 85 | 65 % of eager | already the production default |
+| optimizer (`selfopt` fused epilogue + FP32MasterAdamW) | 6.3 | 14 % | not touched |
+| counted_terminal launch trains (bias fwd/bwd ×53, copy_live_rows ×53, layer‑norm ×32–48) | 3–4 (device) | 7–9 % | structural fusion in de_fault_transformer (bias epilogue into linear; reduce+copy in one pass) |
+| aten glue reachable by a whole‑forward compiler | ≤5, realistically 2–3 | ≤11 %, ~5 % | blocked on dc_attention functional ops |
+| pageable DtoH memcpys (`Memcpy DtoH (Pageable)`, ~2.7 ms/step) | 2.7 | 6 % | pin the terminal‑host arrival buffers |
+| `static_tuple_constexpr_launch_merge` ×6 (proved) | 0.4 | 1 % (0 % under graphs except interval pack) | done, off by default |
+| warmup/capture per capacity slot | ~2.1 s per captured step | one‑time | shrink slots / persist captured graphs |
