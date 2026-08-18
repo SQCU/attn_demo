@@ -140,8 +140,20 @@ def copy_counted_epsilon_ztc_features(
     destination: torch.Tensor,
     input_gradient: torch.Tensor,
 ) -> torch.Tensor:
-    """Publish a differentiable counted result in caller-owned storage."""
+    """Publish a differentiable counted result in caller-owned storage.
 
+    Under ``torch.compile`` the caller-owned storage contract (``mark_dirty``
+    on ``destination`` and ``detach_``) is not traceable; the compiled path
+    publishes the same live rows as a fresh masked tensor whose autograd is
+    the same live-row mask, leaving rows past the terminal at zero.
+    """
+
+    if torch.compiler.is_compiling():
+        live = (
+            torch.arange(source.shape[0], device=source.device)
+            < logical_row_count.to(torch.int64)
+        )
+        return torch.where(live[:, None], source, torch.zeros((), dtype=source.dtype, device=source.device))
     destination.detach_()
     return _CopyCounted.apply(
         source,
