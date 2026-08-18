@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from argparse import ArgumentParser
 import functools
+import math
 from pathlib import Path
 import sys
 
@@ -139,16 +140,69 @@ def replace_everywhere(module, name: str, replacement) -> None:
 
 
 class DeferredCompile:
-    """Compile a module's forward after a number of eager calls."""
+    """Compile a module's forward after a number of eager calls.
 
-    def __init__(self, model: torch.nn.Module, *, warmup_calls: int, backend: str, dynamic: bool, fullgraph: bool, options: dict) -> None:
+    Compiled calls bind the varying operands (the positional ``prepared``
+    batch and the ``sparsity_operands`` keyword) into fixed-capacity carriers
+    exactly as ``TensorCudaGraphCall`` does for graph replay: a leaf whose
+    leading extent is smaller than its carrier is copied into a leading slice
+    (tail stale, ignored by the counted ABI), so per-step data-dependent
+    extents do not become new static shapes.  A leaf that exceeds its carrier
+    grows the carrier (with headroom) and lets dynamo specialize once more.
+    Workspaces keep their identity (the model writes into them).
+    """
+
+    BOUND_KEYWORDS = ("sparsity_operands",)
+
+    def __init__(self, model: torch.nn.Module, *, warmup_calls: int, backend: str, dynamic: bool, fullgraph: bool, options: dict, headroom: float) -> None:
         self.model = model
         self.warmup_calls = warmup_calls
         self.calls = 0
         self.original_forward = model.forward
         self.compiled = None
         self.arguments = {"backend": backend, "dynamic": dynamic, "fullgraph": fullgraph, "options": options}
+        self.headroom = headroom
+        self.carriers = None
+        self.growths = 0
         model.forward = self
+
+    def _carrier(self, tensor: torch.Tensor) -> torch.Tensor:
+        if tensor.ndim == 0:
+            return torch.empty_like(tensor)
+        leading = int(math.ceil(tensor.shape[0] * self.headroom / 256.0) * 256) if self.headroom > 1.0 else int(tensor.shape[0])
+        leading = max(leading, int(tensor.shape[0]))
+        return torch.empty((leading, *tensor.shape[1:]), dtype=tensor.dtype, device=tensor.device)
+
+    def _bind(self, args, kwargs):
+        from de_fault_transformer.tensor_cuda_graph import _bind_tensor_tree, _map_tensor_tree
+
+        operands = (tuple(args), {key: kwargs[key] for key in self.BOUND_KEYWORDS if key in kwargs})
+        for attempt in range(2):
+            if self.carriers is None:
+                self.carriers = (
+                    _map_tensor_tree(operands[0], self._carrier, {}),
+                    {key: _map_tensor_tree(value, self._carrier, {}) for key, value in operands[1].items()},
+                )
+                self.growths += 1
+                print(f"[deferred compile] carriers (re)allocated #{self.growths}", flush=True)
+            destinations: list[torch.Tensor] = []
+            sources: list[torch.Tensor] = []
+            try:
+                _bind_tensor_tree(self.carriers[0], operands[0], destinations, sources, set())
+                for key in operands[1]:
+                    _bind_tensor_tree(self.carriers[1][key], operands[1][key], destinations, sources, set())
+            except ValueError as error:
+                if attempt == 0:
+                    print(f"[deferred compile] carrier growth: {error}", flush=True)
+                    self.carriers = None
+                    continue
+                raise
+            if destinations:
+                torch._foreach_copy_(destinations, sources)
+            bound_kwargs = dict(kwargs)
+            bound_kwargs.update(self.carriers[1])
+            return self.carriers[0], bound_kwargs
+        raise RuntimeError("unreachable")
 
     def __call__(self, *args, **kwargs):
         self.calls += 1
@@ -157,7 +211,8 @@ class DeferredCompile:
         if self.compiled is None:
             print(f"[deferred compile] compiling forward at call {self.calls} with {self.arguments}", flush=True)
             self.compiled = torch.compile(self.original_forward, **self.arguments)
-        return self.compiled(*args, **kwargs)
+        bound_args, bound_kwargs = self._bind(args, kwargs)
+        return self.compiled(*bound_args, **bound_kwargs)
 
 
 def main() -> None:
@@ -175,6 +230,7 @@ def main() -> None:
         "(the sparse model's capacities are monotone high-water marks, so shapes settle)",
     )
     parser.add_argument("--cache-size-limit", type=int, default=64)
+    parser.add_argument("--carrier-headroom", type=float, default=1.25, help="leading-extent headroom for input carriers (rounded to 256 rows)")
     parser.add_argument(
         "--legacy-shims",
         action="store_true",
@@ -213,6 +269,7 @@ def main() -> None:
             dynamic=arguments.dynamic,
             fullgraph=arguments.fullgraph,
             options=options,
+            headroom=arguments.carrier_headroom,
         )
 
     sparse_multilod_model.ContinuousSpectralImageTokenizer.__init__ = build_and_defer
