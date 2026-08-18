@@ -88,70 +88,6 @@ def _seed_analytic_tree_kernel(
     )
 
 
-@triton.jit
-def _evaluate_configured_moments(
-    producer,
-    artifact_id,
-    parameter,
-    integer_parameter,
-    artifact_float_values,
-    artifact_integer_values,
-    descriptors,
-    top,
-    left,
-    size,
-    height,
-    width,
-    active,
-    max_bits,
-    MOMENT_FUNCTIONS: tl.constexpr,
-):
-    terminal = tl.zeros(top.shape, tl.int1)
-    support = tl.zeros(top.shape, tl.int1)
-    sum0 = tl.zeros(top.shape, tl.float32)
-    sum1 = tl.zeros(top.shape, tl.float32)
-    sum2 = tl.zeros(top.shape, tl.float32)
-    square0 = tl.zeros(top.shape, tl.float32)
-    square1 = tl.zeros(top.shape, tl.float32)
-    square2 = tl.zeros(top.shape, tl.float32)
-    for index in tl.static_range(0, len(MOMENT_FUNCTIONS)):
-        functional = MOMENT_FUNCTIONS[index]
-        selected = active & (producer == index)
-        values = functional(
-            artifact_id,
-            parameter,
-            integer_parameter,
-            artifact_float_values,
-            artifact_integer_values,
-            descriptors,
-            top,
-            left,
-            size,
-            height,
-            width,
-            selected,
-            max_bits,
-        )
-        terminal = tl.where(selected, values[0], terminal)
-        support = tl.where(selected, values[1], support)
-        sum0 = tl.where(selected, values[2], sum0)
-        sum1 = tl.where(selected, values[3], sum1)
-        sum2 = tl.where(selected, values[4], sum2)
-        square0 = tl.where(selected, values[5], square0)
-        square1 = tl.where(selected, values[6], square1)
-        square2 = tl.where(selected, values[7], square2)
-    return (
-        terminal,
-        support,
-        sum0,
-        sum1,
-        sum2,
-        square0,
-        square1,
-        square2,
-    )
-
-
 @triton.jit(
     do_not_specialize=[
         "node_capacity",
@@ -161,7 +97,7 @@ def _evaluate_configured_moments(
     ],
     do_not_specialize_on_alignment=["node_capacity"],
 )
-def _expand_analytic_tree_wave_kernel(
+def _evaluate_analytic_tree_wave_kernel(
     document_producer_ids,
     document_artifact_ids,
     document_float_values,
@@ -178,17 +114,14 @@ def _expand_analytic_tree_wave_kernel(
     node_sizes,
     node_sums,
     node_first_children,
-    node_count,
     wave_offsets,
     document_energy,
-    required_capacity,
-    status,
     node_capacity,
     documents,
     wave,
     maximum_morton_bit_count,
-    CELLS_PER_BRICK: tl.constexpr,
-    MOMENT_FUNCTIONS: tl.constexpr,
+    PRODUCER: tl.constexpr,
+    MOMENT_FUNCTION: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     lane = tl.arange(0, BLOCK)
@@ -206,6 +139,7 @@ def _expand_analytic_tree_wave_kernel(
         producer = tl.load(
             document_producer_ids + document, mask=live, other=-1
         )
+        live &= producer == PRODUCER
         artifact_id = tl.load(
             document_artifact_ids + document, mask=live, other=0
         )
@@ -219,8 +153,7 @@ def _expand_analytic_tree_wave_kernel(
         )
         parameter = document_float_values + float_offset
         integer_parameter = document_integer_values + integer_offset
-        moments = _evaluate_configured_moments(
-            producer,
+        moments = MOMENT_FUNCTION(
             artifact_id,
             parameter,
             integer_parameter,
@@ -234,7 +167,6 @@ def _expand_analytic_tree_wave_kernel(
             width,
             live,
             maximum_morton_bit_count,
-            MOMENT_FUNCTIONS=MOMENT_FUNCTIONS,
         )
         sum0 = moments[2]
         sum1 = moments[3]
@@ -242,7 +174,7 @@ def _expand_analytic_tree_wave_kernel(
         square0 = moments[5]
         square1 = moments[6]
         square2 = moments[7]
-        terminal = live & moments[0]
+        terminal = live & (moments[0] | (size == 1))
         split = live & ~moments[0] & (size > 1)
         resolved = terminal
         tl.store(
@@ -261,12 +193,50 @@ def _expand_analytic_tree_wave_kernel(
             mask=resolved,
         )
         tl.store(node_first_children + node, -1, mask=resolved)
+        tl.store(node_first_children + node, -3, mask=split)
         tl.atomic_add(
             document_energy + document,
             square0 + square1 + square2,
             mask=resolved,
         )
 
+        node += stride
+        active = node < stop
+
+
+@triton.jit(
+    do_not_specialize=["node_capacity", "wave"],
+    do_not_specialize_on_alignment=["node_capacity"],
+)
+def _scatter_analytic_tree_children_kernel(
+    node_documents,
+    node_tops,
+    node_lefts,
+    node_sizes,
+    node_sums,
+    node_first_children,
+    node_count,
+    wave_offsets,
+    required_capacity,
+    status,
+    node_capacity,
+    wave,
+    BLOCK: tl.constexpr,
+):
+    lane = tl.arange(0, BLOCK)
+    start = tl.load(wave_offsets + wave)
+    stop = tl.minimum(tl.load(wave_offsets + wave + 1), node_capacity)
+    node = start + tl.program_id(0) * BLOCK + lane
+    stride = tl.num_programs(0) * BLOCK
+    active = node < stop
+    while tl.sum(active.to(tl.int32), axis=0) > 0:
+        split = active & (
+            tl.load(node_first_children + node, mask=active, other=-2) == -3
+        )
+        document = tl.load(node_documents + node, mask=split, other=0)
+        top = tl.load(node_tops + node, mask=split, other=0)
+        left = tl.load(node_lefts + node, mask=split, other=0)
+        size = tl.load(node_sizes + node, mask=split, other=0)
         prefix = tl.cumsum(split.to(tl.int64), axis=0) - split.to(tl.int64)
         split_count = tl.sum(split.to(tl.int64), axis=0)
         child_base = tl.atomic_add(
@@ -642,17 +612,36 @@ def execute_analytic_coefficient_tree(
             documents * maximum_root_cells * (1 << (2 * wave)),
         )
         programs = max(1, triton.cdiv(wave_node_bound, block))
-        _expand_analytic_tree_wave_kernel[(programs,)](
-            document_producer_ids,
-            document_artifact_ids,
-            document_float_values,
-            document_float_offsets,
-            document_integer_values,
-            document_integer_offsets,
-            artifact_float_values,
-            artifact_integer_values,
-            descriptors,
-            image_sizes,
+        for producer, moment_function in enumerate(moment_functionals):
+            _evaluate_analytic_tree_wave_kernel[(programs,)](
+                document_producer_ids,
+                document_artifact_ids,
+                document_float_values,
+                document_float_offsets,
+                document_integer_values,
+                document_integer_offsets,
+                artifact_float_values,
+                artifact_integer_values,
+                descriptors,
+                image_sizes,
+                node_documents,
+                node_tops,
+                node_lefts,
+                node_sizes,
+                node_sums,
+                node_first_children,
+                wave_offsets,
+                document_energy,
+                node_capacity,
+                documents,
+                wave,
+                maximum_morton_bit_count,
+                PRODUCER=producer,
+                MOMENT_FUNCTION=moment_function,
+                BLOCK=block,
+                num_warps=4,
+            )
+        _scatter_analytic_tree_children_kernel[(programs,)](
             node_documents,
             node_tops,
             node_lefts,
@@ -661,15 +650,10 @@ def execute_analytic_coefficient_tree(
             node_first_children,
             node_count,
             wave_offsets,
-            document_energy,
             required_work_capacity,
             status,
             node_capacity,
-            documents,
             wave,
-            maximum_morton_bit_count,
-            CELLS_PER_BRICK=cells_per_brick,
-            MOMENT_FUNCTIONS=moment_functionals,
             BLOCK=block,
             num_warps=4,
         )

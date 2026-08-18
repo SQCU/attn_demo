@@ -547,7 +547,8 @@ def _evaluate_text_points_kernel(
     coefficient_scale_count,
     documents,
     maximum_morton_bit_count,
-    TEXT_FUNCTIONS: tl.constexpr,
+    PRODUCER: tl.constexpr,
+    BACKGROUND: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     point = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
@@ -559,6 +560,7 @@ def _evaluate_text_points_kernel(
     producer = tl.load(
         document_producer_ids + document, mask=live, other=-1
     )
+    live &= producer == PRODUCER
     artifact_id = tl.load(
         document_artifact_ids + document, mask=live, other=0
     )
@@ -576,46 +578,30 @@ def _evaluate_text_points_kernel(
         tl.load(point_densities + point * 3 + 2, mask=live, other=0.0),
         TEXT_OPTICAL_DENSITY_MASK_TL,
     ).to(tl.int64)
-    delta0 = tl.zeros(row.shape, tl.float32)
-    delta1 = tl.zeros(row.shape, tl.float32)
-    delta2 = tl.zeros(row.shape, tl.float32)
-    correction = tl.zeros(row.shape, tl.float32)
-    selected_any = tl.zeros(row.shape, tl.int1)
-    for index in tl.static_range(0, len(TEXT_FUNCTIONS)):
-        producer_id = TEXT_FUNCTIONS[index][0]
-        background = TEXT_FUNCTIONS[index][1]
-        selected = live & (producer == producer_id)
-        values = text_overlay_value(
-            document,
-            artifact_id,
-            row,
-            column,
-            density0,
-            density1,
-            density2,
-            document_float_values,
-            document_float_offsets,
-            document_integer_values,
-            document_integer_offsets,
-            artifact_float_values,
-            artifact_integer_values,
-            descriptors,
-            image_sizes,
-            selected,
-            maximum_morton_bit_count,
-            BACKGROUND=background,
-        )
-        delta0 = tl.where(selected, values[0], delta0)
-        delta1 = tl.where(selected, values[1], delta1)
-        delta2 = tl.where(selected, values[2], delta2)
-        correction = tl.where(selected, values[3], correction)
-        selected_any = selected_any | selected
-    tl.store(point_densities + point * 3, delta0, mask=selected_any)
-    tl.store(point_densities + point * 3 + 1, delta1, mask=selected_any)
-    tl.store(point_densities + point * 3 + 2, delta2, mask=selected_any)
-    tl.atomic_add(
-        document_energy + document, correction, mask=selected_any
+    delta0, delta1, delta2, correction = text_overlay_value(
+        document,
+        artifact_id,
+        row,
+        column,
+        density0,
+        density1,
+        density2,
+        document_float_values,
+        document_float_offsets,
+        document_integer_values,
+        document_integer_offsets,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        image_sizes,
+        live,
+        maximum_morton_bit_count,
+        BACKGROUND=BACKGROUND,
     )
+    tl.store(point_densities + point * 3, delta0, mask=live)
+    tl.store(point_densities + point * 3 + 1, delta1, mask=live)
+    tl.store(point_densities + point * 3 + 2, delta2, mask=live)
+    tl.atomic_add(document_energy + document, correction, mask=live)
     leader = tl.program_id(0) == 0
     required = logical_count * coefficient_scale_count
     tl.atomic_max(required_row_capacity, required, mask=leader)
@@ -762,34 +748,36 @@ def compile_sparse_text_points(
         point_count,
         radix_workspace,
     )
-    _evaluate_text_points_kernel[
-        (triton.cdiv(output_point_capacity, 128),)
-    ](
-        document_artifact_ids,
-        document_float_values,
-        document_float_offsets,
-        document_integer_values,
-        document_integer_offsets,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        image_sizes,
-        document_producer_ids,
-        document_energy,
-        candidate_documents,
-        candidate_rows,
-        candidate_columns,
-        candidate_densities,
-        point_count,
-        required_row_capacity,
-        status,
-        output_point_capacity,
-        coefficient_scale_count,
-        documents,
-        maximum_morton_bit_count,
-        TEXT_FUNCTIONS=text_coefficient_functionals,
-        BLOCK=128,
-    )
+    for producer, background in text_coefficient_functionals:
+        _evaluate_text_points_kernel[
+            (triton.cdiv(output_point_capacity, 128),)
+        ](
+            document_artifact_ids,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            image_sizes,
+            document_producer_ids,
+            document_energy,
+            candidate_documents,
+            candidate_rows,
+            candidate_columns,
+            candidate_densities,
+            point_count,
+            required_row_capacity,
+            status,
+            output_point_capacity,
+            coefficient_scale_count,
+            documents,
+            maximum_morton_bit_count,
+            PRODUCER=producer,
+            BACKGROUND=background,
+            BLOCK=128,
+        )
     return (
         candidate_documents[:output_point_capacity],
         candidate_rows[:output_point_capacity],
