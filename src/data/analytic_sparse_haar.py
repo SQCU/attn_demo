@@ -168,9 +168,10 @@ def allocate_sparse_haar_workspace(
     text_point_values = torch.empty(
         row_capacity, 3, dtype=f32, device=device
     )
+    text_point_capacity = max(row_capacity // maximum_scale_count, 1)
     text_spatial_radix_workspace = sparse_keyed_segmented_reduction_workspace(
-        torch.empty(work_capacity, dtype=torch.int64, device=device),
-        torch.empty(work_capacity, 3, dtype=f32, device=device),
+        torch.empty(text_point_capacity, dtype=torch.int64, device=device),
+        torch.empty(text_point_capacity, 3, dtype=f32, device=device),
     )
     return PackedSparseHaarWorkspace(
         row_capacity=row_capacity,
