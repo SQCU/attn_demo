@@ -17,7 +17,6 @@ from .sparse_haar_functional import (
     epsilon_support_from_sparse_coefficients,
     finalize_sparse_ztc_rows,
     initialize_sparse_keyed_rows,
-    scatter_sparse_indexed_point_haar_contributions,
     scatter_sparse_region_haar_contributions,
     scatter_sparse_ztc_closure,
     stable_reduce_sparse_keyed_sums,
@@ -81,39 +80,23 @@ def execute_sparse_haar_production(
         workspace.region_sizes,
         workspace.region_sums,
         workspace.region_count,
+        workspace.text_hash_epoch,
+        workspace.text_glyph_counts,
+        workspace.text_glyph_offsets,
+        workspace.contribution_document_ids,
+        workspace.contribution_scale_ids,
+        workspace.contribution_ordinals,
+        workspace.contribution_values,
+        workspace.contribution_count,
         workspace.required_work_capacity,
+        workspace.required_row_capacity,
         workspace.status,
+        scale_capacity=maximum_scale_count,
+        cells_per_brick=cells_per_brick,
         maximum_root_cells=maximum_root_row_count * cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
         contains_text=contains_text,
     )
-    if contains_text:
-        text_hash_capacity = 1 << (
-            (workspace.work_capacity // 2).bit_length() - 1
-        )
-        text_active_slots = workspace.region_sizes[
-            text_hash_capacity : 2 * text_hash_capacity
-        ]
-        scatter_sparse_indexed_point_haar_contributions(
-            workspace.region_document_ids[:text_hash_capacity],
-            workspace.region_rows[:text_hash_capacity],
-            workspace.region_columns[:text_hash_capacity],
-            workspace.region_sums[:text_hash_capacity],
-            text_active_slots,
-            workspace.region_count,
-            image_sizes,
-            levels,
-            workspace.contribution_document_ids,
-            workspace.contribution_scale_ids,
-            workspace.contribution_ordinals,
-            workspace.contribution_values,
-            workspace.contribution_count,
-            workspace.required_row_capacity,
-            workspace.status,
-            scale_capacity=maximum_scale_count,
-            cells_per_brick=cells_per_brick,
-            maximum_morton_bit_count=maximum_morton_bit_count,
-        )
     emit_sparse_analytic_background_regions(
         document_kind_ids,
         document_artifact_ids,
