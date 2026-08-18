@@ -29,10 +29,12 @@ TEXT_GLYPH_TILES_PER_DOCUMENT_TL = tl.constexpr(
 )
 
 
-@triton.jit
-def _combine_alpha(prior, next_alpha):
-    remaining = ((255 - prior) * (255 - next_alpha) + 127) // 255
-    return 255 - remaining
+TEXT_OPTICAL_DENSITY_BITS = 21
+TEXT_OPTICAL_DENSITY_MASK = (1 << TEXT_OPTICAL_DENSITY_BITS) - 1
+TEXT_OPTICAL_DENSITY_SCALE = 4096.0
+TEXT_OPTICAL_DENSITY_BITS_TL = tl.constexpr(TEXT_OPTICAL_DENSITY_BITS)
+TEXT_OPTICAL_DENSITY_MASK_TL = tl.constexpr(TEXT_OPTICAL_DENSITY_MASK)
+TEXT_OPTICAL_DENSITY_SCALE_TL = tl.constexpr(TEXT_OPTICAL_DENSITY_SCALE)
 
 
 @triton.jit
@@ -51,13 +53,16 @@ def _insert_text_sample(
     hash_documents,
     hash_rows,
     hash_columns,
-    hash_alphas,
+    hash_optical_density,
+    active_slots,
+    active_slot_count,
     document,
     row,
     column,
     packed_alpha,
     active,
     capacity,
+    active_slot_capacity,
 ):
     empty = tl.full(document.shape, 0x7FFFFFFFFFFFFFFF, tl.int64)
     claimed = tl.full(document.shape, -0x8000000000000000, tl.int64)
@@ -67,6 +72,8 @@ def _insert_text_sample(
     slot = (mixed % capacity.to(tl.uint64)).to(tl.int64)
     probes = tl.zeros(document.shape, tl.int64)
     matched = tl.zeros(document.shape, tl.int1)
+    created_any = tl.zeros(document.shape, tl.int1)
+    created_slot = tl.zeros(document.shape, tl.int64)
     searching = active
     while tl.sum(searching.to(tl.int32), axis=0) > 0:
         document_pointer = hash_documents + slot
@@ -76,9 +83,11 @@ def _insert_text_sample(
             claimed,
         )
         created = searching & (prior == empty)
+        created_any |= created
+        created_slot = tl.where(created, slot, created_slot)
         tl.store(hash_rows + slot, row, mask=created)
         tl.store(hash_columns + slot, column, mask=created)
-        tl.store(hash_alphas + slot, 0, mask=created)
+        tl.store(hash_optical_density + slot, 0, mask=created)
         tl.atomic_xchg(document_pointer, document, mask=created)
         pending = searching & (prior == claimed)
         existing = searching & (prior == document)
@@ -93,27 +102,62 @@ def _insert_text_sample(
         slot = tl.where(collision, (slot + 1) % capacity, slot)
         searching = active & ~matched & (probes < capacity)
 
+    created_prefix = tl.cumsum(created_any.to(tl.int32), axis=0) - created_any.to(
+        tl.int32
+    )
+    created_count = tl.sum(created_any.to(tl.int32), axis=0)
+    created_base = tl.atomic_add(
+        active_slot_count, created_count, mask=created_count != 0
+    )
+    active_position = created_base + created_prefix
+    stored_created = created_any & (active_position < active_slot_capacity)
+    tl.store(
+        active_slots + active_position, created_slot, mask=stored_created
+    )
+
     updating = matched & (packed_alpha != 0)
-    alpha_pointer = hash_alphas + slot
-    old = tl.load(alpha_pointer, mask=updating, other=0).to(tl.int64)
+    density_pointer = hash_optical_density + slot
+    old = tl.load(density_pointer, mask=updating, other=0).to(tl.int64)
     while tl.sum(updating.to(tl.int32), axis=0) > 0:
         new = old
         for channel in range(CHANNELS_TL):
             incoming = (packed_alpha >> (channel * 8)) & 255
-            prior_alpha = (old >> (channel * 8)) & 255
-            combined = _combine_alpha(prior_alpha, incoming)
-            new = (new & ~(255 << (channel * 8))) | (
-                combined << (channel * 8)
+            transmittance = tl.maximum(
+                1.0 - incoming.to(tl.float32) * (1.0 / 255.0),
+                1.0 / 255.0,
+            )
+            incoming_density = tl.where(
+                incoming == 255,
+                TEXT_OPTICAL_DENSITY_MASK_TL,
+                tl.minimum(
+                    TEXT_OPTICAL_DENSITY_MASK_TL,
+                    tl.floor(
+                        -libdevice.log(transmittance)
+                        * TEXT_OPTICAL_DENSITY_SCALE_TL
+                        + 0.5
+                    ).to(tl.int64),
+                ),
+            )
+            shift = channel * TEXT_OPTICAL_DENSITY_BITS_TL
+            prior_density = (old >> shift) & TEXT_OPTICAL_DENSITY_MASK_TL
+            combined = tl.minimum(
+                TEXT_OPTICAL_DENSITY_MASK_TL,
+                prior_density + incoming_density,
+            )
+            new = (
+                new & ~(TEXT_OPTICAL_DENSITY_MASK_TL << shift)
+            ) | (
+                combined << shift
             )
         observed = tl.atomic_cas(
-            tl.where(updating, alpha_pointer, hash_alphas),
+            tl.where(updating, density_pointer, hash_optical_density),
             tl.where(updating, old, tl.full(old.shape, -1, tl.int64)),
             new,
         )
         succeeded = observed == old
         old = observed
         updating &= ~succeeded
-    return active & ~matched
+    return (active & ~matched) | (created_any & ~stored_created)
 
 
 @triton.jit
@@ -144,11 +188,14 @@ def _expand_text_sample_hash_kernel(
     hash_documents,
     hash_rows,
     hash_columns,
-    hash_alphas,
+    hash_optical_density,
+    active_slots,
+    active_slot_count,
     required_capacity,
     status,
     documents,
     hash_capacity,
+    active_slot_capacity,
     BLOCK: tl.constexpr,
 ):
     program = tl.program_id(0)
@@ -395,13 +442,16 @@ def _expand_text_sample_hash_kernel(
                         hash_documents,
                         hash_rows,
                         hash_columns,
-                        hash_alphas,
+                        hash_optical_density,
+                        active_slots,
+                        active_slot_count,
                         document + tl.zeros(row.shape, tl.int64),
                         row,
                         column,
                         contribution << (channel * 8),
                         inserting,
                         hash_capacity,
+                        active_slot_capacity,
                     )
                     tl.atomic_or(
                         status,
@@ -410,7 +460,7 @@ def _expand_text_sample_hash_kernel(
                     )
                     tl.atomic_max(
                         required_capacity,
-                        hash_capacity * 2,
+                        hash_capacity * 4,
                         mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
                     )
                     column += pixel_live.to(tl.int64)
@@ -2738,8 +2788,11 @@ def _produce_sparse_regions_kernel(
 
 
 @triton.jit(
-    do_not_specialize=["point_capacity", "maximum_morton_bit_count"],
-    do_not_specialize_on_alignment=["point_capacity"],
+    do_not_specialize=[
+        "active_slot_capacity",
+        "maximum_morton_bit_count",
+    ],
+    do_not_specialize_on_alignment=["active_slot_capacity"],
 )
 def _evaluate_text_overlay_hash_kernel(
     document_artifact_ids,
@@ -2755,89 +2808,131 @@ def _evaluate_text_overlay_hash_kernel(
     point_document_ids,
     point_rows,
     point_columns,
-    point_alphas,
+    point_optical_density,
     point_values,
-    point_capacity,
+    active_slots,
+    active_slot_count,
+    active_slot_capacity,
     documents,
     maximum_morton_bit_count,
     ACTIVE_KIND: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    point = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    active = point < point_capacity
-    document = tl.load(point_document_ids + point, mask=active, other=0)
-    active &= (document >= 0) & (document < documents)
-    artifact_id = tl.load(
-        document_artifact_ids + document,
-        mask=active,
-        other=0,
+    logical = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    stride = tl.num_programs(0) * BLOCK
+    logical_count = tl.minimum(
+        tl.load(active_slot_count), active_slot_capacity
     )
-    active &= (artifact_id & 3) == (
-        ACTIVE_KIND - TEXT_SOLID_RENDERER_TL
-    )
-    row = tl.load(point_rows + point, mask=active, other=0)
-    column = tl.load(point_columns + point, mask=active, other=0)
-    packed_alpha = tl.load(
-        point_alphas + point,
-        mask=active,
-        other=0.0,
-    ).to(tl.int64)
-    height = tl.load(image_sizes + document * 2, mask=active, other=1)
-    width = tl.load(image_sizes + document * 2 + 1, mask=active, other=1)
-    float_offset = tl.load(
-        document_float_offsets + document,
-        mask=active,
-        other=0,
-    )
-    integer_offset = tl.load(
-        document_integer_offsets + document,
-        mask=active,
-        other=0,
-    )
-    parameter = document_float_values + float_offset
-    integer_parameter = document_integer_values + integer_offset
-    base = _evaluate_field_node(
-        artifact_id,
-        parameter,
-        integer_parameter,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        row,
-        column,
-        tl.full(row.shape, 1, tl.int64),
-        height,
-        width,
-        active,
-        KIND=ACTIVE_KIND,
-        INCLUDE_TEXT=False,
-        max_bits=maximum_morton_bit_count,
-    )
-    foreground = tl.load(integer_parameter + 1, mask=active, other=0)
-    alpha0 = (packed_alpha & 255).to(tl.float32) * (1.0 / 255.0)
-    alpha1 = ((packed_alpha >> 8) & 255).to(tl.float32) * (1.0 / 255.0)
-    alpha2 = ((packed_alpha >> 16) & 255).to(tl.float32) * (1.0 / 255.0)
-    foreground0 = (foreground & 255).to(tl.float32) * (1.0 / 255.0)
-    foreground1 = ((foreground >> 8) & 255).to(tl.float32) * (1.0 / 255.0)
-    foreground2 = ((foreground >> 16) & 255).to(tl.float32) * (1.0 / 255.0)
-    composite0 = base[2] * (1.0 - alpha0) + foreground0 * alpha0
-    composite1 = base[3] * (1.0 - alpha1) + foreground1 * alpha1
-    composite2 = base[4] * (1.0 - alpha2) + foreground2 * alpha2
-    delta0 = composite0 - base[2]
-    delta1 = composite1 - base[3]
-    delta2 = composite2 - base[4]
-    correction = (
-        composite0 * composite0
-        + composite1 * composite1
-        + composite2 * composite2
-        - base[5]
-        - base[6]
-        - base[7]
-    )
-    tl.atomic_add(document_energy + document, correction, mask=active)
-    tl.store(point_values + point * 3, delta0, mask=active)
-    tl.store(point_values + point * 3 + 1, delta1, mask=active)
-    tl.store(point_values + point * 3 + 2, delta2, mask=active)
+    active = logical < logical_count
+    while tl.sum(active.to(tl.int32), axis=0) > 0:
+        point = tl.load(active_slots + logical, mask=active, other=0)
+        document = tl.load(
+            point_document_ids + point, mask=active, other=0
+        )
+        live = active & (document >= 0) & (document < documents)
+        artifact_id = tl.load(
+            document_artifact_ids + document,
+            mask=live,
+            other=0,
+        )
+        live &= (artifact_id & 3) == (
+            ACTIVE_KIND - TEXT_SOLID_RENDERER_TL
+        )
+        row = tl.load(point_rows + point, mask=live, other=0)
+        column = tl.load(point_columns + point, mask=live, other=0)
+        packed_density = tl.load(
+            point_optical_density + point,
+            mask=live,
+            other=0,
+        ).to(tl.int64)
+        height = tl.load(image_sizes + document * 2, mask=live, other=1)
+        width = tl.load(
+            image_sizes + document * 2 + 1, mask=live, other=1
+        )
+        float_offset = tl.load(
+            document_float_offsets + document,
+            mask=live,
+            other=0,
+        )
+        integer_offset = tl.load(
+            document_integer_offsets + document,
+            mask=live,
+            other=0,
+        )
+        parameter = document_float_values + float_offset
+        integer_parameter = document_integer_values + integer_offset
+        base = _evaluate_field_node(
+            artifact_id,
+            parameter,
+            integer_parameter,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            row,
+            column,
+            tl.full(row.shape, 1, tl.int64),
+            height,
+            width,
+            live,
+            KIND=ACTIVE_KIND,
+            INCLUDE_TEXT=False,
+            max_bits=maximum_morton_bit_count,
+        )
+        foreground = tl.load(integer_parameter + 1, mask=live, other=0)
+        density0 = packed_density & TEXT_OPTICAL_DENSITY_MASK_TL
+        density1 = (
+            packed_density >> TEXT_OPTICAL_DENSITY_BITS_TL
+        ) & TEXT_OPTICAL_DENSITY_MASK_TL
+        density2 = (
+            packed_density >> (2 * TEXT_OPTICAL_DENSITY_BITS_TL)
+        ) & TEXT_OPTICAL_DENSITY_MASK_TL
+        alpha0 = tl.where(
+            density0 == TEXT_OPTICAL_DENSITY_MASK_TL,
+            1.0,
+            1.0
+            - tl.exp(
+                -density0.to(tl.float32) / TEXT_OPTICAL_DENSITY_SCALE_TL
+            ),
+        )
+        alpha1 = tl.where(
+            density1 == TEXT_OPTICAL_DENSITY_MASK_TL,
+            1.0,
+            1.0
+            - tl.exp(
+                -density1.to(tl.float32) / TEXT_OPTICAL_DENSITY_SCALE_TL
+            ),
+        )
+        alpha2 = tl.where(
+            density2 == TEXT_OPTICAL_DENSITY_MASK_TL,
+            1.0,
+            1.0
+            - tl.exp(
+                -density2.to(tl.float32) / TEXT_OPTICAL_DENSITY_SCALE_TL
+            ),
+        )
+        foreground0 = (foreground & 255).to(tl.float32) * (1.0 / 255.0)
+        foreground1 = ((foreground >> 8) & 255).to(tl.float32) * (1.0 / 255.0)
+        foreground2 = ((foreground >> 16) & 255).to(tl.float32) * (1.0 / 255.0)
+        composite0 = base[2] * (1.0 - alpha0) + foreground0 * alpha0
+        composite1 = base[3] * (1.0 - alpha1) + foreground1 * alpha1
+        composite2 = base[4] * (1.0 - alpha2) + foreground2 * alpha2
+        delta0 = composite0 - base[2]
+        delta1 = composite1 - base[3]
+        delta2 = composite2 - base[4]
+        correction = (
+            composite0 * composite0
+            + composite1 * composite1
+            + composite2 * composite2
+            - base[5]
+            - base[6]
+            - base[7]
+        )
+        tl.atomic_add(document_energy + document, correction, mask=live)
+        tl.store(point_values + point * 3, delta0, mask=live)
+        tl.store(point_values + point * 3 + 1, delta1, mask=live)
+        tl.store(point_values + point * 3 + 2, delta2, mask=live)
+        logical += stride
+        active = logical < logical_count
 
 
 @triton.jit
@@ -3001,7 +3096,11 @@ def prepare_sparse_analytic_overlay(
         include_text=False,
     )
     if contains_text:
-        hash_capacity = 1 << (region_document_ids.shape[0].bit_length() - 1)
+        hash_capacity = 1 << (
+            (region_document_ids.shape[0] // 2).bit_length() - 1
+        )
+        active_slots = region_sizes[hash_capacity : 2 * hash_capacity]
+        region_count.zero_()
         _initialize_text_sample_hash_kernel[
             (triton.cdiv(hash_capacity, 256),)
         ](
@@ -3021,15 +3120,18 @@ def prepare_sparse_analytic_overlay(
             region_document_ids,
             region_rows,
             region_columns,
-            region_sizes,
+            region_sizes[:hash_capacity],
+            active_slots,
+            region_count,
             required_capacity,
             status,
             documents,
             hash_capacity,
+            active_slots.shape[0],
             BLOCK=128,
             num_warps=4,
         )
-        overlay_grid = (triton.cdiv(hash_capacity, 128),)
+        overlay_grid = (min(128, triton.cdiv(hash_capacity, 128)),)
         _evaluate_text_overlay_hash_kernel[overlay_grid](
             document_artifact_ids,
             document_float_values,
@@ -3044,9 +3146,11 @@ def prepare_sparse_analytic_overlay(
             region_document_ids,
             region_rows,
             region_columns,
-            region_sizes,
+            region_sizes[:hash_capacity],
             region_sums,
-            hash_capacity,
+            active_slots,
+            region_count,
+            active_slots.shape[0],
             documents,
             maximum_morton_bit_count,
             ACTIVE_KIND=TEXT_SOLID_RENDERER,
@@ -3066,9 +3170,11 @@ def prepare_sparse_analytic_overlay(
             region_document_ids,
             region_rows,
             region_columns,
-            region_sizes,
+            region_sizes[:hash_capacity],
             region_sums,
-            hash_capacity,
+            active_slots,
+            region_count,
+            active_slots.shape[0],
             documents,
             maximum_morton_bit_count,
             ACTIVE_KIND=TEXT_CHECKERBOARD_RENDERER,
@@ -3088,9 +3194,11 @@ def prepare_sparse_analytic_overlay(
             region_document_ids,
             region_rows,
             region_columns,
-            region_sizes,
+            region_sizes[:hash_capacity],
             region_sums,
-            hash_capacity,
+            active_slots,
+            region_count,
+            active_slots.shape[0],
             documents,
             maximum_morton_bit_count,
             ACTIVE_KIND=TEXT_DRAGON_RENDERER,

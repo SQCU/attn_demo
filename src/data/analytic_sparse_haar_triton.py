@@ -17,7 +17,7 @@ from .sparse_haar_functional import (
     epsilon_support_from_sparse_coefficients,
     finalize_sparse_ztc_rows,
     initialize_sparse_keyed_rows,
-    scatter_sparse_hashed_point_haar_contributions,
+    scatter_sparse_indexed_point_haar_contributions,
     scatter_sparse_region_haar_contributions,
     scatter_sparse_ztc_closure,
     stable_reduce_sparse_keyed_sums,
@@ -88,12 +88,19 @@ def execute_sparse_haar_production(
         contains_text=contains_text,
     )
     if contains_text:
-        text_hash_capacity = 1 << (workspace.work_capacity.bit_length() - 1)
-        scatter_sparse_hashed_point_haar_contributions(
+        text_hash_capacity = 1 << (
+            (workspace.work_capacity // 2).bit_length() - 1
+        )
+        text_active_slots = workspace.region_sizes[
+            text_hash_capacity : 2 * text_hash_capacity
+        ]
+        scatter_sparse_indexed_point_haar_contributions(
             workspace.region_document_ids[:text_hash_capacity],
             workspace.region_rows[:text_hash_capacity],
             workspace.region_columns[:text_hash_capacity],
             workspace.region_sums[:text_hash_capacity],
+            text_active_slots,
+            workspace.region_count,
             image_sizes,
             levels,
             workspace.contribution_document_ids,
