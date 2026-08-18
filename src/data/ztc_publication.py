@@ -9,6 +9,8 @@ source compatibility, but their implementations live in their own headers.
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
 
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
 from .ztc_rejection import (
@@ -71,6 +73,104 @@ class SampledEpsilonPublicationPlan(NamedTuple):
     scale_document_offsets: torch.Tensor
     logical_row_count: torch.Tensor
     document_row_counts: torch.Tensor
+
+
+@triton.jit(
+    do_not_specialize=["row_capacity"],
+    do_not_specialize_on_alignment=["row_capacity"],
+)
+def _publish_sampled_epsilon_rows_kernel(
+    source_values,
+    source_document_ids,
+    source_scale_ids,
+    source_ordinals,
+    source_valid_counts,
+    source_significant,
+    source_successor_masks,
+    source_log_critical_epsilon,
+    source_logical_row_count,
+    survive,
+    destinations,
+    output_values,
+    output_document_ids,
+    output_scale_ids,
+    output_ordinals,
+    output_valid_counts,
+    output_significant,
+    output_successor_masks,
+    output_log_critical_epsilon,
+    row_capacity,
+    VALUE_WIDTH: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    thread = tl.arange(0, BLOCK)
+    lane = thread & 31
+    warp = thread >> 5
+    warps = BLOCK // 32
+    row = tl.program_id(0) * warps + warp
+    stride = tl.num_programs(0) * warps
+    logical = tl.minimum(tl.load(source_logical_row_count), row_capacity)
+    active = row < logical
+    while tl.sum(active.to(tl.int32), axis=0) > 0:
+        selected = active & tl.load(survive + row, mask=active, other=False)
+        destination = tl.load(destinations + row, mask=selected, other=0)
+        for base in range(0, VALUE_WIDTH, 32):
+            column = base + lane
+            value_live = selected & (column < VALUE_WIDTH)
+            value = tl.load(
+                source_values + row * VALUE_WIDTH + column,
+                mask=value_live,
+                other=0.0,
+            )
+            tl.store(
+                output_values + destination * VALUE_WIDTH + column,
+                value,
+                mask=value_live,
+            )
+        edge_live = selected & (lane < 4)
+        edge = tl.load(
+            source_log_critical_epsilon + row * 4 + lane,
+            mask=edge_live,
+            other=0.0,
+        )
+        tl.store(
+            output_log_critical_epsilon + destination * 4 + lane,
+            edge,
+            mask=edge_live,
+        )
+        scalar_live = selected & (lane == 0)
+        tl.store(
+            output_document_ids + destination,
+            tl.load(source_document_ids + row, mask=scalar_live, other=0),
+            mask=scalar_live,
+        )
+        tl.store(
+            output_scale_ids + destination,
+            tl.load(source_scale_ids + row, mask=scalar_live, other=0),
+            mask=scalar_live,
+        )
+        tl.store(
+            output_ordinals + destination,
+            tl.load(source_ordinals + row, mask=scalar_live, other=0),
+            mask=scalar_live,
+        )
+        tl.store(
+            output_valid_counts + destination,
+            tl.load(source_valid_counts + row, mask=scalar_live, other=0),
+            mask=scalar_live,
+        )
+        tl.store(
+            output_significant + destination,
+            tl.load(source_significant + row, mask=scalar_live, other=False),
+            mask=scalar_live,
+        )
+        tl.store(
+            output_successor_masks + destination,
+            tl.load(source_successor_masks + row, mask=scalar_live, other=0),
+            mask=scalar_live,
+        )
+        row += stride
+        active = row < logical
 
 
 def allocate_sampled_epsilon_publication_arena(
@@ -280,27 +380,34 @@ def publish_sampled_epsilon_support(
         scale_count=scale_count,
     )
     destinations = plan.destinations
-    arena.values[: row_count + 1].index_copy_(
-        0, destinations, coefficients.values[:row_count]
-    )
-    arena.document_ids[: row_count + 1].index_copy_(
-        0, destinations, document_ids
-    )
-    arena.scale_ids[: row_count + 1].index_copy_(
-        0, destinations, scale_ids
-    )
-    arena.ordinals[: row_count + 1].index_copy_(0, destinations, ordinals)
-    arena.valid_counts[: row_count + 1].index_copy_(
-        0, destinations, coefficients.valid_counts[:row_count]
-    )
-    arena.significant[: row_count + 1].index_copy_(
-        0, destinations, coefficients.significant[:row_count]
-    )
-    arena.successor_masks[: row_count + 1].index_copy_(
-        0, destinations, plan.successor_masks
-    )
-    arena.log_critical_epsilon[: row_count + 1].index_copy_(
-        0, destinations, edges
+    block = 256
+    warps = block // 32
+    _publish_sampled_epsilon_rows_kernel[(
+        min(256, triton.cdiv(row_count, warps)),
+    )](
+        coefficients.values,
+        document_ids,
+        scale_ids,
+        ordinals,
+        coefficients.valid_counts,
+        coefficients.significant,
+        plan.successor_masks,
+        edges,
+        coefficients.logical_row_count,
+        plan.survive,
+        destinations,
+        arena.values,
+        arena.document_ids,
+        arena.scale_ids,
+        arena.ordinals,
+        arena.valid_counts,
+        arena.significant,
+        arena.successor_masks,
+        arena.log_critical_epsilon,
+        row_count,
+        VALUE_WIDTH=coefficients.values.shape[1],
+        BLOCK=block,
+        num_warps=8,
     )
     scale_offsets = arena.scale_offsets[: scale_count + 1]
     scale_document_offsets = arena.scale_document_offsets[
