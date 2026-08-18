@@ -49,10 +49,29 @@ from src.data import (  # noqa: E402
 )
 
 
-def register_namedtuples(*trees) -> list[str]:
-    """Make every NamedTuple class in the trees serialisable as a pytree node."""
+PRIMITIVE_LEAVES = (torch.Tensor, int, float, bool, str, type(None), torch.device, torch.dtype)
+
+
+def register_pytree_types(*trees) -> list[str]:
+    """Make the input trees export-flattenable.
+
+    NamedTuple classes are registered so their treespecs serialise; any other
+    non-primitive leaf (e.g. the publication workspace's CUDA-graph handle,
+    which the forward never touches) is registered as an opaque node with no
+    children so export sees no unsupported input.
+    """
 
     names: list[str] = []
+
+    def opaque(cls) -> None:
+        pytree.register_pytree_node(
+            cls,
+            lambda value: ([], value),
+            lambda children, context: context,
+            serialized_type_name=f"{cls.__module__}.{cls.__qualname__}",
+            to_dumpable_context=lambda context: None,
+            from_dumpable_context=lambda dumpable: None,
+        )
 
     def visit(value) -> None:
         if isinstance(value, tuple) and hasattr(value, "_fields"):
@@ -69,6 +88,11 @@ def register_namedtuples(*trees) -> list[str]:
         elif isinstance(value, dict):
             for item in value.values():
                 visit(item)
+        elif not isinstance(value, PRIMITIVE_LEAVES):
+            cls = type(value)
+            if cls not in pytree.SUPPORTED_NODES:
+                opaque(cls)
+                names.append(f"opaque:{cls.__module__}.{cls.__qualname__}")
 
     for tree in trees:
         visit(tree)
@@ -235,8 +259,8 @@ def main() -> None:
     arena = allocate_sparse_policy_operand_arena(coefficients.values, document_capacity=document_capacity)
     stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=0)
     operands = arena.operands
-    registered = register_namedtuples(prepared, operands, workspaces["eager"])
-    print(f"[export] registered {len(registered)} NamedTuple pytree nodes", flush=True)
+    registered = register_pytree_types(prepared, operands, workspaces["eager"])
+    print(f"[export] registered {len(registered)} pytree node types: {registered}", flush=True)
 
     report = {
         "torch": torch.__version__,
