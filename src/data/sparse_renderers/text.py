@@ -655,11 +655,76 @@ def _author_complete_story_kernel(
     available_end = stride - line_count * 3
     overflow = active & (required_end > available_end)
 
+    tl.store(output_integers + base, background, mask=active)
+    tl.store(output_integers + base + 1, foreground, mask=active)
+    tl.store(output_integers + base + 2, glyph_count, mask=active)
+    tl.store(output_integers + base + 3, (shift_x * 65536.0).to(tl.int64), mask=active)
+    tl.store(output_integers + base + 4, (shift_y * 65536.0).to(tl.int64), mask=active)
+    tl.store(output_integers + base + 5, leaf_capacity, mask=active)
+    tl.store(output_integers + base + 6, tree_offset, mask=active)
+    tl.store(output_integers + base + 7, height, mask=active)
+    tl.store(output_integers + base + 8, width, mask=active)
+    tl.store(
+        output_integers + base + 9,
+        tl.where(content_policy == 0, record_stop, consumed_terminal),
+        mask=active,
+    )
+    tl.store(output_integers + base + 10, record_stop, mask=active)
+    tl.store(output_integers + base + 11, overflow.to(tl.int64), mask=active)
+    tl.store(
+        output_integers + base + 12,
+        tl.floor(glyph_scale * 65536.0 + 0.5).to(tl.int64),
+        mask=active,
+    )
+    tl.store(output_integers + base + 13, text_x * 65536, mask=active)
+    tl.store(output_integers + base + 14, text_y * 65536, mask=active)
+    tl.store(output_artifact_ids + document, style * 4 + background, mask=active)
+
+
+@triton.jit
+def _build_text_bvh_parents_kernel(
+    kind_ids,
+    renderer_integers,
+    output_integers,
+    output_offsets,
+    documents: tl.constexpr,
+    text_kind: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    """Reduce all independent nodes of each BVH level in parallel."""
+
+    document = tl.program_id(0)
+    document_live = document < documents
+    active = document_live & (
+        tl.load(kind_ids + document, mask=document_live, other=0) == text_kind
+    )
+    base = tl.load(output_offsets + document, mask=active, other=0)
+    overflow = tl.load(
+        output_integers + base + 11, mask=active, other=1
+    )
+    leaf_capacity = tl.load(
+        output_integers + base + 5, mask=active, other=1
+    )
+    tree_offset = tl.load(
+        output_integers + base + 6, mask=active, other=0
+    )
+    glyph_count = tl.load(
+        output_integers + base + 2, mask=active, other=0
+    )
+    shift_x = tl.load(
+        output_integers + base + 3, mask=active, other=0
+    ).to(tl.float32) * (1.0 / 65536.0)
+    shift_y = tl.load(
+        output_integers + base + 4, mask=active, other=0
+    ).to(tl.float32) * (1.0 / 65536.0)
+    phase_boxes = renderer_integers + tl.load(renderer_integers + 8)
+    active &= overflow == 0
+    lane = tl.arange(0, BLOCK)
     expansion = tl.ceil(
         tl.maximum(tl.abs(shift_x), tl.abs(shift_y)) + 1.0
     ).to(tl.int64)
-    leaf = tl.zeros(document.shape, tl.int64)
-    filling_leaves = active & ~overflow & (leaf < leaf_capacity)
+    leaf = lane
+    filling_leaves = active & (leaf < leaf_capacity)
     while tl.sum(filling_leaves.to(tl.int32), axis=0) > 0:
         valid_glyph = filling_leaves & (leaf < glyph_count)
         glyph_record = base + HEADER_WIDTH_TL + leaf * GLYPH_WIDTH_TL
@@ -667,18 +732,18 @@ def _author_complete_story_kernel(
             output_integers + glyph_record, mask=valid_glyph, other=0
         )
         glyph_left = tl.load(
-            output_integers + glyph_record + 1, mask=valid_glyph, other=0
+            output_integers + glyph_record + 1,
+            mask=valid_glyph,
+            other=0,
         )
         glyph_top = tl.load(
-            output_integers + glyph_record + 2, mask=valid_glyph, other=0
+            output_integers + glyph_record + 2,
+            mask=valid_glyph,
+            other=0,
         )
         phase_box = phase_boxes + phase_glyph * 6
-        glyph_width = tl.load(
-            phase_box + 4, mask=valid_glyph, other=0
-        )
-        glyph_height = tl.load(
-            phase_box + 5, mask=valid_glyph, other=0
-        )
+        glyph_width = tl.load(phase_box + 4, mask=valid_glyph, other=0)
+        glyph_height = tl.load(phase_box + 5, mask=valid_glyph, other=0)
         node = base + tree_offset + (
             leaf_capacity + leaf
         ) * BVH_WIDTH_TL
@@ -710,62 +775,9 @@ def _author_complete_story_kernel(
             ),
             mask=filling_leaves,
         )
-        leaf += filling_leaves.to(tl.int64)
-        filling_leaves = active & ~overflow & (leaf < leaf_capacity)
-    tl.store(output_integers + base, background, mask=active)
-    tl.store(output_integers + base + 1, foreground, mask=active)
-    tl.store(output_integers + base + 2, glyph_count, mask=active)
-    tl.store(output_integers + base + 3, (shift_x * 65536.0).to(tl.int64), mask=active)
-    tl.store(output_integers + base + 4, (shift_y * 65536.0).to(tl.int64), mask=active)
-    tl.store(output_integers + base + 5, leaf_capacity, mask=active)
-    tl.store(output_integers + base + 6, tree_offset, mask=active)
-    tl.store(output_integers + base + 7, height, mask=active)
-    tl.store(output_integers + base + 8, width, mask=active)
-    tl.store(
-        output_integers + base + 9,
-        tl.where(content_policy == 0, record_stop, consumed_terminal),
-        mask=active,
-    )
-    tl.store(output_integers + base + 10, record_stop, mask=active)
-    tl.store(output_integers + base + 11, overflow.to(tl.int64), mask=active)
-    tl.store(
-        output_integers + base + 12,
-        tl.floor(glyph_scale * 65536.0 + 0.5).to(tl.int64),
-        mask=active,
-    )
-    tl.store(output_integers + base + 13, text_x * 65536, mask=active)
-    tl.store(output_integers + base + 14, text_y * 65536, mask=active)
-    tl.store(output_artifact_ids + document, style * 4 + background, mask=active)
-
-
-@triton.jit
-def _build_text_bvh_parents_kernel(
-    kind_ids,
-    output_integers,
-    output_offsets,
-    documents: tl.constexpr,
-    text_kind: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    """Reduce all independent nodes of each BVH level in parallel."""
-
-    document = tl.program_id(0)
-    document_live = document < documents
-    active = document_live & (
-        tl.load(kind_ids + document, mask=document_live, other=0) == text_kind
-    )
-    base = tl.load(output_offsets + document, mask=active, other=0)
-    overflow = tl.load(
-        output_integers + base + 11, mask=active, other=1
-    )
-    leaf_capacity = tl.load(
-        output_integers + base + 5, mask=active, other=1
-    )
-    tree_offset = tl.load(
-        output_integers + base + 6, mask=active, other=0
-    )
-    active &= overflow == 0
-    lane = tl.arange(0, BLOCK)
+        leaf += BLOCK
+        filling_leaves = active & (leaf < leaf_capacity)
+    tl.debug_barrier()
     level_width = leaf_capacity // 2
     while level_width > 0:
         rank = lane
@@ -891,6 +903,7 @@ def _cuda(
     )
     _build_text_bvh_parents_kernel[(sample_ids.shape[0],)](
         document_kind_ids,
+        renderer_integer_values,
         document_integer_values,
         document_integer_offsets,
         documents=sample_ids.shape[0],
