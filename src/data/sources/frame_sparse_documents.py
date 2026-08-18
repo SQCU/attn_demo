@@ -14,6 +14,9 @@ from src.data.analytic_sparse_haar import (
     bind_sparse_haar_producer_arena,
 )
 from src.data.image_serialization import ImageCoefficientSerialization
+from src.data.raster_child_moments_cute import (
+    allocate_raster_child_moment_workspace,
+)
 from src.data.source_epsilon_sampling_triton import (
     fill_source_epsilon_schedule,
 )
@@ -158,6 +161,13 @@ def _empty_slot(
         ),
         work_group_ids=torch.empty(0, dtype=torch.int64, device=device),
         work_local_units=torch.empty(0, dtype=torch.int64, device=device),
+        work_group_offsets=torch.empty(1, dtype=torch.int64, device=device),
+        moments=allocate_raster_child_moment_workspace(
+            reference,
+            brick_capacity=1,
+            cells_per_brick=source.cells_per_brick,
+            channels=source.channels,
+        ),
         work_relation_scale_count=-1,
         workspace=workspace,
         sampled=allocate_sampled_epsilon_publication_arena(
@@ -382,6 +392,13 @@ def _select_work_relation(
     )
     slot.work_group_ids = relation.group_ids
     slot.work_local_units = relation.local_units
+    slot.work_group_offsets = relation.group_offsets
+    slot.moments = allocate_raster_child_moment_workspace(
+        slot.workspace.values,
+        brick_capacity=relation.group_ids.shape[0],
+        cells_per_brick=source.cells_per_brick,
+        channels=source.channels,
+    )
     slot.work_relation_scale_count = scale_count
     source.stream.wait_stream(torch.cuda.current_stream(source.device))
 
@@ -483,6 +500,8 @@ def _bind_and_launch(
                     ),
                     work_group_ids=slot.work_group_ids,
                     work_local_units=slot.work_local_units,
+                    work_group_offsets=slot.work_group_offsets,
+                    moments=slot.moments,
                     input_scale=source.input_scale,
                     maximum_scale_count=scales,
                     channels=source.channels,

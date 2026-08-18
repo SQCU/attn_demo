@@ -8,6 +8,7 @@ import torch
 class RasterWorkRelation(NamedTuple):
     group_ids: torch.Tensor
     local_units: torch.Tensor
+    group_offsets: torch.Tensor
 
 
 def _maximum_units_by_scale(
@@ -72,7 +73,11 @@ def _expand_group_counts(
     local = torch.arange(
         total, dtype=torch.int64, device=device
     ) - starts
-    return RasterWorkRelation(group_ids=groups, local_units=local)
+    return RasterWorkRelation(
+        group_ids=groups,
+        local_units=local,
+        group_offsets=offsets,
+    )
 
 
 def compile_raster_work_relation(
