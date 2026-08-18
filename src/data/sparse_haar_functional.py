@@ -35,6 +35,11 @@ from .sparse_haar_addressing import (
     do_not_specialize_on_alignment=["point_capacity", "scale_capacity"],
 )
 def _scatter_sparse_point_haar_kernel(
+    prefix_document_ids,
+    prefix_scale_ids,
+    prefix_ordinals,
+    prefix_values,
+    prefix_count,
     point_document_ids,
     point_rows,
     point_columns,
@@ -48,6 +53,9 @@ def _scatter_sparse_point_haar_kernel(
     output_values,
     point_capacity,
     scale_capacity,
+    output_capacity,
+    required_capacity,
+    status,
     document_count,
     maximum_morton_bit_count,
     CELLS_PER_BRICK: tl.constexpr,
@@ -55,12 +63,16 @@ def _scatter_sparse_point_haar_kernel(
     ROW_WIDTH: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    contribution = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    contribution_capacity = point_capacity * scale_capacity
-    physical = contribution < contribution_capacity
+    output = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    physical = output < output_capacity
+    prefix_rows = tl.load(prefix_count)
+    from_prefix = physical & (output < prefix_rows)
+    contribution = output - prefix_rows
     point = contribution // scale_capacity
     scale = contribution - point * scale_capacity
-    source_live = point < tl.load(point_count)
+    source_live = physical & ~from_prefix & (point >= 0) & (
+        point < tl.load(point_count)
+    )
     document = tl.load(point_document_ids + point, mask=source_live, other=0)
     source_live &= (document >= 0) & (document < document_count)
     level = tl.load(levels + document, mask=source_live, other=-1)
@@ -86,18 +98,30 @@ def _scatter_sparse_point_haar_kernel(
     cell = cell_rank - brick * CELLS_PER_BRICK
     sentinel = tl.full(contribution.shape, 0x7FFFFFFFFFFFFFFF, tl.int64)
     tl.store(
-        output_document_ids + contribution,
-        tl.where(live, document, sentinel),
+        output_document_ids + output,
+        tl.where(
+            from_prefix,
+            tl.load(prefix_document_ids + output, mask=from_prefix, other=sentinel),
+            tl.where(live, document, sentinel),
+        ),
         mask=physical,
     )
     tl.store(
-        output_scale_ids + contribution,
-        tl.where(live, scale, sentinel),
+        output_scale_ids + output,
+        tl.where(
+            from_prefix,
+            tl.load(prefix_scale_ids + output, mask=from_prefix, other=sentinel),
+            tl.where(live, scale, sentinel),
+        ),
         mask=physical,
     )
     tl.store(
-        output_ordinals + contribution,
-        tl.where(live, brick, sentinel),
+        output_ordinals + output,
+        tl.where(
+            from_prefix,
+            tl.load(prefix_ordinals + output, mask=from_prefix, other=sentinel),
+            tl.where(live, brick, sentinel),
+        ),
         mask=physical,
     )
     inverse_span = 1.0 / span.to(tl.float32)
@@ -139,10 +163,22 @@ def _scatter_sparse_point_haar_kernel(
                     value,
                 )
         tl.store(
-            output_values + contribution * ROW_WIDTH + output_column,
-            tl.where(live, value, 0.0),
+            output_values + output * ROW_WIDTH + output_column,
+            tl.where(
+                from_prefix,
+                tl.load(
+                    prefix_values + output * ROW_WIDTH + output_column,
+                    mask=from_prefix,
+                    other=0.0,
+                ),
+                tl.where(live, value, 0.0),
+            ),
             mask=physical,
         )
+    leader = tl.program_id(0) == 0
+    required = prefix_rows + tl.load(point_count) * scale_capacity
+    tl.atomic_max(required_capacity, required, mask=leader)
+    tl.atomic_or(status, 32, mask=leader & (required > output_capacity))
 
 
 
@@ -656,6 +692,11 @@ def _scatter_ztc_closure_kernel(
 
 
 def scatter_sparse_point_haar_contributions(
+    prefix_document_ids: torch.Tensor,
+    prefix_scale_ids: torch.Tensor,
+    prefix_ordinals: torch.Tensor,
+    prefix_values: torch.Tensor,
+    prefix_count: torch.Tensor,
     point_document_ids: torch.Tensor,
     point_rows: torch.Tensor,
     point_columns: torch.Tensor,
@@ -667,6 +708,8 @@ def scatter_sparse_point_haar_contributions(
     output_scale_ids: torch.Tensor,
     output_ordinals: torch.Tensor,
     output_values: torch.Tensor,
+    required_capacity: torch.Tensor,
+    status: torch.Tensor,
     *,
     scale_capacity: int,
     cells_per_brick: int,
@@ -675,8 +718,13 @@ def scatter_sparse_point_haar_contributions(
     """Scatter sparse spatial deltas directly to every affected Haar band."""
 
     point_capacity = point_document_ids.shape[0]
-    contribution_capacity = point_capacity * scale_capacity
-    _scatter_sparse_point_haar_kernel[(triton.cdiv(contribution_capacity, 128),)](
+    output_capacity = output_document_ids.shape[0]
+    _scatter_sparse_point_haar_kernel[(triton.cdiv(output_capacity, 128),)](
+        prefix_document_ids,
+        prefix_scale_ids,
+        prefix_ordinals,
+        prefix_values,
+        prefix_count,
         point_document_ids,
         point_rows,
         point_columns,
@@ -690,6 +738,9 @@ def scatter_sparse_point_haar_contributions(
         output_values,
         point_capacity,
         scale_capacity,
+        output_capacity,
+        required_capacity,
+        status,
         image_sizes.shape[0],
         maximum_morton_bit_count,
         CELLS_PER_BRICK=cells_per_brick,

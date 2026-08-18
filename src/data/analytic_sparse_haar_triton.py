@@ -14,7 +14,6 @@ from .analytic_coefficient_tree_triton import (
 )
 from .analytic_sparse_haar import PackedSparseHaarWorkspace
 from .sparse_haar_functional import (
-    concatenate_sparse_keyed_relations,
     epsilon_support_from_sparse_coefficients,
     finalize_sparse_ztc_rows,
     initialize_sparse_keyed_rows,
@@ -153,14 +152,12 @@ def execute_sparse_haar_production(
         workspace.document_square_sums,
         workspace.document_rms,
     )
-    initialize_sparse_keyed_rows(
-        workspace.contribution_document_ids,
-        workspace.contribution_scale_ids,
-        workspace.contribution_ordinals,
-        workspace.contribution_values,
-        workspace.contribution_count,
-    )
     scatter_sparse_point_haar_contributions(
+        workspace.candidate_document_ids,
+        workspace.candidate_scale_ids,
+        workspace.candidate_ordinals,
+        workspace.candidate_values,
+        workspace.candidate_count,
         text_document_ids,
         text_rows,
         text_columns,
@@ -172,39 +169,11 @@ def execute_sparse_haar_production(
         workspace.contribution_scale_ids,
         workspace.contribution_ordinals,
         workspace.contribution_values,
+        workspace.required_row_capacity,
+        workspace.status,
         scale_capacity=maximum_scale_count,
         cells_per_brick=cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
-    )
-    stable_reduce_sparse_keyed_sums(
-        workspace.contribution_document_ids,
-        workspace.contribution_scale_ids,
-        workspace.contribution_ordinals,
-        workspace.contribution_values,
-        workspace.document_ids,
-        workspace.scale_ids,
-        workspace.ordinals,
-        workspace.values,
-        workspace.logical_row_count,
-        workspace.radix_workspace,
-    )
-    concatenate_sparse_keyed_relations(
-        workspace.candidate_document_ids,
-        workspace.candidate_scale_ids,
-        workspace.candidate_ordinals,
-        workspace.candidate_values,
-        workspace.candidate_count,
-        workspace.document_ids,
-        workspace.scale_ids,
-        workspace.ordinals,
-        workspace.values,
-        workspace.logical_row_count,
-        workspace.contribution_document_ids,
-        workspace.contribution_scale_ids,
-        workspace.contribution_ordinals,
-        workspace.contribution_values,
-        workspace.required_row_capacity,
-        workspace.status,
     )
     stable_reduce_sparse_keyed_sums(
         workspace.contribution_document_ids,
