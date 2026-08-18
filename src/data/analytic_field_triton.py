@@ -1508,7 +1508,9 @@ def _evaluate_field_node_from_text(
                 * (1.0 / 255.0)
             )
             foreground_rgb = tl.load(
-                integer_parameter + 1, mask=active, other=0
+                integer_parameter + 1,
+                mask=active & text_present,
+                other=0,
             ).to(tl.int64)
             foreground = (
                 ((foreground_rgb >> (channel * 8)) & 255).to(tl.float32)
@@ -1669,7 +1671,7 @@ def _evaluate_mixed_field_node(
         text_present = tl.zeros(top.shape, tl.int1)
         text_alpha = tl.zeros(top.shape, tl.int64)
 
-    dragon = _evaluate_field_node_from_text(
+    dragon_like = _evaluate_field_node_from_text(
         artifact_id,
         parameter,
         integer_parameter,
@@ -1683,8 +1685,12 @@ def _evaluate_mixed_field_node(
         size,
         height,
         width,
-        active & (renderer_kind == DRAGON_KIND_TL),
-        KIND=DRAGON_KIND_TL,
+        active
+        & (
+            (renderer_kind == DRAGON_KIND_TL)
+            | (renderer_kind == TEXT_DRAGON_RENDERER_TL)
+        ),
+        KIND=TEXT_DRAGON_RENDERER_TL,
         max_bits=max_bits,
     )
     solid = _evaluate_field_node_from_text(
@@ -1723,48 +1729,62 @@ def _evaluate_mixed_field_node(
         KIND=TEXT_CHECKERBOARD_RENDERER_TL,
         max_bits=max_bits,
     )
-    text_dragon = _evaluate_field_node_from_text(
-        artifact_id,
-        parameter,
-        integer_parameter,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        text_present,
-        text_alpha,
-        top,
-        left,
-        size,
-        height,
-        width,
-        active & (renderer_kind == TEXT_DRAGON_RENDERER_TL),
-        KIND=TEXT_DRAGON_RENDERER_TL,
-        max_bits=max_bits,
-    )
     return (
         _select_mixed_renderer_value(
-            renderer_kind, dragon[0], solid[0], checker[0], text_dragon[0]
+            renderer_kind,
+            dragon_like[0],
+            solid[0],
+            checker[0],
+            dragon_like[0],
         ),
         _select_mixed_renderer_value(
-            renderer_kind, dragon[1], solid[1], checker[1], text_dragon[1]
+            renderer_kind,
+            dragon_like[1],
+            solid[1],
+            checker[1],
+            dragon_like[1],
         ),
         _select_mixed_renderer_value(
-            renderer_kind, dragon[2], solid[2], checker[2], text_dragon[2]
+            renderer_kind,
+            dragon_like[2],
+            solid[2],
+            checker[2],
+            dragon_like[2],
         ),
         _select_mixed_renderer_value(
-            renderer_kind, dragon[3], solid[3], checker[3], text_dragon[3]
+            renderer_kind,
+            dragon_like[3],
+            solid[3],
+            checker[3],
+            dragon_like[3],
         ),
         _select_mixed_renderer_value(
-            renderer_kind, dragon[4], solid[4], checker[4], text_dragon[4]
+            renderer_kind,
+            dragon_like[4],
+            solid[4],
+            checker[4],
+            dragon_like[4],
         ),
         _select_mixed_renderer_value(
-            renderer_kind, dragon[5], solid[5], checker[5], text_dragon[5]
+            renderer_kind,
+            dragon_like[5],
+            solid[5],
+            checker[5],
+            dragon_like[5],
         ),
         _select_mixed_renderer_value(
-            renderer_kind, dragon[6], solid[6], checker[6], text_dragon[6]
+            renderer_kind,
+            dragon_like[6],
+            solid[6],
+            checker[6],
+            dragon_like[6],
         ),
         _select_mixed_renderer_value(
-            renderer_kind, dragon[7], solid[7], checker[7], text_dragon[7]
+            renderer_kind,
+            dragon_like[7],
+            solid[7],
+            checker[7],
+            dragon_like[7],
         ),
     )
 
