@@ -159,3 +159,57 @@ accelerator:
 
 Once parity is established, the current tree and hash implementations are
 deleted from the production call graph rather than retained as fallbacks.
+
+## What the implementation measurements adjudicated
+
+The useful performance instruction was the broad one:
+
+> “then get rid of every serialization and reduce the bottleneck of the source
+> production to ~1ms per batch of images. you have a *gpu* and a data structure
+> which is *totally geometrically defined*.”
+
+The first direct relation made that geometry explicit, but one attempted
+decomposition still expanded roughly 650,000 sparse font-coverage samples into
+7–10 million output contributions.  Its emitter alone took 62.45 ms.  This was
+the wrong direction even though it was nominally “sparse”: it exchanged a hash
+scan for a much larger intermediate relation.  It was reverted rather than
+incrementally decorated.
+
+The retained decomposition emits output-geometry candidates in parallel,
+compacts the live spatial relation before radix reduction, evaluates one value
+per surviving point, and prefixes the background relation directly into the
+point-to-Haar scatter.  Consequently there is one coefficient reduction rather
+than a text reduction, concatenation, and second reduction.  On the fixed
+batch-128 workstation sample, synchronized GPU time moved from 8.789 ms for the
+initial direct relation to 6.903 ms after live-point compaction and 5.686 ms
+after fusing prefix publication with Haar scatter.  The direct emitter itself
+is 0.279 ms; the remaining time is chiefly relation initialization, story/text
+authoring and evaluation, radix aggregation, and tree publication.
+
+The functional comparison against the pre-refactor direct producer retained
+identical document, scale, Morton-ordinal, and successor-mask relations.  The
+largest coefficient difference was 9.54e-7 and the largest field-coordinate
+difference was 6.20e-6, both attributable to the changed floating-point
+reduction grouping rather than a changed dataset definition.
+
+This measurement also sharpens the harmful-strategy warning:
+
+> “are you sure there wasn't a version of this data preparation code which was
+> like i dunno let's say at least 200x faster than the iterative approaches
+> you're bouncing around earlier in the repo history, which was then mutated or
+> bungled somehow when an edit affecting some unrelated property decided to
+> replace the entire function inline instead of factorizing or decomposing
+> behaviors”
+
+Replacing one pathological intermediate with another is not the refactor.  The
+review criterion is the size and lifetime of each counted relation and the
+number of reductions and launches composed around it.  The active producer now
+contains no open-address text hash, epoch state, active-slot scan, or separate
+relation-concatenation pass; those dead implementations and their workspace
+state have been deleted rather than kept as alternate paths.
+
+The next performance boundary is therefore not “optimize the hash.”  It is to
+stop enumerating millions of output-geometry candidate locations when glyph
+coverage can be lowered to analytic point or moment contributions with bounded
+intermediate cardinality, while retaining the same shared scatter, reduction,
+and publication calls.

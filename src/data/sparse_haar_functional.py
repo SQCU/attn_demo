@@ -220,78 +220,6 @@ def _initialize_sparse_keyed_rows_kernel(
         tl.store(logical_count, 0)
 
 
-@triton.jit(
-    do_not_specialize=["capacity"],
-    do_not_specialize_on_alignment=["capacity"],
-)
-def _concatenate_sparse_keyed_relations_kernel(
-    left_documents,
-    left_scales,
-    left_ordinals,
-    left_values,
-    left_count,
-    right_documents,
-    right_scales,
-    right_ordinals,
-    right_values,
-    right_count,
-    output_documents,
-    output_scales,
-    output_ordinals,
-    output_values,
-    required_capacity,
-    status,
-    capacity,
-    WIDTH: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    physical = row < capacity
-    left_rows = tl.load(left_count)
-    right_rows = tl.load(right_count)
-    total = left_rows + right_rows
-    from_left = physical & (row < left_rows)
-    from_right = physical & (row >= left_rows) & (row < total)
-    right_row = row - left_rows
-    sentinel = tl.full(row.shape, 0x7FFFFFFFFFFFFFFF, tl.int64)
-    document = tl.where(
-        from_left,
-        tl.load(left_documents + row, mask=from_left, other=sentinel),
-        tl.load(right_documents + right_row, mask=from_right, other=sentinel),
-    )
-    scale = tl.where(
-        from_left,
-        tl.load(left_scales + row, mask=from_left, other=sentinel),
-        tl.load(right_scales + right_row, mask=from_right, other=sentinel),
-    )
-    ordinal = tl.where(
-        from_left,
-        tl.load(left_ordinals + row, mask=from_left, other=sentinel),
-        tl.load(right_ordinals + right_row, mask=from_right, other=sentinel),
-    )
-    live = from_left | from_right
-    tl.store(output_documents + row, tl.where(live, document, sentinel), mask=physical)
-    tl.store(output_scales + row, tl.where(live, scale, sentinel), mask=physical)
-    tl.store(output_ordinals + row, tl.where(live, ordinal, sentinel), mask=physical)
-    for column in range(WIDTH):
-        value = tl.where(
-            from_left,
-            tl.load(
-                left_values + row * WIDTH + column,
-                mask=from_left,
-                other=0.0,
-            ),
-            tl.load(
-                right_values + right_row * WIDTH + column,
-                mask=from_right,
-                other=0.0,
-            ),
-        )
-        tl.store(output_values + row * WIDTH + column, value, mask=physical)
-    leader = tl.program_id(0) == 0
-    tl.atomic_max(required_capacity, total, mask=leader)
-    tl.atomic_or(status, 16, mask=leader & (total > capacity))
-
 
 @triton.jit(
     do_not_specialize=[
@@ -772,53 +700,6 @@ def initialize_sparse_keyed_rows(
     )
 
 
-def concatenate_sparse_keyed_relations(
-    left_document_ids: torch.Tensor,
-    left_scale_ids: torch.Tensor,
-    left_ordinals: torch.Tensor,
-    left_values: torch.Tensor,
-    left_count: torch.Tensor,
-    right_document_ids: torch.Tensor,
-    right_scale_ids: torch.Tensor,
-    right_ordinals: torch.Tensor,
-    right_values: torch.Tensor,
-    right_count: torch.Tensor,
-    output_document_ids: torch.Tensor,
-    output_scale_ids: torch.Tensor,
-    output_ordinals: torch.Tensor,
-    output_values: torch.Tensor,
-    required_capacity: torch.Tensor,
-    status: torch.Tensor,
-) -> None:
-    """Concatenate two counted keyed relations into one caller-owned arena."""
-
-    capacity = output_document_ids.shape[0]
-    _concatenate_sparse_keyed_relations_kernel[
-        (triton.cdiv(capacity, 128),)
-    ](
-        left_document_ids,
-        left_scale_ids,
-        left_ordinals,
-        left_values,
-        left_count,
-        right_document_ids,
-        right_scale_ids,
-        right_ordinals,
-        right_values,
-        right_count,
-        output_document_ids,
-        output_scale_ids,
-        output_ordinals,
-        output_values,
-        required_capacity,
-        status,
-        capacity,
-        WIDTH=output_values.shape[1],
-        BLOCK=128,
-    )
-
-
-
 
 def stable_reduce_sparse_keyed_sums(
     document_ids: torch.Tensor,
@@ -1087,7 +968,6 @@ def pack_reduced_ztc_masks(
 
 
 __all__ = [
-    "concatenate_sparse_keyed_relations",
     "epsilon_support_from_sparse_coefficients",
     "finalize_sparse_ztc_rows",
     "haar_coefficients_from_child_moments",
