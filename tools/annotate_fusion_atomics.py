@@ -25,7 +25,7 @@ from typing import NamedTuple
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DIR = PROJECT_ROOT / "figures" / "vine_lowering" / "encoder_callgraph"
 
-PLUMBING_PREFIXES = ("k_op_unpack", "k_getattr", "k_op_getitem", "k_int_", "k_len_", "k_min_", "k_max_", "k_triton_cdiv", "k_m_stride", "k_m_shape")
+PLUMBING_PREFIXES = ("k_op_unpack", "k_getattr", "k_op_getitem", "k_int_", "k_len_", "k_min_", "k_max_", "k_triton_cdiv", "k_m_stride", "k_m_shape", "k_m_append")
 POINTWISE_PREFIXES = ("k_op_", "k_m_to_", "k_m_square", "k_torch_where", "k_m_float", "k_m_int")
 
 
@@ -87,6 +87,7 @@ def classify(loop: dict) -> tuple[str | None, dict]:
         "launches": launches,
         "in_set_calls": in_set,
         "carried": loop["carried_locals"],
+        "carried_types": loop.get("carried_types", {}),
         "borrowed": loop["borrowed_locals"],
         "layer_depth": loop["layer_depth"],
         "interfaces": loop["interface_kinds"],
@@ -98,7 +99,8 @@ def classify(loop: dict) -> tuple[str | None, dict]:
         return "static_tuple_constexpr_launch_merge", evidence
     if loop["iterations_independent"] and (in_set or any(k.startswith("k_m_") and not k.startswith(PLUMBING_PREFIXES) for k in kernels)) and compute:
         return "independent_call_batch", evidence
-    if not loop["iterations_independent"] and compute and all(k.startswith(POINTWISE_PREFIXES) for k in compute):
+    carried_tensors = loop.get("carried_types") and all(ty == "T_Tensor" for ty in loop["carried_types"].values())
+    if not loop["iterations_independent"] and carried_tensors and compute and all(k.startswith(POINTWISE_PREFIXES) for k in compute):
         return "carried_pointwise_chain", evidence
     if not loop["iterations_independent"] and len(in_set) == 1 and len(compute) == 1:
         return "carried_sequential_stack", evidence

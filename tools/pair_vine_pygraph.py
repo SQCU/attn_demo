@@ -189,6 +189,7 @@ def main() -> None:
         final = fragment["vir_final"]
         distilled = fragment["vir_distilled"]
         local_names = local_names_by_fragment[fragment["path"]]
+        local_types = {local_names.get(l["local"], f"l{l['local']}"): l["ty"] for l in final["locals"]}
         sequence: list[tuple[int, str]] = []
         stages_in_loop: set[int] = set()
         for stage in final["stages"]:
@@ -242,6 +243,7 @@ def main() -> None:
                 "layer_depth": max((layer["depth"] for layer in header_layers), default=0),
                 "live_across": live,
                 "carried_locals": carried,
+                "carried_types": {name: local_types.get(name) for name in carried},
                 "borrowed_locals": borrowed,
                 "iterations_independent": not carried,
             }
