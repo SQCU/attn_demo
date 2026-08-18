@@ -36,11 +36,13 @@ from tools.report_encoder_callgraph_loc import (  # noqa: E402
     _annotation_type,
     _collect_symbols,
     _display_path,
+    _local_types,
     _parse_modules,
     _populate_calls,
     _populate_class_attributes,
     _populate_class_bases,
     _reachable,
+    _resolve_callable,
     _source_files,
 )
 
@@ -87,6 +89,7 @@ class VineFunction(NamedTuple):
     depth: int
     source: str
     line: int
+    symbol: FunctionSymbol
 
 
 class TypeContext:
@@ -369,21 +372,263 @@ def build_functions(
                 depth=depth[key],
                 source=_display_path(symbol.module.path, PROJECT_ROOT),
                 line=symbol.node.lineno,
+                symbol=symbol,
             )
         )
     return result
+
+
+LOOP_HOLE = "_[List[N32]]"
+COND_HOLE = "_[Bool]"
+
+
+class BodyEmitter:
+    """Mirror one Python function body's control flow around its call edges.
+
+    Statements are walked in source order.  ``if``/``match``/``try`` become
+    Vine ``if`` chains on ``Bool`` holes, ``for``/``while``/comprehensions
+    become Vine ``for``/``while`` loops on holes, ``return``/``raise`` become
+    ``return _``, ``break``/``continue`` are kept.  Every call that resolves
+    to a function in the reachable set is emitted at the position it occurs
+    in Python evaluation order (arguments before the call), with same-typed
+    locals as arguments and holes elsewhere.  ``let`` results are scoped to
+    the Vine block that binds them.
+    """
+
+    def __init__(
+        self,
+        function: VineFunction,
+        by_key: dict[str, VineFunction],
+        functions: dict[str, FunctionSymbol],
+        classes: dict[str, ClassSymbol],
+    ) -> None:
+        self.function = function
+        self.by_key = by_key
+        self.functions = functions
+        self.classes = classes
+        self.symbol = function.symbol
+        self.local_types = _local_types(self.symbol, functions, classes)
+        self.lines: list[str] = []
+        self.counter = 0
+        self.edges: list[str] = []
+        self.constructs: dict[str, int] = {}
+
+    # -- helpers ------------------------------------------------------
+
+    def _count(self, construct: str) -> None:
+        self.constructs[construct] = self.constructs.get(construct, 0) + 1
+
+    def _resolve(self, call: ast.Call) -> VineFunction | None:
+        resolved = _resolve_callable(
+            call.func,
+            self.symbol.module,
+            self.symbol.owner_class,
+            self.local_types,
+            self.functions,
+            self.classes,
+        )
+        if resolved in self.classes:
+            resolved = self.classes[resolved].methods.get("__init__")
+        if resolved is None or resolved not in self.by_key:
+            return None
+        return self.by_key[resolved]
+
+    def _emit_call(self, callee: VineFunction, pool: list[tuple[str, str]], indent: str) -> None:
+        arguments = [
+            next((name for name, ty in pool if ty == wanted), "_")
+            for _, wanted in callee.params
+        ]
+        if callee.vine_module == self.function.vine_module:
+            target = callee.vine_name
+        else:
+            target = f"{callee.vine_module}::{callee.vine_name}"
+        name = f"r_{self.counter}"
+        self.counter += 1
+        self.lines.append(f"{indent}let {name} = {target}({', '.join(arguments)});")
+        pool.append((name, callee.ret))
+        self.edges.append(callee.key)
+
+    # -- expressions --------------------------------------------------
+
+    def expr(self, node: ast.AST | None, pool: list[tuple[str, str]], indent: str) -> None:
+        if node is None:
+            return
+        if isinstance(node, ast.Call):
+            self.expr(node.func, pool, indent)
+            for argument in node.args:
+                self.expr(argument, pool, indent)
+            for keyword in node.keywords:
+                self.expr(keyword.value, pool, indent)
+            callee = self._resolve(node)
+            if callee is not None:
+                self._emit_call(callee, pool, indent)
+            return
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.GeneratorExp, ast.DictComp)):
+            for generator in node.generators:
+                self.expr(generator.iter, pool, indent)
+            self._count("comprehension_loop")
+            self.lines.append(f"{indent}for _ in {LOOP_HOLE} {{")
+            inner = list(pool)
+            for generator in node.generators:
+                for condition in generator.ifs:
+                    self.expr(condition, inner, indent + "  ")
+            if isinstance(node, ast.DictComp):
+                self.expr(node.key, inner, indent + "  ")
+                self.expr(node.value, inner, indent + "  ")
+            else:
+                self.expr(node.elt, inner, indent + "  ")
+            self.lines.append(f"{indent}}}")
+            return
+        if isinstance(node, ast.IfExp):
+            self.expr(node.test, pool, indent)
+            self._count("if_expression")
+            self.lines.append(f"{indent}if {COND_HOLE} {{")
+            self.expr(node.body, list(pool), indent + "  ")
+            self.lines.append(f"{indent}}} else {{")
+            self.expr(node.orelse, list(pool), indent + "  ")
+            self.lines.append(f"{indent}}}")
+            return
+        if isinstance(node, ast.BoolOp):
+            self.expr(node.values[0], pool, indent)
+            rest = node.values[1:]
+            if any(contains_call(value) for value in rest):
+                self._count("short_circuit")
+                self.lines.append(f"{indent}if {COND_HOLE} {{")
+                inner = list(pool)
+                for value in rest:
+                    self.expr(value, inner, indent + "  ")
+                self.lines.append(f"{indent}}}")
+            return
+        if isinstance(node, ast.Lambda):
+            return
+        for child in ast.iter_child_nodes(node):
+            self.expr(child, pool, indent)
+
+    # -- statements ---------------------------------------------------
+
+    def block(self, statements: list[ast.stmt], pool: list[tuple[str, str]], indent: str) -> None:
+        for statement in statements:
+            self.statement(statement, pool, indent)
+
+    def _if_chain(
+        self,
+        test: ast.AST | None,
+        body: list[ast.stmt],
+        orelse: list[ast.stmt],
+        pool: list[tuple[str, str]],
+        indent: str,
+    ) -> None:
+        self.expr(test, pool, indent)
+        self._count("if")
+        self.lines.append(f"{indent}if {COND_HOLE} {{")
+        self.block(body, list(pool), indent + "  ")
+        if orelse:
+            self.lines.append(f"{indent}}} else {{")
+            self.block(orelse, list(pool), indent + "  ")
+        self.lines.append(f"{indent}}}")
+
+    def statement(self, node: ast.stmt, pool: list[tuple[str, str]], indent: str) -> None:
+        if isinstance(node, ast.If):
+            self._if_chain(node.test, node.body, node.orelse, pool, indent)
+        elif isinstance(node, (ast.For, ast.AsyncFor)):
+            self.expr(node.iter, pool, indent)
+            self._count("for")
+            self.lines.append(f"{indent}for _ in {LOOP_HOLE} {{")
+            self.block(node.body, list(pool), indent + "  ")
+            self.lines.append(f"{indent}}}")
+            if node.orelse:
+                self.block(node.orelse, pool, indent)
+        elif isinstance(node, ast.While):
+            self.expr(node.test, pool, indent)
+            self._count("while")
+            self.lines.append(f"{indent}while {COND_HOLE} {{")
+            self.block(node.body, list(pool), indent + "  ")
+            self.lines.append(f"{indent}}}")
+            if node.orelse:
+                self.block(node.orelse, pool, indent)
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                self.expr(item.context_expr, pool, indent)
+            self.block(node.body, pool, indent)
+        elif isinstance(node, ast.Try):
+            self.block(node.body, pool, indent)
+            for handler in node.handlers:
+                self._count("except")
+                self.lines.append(f"{indent}if {COND_HOLE} {{")
+                self.block(handler.body, list(pool), indent + "  ")
+                self.lines.append(f"{indent}}}")
+            self.block(node.orelse, pool, indent)
+            self.block(node.finalbody, pool, indent)
+        elif isinstance(node, ast.Match):
+            self.expr(node.subject, pool, indent)
+            for case in node.cases:
+                self._count("match_case")
+                self.expr(case.guard, pool, indent)
+                self.lines.append(f"{indent}if {COND_HOLE} {{")
+                self.block(case.body, list(pool), indent + "  ")
+                self.lines.append(f"{indent}}}")
+        elif isinstance(node, ast.Return):
+            self.expr(node.value, pool, indent)
+            self._count("return")
+            self.lines.append(f"{indent}return _;")
+        elif isinstance(node, ast.Raise):
+            self.expr(node.exc, pool, indent)
+            self.expr(node.cause, pool, indent)
+            self._count("raise")
+            self.lines.append(f"{indent}return _;")
+        elif isinstance(node, ast.Break):
+            self._count("break")
+            self.lines.append(f"{indent}break;")
+        elif isinstance(node, ast.Continue):
+            self._count("continue")
+            self.lines.append(f"{indent}continue;")
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            self._count("nested_definition_skipped")
+        elif isinstance(node, (ast.Assert, ast.Pass, ast.Global, ast.Nonlocal, ast.Import, ast.ImportFrom)):
+            return
+        else:
+            for child in ast.iter_child_nodes(node):
+                self.expr(child, pool, indent)
+
+    def emit(self, indent: str) -> list[str]:
+        pool: list[tuple[str, str]] = list(self.function.params)
+        body = list(self.symbol.node.body)
+        # A trailing top-level `return` is the fn's tail hole; drop it so the
+        # Vine body does not end in unreachable code.
+        if body and isinstance(body[-1], ast.Return):
+            tail = body.pop()
+            self.block(body, pool, indent)
+            self.expr(tail.value, pool, indent)
+        else:
+            self.block(body, pool, indent)
+        self.lines.append(f"{indent}_")
+        return self.lines
+
+
+def contains_call(node: ast.AST) -> bool:
+    return any(isinstance(child, ast.Call) for child in ast.walk(node))
 
 
 def emit_program(
     functions: list[VineFunction],
     entries: list[str],
     context: TypeContext,
+    python_functions: dict[str, FunctionSymbol],
+    classes: dict[str, ClassSymbol],
+    *,
+    flat: bool,
+    body_report: dict[str, dict[str, object]],
 ) -> str:
     by_key = {function.key: function for function in functions}
     lines: list[str] = []
     lines.append("// Generated by tools/emit_encoder_callgraph_vine.py.")
-    lines.append("// One Vine fn per reachable Python function; one call per static")
-    lines.append("// call edge; NamedTuple annotations become structs over objects.")
+    if flat:
+        lines.append("// One Vine fn per reachable Python function; one call per static")
+        lines.append("// call edge; NamedTuple annotations become structs over objects.")
+    else:
+        lines.append("// One Vine fn per reachable Python function; Python control flow")
+        lines.append("// mirrored as Vine if/for/while/return around each call edge;")
+        lines.append("// NamedTuple annotations become structs over objects.")
     lines.append("")
     for name in sorted(context.structs):
         definition, origin = context.structs[name]
@@ -403,22 +648,32 @@ def emit_program(
             signature = ", ".join(f"{name}: {ty}" for name, ty in function.params)
             ret = "" if function.ret == "()" else f" -> {function.ret}"
             lines.append(f"  pub fn {function.vine_name}({signature}){ret} {{")
-            pool: list[tuple[str, str]] = list(function.params)
-            for index, callee_key in enumerate(function.callees):
-                callee = by_key[callee_key]
-                arguments: list[str] = []
-                for _, wanted in callee.params:
-                    chosen = next((name for name, ty in pool if ty == wanted), "_")
-                    arguments.append(chosen)
-                if callee.vine_module == function.vine_module:
-                    target = callee.vine_name
-                else:
-                    target = f"{callee.vine_module}::{callee.vine_name}"
-                lines.append(
-                    f"    let r_{index} = {target}({', '.join(arguments)});"
-                )
-                pool.append((f"r_{index}", callee.ret))
-            lines.append("    _")
+            if flat:
+                pool: list[tuple[str, str]] = list(function.params)
+                for index, callee_key in enumerate(function.callees):
+                    callee = by_key[callee_key]
+                    arguments: list[str] = []
+                    for _, wanted in callee.params:
+                        chosen = next((name for name, ty in pool if ty == wanted), "_")
+                        arguments.append(chosen)
+                    if callee.vine_module == function.vine_module:
+                        target = callee.vine_name
+                    else:
+                        target = f"{callee.vine_module}::{callee.vine_name}"
+                    lines.append(
+                        f"    let r_{index} = {target}({', '.join(arguments)});"
+                    )
+                    pool.append((f"r_{index}", callee.ret))
+                lines.append("    _")
+            else:
+                emitter = BodyEmitter(function, by_key, python_functions, classes)
+                lines.extend(emitter.emit("    "))
+                body_report[function.key] = {
+                    "constructs": dict(sorted(emitter.constructs.items())),
+                    "call_sites": len(emitter.edges),
+                    "distinct_callees": len(set(emitter.edges)),
+                    "static_edges": len(function.callees),
+                }
             lines.append("  }")
             lines.append("")
         lines.append("}")
@@ -455,8 +710,14 @@ def main() -> None:
         type=Path,
         default=PROJECT_ROOT / "figures" / "vine_lowering" / "encoder_callgraph",
     )
-    parser.add_argument("--name", default="encoder_callgraph")
+    parser.add_argument(
+        "--flat",
+        action="store_true",
+        help="emit one call per static edge with no control flow (the original mirror)",
+    )
+    parser.add_argument("--name", default=None)
     arguments = parser.parse_args()
+    name = arguments.name or ("encoder_callgraph" if arguments.flat else "encoder_callgraph_cf")
 
     paths = _source_files(PROJECT_ROOT, arguments.source_root)
     modules = _parse_modules(paths)
@@ -467,13 +728,24 @@ def main() -> None:
     entries = arguments.entries or [DEFAULT_ENTRY]
     context = TypeContext(modules, functions, classes)
     vine_functions = build_functions(entries, modules, functions, classes, context)
-    program = emit_program(vine_functions, entries, context)
+    body_report: dict[str, dict[str, object]] = {}
+    program = emit_program(
+        vine_functions,
+        entries,
+        context,
+        functions,
+        classes,
+        flat=arguments.flat,
+        body_report=body_report,
+    )
 
     arguments.out_dir.mkdir(parents=True, exist_ok=True)
-    program_path = arguments.out_dir / f"{arguments.name}.vi"
+    program_path = arguments.out_dir / f"{name}.vi"
     program_path.write_text(program, encoding="utf-8")
     manifest = {
         "entries": entries,
+        "flat": arguments.flat,
+        "bodies": body_report,
         "functions": [
             {
                 "key": function.key,
@@ -493,13 +765,20 @@ def main() -> None:
         "class_decisions": dict(sorted(context.decisions.items())),
         "unmapped_annotations": dict(sorted(context.unmapped.items())),
     }
-    manifest_path = arguments.out_dir / f"{arguments.name}.manifest.json"
+    manifest_path = arguments.out_dir / f"{name}.manifest.json"
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     edges = sum(len(function.callees) for function in vine_functions)
+    call_sites = sum(int(report["call_sites"]) for report in body_report.values())
+    constructs: dict[str, int] = {}
+    for report in body_report.values():
+        for construct, count in report["constructs"].items():  # type: ignore[union-attr]
+            constructs[construct] = constructs.get(construct, 0) + int(count)
     print(
-        f"wrote {program_path} ({len(vine_functions)} fns, {edges} call edges, "
-        f"{len(context.structs)} structs) and {manifest_path}"
+        f"wrote {program_path} ({len(vine_functions)} fns, {edges} static edges, "
+        f"{call_sites} call sites, {len(context.structs)} structs) and {manifest_path}"
     )
+    if constructs:
+        print("control flow:", ", ".join(f"{k}={v}" for k, v in sorted(constructs.items())))
 
 
 if __name__ == "__main__":

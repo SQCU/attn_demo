@@ -316,6 +316,8 @@ struct Totals {
   distilled_interfaces: usize,
   distilled_layers: usize,
   distilled_max_layer_depth: usize,
+  distilled_step_kinds: BTreeMap<String, usize>,
+  distilled_interface_kinds: BTreeMap<String, usize>,
   final_stages: usize,
   final_steps: usize,
   final_interfaces: usize,
@@ -1351,6 +1353,8 @@ fn main() {
       totals.distilled_interfaces += d.interfaces.len();
       totals.distilled_layers += d.layers.len();
       totals.distilled_max_layer_depth = totals.distilled_max_layer_depth.max(d.layer_depth);
+      merge_counts(&mut totals.distilled_step_kinds, &d.step_kinds);
+      merge_counts(&mut totals.distilled_interface_kinds, &d.interface_kinds);
     }
     totals.final_stages += vir_final.stages.len();
     totals.final_steps += vir_final.stages.iter().map(|s| s.steps.len()).sum::<usize>();
