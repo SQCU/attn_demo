@@ -328,3 +328,45 @@ together); at 262k–1M rows the kernels are memory‑bound and the merge gives
 The paired launch remains the default in the model path; switching it (and
 applying the same rewrite to the other six sites) is a separate change now
 that the difference is on record.
+
+## Proving path: capture → codemod wave → replay (2026‑08‑17, later)
+
+`tools/capture_triton_launches.py` ran the sparse SIT trainer
+(`configs/sit_sparse_multilod_launch_capture_6s.json`, eager candidate chain,
+batch 128, `cuda_graph_training_update: false`) for 6 s on ws‑1 GPU 1 (RTX
+5090, torch 2.13.0+cu130) with `JITFunction.run` and the four fusion‑annotated
+wrapper functions hooked: 8 steps, 6995 launches (**874 launches/step**),
+~38 ms/step of Triton kernel time (median × count) inside a ~280 ms eager
+step; two calls' operands per site cloned (`args.pt`, 725 MB, kept on ws‑1);
+summary in `launch_capture_ws1_6s.json`.
+
+Ranking by estimated Triton ms/step (the number the static pairing cannot
+give): `_expand_text_sample_hash_kernel` 6.6 (data, 1.2/step),
+`_linear_forward_kernel` 2.9 (22/step), `_packed_sparse_tree_law_kernel` 2.3,
+`_bias_forward_kernel` 1.5 (**53/step**), `_initialize_sparse_keyed_rows` 1.4,
+`_bias_parameter_backward_kernel` 1.25 (53/step), `_layer_norm_*` 0.9+0.9+1.1
+(32–48/step), `_copy_live_rows_kernel` 0.9 (53/step) … The six
+`static_tuple_constexpr_launch_merge` kernels total **≈0.4 ms/step**
+(prepare 2/step, scatter 2/step, hidden 1/step, publish 1/step): the merge
+class is mechanical and correct but ~0.1 % of an eager step and ~0 under
+CUDA‑graph training. The per‑layer `bias → copy_live_rows` and layer‑norm
+launch trains in `de_fault_transformer/counted_terminal.py` (53/step, ~3.6
+ms/step) are the next structural target.
+
+The remaining merge sites were rewritten in one workflow wave (two rewrite
+agents, disjoint files, then two adversarial review lenses per file: per‑
+program index/mask equivalence and launch‑config/autograd glue; 0 confirmed
+defects) and proved by `tools/prove_launch_merges.py` on the captured
+operands (`prove_launch_merges_ws1.json`): every site bit‑exact on outputs,
+mutated arenas and input gradients.
+
+| site | eager paired → merged (µs) | CUDA‑graph paired → merged |
+| --- | --- | --- |
+| `prepare_counted_coefficient_projection_operands` | 19.7 → 11.1 | 8.2 → 6.2 |
+| `scatter_counted_projected_rows` (fwd+bwd merged) | 17.5 → 11.4 | 10.3 → 10.2 |
+| `prepare_counted_decoder_hidden_operands` (fwd+bwd merged) | 17.2 → 11.2 | 8.2 → 8.2 |
+| `publish_counted_decoder_values` (bwd merged; fwd single launch) | 10.3 → 10.4 | 4.1 → 4.1 |
+
+The paired launches stay the default: the merged variants
+(`*_merged`) are proven and available, but the production path runs under
+CUDA graphs where the measured gain is nil except for the interval pack.
