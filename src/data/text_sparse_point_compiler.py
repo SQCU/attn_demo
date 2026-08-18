@@ -533,7 +533,7 @@ def compile_sparse_text_points(
         candidate_rows,
         candidate_columns,
         candidate_densities,
-        glyph_sample_counts,
+        candidate_count,
         required_work_capacity,
         status,
         documents,
