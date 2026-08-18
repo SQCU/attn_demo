@@ -48,6 +48,7 @@ def _scatter_sparse_point_haar_kernel(
     output_values,
     point_capacity,
     scale_capacity,
+    document_count,
     maximum_morton_bit_count,
     CELLS_PER_BRICK: tl.constexpr,
     CHANNELS: tl.constexpr,
@@ -61,6 +62,7 @@ def _scatter_sparse_point_haar_kernel(
     scale = contribution - point * scale_capacity
     source_live = point < tl.load(point_count)
     document = tl.load(point_document_ids + point, mask=source_live, other=0)
+    source_live &= (document >= 0) & (document < document_count)
     level = tl.load(levels + document, mask=source_live, other=-1)
     live = physical & source_live & (scale <= level)
     row = tl.load(point_rows + point, mask=live, other=0)
@@ -688,6 +690,7 @@ def scatter_sparse_point_haar_contributions(
         output_values,
         point_capacity,
         scale_capacity,
+        image_sizes.shape[0],
         maximum_morton_bit_count,
         CELLS_PER_BRICK=cells_per_brick,
         CHANNELS=point_values.shape[1],
