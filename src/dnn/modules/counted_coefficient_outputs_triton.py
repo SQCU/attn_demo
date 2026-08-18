@@ -57,13 +57,15 @@ def allocate_counted_coefficient_output_workspace(
 
 
 @triton.jit
-def _gather_hidden_kernel(
+def _gather_hidden_body(
     hidden,
     source_to_sequence,
     split,
     terminal,
     destination,
     detail_count,
+    row_program,
+    column_program,
     DETAIL: tl.constexpr,
     ROWS: tl.constexpr,
     WIDTH: tl.constexpr,
@@ -71,8 +73,10 @@ def _gather_hidden_kernel(
     BLOCK_ROWS: tl.constexpr,
     BLOCK_COLUMNS: tl.constexpr,
 ):
-    start = tl.program_id(0) * BLOCK_ROWS
-    columns = tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
+    """One scale class of the hidden gather for one (row, column) program."""
+
+    start = row_program * BLOCK_ROWS
+    columns = column_program * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
     coarse = tl.minimum(tl.load(split), ROWS)
     total = tl.minimum(tl.load(terminal), ROWS)
     count = total - coarse if DETAIL else coarse
@@ -96,17 +100,117 @@ def _gather_hidden_kernel(
         tl.store(
             detail_count,
             count,
-            mask=(tl.program_id(0) == 0) & (tl.program_id(1) == 0),
+            mask=(row_program == 0) & (column_program == 0),
         )
 
 
 @triton.jit
-def _scatter_hidden_gradient_kernel(
+def _gather_hidden_kernel(
+    hidden,
+    source_to_sequence,
+    split,
+    terminal,
+    destination,
+    detail_count,
+    DETAIL: tl.constexpr,
+    ROWS: tl.constexpr,
+    WIDTH: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
+    BLOCK_ROWS: tl.constexpr,
+    BLOCK_COLUMNS: tl.constexpr,
+):
+    _gather_hidden_body(
+        hidden,
+        source_to_sequence,
+        split,
+        terminal,
+        destination,
+        detail_count,
+        tl.program_id(0),
+        tl.program_id(1),
+        DETAIL=DETAIL,
+        ROWS=ROWS,
+        WIDTH=WIDTH,
+        ROW_PROGRAMS=ROW_PROGRAMS,
+        BLOCK_ROWS=BLOCK_ROWS,
+        BLOCK_COLUMNS=BLOCK_COLUMNS,
+    )
+
+
+@triton.jit
+def _gather_hidden_merged_kernel(
+    hidden,
+    source_to_sequence,
+    split,
+    terminal,
+    coarse_destination,
+    detail_destination,
+    detail_count,
+    ROWS: tl.constexpr,
+    WIDTH: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
+    COLUMN_PROGRAMS: tl.constexpr,
+    BLOCK_ROWS: tl.constexpr,
+    BLOCK_COLUMNS: tl.constexpr,
+):
+    """Both scale classes of the hidden gather in one flat-grid launch.
+
+    Fusion atomic ``static_tuple_constexpr_launch_merge``: the two-iteration
+    Python loop that launched ``_gather_hidden_kernel`` with ``DETAIL=False``
+    (coarse destination) then ``DETAIL=True`` (detail destination) over the
+    same ``(ROW_PROGRAMS, COLUMN_PROGRAMS)`` grid becomes one launch over
+    ``2 * ROW_PROGRAMS * COLUMN_PROGRAMS`` programs whose flat program id
+    selects the constexpr-specialized body.
+    """
+
+    program = tl.program_id(0)
+    coarse_programs = ROW_PROGRAMS * COLUMN_PROGRAMS
+    if program < coarse_programs:
+        _gather_hidden_body(
+            hidden,
+            source_to_sequence,
+            split,
+            terminal,
+            coarse_destination,
+            detail_count,
+            program // COLUMN_PROGRAMS,
+            program % COLUMN_PROGRAMS,
+            DETAIL=False,
+            ROWS=ROWS,
+            WIDTH=WIDTH,
+            ROW_PROGRAMS=ROW_PROGRAMS,
+            BLOCK_ROWS=BLOCK_ROWS,
+            BLOCK_COLUMNS=BLOCK_COLUMNS,
+        )
+    else:
+        detail_program = program - coarse_programs
+        _gather_hidden_body(
+            hidden,
+            source_to_sequence,
+            split,
+            terminal,
+            detail_destination,
+            detail_count,
+            detail_program // COLUMN_PROGRAMS,
+            detail_program % COLUMN_PROGRAMS,
+            DETAIL=True,
+            ROWS=ROWS,
+            WIDTH=WIDTH,
+            ROW_PROGRAMS=ROW_PROGRAMS,
+            BLOCK_ROWS=BLOCK_ROWS,
+            BLOCK_COLUMNS=BLOCK_COLUMNS,
+        )
+
+
+@triton.jit
+def _scatter_hidden_gradient_body(
     gradient,
     source_to_sequence,
     split,
     count,
     destination,
+    row_program,
+    column_program,
     GRADIENT_ROW_STRIDE: tl.constexpr,
     GRADIENT_COLUMN_STRIDE: tl.constexpr,
     DETAIL: tl.constexpr,
@@ -116,8 +220,10 @@ def _scatter_hidden_gradient_kernel(
     BLOCK_ROWS: tl.constexpr,
     BLOCK_COLUMNS: tl.constexpr,
 ):
-    start = tl.program_id(0) * BLOCK_ROWS
-    columns = tl.program_id(1) * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
+    """One scale class of the hidden-gradient scatter for one program."""
+
+    start = row_program * BLOCK_ROWS
+    columns = column_program * BLOCK_COLUMNS + tl.arange(0, BLOCK_COLUMNS)
     coarse = tl.minimum(tl.load(split), ROWS)
     terminal = tl.minimum(tl.load(count), ROWS)
     while start < terminal:
@@ -138,6 +244,112 @@ def _scatter_hidden_gradient_kernel(
             mask=live[:, None] & (columns[None, :] < WIDTH),
         )
         start += ROW_PROGRAMS * BLOCK_ROWS
+
+
+@triton.jit
+def _scatter_hidden_gradient_kernel(
+    gradient,
+    source_to_sequence,
+    split,
+    count,
+    destination,
+    GRADIENT_ROW_STRIDE: tl.constexpr,
+    GRADIENT_COLUMN_STRIDE: tl.constexpr,
+    DETAIL: tl.constexpr,
+    ROWS: tl.constexpr,
+    WIDTH: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
+    BLOCK_ROWS: tl.constexpr,
+    BLOCK_COLUMNS: tl.constexpr,
+):
+    _scatter_hidden_gradient_body(
+        gradient,
+        source_to_sequence,
+        split,
+        count,
+        destination,
+        tl.program_id(0),
+        tl.program_id(1),
+        GRADIENT_ROW_STRIDE=GRADIENT_ROW_STRIDE,
+        GRADIENT_COLUMN_STRIDE=GRADIENT_COLUMN_STRIDE,
+        DETAIL=DETAIL,
+        ROWS=ROWS,
+        WIDTH=WIDTH,
+        ROW_PROGRAMS=ROW_PROGRAMS,
+        BLOCK_ROWS=BLOCK_ROWS,
+        BLOCK_COLUMNS=BLOCK_COLUMNS,
+    )
+
+
+@triton.jit
+def _scatter_hidden_gradient_merged_kernel(
+    coarse_gradient,
+    detail_gradient,
+    source_to_sequence,
+    split,
+    detail_count,
+    destination,
+    COARSE_GRADIENT_ROW_STRIDE: tl.constexpr,
+    COARSE_GRADIENT_COLUMN_STRIDE: tl.constexpr,
+    DETAIL_GRADIENT_ROW_STRIDE: tl.constexpr,
+    DETAIL_GRADIENT_COLUMN_STRIDE: tl.constexpr,
+    ROWS: tl.constexpr,
+    WIDTH: tl.constexpr,
+    ROW_PROGRAMS: tl.constexpr,
+    COLUMN_PROGRAMS: tl.constexpr,
+    BLOCK_ROWS: tl.constexpr,
+    BLOCK_COLUMNS: tl.constexpr,
+):
+    """Both scale classes of the hidden-gradient scatter in one launch.
+
+    Fusion atomic ``static_tuple_constexpr_launch_merge``: the two-iteration
+    Python loop that launched ``_scatter_hidden_gradient_kernel`` with
+    ``DETAIL=False`` (coarse gradient, count ``split``) then ``DETAIL=True``
+    (detail gradient, count ``detail_count``) over the same
+    ``(ROW_PROGRAMS, COLUMN_PROGRAMS)`` grid becomes one launch over
+    ``2 * ROW_PROGRAMS * COLUMN_PROGRAMS`` programs whose flat program id
+    selects the constexpr-specialized body.
+    """
+
+    program = tl.program_id(0)
+    coarse_programs = ROW_PROGRAMS * COLUMN_PROGRAMS
+    if program < coarse_programs:
+        _scatter_hidden_gradient_body(
+            coarse_gradient,
+            source_to_sequence,
+            split,
+            split,
+            destination,
+            program // COLUMN_PROGRAMS,
+            program % COLUMN_PROGRAMS,
+            GRADIENT_ROW_STRIDE=COARSE_GRADIENT_ROW_STRIDE,
+            GRADIENT_COLUMN_STRIDE=COARSE_GRADIENT_COLUMN_STRIDE,
+            DETAIL=False,
+            ROWS=ROWS,
+            WIDTH=WIDTH,
+            ROW_PROGRAMS=ROW_PROGRAMS,
+            BLOCK_ROWS=BLOCK_ROWS,
+            BLOCK_COLUMNS=BLOCK_COLUMNS,
+        )
+    else:
+        detail_program = program - coarse_programs
+        _scatter_hidden_gradient_body(
+            detail_gradient,
+            source_to_sequence,
+            split,
+            detail_count,
+            destination,
+            detail_program // COLUMN_PROGRAMS,
+            detail_program % COLUMN_PROGRAMS,
+            GRADIENT_ROW_STRIDE=DETAIL_GRADIENT_ROW_STRIDE,
+            GRADIENT_COLUMN_STRIDE=DETAIL_GRADIENT_COLUMN_STRIDE,
+            DETAIL=True,
+            ROWS=ROWS,
+            WIDTH=WIDTH,
+            ROW_PROGRAMS=ROW_PROGRAMS,
+            BLOCK_ROWS=BLOCK_ROWS,
+            BLOCK_COLUMNS=BLOCK_COLUMNS,
+        )
 
 
 class _CountedHiddenOperands(torch.autograd.Function):
@@ -218,6 +430,82 @@ class _CountedHiddenOperands(torch.autograd.Function):
         return (hidden_gradient,) + (None,) * 4
 
 
+class _CountedHiddenOperandsMerged(torch.autograd.Function):
+    """``_CountedHiddenOperands`` with each paired launch merged into one.
+
+    Fusion atomic ``static_tuple_constexpr_launch_merge`` applied to both the
+    forward gather loop and the backward scatter loop.
+    """
+
+    @staticmethod
+    def forward(
+        ctx,
+        hidden,
+        source_to_sequence,
+        split,
+        terminal,
+        workspace,
+    ):
+        coarse_hidden = workspace.coarse_hidden
+        detail_hidden = workspace.detail_hidden
+        detail_count = workspace.detail_count
+        row_programs = min(128, triton.cdiv(workspace.row_capacity, 16))
+        column_programs = triton.cdiv(hidden.shape[1], 64)
+        _gather_hidden_merged_kernel[(2 * row_programs * column_programs,)](
+            hidden,
+            source_to_sequence,
+            split,
+            terminal,
+            coarse_hidden,
+            detail_hidden,
+            detail_count,
+            ROWS=workspace.row_capacity,
+            WIDTH=hidden.shape[1],
+            ROW_PROGRAMS=row_programs,
+            COLUMN_PROGRAMS=column_programs,
+            BLOCK_ROWS=16,
+            BLOCK_COLUMNS=64,
+        )
+        ctx.save_for_backward(
+            source_to_sequence,
+            split,
+            terminal,
+            detail_count,
+        )
+        ctx.hidden_shape = hidden.shape
+        ctx.workspace = workspace
+        return coarse_hidden, detail_hidden, detail_count
+
+    @staticmethod
+    def backward(ctx, coarse_gradient, detail_gradient, _detail_count_gradient):
+        source_to_sequence, split, terminal, detail_count = ctx.saved_tensors
+        hidden_gradient = ctx.workspace.hidden_gradient
+        hidden_gradient.zero_()
+        row_programs = min(128, triton.cdiv(ctx.hidden_shape[0], 16))
+        column_programs = triton.cdiv(ctx.hidden_shape[1], 64)
+        _scatter_hidden_gradient_merged_kernel[(
+            2 * row_programs * column_programs,
+        )](
+            coarse_gradient,
+            detail_gradient,
+            source_to_sequence,
+            split,
+            detail_count,
+            hidden_gradient,
+            COARSE_GRADIENT_ROW_STRIDE=coarse_gradient.stride(0),
+            COARSE_GRADIENT_COLUMN_STRIDE=coarse_gradient.stride(1),
+            DETAIL_GRADIENT_ROW_STRIDE=detail_gradient.stride(0),
+            DETAIL_GRADIENT_COLUMN_STRIDE=detail_gradient.stride(1),
+            ROWS=ctx.hidden_shape[0],
+            WIDTH=ctx.hidden_shape[1],
+            ROW_PROGRAMS=row_programs,
+            COLUMN_PROGRAMS=column_programs,
+            BLOCK_ROWS=16,
+            BLOCK_COLUMNS=64,
+        )
+        return (hidden_gradient,) + (None,) * 4
+
+
 @triton.jit
 def _publish_values_kernel(
     coarse,
@@ -264,12 +552,13 @@ def _publish_values_kernel(
 
 
 @triton.jit
-def _publish_values_backward_kernel(
+def _publish_values_backward_body(
     output_gradient,
     split,
     terminal,
     coarse_gradient,
     detail_gradient,
+    row_program,
     DETAIL: tl.constexpr,
     ROWS: tl.constexpr,
     COARSE_WIDTH: tl.constexpr,
@@ -280,7 +569,9 @@ def _publish_values_backward_kernel(
     ROW_PROGRAMS: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
-    row = tl.program_id(0)
+    """One scale class of the published-values backward for one row program."""
+
+    row = row_program
     columns = tl.arange(0, BLOCK)
     total = tl.minimum(tl.load(terminal), ROWS)
     coarse_count = tl.minimum(tl.load(split), total)

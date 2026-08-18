@@ -13,7 +13,7 @@
     }
   },
   "data": {
-    "configuration": "configs/data/dragon_text_sparse_multilod_arms_equal_unbudgeted.json"
+    "configuration": "configs/data/dragon_text_sparse_multilod_arms_equal_budget767.json"
   },
   "training": {
     "task_data_distribution": {

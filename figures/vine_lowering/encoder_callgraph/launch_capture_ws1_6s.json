@@ -1,0 +1,3057 @@
+{
+ "configuration": "configs/sit_sparse_multilod_launch_capture_6s.json",
+ "device": "NVIDIA GeForce RTX 5090",
+ "torch": "2.13.0+cu130",
+ "status": "ok",
+ "error": null,
+ "elapsed_seconds": 8.990481870016083,
+ "telemetry_rows": 2,
+ "launches": {
+  "launch_counts": {
+   "_bias_forward_kernel": 424,
+   "_bias_parameter_backward_kernel": 424,
+   "_finalize_parameter_reduction_kernel": 424,
+   "_copy_live_rows_kernel": 424,
+   "_layer_norm_parameter_backward_kernel": 384,
+   "_finalize_parameter_reduction_pair_kernel": 384,
+   "_layer_norm_forward_kernel": 256,
+   "_layer_norm_input_backward_kernel": 256,
+   "_zero_physical_rows_kernel": 208,
+   "_linear_forward_kernel": 176,
+   "_linear_input_backward_kernel": 176,
+   "_linear_parameter_backward_partial_kernel": 176,
+   "_linear_parameter_backward_reduce_kernel": 176,
+   "_add_forward_kernel": 168,
+   "_copy_live_rows_pair_kernel": 168,
+   "_scatter_rows_kernel": 160,
+   "_gather_rows_kernel": 144,
+   "_add_layer_norm_forward_kernel": 128,
+   "_add_layer_norm_input_pair_backward_kernel": 128,
+   "_gradient_bucket_statistics_kernel": 104,
+   "_prefix_deinterleave_gradient_kernel": 96,
+   "_expand_analytic_tree_wave_kernel": 80,
+   "_sparse_attention_band_kernel": 48,
+   "_prefix_interleave_kernel": 48,
+   "_close_analytic_tree_wave_kernel": 40,
+   "_reduce_analytic_tree_wave_kernel": 40,
+   "_attention_merge_forward_kernel": 40,
+   "_index_select_forward_kernel": 40,
+   "_index_select_backward_kernel": 40,
+   "_attention_merge_backward_kernel": 40,
+   "zero_matrix_kernel": 40,
+   "_prepare_interval_kernel": 32,
+   "_scatter_projected_kernel": 32,
+   "_copy_counted_forward_kernel": 32,
+   "_counted_successor_forward_kernel": 32,
+   "_copy_counted_backward_kernel": 32,
+   "_gather_projected_gradient_kernel": 32,
+   "_measure_sparse_ztc_critical_edges_kernel": 26,
+   "_normalize_sparse_ztc_critical_edges_kernel": 26,
+   "_route_document_offsets_kernel": 24,
+   "_sparse_encoder_prefix_kernel": 24,
+   "_counted_successor_backward_kernel": 24,
+   "_decoded_parent_closure_kernel": 24,
+   "_initialize_sparse_keyed_rows_kernel": 20,
+   "_softplus_forward_kernel": 16,
+   "_bound_document_offsets_kernel": 16,
+   "_document_ids_kernel": 16,
+   "_field_vectors_forward_kernel": 16,
+   "_position_embedding_indices_kernel": 16,
+   "_embedding_bag_forward_kernel": 16,
+   "_silu_forward_kernel": 16,
+   "_document_moments_forward_kernel": 16,
+   "_finite_scalar_residual_route_kernel": 16,
+   "_initialize_program_statistics_kernel": 16,
+   "_program_token_offsets_kernel": 16,
+   "_pack_program_ids_kernel": 16,
+   "_count_program_ids_kernel": 16,
+   "_program_entropy_kernel": 16,
+   "_program_forward_kernel": 16,
+   "_reconstruction_forward_kernel": 16,
+   "_fit_statistics_kernel": 16,
+   "_finalize_fit_kernel": 16,
+   "_public_precision_forward_kernel": 16,
+   "_transport_route_offsets_kernel": 16,
+   "_transport_route_tokens_kernel": 16,
+   "_invert_source_to_sequence_kernel": 16,
+   "_route_supervision_forward_kernel": 16,
+   "_document_scale_prefixes_kernel": 16,
+   "_document_offsets_kernel": 16,
+   "_final_layout_kernel": 16,
+   "zero_scalar_kernel": 16,
+   "_target_join_kernel": 16,
+   "_zero_selected_coefficient_statistics_kernel": 16,
+   "_accumulate_selected_coefficient_statistics_kernel": 16,
+   "_finalize_selected_document_rms_kernel": 16,
+   "_route_embedding_ids_kernel": 16,
+   "_compose_counted_positions_kernel": 16,
+   "_address_select_join_kernel": 16,
+   "_latent_join_kernel": 16,
+   "_gather_hidden_kernel": 16,
+   "_sparse_scale_ordered_lookup_kernel": 16,
+   "_publish_values_backward_kernel": 16,
+   "_scatter_hidden_gradient_kernel": 16,
+   "_address_select_join_backward_kernel": 16,
+   "_public_precision_backward_kernel": 16,
+   "_fit_backward_kernel": 16,
+   "_reconstruction_backward_kernel": 16,
+   "_program_feature_backward_kernel": 16,
+   "_program_parameter_backward_kernel": 16,
+   "_document_moments_backward_kernel": 16,
+   "_silu_backward_kernel": 16,
+   "_field_vectors_backward_kernel": 16,
+   "_softplus_backward_kernel": 16,
+   "_packed_sparse_tree_law_kernel": 16,
+   "_document_fit_kernel": 16,
+   "_author_complete_story_kernel": 10,
+   "_build_text_bvh_parents_kernel": 10,
+   "_dragon_kernel": 10,
+   "_solid_kernel": 10,
+   "_checkerboard_kernel": 10,
+   "_finalize_mixed_source_operands_kernel": 10,
+   "_fill_source_epsilon_kernel": 10,
+   "_initialize_dragon_background_kernel": 10,
+   "_count_text_glyphs_kernel": 10,
+   "_expand_text_sample_hash_kernel": 10,
+   "_evaluate_text_overlay_values_kernel": 10,
+   "_scatter_text_overlay_hash_kernel": 10,
+   "_seed_analytic_tree_kernel": 10,
+   "_finalize_sparse_region_rms_kernel": 10,
+   "_count_dragon_background_detail_cells_kernel": 10,
+   "_emit_dragon_background_detail_kernel": 10,
+   "_epsilon_support_kernel": 10,
+   "_scatter_ztc_closure_kernel": 10,
+   "_initialize_sparse_geometry_kernel": 10,
+   "_finalize_sparse_ztc_rows_kernel": 10,
+   "_publish_sparse_offsets_kernel": 10,
+   "_sparse_normalization_metadata_kernel": 9,
+   "_copy_sparse_coefficient_prefix_kernel": 8,
+   "_prepare_sparse_coefficient_document_layout_kernel": 8,
+   "_sparse_document_offsets_kernel": 8,
+   "_prepare_sparse_coefficient_token_rows_kernel": 8,
+   "_geometry_log2_kernel": 8,
+   "_decode_scale_program_kernel": 8,
+   "_publish_values_kernel": 8,
+   "_coefficient_statistics_kernel": 8,
+   "_excess_statistics_kernel": 8,
+   "_a_field_statistics_kernel": 8,
+   "_b_field_statistics_kernel": 8,
+   "_b_field_gradient_kernel": 8,
+   "_a_distillation_gradient_kernel": 8,
+   "_zero_counted_prediction_gradient_kernel": 8,
+   "_coefficient_backward_kernel": 8,
+   "_excess_backward_kernel": 8,
+   "_latent_join_backward_kernel": 8,
+   "_decoded_direct_significance_kernel": 8,
+   "_decoded_sparse_tree_law_kernel": 8,
+   "_successor_comparison_kernel": 8
+  },
+  "site_counts": {
+   "_bias_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:975": 424,
+   "_bias_parameter_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1070": 424,
+   "_finalize_parameter_reduction_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1082": 424,
+   "_copy_live_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1090": 424,
+   "_layer_norm_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1801": 256,
+   "_layer_norm_input_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1833": 256,
+   "_layer_norm_parameter_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1846": 256,
+   "_finalize_parameter_reduction_pair_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1863": 256,
+   "_linear_parameter_backward_partial_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:657": 176,
+   "_linear_parameter_backward_reduce_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:677": 176,
+   "_add_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1142": 168,
+   "_copy_live_rows_pair_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1164": 168,
+   "_gather_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1497": 144,
+   "_zero_physical_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1527": 144,
+   "_scatter_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1537": 144,
+   "_add_layer_norm_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1301": 128,
+   "_linear_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:771": 128,
+   "_linear_input_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:797": 128,
+   "_add_layer_norm_input_pair_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1334": 128,
+   "_layer_norm_parameter_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1358": 128,
+   "_finalize_parameter_reduction_pair_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1374": 128,
+   "_gradient_bucket_statistics_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/train/overlapped_gradient_reduction.py:360": 104,
+   "_prefix_deinterleave_gradient_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2227": 96,
+   "_expand_analytic_tree_wave_kernel @ src/data/analytic_coefficient_tree_triton.py:603": 80,
+   "_sparse_attention_band_kernel @ src/dnn/modules/sparse_attention_band_layout.py:196": 48,
+   "_linear_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:702": 48,
+   "_zero_physical_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2174": 48,
+   "_prefix_interleave_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2181": 48,
+   "_linear_input_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:728": 48,
+   "_close_analytic_tree_wave_kernel @ src/data/analytic_coefficient_tree_triton.py:633": 40,
+   "_reduce_analytic_tree_wave_kernel @ src/data/analytic_coefficient_tree_triton.py:642": 40,
+   "_attention_merge_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:344": 40,
+   "_index_select_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:88": 40,
+   "_index_select_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:114": 40,
+   "_attention_merge_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:376": 40,
+   "_prepare_interval_kernel @ src/dnn/modules/counted_coefficient_operands_triton.py:304": 32,
+   "_scatter_projected_kernel @ src/dnn/modules/counted_coefficient_operands_triton.py:512": 32,
+   "_copy_counted_forward_kernel @ src/dnn/modules/counted_epsilon_ztc_feature_copy.py:102": 32,
+   "_counted_successor_forward_kernel @ src/losses/counted_epsilon_successor.py:124": 32,
+   "_copy_counted_backward_kernel @ src/dnn/modules/counted_epsilon_ztc_feature_copy.py:120": 32,
+   "_gather_projected_gradient_kernel @ src/dnn/modules/counted_coefficient_operands_triton.py:556": 32,
+   "_measure_sparse_ztc_critical_edges_kernel @ src/data/sparse_ztc_field_statistics.py:198": 26,
+   "_normalize_sparse_ztc_critical_edges_kernel @ src/data/sparse_ztc_field_statistics.py:220": 26,
+   "_route_document_offsets_kernel @ src/dnn/modules/sparse_encoder_prefix_layout.py:368": 24,
+   "_sparse_encoder_prefix_kernel @ src/dnn/modules/sparse_encoder_prefix_layout.py:379": 24,
+   "_counted_successor_backward_kernel @ src/losses/counted_epsilon_successor.py:144": 24,
+   "_decoded_parent_closure_kernel @ src/data/sparse_tree_statistics.py:461": 24,
+   "_initialize_sparse_keyed_rows_kernel @ src/data/sparse_haar_functional.py:636": 20,
+   "_softplus_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:204": 16,
+   "_bound_document_offsets_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_documents.py:88": 16,
+   "_document_ids_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_documents.py:98": 16,
+   "_field_vectors_forward_kernel @ src/dnn/modules/counted_epsilon_ztc_field_vectors.py:114": 16,
+   "_position_embedding_indices_kernel @ src/dnn/modules/counted_epsilon_ztc_position_embedding.py:74": 16,
+   "_embedding_bag_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1930": 16,
+   "_silu_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2039": 16,
+   "_document_moments_forward_kernel @ src/dnn/modules/counted_epsilon_ztc_document_moments.py:135": 16,
+   "_finite_scalar_residual_route_kernel @ src/dnn/modules/rvq_route_search.py:248": 16,
+   "_initialize_program_statistics_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_program.py:144": 16,
+   "_program_token_offsets_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_program.py:154": 16,
+   "_pack_program_ids_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_program.py:160": 16,
+   "_count_program_ids_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_program.py:169": 16,
+   "_program_entropy_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_program.py:182": 16,
+   "_program_forward_kernel @ src/dnn/modules/epsilon_ztc_sparse_projection.py:210": 16,
+   "_reconstruction_forward_kernel @ src/dnn/modules/counted_epsilon_ztc_reconstruction.py:129": 16,
+   "_fit_statistics_kernel @ src/dnn/modules/counted_epsilon_ztc_field_fit.py:148": 16,
+   "_finalize_fit_kernel @ src/dnn/modules/counted_epsilon_ztc_field_fit.py:156": 16,
+   "_public_precision_forward_kernel @ src/dnn/modules/counted_epsilon_ztc_public_precision.py:105": 16,
+   "_transport_route_offsets_kernel @ src/dnn/modules/sparse_multilod_indices_triton.py:220": 16,
+   "_transport_route_tokens_kernel @ src/dnn/modules/sparse_multilod_indices_triton.py:228": 16,
+   "_invert_source_to_sequence_kernel @ src/dnn/modules/counted_epsilon_ztc_route_supervision.py:37": 16,
+   "_route_supervision_forward_kernel @ src/dnn/modules/counted_epsilon_ztc_route_supervision.py:44": 16,
+   "_document_scale_prefixes_kernel @ src/dnn/modules/counted_epsilon_ztc_route_execution.py:24": 16,
+   "_document_offsets_kernel @ src/dnn/modules/counted_epsilon_ztc_route_execution.py:33": 16,
+   "_final_layout_kernel @ src/dnn/modules/counted_epsilon_ztc_route_execution.py:40": 16,
+   "zero_scalar_kernel @ src/dnn/modules/sparse_route_target_join.py:228": 16,
+   "_target_join_kernel @ src/dnn/modules/sparse_route_target_join.py:234": 16,
+   "_zero_selected_coefficient_statistics_kernel @ src/data/sparse_coefficient_statistics.py:108": 16,
+   "_accumulate_selected_coefficient_statistics_kernel @ src/data/sparse_coefficient_statistics.py:118": 16,
+   "_finalize_selected_document_rms_kernel @ src/data/sparse_coefficient_statistics.py:136": 16,
+   "_route_embedding_ids_kernel @ src/dnn/modules/sparse_multilod_indices_triton.py:150": 16,
+   "_compose_counted_positions_kernel @ src/dnn/modules/sparse_layout_common.py:52": 16,
+   "_zero_physical_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1573": 16,
+   "_scatter_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1583": 16,
+   "_address_select_join_kernel @ src/dnn/modules/sparse_route_address_select_join.py:235": 16,
+   "_latent_join_kernel @ src/dnn/modules/sparse_route_latent_join.py:217": 16,
+   "_gather_hidden_kernel @ src/dnn/modules/counted_coefficient_outputs_triton.py:165": 16,
+   "_sparse_scale_ordered_lookup_kernel @ src/data/sparse_ordered_lookup.py:165": 16,
+   "_publish_values_backward_kernel @ src/dnn/modules/counted_coefficient_outputs_triton.py:358": 16,
+   "_scatter_hidden_gradient_kernel @ src/dnn/modules/counted_coefficient_outputs_triton.py:203": 16,
+   "zero_matrix_kernel @ src/dnn/modules/sparse_route_address_select_join.py:289": 16,
+   "zero_matrix_kernel @ src/dnn/modules/sparse_route_address_select_join.py:298": 16,
+   "_address_select_join_backward_kernel @ src/dnn/modules/sparse_route_address_select_join.py:306": 16,
+   "_public_precision_backward_kernel @ src/dnn/modules/counted_epsilon_ztc_public_precision.py:127": 16,
+   "_fit_backward_kernel @ src/dnn/modules/counted_epsilon_ztc_field_fit.py:185": 16,
+   "_reconstruction_backward_kernel @ src/dnn/modules/counted_epsilon_ztc_reconstruction.py:167": 16,
+   "_program_feature_backward_kernel @ src/dnn/modules/epsilon_ztc_sparse_projection.py:267": 16,
+   "_program_parameter_backward_kernel @ src/dnn/modules/epsilon_ztc_sparse_projection.py:283": 16,
+   "_document_moments_backward_kernel @ src/dnn/modules/counted_epsilon_ztc_document_moments.py:173": 16,
+   "_silu_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2056": 16,
+   "_field_vectors_backward_kernel @ src/dnn/modules/counted_epsilon_ztc_field_vectors.py:138": 16,
+   "_softplus_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:224": 16,
+   "_packed_sparse_tree_law_kernel @ src/data/sparse_tree_statistics.py:364": 16,
+   "_document_fit_kernel @ src/dnn/modules/counted_epsilon_ztc_document_fit.py:72": 16,
+   "_author_complete_story_kernel @ src/data/sparse_renderers/text.py:874": 10,
+   "_build_text_bvh_parents_kernel @ src/data/sparse_renderers/text.py:892": 10,
+   "_dragon_kernel @ src/data/sparse_renderers/dragon.py:145": 10,
+   "_solid_kernel @ src/data/sparse_renderers/solid.py:103": 10,
+   "_checkerboard_kernel @ src/data/sparse_renderers/checkerboard.py:119": 10,
+   "_finalize_mixed_source_operands_kernel @ src/data/analytic_source_operands_triton.py:74": 10,
+   "_fill_source_epsilon_kernel @ src/data/source_epsilon_sampling_triton.py:80": 10,
+   "_initialize_dragon_background_kernel @ src/data/analytic_field_triton.py:3161": 10,
+   "_count_text_glyphs_kernel @ src/data/analytic_field_triton.py:3194": 10,
+   "_expand_text_sample_hash_kernel @ src/data/analytic_field_triton.py:3207": 10,
+   "_evaluate_text_overlay_values_kernel @ src/data/analytic_field_triton.py:3233": 10,
+   "_scatter_text_overlay_hash_kernel @ src/data/analytic_field_triton.py:3256": 10,
+   "_seed_analytic_tree_kernel @ src/data/analytic_coefficient_tree_triton.py:579": 10,
+   "_finalize_sparse_region_rms_kernel @ src/data/analytic_field_triton.py:3312": 10,
+   "_count_dragon_background_detail_cells_kernel @ src/data/analytic_field_triton.py:3320": 10,
+   "_emit_dragon_background_detail_kernel @ src/data/analytic_field_triton.py:3343": 10,
+   "_epsilon_support_kernel @ src/data/sparse_haar_functional.py:735": 10,
+   "_scatter_ztc_closure_kernel @ src/data/sparse_haar_functional.py:769": 10,
+   "_initialize_sparse_geometry_kernel @ src/data/sparse_haar_functional.py:832": 10,
+   "_finalize_sparse_ztc_rows_kernel @ src/data/sparse_haar_functional.py:848": 10,
+   "_publish_sparse_offsets_kernel @ src/data/sparse_haar_functional.py:886": 10,
+   "_sparse_normalization_metadata_kernel @ src/data/sparse_metadata_triton.py:184": 9,
+   "_copy_sparse_coefficient_prefix_kernel @ src/data/sparse_multilod.py:443": 8,
+   "_prepare_sparse_coefficient_document_layout_kernel @ src/data/sparse_multilod.py:469": 8,
+   "_sparse_document_offsets_kernel @ src/data/sparse_multilod.py:506": 8,
+   "_prepare_sparse_coefficient_token_rows_kernel @ src/data/sparse_multilod.py:511": 8,
+   "_geometry_log2_kernel @ src/dnn/modules/sparse_multilod_indices_triton.py:104": 8,
+   "_decode_scale_program_kernel @ src/data/sparse_metadata_triton.py:332": 8,
+   "_publish_values_kernel @ src/dnn/modules/counted_coefficient_outputs_triton.py:323": 8,
+   "_coefficient_statistics_kernel @ src/losses/sparse_coefficient_triton.py:574": 8,
+   "_excess_statistics_kernel @ src/losses/sparse_coefficient_triton.py:610": 8,
+   "_a_field_statistics_kernel @ src/losses/counted_epsilon_ztc_field_triton.py:465": 8,
+   "_b_field_statistics_kernel @ src/losses/counted_epsilon_ztc_field_triton.py:483": 8,
+   "_b_field_gradient_kernel @ src/losses/counted_epsilon_ztc_field_triton.py:538": 8,
+   "_a_distillation_gradient_kernel @ src/losses/counted_epsilon_ztc_field_triton.py:556": 8,
+   "_zero_counted_prediction_gradient_kernel @ src/losses/sparse_coefficient_triton.py:683": 8,
+   "_coefficient_backward_kernel @ src/losses/sparse_coefficient_triton.py:705": 8,
+   "_excess_backward_kernel @ src/losses/sparse_coefficient_triton.py:739": 8,
+   "zero_matrix_kernel @ src/dnn/modules/sparse_route_latent_join.py:272": 8,
+   "_latent_join_backward_kernel @ src/dnn/modules/sparse_route_latent_join.py:279": 8,
+   "_decoded_direct_significance_kernel @ src/data/sparse_tree_statistics.py:445": 8,
+   "_decoded_sparse_tree_law_kernel @ src/data/sparse_tree_statistics.py:480": 8,
+   "_successor_comparison_kernel @ src/data/sparse_tree_statistics.py:520": 8
+  },
+  "grids": {
+   "_author_complete_story_kernel": [
+    128
+   ],
+   "_build_text_bvh_parents_kernel": [
+    128
+   ],
+   "_dragon_kernel": [
+    1
+   ],
+   "_solid_kernel": [
+    1
+   ],
+   "_checkerboard_kernel": [
+    1
+   ],
+   "_finalize_mixed_source_operands_kernel": [
+    128
+   ],
+   "_fill_source_epsilon_kernel": [
+    128
+   ],
+   "_initialize_sparse_keyed_rows_kernel": [
+    2048
+   ],
+   "_initialize_dragon_background_kernel": [
+    256
+   ],
+   "_count_text_glyphs_kernel": [
+    1
+   ],
+   "_expand_text_sample_hash_kernel": [
+    2048
+   ],
+   "_evaluate_text_overlay_values_kernel": [
+    128
+   ],
+   "_scatter_text_overlay_hash_kernel": [
+    128,
+    4
+   ],
+   "_seed_analytic_tree_kernel": [
+    256
+   ],
+   "_expand_analytic_tree_wave_kernel": [
+    128
+   ],
+   "_close_analytic_tree_wave_kernel": [
+    1
+   ],
+   "_reduce_analytic_tree_wave_kernel": [
+    128
+   ],
+   "_finalize_sparse_region_rms_kernel": [
+    1
+   ],
+   "_count_dragon_background_detail_cells_kernel": [
+    4
+   ],
+   "_emit_dragon_background_detail_kernel": [
+    2048
+   ],
+   "_epsilon_support_kernel": [
+    2048
+   ],
+   "_scatter_ztc_closure_kernel": [
+    10240
+   ],
+   "_measure_sparse_ztc_critical_edges_kernel": [
+    8192
+   ],
+   "_normalize_sparse_ztc_critical_edges_kernel": [
+    8192
+   ],
+   "_initialize_sparse_geometry_kernel": [
+    4
+   ],
+   "_finalize_sparse_ztc_rows_kernel": [
+    2048
+   ],
+   "_publish_sparse_offsets_kernel": [
+    4
+   ],
+   "_sparse_normalization_metadata_kernel": [
+    128
+   ],
+   "_copy_sparse_coefficient_prefix_kernel": [
+    153,
+    5
+   ],
+   "_prepare_sparse_coefficient_document_layout_kernel": [
+    128
+   ],
+   "_sparse_document_offsets_kernel": [
+    1
+   ],
+   "_prepare_sparse_coefficient_token_rows_kernel": [
+    77
+   ],
+   "_geometry_log2_kernel": [
+    5
+   ],
+   "_decode_scale_program_kernel": [
+    128
+   ],
+   "_route_document_offsets_kernel": [
+    1
+   ],
+   "_sparse_encoder_prefix_kernel": [
+    83
+   ],
+   "_sparse_attention_band_kernel": [
+    83
+   ],
+   "_prepare_interval_kernel": [
+    128,
+    1
+   ],
+   "_linear_forward_kernel": [
+    1223,
+    16
+   ],
+   "_scatter_projected_kernel": [
+    128,
+    8
+   ],
+   "_zero_physical_rows_kernel": [
+    1223,
+    8
+   ],
+   "_prefix_interleave_kernel": [
+    1223,
+    8
+   ],
+   "_layer_norm_forward_kernel": [
+    19686
+   ],
+   "_bias_forward_kernel": [
+    1231,
+    6
+   ],
+   "_attention_merge_forward_kernel": [
+    1231,
+    2
+   ],
+   "_add_forward_kernel": [
+    1231,
+    2
+   ],
+   "_index_select_forward_kernel": [
+    1223,
+    2
+   ],
+   "_softplus_forward_kernel": [
+    1223,
+    1
+   ],
+   "_bound_document_offsets_kernel": [
+    2
+   ],
+   "_document_ids_kernel": [
+    128
+   ],
+   "_field_vectors_forward_kernel": [
+    128
+   ],
+   "_position_embedding_indices_kernel": [
+    306
+   ],
+   "_embedding_bag_forward_kernel": [
+    19558,
+    1
+   ],
+   "_silu_forward_kernel": [
+    1223,
+    2
+   ],
+   "_copy_counted_forward_kernel": [
+    128,
+    1
+   ],
+   "_document_moments_forward_kernel": [
+    128,
+    2
+   ],
+   "_finite_scalar_residual_route_kernel": [
+    128
+   ],
+   "_initialize_program_statistics_kernel": [
+    12
+   ],
+   "_program_token_offsets_kernel": [
+    1
+   ],
+   "_pack_program_ids_kernel": [
+    128
+   ],
+   "_count_program_ids_kernel": [
+    128,
+    6
+   ],
+   "_program_entropy_kernel": [
+    6
+   ],
+   "_program_forward_kernel": [
+    19558,
+    8
+   ],
+   "_reconstruction_forward_kernel": [
+    128
+   ],
+   "_fit_statistics_kernel": [
+    128
+   ],
+   "_finalize_fit_kernel": [
+    1
+   ],
+   "_public_precision_forward_kernel": [
+    128
+   ],
+   "_transport_route_offsets_kernel": [
+    1
+   ],
+   "_transport_route_tokens_kernel": [
+    128
+   ],
+   "_invert_source_to_sequence_kernel": [
+    153
+   ],
+   "_route_supervision_forward_kernel": [
+    153
+   ],
+   "_document_scale_prefixes_kernel": [
+    128
+   ],
+   "_document_offsets_kernel": [
+    1
+   ],
+   "_final_layout_kernel": [
+    153
+   ],
+   "zero_scalar_kernel": [
+    1
+   ],
+   "_target_join_kernel": [
+    153
+   ],
+   "_zero_selected_coefficient_statistics_kernel": [
+    4
+   ],
+   "_accumulate_selected_coefficient_statistics_kernel": [
+    153
+   ],
+   "_finalize_selected_document_rms_kernel": [
+    1
+   ],
+   "_route_embedding_ids_kernel": [
+    128
+   ],
+   "_compose_counted_positions_kernel": [
+    77
+   ],
+   "_add_layer_norm_forward_kernel": [
+    21094
+   ],
+   "_gather_rows_kernel": [
+    2637,
+    8
+   ],
+   "_scatter_rows_kernel": [
+    1223,
+    1
+   ],
+   "_address_select_join_kernel": [
+    19558
+   ],
+   "_latent_join_kernel": [
+    19558
+   ],
+   "_gather_hidden_kernel": [
+    128,
+    8
+   ],
+   "_publish_values_kernel": [
+    128,
+    3
+   ],
+   "_sparse_scale_ordered_lookup_kernel": [
+    128
+   ],
+   "_coefficient_statistics_kernel": [
+    128
+   ],
+   "_excess_statistics_kernel": [
+    128
+   ],
+   "_a_field_statistics_kernel": [
+    153
+   ],
+   "_b_field_statistics_kernel": [
+    153
+   ],
+   "_counted_successor_forward_kernel": [
+    612
+   ],
+   "_counted_successor_backward_kernel": [
+    612
+   ],
+   "_bias_parameter_backward_kernel": [
+    77,
+    2
+   ],
+   "_finalize_parameter_reduction_kernel": [
+    2
+   ],
+   "_copy_live_rows_kernel": [
+    1223,
+    1
+   ],
+   "_index_select_backward_kernel": [
+    1223,
+    8
+   ],
+   "_layer_norm_input_backward_kernel": [
+    21094
+   ],
+   "_layer_norm_parameter_backward_kernel": [
+    83,
+    64
+   ],
+   "_finalize_parameter_reduction_pair_kernel": [
+    64
+   ],
+   "_copy_live_rows_pair_kernel": [
+    1319,
+    8
+   ],
+   "_attention_merge_backward_kernel": [
+    1319,
+    8
+   ],
+   "_b_field_gradient_kernel": [
+    153
+   ],
+   "_a_distillation_gradient_kernel": [
+    153
+   ],
+   "_zero_counted_prediction_gradient_kernel": [
+    128,
+    3
+   ],
+   "_coefficient_backward_kernel": [
+    128
+   ],
+   "_excess_backward_kernel": [
+    128
+   ],
+   "_publish_values_backward_kernel": [
+    128
+   ],
+   "_linear_input_backward_kernel": [
+    1223,
+    16
+   ],
+   "_linear_parameter_backward_partial_kernel": [
+    5,
+    16,
+    4
+   ],
+   "_linear_parameter_backward_reduce_kernel": [
+    5,
+    16
+   ],
+   "_scatter_hidden_gradient_kernel": [
+    128,
+    8
+   ],
+   "_add_layer_norm_input_pair_backward_kernel": [
+    21094
+   ],
+   "_prefix_deinterleave_gradient_kernel": [
+    48,
+    8
+   ],
+   "zero_matrix_kernel": [
+    19558
+   ],
+   "_latent_join_backward_kernel": [
+    19558
+   ],
+   "_address_select_join_backward_kernel": [
+    19558
+   ],
+   "_public_precision_backward_kernel": [
+    128
+   ],
+   "_fit_backward_kernel": [
+    128
+   ],
+   "_reconstruction_backward_kernel": [
+    128
+   ],
+   "_program_feature_backward_kernel": [
+    19558
+   ],
+   "_program_parameter_backward_kernel": [
+    128,
+    6,
+    8
+   ],
+   "_document_moments_backward_kernel": [
+    2445,
+    2
+   ],
+   "_copy_counted_backward_kernel": [
+    128,
+    1
+   ],
+   "_silu_backward_kernel": [
+    1223,
+    2
+   ],
+   "_field_vectors_backward_kernel": [
+    128
+   ],
+   "_softplus_backward_kernel": [
+    1223,
+    1
+   ],
+   "_gather_projected_gradient_kernel": [
+    128,
+    8
+   ],
+   "_packed_sparse_tree_law_kernel": [
+    77
+   ],
+   "_decoded_direct_significance_kernel": [
+    128
+   ],
+   "_decoded_parent_closure_kernel": [
+    128
+   ],
+   "_decoded_sparse_tree_law_kernel": [
+    77
+   ],
+   "_successor_comparison_kernel": [
+    77
+   ],
+   "_document_fit_kernel": [
+    128
+   ],
+   "_gradient_bucket_statistics_kernel": [
+    2009
+   ]
+  },
+  "kernel_timing": {
+   "_author_complete_story_kernel": {
+    "timed": 10,
+    "mean_us": 23144.351691007614,
+    "median_us": 951.0080218315125,
+    "min_us": 793.503999710083,
+    "max_us": 222787.61291503906,
+    "sum_us": 231443.51691007614
+   },
+   "_build_text_bvh_parents_kernel": {
+    "timed": 10,
+    "mean_us": 117.34079997986555,
+    "median_us": 12.35199999064207,
+    "min_us": 11.42400037497282,
+    "max_us": 1047.8399991989136,
+    "sum_us": 1173.4079997986555
+   },
+   "_dragon_kernel": {
+    "timed": 10,
+    "mean_us": 171.41760434024036,
+    "median_us": 5.824000108987093,
+    "min_us": 5.760000087320805,
+    "max_us": 1645.6960439682007,
+    "sum_us": 1714.1760434024036
+   },
+   "_solid_kernel": {
+    "timed": 10,
+    "mean_us": 144.55039438325912,
+    "median_us": 18.144000321626663,
+    "min_us": 3.7120000924915075,
+    "max_us": 1311.6159439086914,
+    "sum_us": 1445.5039438325912
+   },
+   "_checkerboard_kernel": {
+    "timed": 10,
+    "mean_us": 164.64959979057312,
+    "median_us": 18.688000738620758,
+    "min_us": 16.672000288963318,
+    "max_us": 1464.2879962921143,
+    "sum_us": 1646.4959979057312
+   },
+   "_finalize_mixed_source_operands_kernel": {
+    "timed": 10,
+    "mean_us": 116.87679626047611,
+    "median_us": 18.94400082528591,
+    "min_us": 13.69599997997284,
+    "max_us": 1003.5519599914551,
+    "sum_us": 1168.7679626047611
+   },
+   "_fill_source_epsilon_kernel": {
+    "timed": 10,
+    "mean_us": 129.41760066896677,
+    "median_us": 18.719999119639397,
+    "min_us": 13.439999893307686,
+    "max_us": 1124.4800090789795,
+    "sum_us": 1294.1760066896677
+   },
+   "_initialize_sparse_keyed_rows_kernel": {
+    "timed": 20,
+    "mean_us": 387.6479974016547,
+    "median_us": 577.8239965438843,
+    "min_us": 7.488000206649303,
+    "max_us": 1640.9599781036377,
+    "sum_us": 7752.959948033094
+   },
+   "_initialize_dragon_background_kernel": {
+    "timed": 10,
+    "mean_us": 402.42880899459124,
+    "median_us": 24.57600086927414,
+    "min_us": 22.52800017595291,
+    "max_us": 3800.0640869140625,
+    "sum_us": 4024.2880899459124
+   },
+   "_count_text_glyphs_kernel": {
+    "timed": 10,
+    "mean_us": 87.66400257591158,
+    "median_us": 16.448000445961952,
+    "min_us": 3.0400000978261232,
+    "max_us": 773.2800245285034,
+    "sum_us": 876.6400257591158
+   },
+   "_expand_text_sample_hash_kernel": {
+    "timed": 10,
+    "mean_us": 5504.288005828857,
+    "median_us": 5274.303913116455,
+    "min_us": 4245.215892791748,
+    "max_us": 9928.607940673828,
+    "sum_us": 55042.880058288574
+   },
+   "_evaluate_text_overlay_values_kernel": {
+    "timed": 10,
+    "mean_us": 859.0048111975193,
+    "median_us": 38.43199834227562,
+    "min_us": 31.488001346588135,
+    "max_us": 8259.77611541748,
+    "sum_us": 8590.048111975193
+   },
+   "_scatter_text_overlay_hash_kernel": {
+    "timed": 10,
+    "mean_us": 566.1119922995567,
+    "median_us": 308.57598781585693,
+    "min_us": 245.12000381946564,
+    "max_us": 2948.8959312438965,
+    "sum_us": 5661.119922995567
+   },
+   "_seed_analytic_tree_kernel": {
+    "timed": 10,
+    "mean_us": 140.1088000740856,
+    "median_us": 4.095999989658594,
+    "min_us": 4.031999967992306,
+    "max_us": 1351.2639999389648,
+    "sum_us": 1401.088000740856
+   },
+   "_expand_analytic_tree_wave_kernel": {
+    "timed": 80,
+    "mean_us": 123.98720006458461,
+    "median_us": 50.84799975156784,
+    "min_us": 17.44000054895878,
+    "max_us": 3233.8240146636963,
+    "sum_us": 9918.976005166769
+   },
+   "_close_analytic_tree_wave_kernel": {
+    "timed": 40,
+    "mean_us": 20.927200000733137,
+    "median_us": 3.7440001033246517,
+    "min_us": 2.463999902829528,
+    "max_us": 657.151997089386,
+    "sum_us": 837.0880000293255
+   },
+   "_reduce_analytic_tree_wave_kernel": {
+    "timed": 40,
+    "mean_us": 157.42239961400628,
+    "median_us": 65.11999666690826,
+    "min_us": 37.50399872660637,
+    "max_us": 3033.8239669799805,
+    "sum_us": 6296.895984560251
+   },
+   "_finalize_sparse_region_rms_kernel": {
+    "timed": 10,
+    "mean_us": 88.4576004347764,
+    "median_us": 3.7440001033246517,
+    "min_us": 1.6959999920800328,
+    "max_us": 821.5360045433044,
+    "sum_us": 884.576004347764
+   },
+   "_count_dragon_background_detail_cells_kernel": {
+    "timed": 10,
+    "mean_us": 177.44640179444104,
+    "median_us": 4.608000162988901,
+    "min_us": 3.1679999083280563,
+    "max_us": 1693.9200162887573,
+    "sum_us": 1774.4640179444104
+   },
+   "_emit_dragon_background_detail_kernel": {
+    "timed": 10,
+    "mean_us": 450.45759826898575,
+    "median_us": 194.0159946680069,
+    "min_us": 173.98400604724884,
+    "max_us": 2761.183977127075,
+    "sum_us": 4504.5759826898575
+   },
+   "_epsilon_support_kernel": {
+    "timed": 10,
+    "mean_us": 881.6319855861366,
+    "median_us": 16.383999958634377,
+    "min_us": 10.528000071644783,
+    "max_us": 7767.295837402344,
+    "sum_us": 8816.319855861366
+   },
+   "_scatter_ztc_closure_kernel": {
+    "timed": 10,
+    "mean_us": 262.8031983971596,
+    "median_us": 106.97600245475769,
+    "min_us": 100.89600086212158,
+    "max_us": 1647.9359865188599,
+    "sum_us": 2628.0319839715958
+   },
+   "_measure_sparse_ztc_critical_edges_kernel": {
+    "timed": 26,
+    "mean_us": 149.9766162954844,
+    "median_us": 27.295999228954315,
+    "min_us": 23.16799946129322,
+    "max_us": 1830.5280208587646,
+    "sum_us": 3899.3920236825943
+   },
+   "_normalize_sparse_ztc_critical_edges_kernel": {
+    "timed": 26,
+    "mean_us": 71.30461386763133,
+    "median_us": 21.75999991595745,
+    "min_us": 10.432000271975994,
+    "max_us": 879.9039721488953,
+    "sum_us": 1853.9199605584145
+   },
+   "_initialize_sparse_geometry_kernel": {
+    "timed": 10,
+    "mean_us": 154.37759710475802,
+    "median_us": 18.303999677300453,
+    "min_us": 14.336000196635723,
+    "max_us": 1372.9599714279175,
+    "sum_us": 1543.7759710475802
+   },
+   "_finalize_sparse_ztc_rows_kernel": {
+    "timed": 10,
+    "mean_us": 307.9871892929077,
+    "median_us": 73.7600028514862,
+    "min_us": 62.39999830722809,
+    "max_us": 2428.191900253296,
+    "sum_us": 3079.871892929077
+   },
+   "_publish_sparse_offsets_kernel": {
+    "timed": 10,
+    "mean_us": 105.08479913696647,
+    "median_us": 16.736000776290894,
+    "min_us": 12.768000364303589,
+    "max_us": 906.7519903182983,
+    "sum_us": 1050.8479913696647
+   },
+   "_sparse_normalization_metadata_kernel": {
+    "timed": 9,
+    "mean_us": 858.9013463093174,
+    "median_us": 20.927999168634415,
+    "min_us": 19.680000841617584,
+    "max_us": 7543.136119842529,
+    "sum_us": 7730.112116783857
+   },
+   "_copy_sparse_coefficient_prefix_kernel": {
+    "timed": 8,
+    "mean_us": 784.4639904797077,
+    "median_us": 758.7839961051941,
+    "min_us": 398.144006729126,
+    "max_us": 2019.9038982391357,
+    "sum_us": 6275.711923837662
+   },
+   "_prepare_sparse_coefficient_document_layout_kernel": {
+    "timed": 8,
+    "mean_us": 655.9120007441379,
+    "median_us": 26.655999943614006,
+    "min_us": 3.8399999029934406,
+    "max_us": 5134.624004364014,
+    "sum_us": 5247.296005953103
+   },
+   "_sparse_document_offsets_kernel": {
+    "timed": 8,
+    "mean_us": 213.19200471043587,
+    "median_us": 16.095999628305435,
+    "min_us": 14.560000039637089,
+    "max_us": 1594.1120386123657,
+    "sum_us": 1705.536037683487
+   },
+   "_prepare_sparse_coefficient_token_rows_kernel": {
+    "timed": 8,
+    "mean_us": 252.23599281162024,
+    "median_us": 21.79200015962124,
+    "min_us": 20.031999796628952,
+    "max_us": 1868.127942085266,
+    "sum_us": 2017.8879424929619
+   },
+   "_geometry_log2_kernel": {
+    "timed": 8,
+    "mean_us": 243.76799864694476,
+    "median_us": 27.904000133275986,
+    "min_us": 22.143999114632607,
+    "max_us": 1766.6879892349243,
+    "sum_us": 1950.143989175558
+   },
+   "_decode_scale_program_kernel": {
+    "timed": 8,
+    "mean_us": 282.6719959266484,
+    "median_us": 24.224000051617622,
+    "min_us": 17.376000061631203,
+    "max_us": 2100.2559661865234,
+    "sum_us": 2261.375967413187
+   },
+   "_route_document_offsets_kernel": {
+    "timed": 24,
+    "mean_us": 166.09333529292294,
+    "median_us": 19.328000023961067,
+    "min_us": 13.728000223636627,
+    "max_us": 1497.6320266723633,
+    "sum_us": 3986.240047030151
+   },
+   "_sparse_encoder_prefix_kernel": {
+    "timed": 24,
+    "mean_us": 316.36267077798647,
+    "median_us": 31.136000528931618,
+    "min_us": 23.264000192284584,
+    "max_us": 3851.8080711364746,
+    "sum_us": 7592.704098671675
+   },
+   "_sparse_attention_band_kernel": {
+    "timed": 48,
+    "mean_us": 189.573333831504,
+    "median_us": 17.40800030529499,
+    "min_us": 7.199999876320362,
+    "max_us": 2274.7199535369873,
+    "sum_us": 9099.520023912191
+   },
+   "_prepare_interval_kernel": {
+    "timed": 32,
+    "mean_us": 16167.491082538618,
+    "median_us": 23.423999547958374,
+    "min_us": 12.992000207304955,
+    "max_us": 46050.880432128906,
+    "sum_us": 517359.71464123577
+   },
+   "_linear_forward_kernel": {
+    "timed": 176,
+    "mean_us": 220.8854556930336,
+    "median_us": 133.56800377368927,
+    "min_us": 32.287999987602234,
+    "max_us": 1938.1120204925537,
+    "sum_us": 38875.840201973915
+   },
+   "_scatter_projected_kernel": {
+    "timed": 32,
+    "mean_us": 5107.784956227988,
+    "median_us": 18.94400082528591,
+    "min_us": 8.1599997356534,
+    "max_us": 31265.119552612305,
+    "sum_us": 163449.11859929562
+   },
+   "_zero_physical_rows_kernel": {
+    "timed": 208,
+    "mean_us": 72.08261569926086,
+    "median_us": 14.303999952971935,
+    "min_us": 8.00000037997961,
+    "max_us": 1476.1279821395874,
+    "sum_us": 14993.184065446258
+   },
+   "_prefix_interleave_kernel": {
+    "timed": 48,
+    "mean_us": 221.88999986974522,
+    "median_us": 20.416000857949257,
+    "min_us": 11.648000217974186,
+    "max_us": 1781.599998474121,
+    "sum_us": 10650.71999374777
+   },
+   "_layer_norm_forward_kernel": {
+    "timed": 256,
+    "mean_us": 79.95350029523252,
+    "median_us": 28.44800055027008,
+    "min_us": 18.592000007629395,
+    "max_us": 1804.8319816589355,
+    "sum_us": 20468.096075579524
+   },
+   "_bias_forward_kernel": {
+    "timed": 424,
+    "mean_us": 112.04490521131962,
+    "median_us": 28.16000021994114,
+    "min_us": 12.927999719977379,
+    "max_us": 1541.2160158157349,
+    "sum_us": 47507.03980959952
+   },
+   "_attention_merge_forward_kernel": {
+    "timed": 40,
+    "mean_us": 280.41440285742283,
+    "median_us": 29.08799983561039,
+    "min_us": 18.65600049495697,
+    "max_us": 1850.2399921417236,
+    "sum_us": 11216.576114296913
+   },
+   "_add_forward_kernel": {
+    "timed": 168,
+    "mean_us": 82.87600101903081,
+    "median_us": 27.83999964594841,
+    "min_us": 13.824000023305416,
+    "max_us": 1655.4880142211914,
+    "sum_us": 13923.168171197176
+   },
+   "_index_select_forward_kernel": {
+    "timed": 40,
+    "mean_us": 250.05920033436269,
+    "median_us": 20.99199965596199,
+    "min_us": 13.024000450968742,
+    "max_us": 1480.1599979400635,
+    "sum_us": 10002.368013374507
+   },
+   "_softplus_forward_kernel": {
+    "timed": 16,
+    "mean_us": 390.3039962169714,
+    "median_us": 17.56799966096878,
+    "min_us": 13.183999806642532,
+    "max_us": 3067.456007003784,
+    "sum_us": 6244.863939471543
+   },
+   "_bound_document_offsets_kernel": {
+    "timed": 16,
+    "mean_us": 225.69399699568748,
+    "median_us": 21.056000143289566,
+    "min_us": 13.151999562978745,
+    "max_us": 1400.447964668274,
+    "sum_us": 3611.1039519309998
+   },
+   "_document_ids_kernel": {
+    "timed": 16,
+    "mean_us": 238.17599844187498,
+    "median_us": 16.736000776290894,
+    "min_us": 7.807999849319458,
+    "max_us": 1620.576024055481,
+    "sum_us": 3810.8159750699997
+   },
+   "_field_vectors_forward_kernel": {
+    "timed": 16,
+    "mean_us": 235.1519981166348,
+    "median_us": 17.503999173641205,
+    "min_us": 13.024000450968742,
+    "max_us": 1547.3599433898926,
+    "sum_us": 3762.4319698661566
+   },
+   "_position_embedding_indices_kernel": {
+    "timed": 16,
+    "mean_us": 259.61799698416144,
+    "median_us": 19.999999552965164,
+    "min_us": 13.439999893307686,
+    "max_us": 1849.6960401535034,
+    "sum_us": 4153.887951746583
+   },
+   "_embedding_bag_forward_kernel": {
+    "timed": 16,
+    "mean_us": 247.52599431667477,
+    "median_us": 29.791999608278275,
+    "min_us": 21.183999255299568,
+    "max_us": 1532.2879552841187,
+    "sum_us": 3960.4159090667963
+   },
+   "_silu_forward_kernel": {
+    "timed": 16,
+    "mean_us": 230.17999686999246,
+    "median_us": 17.75999926030636,
+    "min_us": 13.69599997997284,
+    "max_us": 1543.3919429779053,
+    "sum_us": 3682.8799499198794
+   },
+   "_copy_counted_forward_kernel": {
+    "timed": 32,
+    "mean_us": 212.33300182211678,
+    "median_us": 15.296000055968761,
+    "min_us": 7.519999984651804,
+    "max_us": 1529.919981956482,
+    "sum_us": 6794.656058307737
+   },
+   "_document_moments_forward_kernel": {
+    "timed": 16,
+    "mean_us": 259.6760064479895,
+    "median_us": 28.31999957561493,
+    "min_us": 13.055999763309956,
+    "max_us": 1815.8080577850342,
+    "sum_us": 4154.816103167832
+   },
+   "_finite_scalar_residual_route_kernel": {
+    "timed": 16,
+    "mean_us": 288.3699854137376,
+    "median_us": 34.46400165557861,
+    "min_us": 25.79200081527233,
+    "max_us": 4113.311767578125,
+    "sum_us": 4613.9197666198015
+   },
+   "_initialize_program_statistics_kernel": {
+    "timed": 16,
+    "mean_us": 117.91999766137451,
+    "median_us": 23.840000852942467,
+    "min_us": 19.039999693632126,
+    "max_us": 1538.0159616470337,
+    "sum_us": 1886.7199625819921
+   },
+   "_program_token_offsets_kernel": {
+    "timed": 16,
+    "mean_us": 100.92599742347375,
+    "median_us": 15.424000099301338,
+    "min_us": 13.151999562978745,
+    "max_us": 1388.0319595336914,
+    "sum_us": 1614.81595877558
+   },
+   "_pack_program_ids_kernel": {
+    "timed": 16,
+    "mean_us": 107.82799904700369,
+    "median_us": 16.863999888300896,
+    "min_us": 13.024000450968742,
+    "max_us": 1488.7679815292358,
+    "sum_us": 1725.247984752059
+   },
+   "_count_program_ids_kernel": {
+    "timed": 16,
+    "mean_us": 104.12199978600256,
+    "median_us": 15.39199985563755,
+    "min_us": 6.271999794989824,
+    "max_us": 1462.3039960861206,
+    "sum_us": 1665.951996576041
+   },
+   "_program_entropy_kernel": {
+    "timed": 16,
+    "mean_us": 113.13800295465626,
+    "median_us": 14.368000440299511,
+    "min_us": 5.727999843657017,
+    "max_us": 1617.6960468292236,
+    "sum_us": 1810.2080472745001
+   },
+   "_program_forward_kernel": {
+    "timed": 16,
+    "mean_us": 223.8699933513999,
+    "median_us": 96.89600020647049,
+    "min_us": 89.40800279378891,
+    "max_us": 2150.2718925476074,
+    "sum_us": 3581.9198936223984
+   },
+   "_reconstruction_forward_kernel": {
+    "timed": 16,
+    "mean_us": 241.7800000985153,
+    "median_us": 18.97599920630455,
+    "min_us": 15.519999898970127,
+    "max_us": 1571.3599920272827,
+    "sum_us": 3868.480001576245
+   },
+   "_fit_statistics_kernel": {
+    "timed": 16,
+    "mean_us": 253.14200442517176,
+    "median_us": 15.456000342965126,
+    "min_us": 13.183999806642532,
+    "max_us": 1732.9920530319214,
+    "sum_us": 4050.272070802748
+   },
+   "_finalize_fit_kernel": {
+    "timed": 16,
+    "mean_us": 223.0400010885205,
+    "median_us": 14.688000082969666,
+    "min_us": 6.175999995321035,
+    "max_us": 1437.7599954605103,
+    "sum_us": 3568.640017416328
+   },
+   "_public_precision_forward_kernel": {
+    "timed": 16,
+    "mean_us": 228.42000573291443,
+    "median_us": 15.87199978530407,
+    "min_us": 7.391999941319227,
+    "max_us": 1432.4480295181274,
+    "sum_us": 3654.720091726631
+   },
+   "_transport_route_offsets_kernel": {
+    "timed": 16,
+    "mean_us": 117.9700035136193,
+    "median_us": 17.503999173641205,
+    "min_us": 12.575999833643436,
+    "max_us": 1632.6080560684204,
+    "sum_us": 1887.5200562179089
+   },
+   "_transport_route_tokens_kernel": {
+    "timed": 16,
+    "mean_us": 111.20599793503061,
+    "median_us": 17.184000462293625,
+    "min_us": 13.439999893307686,
+    "max_us": 1537.7919673919678,
+    "sum_us": 1779.2959669604897
+   },
+   "_invert_source_to_sequence_kernel": {
+    "timed": 16,
+    "mean_us": 208.2240001182072,
+    "median_us": 19.648000597953796,
+    "min_us": 13.024000450968742,
+    "max_us": 1274.783968925476,
+    "sum_us": 3331.584001891315
+   },
+   "_route_supervision_forward_kernel": {
+    "timed": 16,
+    "mean_us": 318.5760079068132,
+    "median_us": 19.7759997099638,
+    "min_us": 13.407999649643898,
+    "max_us": 2430.1440715789795,
+    "sum_us": 5097.216126509011
+   },
+   "_document_scale_prefixes_kernel": {
+    "timed": 16,
+    "mean_us": 126.75000354647636,
+    "median_us": 26.240000501275063,
+    "min_us": 18.17600056529045,
+    "max_us": 1644.0000534057617,
+    "sum_us": 2028.0000567436218
+   },
+   "_document_offsets_kernel": {
+    "timed": 16,
+    "mean_us": 107.95400355709717,
+    "median_us": 17.72800087928772,
+    "min_us": 13.311999849975109,
+    "max_us": 1471.2320566177368,
+    "sum_us": 1727.2640569135547
+   },
+   "_final_layout_kernel": {
+    "timed": 16,
+    "mean_us": 259.4319992349483,
+    "median_us": 20.864000543951988,
+    "min_us": 13.248000293970108,
+    "max_us": 1621.7279434204102,
+    "sum_us": 4150.911987759173
+   },
+   "zero_scalar_kernel": {
+    "timed": 16,
+    "mean_us": 98.105997312814,
+    "median_us": 16.063999384641647,
+    "min_us": 10.495999827980995,
+    "max_us": 1331.5199613571167,
+    "sum_us": 1569.695957005024
+   },
+   "_target_join_kernel": {
+    "timed": 16,
+    "mean_us": 597.2180098760873,
+    "median_us": 31.74399957060814,
+    "min_us": 24.12799932062626,
+    "max_us": 3159.5840454101562,
+    "sum_us": 9555.488158017397
+   },
+   "_zero_selected_coefficient_statistics_kernel": {
+    "timed": 16,
+    "mean_us": 105.89199978858232,
+    "median_us": 18.112000077962875,
+    "min_us": 13.69599997997284,
+    "max_us": 1413.2159948349,
+    "sum_us": 1694.2719966173172
+   },
+   "_accumulate_selected_coefficient_statistics_kernel": {
+    "timed": 16,
+    "mean_us": 150.59799968730658,
+    "median_us": 33.504001796245575,
+    "min_us": 26.528000831604004,
+    "max_us": 1907.263994216919,
+    "sum_us": 2409.5679949969053
+   },
+   "_finalize_selected_document_rms_kernel": {
+    "timed": 16,
+    "mean_us": 107.28400386869907,
+    "median_us": 15.072000212967396,
+    "min_us": 7.935999892652035,
+    "max_us": 1497.0240592956543,
+    "sum_us": 1716.5440618991852
+   },
+   "_route_embedding_ids_kernel": {
+    "timed": 16,
+    "mean_us": 416.7140070348978,
+    "median_us": 18.144000321626663,
+    "min_us": 13.120000250637531,
+    "max_us": 6409.984111785889,
+    "sum_us": 6667.424112558365
+   },
+   "_compose_counted_positions_kernel": {
+    "timed": 16,
+    "mean_us": 329.97799676377326,
+    "median_us": 16.416000202298164,
+    "min_us": 13.75999953597784,
+    "max_us": 2715.2318954467773,
+    "sum_us": 5279.647948220372
+   },
+   "_add_layer_norm_forward_kernel": {
+    "timed": 128,
+    "mean_us": 68.3004994498333,
+    "median_us": 37.66399994492531,
+    "min_us": 28.64000014960766,
+    "max_us": 1929.8559427261353,
+    "sum_us": 8742.463929578662
+   },
+   "_gather_rows_kernel": {
+    "timed": 144,
+    "mean_us": 85.52977679452549,
+    "median_us": 40.73600098490715,
+    "min_us": 16.416000202298164,
+    "max_us": 1819.7439908981323,
+    "sum_us": 12316.28785841167
+   },
+   "_scatter_rows_kernel": {
+    "timed": 160,
+    "mean_us": 692.8939985868055,
+    "median_us": 24.224000051617622,
+    "min_us": 13.439999893307686,
+    "max_us": 33584.9609375,
+    "sum_us": 110863.03977388889
+   },
+   "_address_select_join_kernel": {
+    "timed": 16,
+    "mean_us": 344.98400054872036,
+    "median_us": 94.97600048780441,
+    "min_us": 84.70399677753448,
+    "max_us": 1933.8560104370117,
+    "sum_us": 5519.744008779526
+   },
+   "_latent_join_kernel": {
+    "timed": 16,
+    "mean_us": 499.0839920938015,
+    "median_us": 61.59999966621399,
+    "min_us": 49.15200173854828,
+    "max_us": 1854.6240329742432,
+    "sum_us": 7985.343873500824
+   },
+   "_gather_hidden_kernel": {
+    "timed": 16,
+    "mean_us": 496.0340008838102,
+    "median_us": 20.99199965596199,
+    "min_us": 12.896000407636166,
+    "max_us": 2257.472038269043,
+    "sum_us": 7936.544014140964
+   },
+   "_publish_values_kernel": {
+    "timed": 8,
+    "mean_us": 13673.635891871527,
+    "median_us": 20.06400004029274,
+    "min_us": 12.896000407636166,
+    "max_us": 38014.81628417969,
+    "sum_us": 109389.08713497221
+   },
+   "_sparse_scale_ordered_lookup_kernel": {
+    "timed": 16,
+    "mean_us": 219.18400563299656,
+    "median_us": 26.208000257611275,
+    "min_us": 20.576000213623047,
+    "max_us": 3068.2880878448486,
+    "sum_us": 3506.944090127945
+   },
+   "_coefficient_statistics_kernel": {
+    "timed": 8,
+    "mean_us": 1726.9400358200073,
+    "median_us": 1228.8000583648682,
+    "min_us": 1159.5200300216675,
+    "max_us": 5404.032230377197,
+    "sum_us": 13815.520286560059
+   },
+   "_excess_statistics_kernel": {
+    "timed": 8,
+    "mean_us": 175.91200163587928,
+    "median_us": 63.64800035953522,
+    "min_us": 59.51999872922897,
+    "max_us": 974.016010761261,
+    "sum_us": 1407.2960130870342
+   },
+   "_a_field_statistics_kernel": {
+    "timed": 8,
+    "mean_us": 423.02001221105456,
+    "median_us": 38.55999931693077,
+    "min_us": 34.94400158524513,
+    "max_us": 3113.6960983276367,
+    "sum_us": 3384.1600976884365
+   },
+   "_b_field_statistics_kernel": {
+    "timed": 8,
+    "mean_us": 414.13599462248385,
+    "median_us": 32.80000016093254,
+    "min_us": 25.18399991095066,
+    "max_us": 3090.559959411621,
+    "sum_us": 3313.087956979871
+   },
+   "_counted_successor_forward_kernel": {
+    "timed": 32,
+    "mean_us": 319.9150034633931,
+    "median_us": 25.34399926662445,
+    "min_us": 12.06399966031313,
+    "max_us": 2227.0400524139404,
+    "sum_us": 10237.280110828578
+   },
+   "_counted_successor_backward_kernel": {
+    "timed": 24,
+    "mean_us": 448.3920026880999,
+    "median_us": 52.70399898290634,
+    "min_us": 34.2399999499321,
+    "max_us": 2744.704008102417,
+    "sum_us": 10761.408064514399
+   },
+   "_bias_parameter_backward_kernel": {
+    "timed": 424,
+    "mean_us": 116.24958486414849,
+    "median_us": 23.64799939095974,
+    "min_us": 4.095999989658594,
+    "max_us": 2034.0800285339355,
+    "sum_us": 49289.82398239896
+   },
+   "_finalize_parameter_reduction_kernel": {
+    "timed": 424,
+    "mean_us": 73.0419617403246,
+    "median_us": 3.871999913826585,
+    "min_us": 2.0800000056624413,
+    "max_us": 1524.191975593567,
+    "sum_us": 30969.791777897626
+   },
+   "_copy_live_rows_kernel": {
+    "timed": 424,
+    "mean_us": 97.8697355142531,
+    "median_us": 16.863999888300896,
+    "min_us": 5.504000000655651,
+    "max_us": 1590.5920267105103,
+    "sum_us": 41496.76785804331
+   },
+   "_index_select_backward_kernel": {
+    "timed": 40,
+    "mean_us": 267.48879570513964,
+    "median_us": 26.847999542951584,
+    "min_us": 17.72800087928772,
+    "max_us": 1697.4719762802124,
+    "sum_us": 10699.551828205585
+   },
+   "_layer_norm_input_backward_kernel": {
+    "timed": 256,
+    "mean_us": 78.10112462902907,
+    "median_us": 26.72000043094158,
+    "min_us": 18.36800016462803,
+    "max_us": 1831.8400382995605,
+    "sum_us": 19993.887905031443
+   },
+   "_layer_norm_parameter_backward_kernel": {
+    "timed": 384,
+    "mean_us": 61.38591664542522,
+    "median_us": 23.679999634623528,
+    "min_us": 9.983999654650688,
+    "max_us": 1940.0639533996582,
+    "sum_us": 23572.191991843283
+   },
+   "_finalize_parameter_reduction_pair_kernel": {
+    "timed": 384,
+    "mean_us": 38.61966700120926,
+    "median_us": 3.7440001033246517,
+    "min_us": 2.368000103160739,
+    "max_us": 1682.0160150527954,
+    "sum_us": 14829.952128464356
+   },
+   "_copy_live_rows_pair_kernel": {
+    "timed": 168,
+    "mean_us": 74.26419047572251,
+    "median_us": 18.432000651955605,
+    "min_us": 13.151999562978745,
+    "max_us": 1588.3840322494507,
+    "sum_us": 12476.383999921381
+   },
+   "_attention_merge_backward_kernel": {
+    "timed": 40,
+    "mean_us": 277.219195314683,
+    "median_us": 19.45599913597107,
+    "min_us": 10.239999741315842,
+    "max_us": 1762.5919580459595,
+    "sum_us": 11088.76781258732
+   },
+   "_b_field_gradient_kernel": {
+    "timed": 8,
+    "mean_us": 300.3759905695915,
+    "median_us": 8.191999979317188,
+    "min_us": 5.8559998869895935,
+    "max_us": 2311.039924621582,
+    "sum_us": 2403.007924556732
+   },
+   "_a_distillation_gradient_kernel": {
+    "timed": 8,
+    "mean_us": 299.27600850351155,
+    "median_us": 22.048000246286392,
+    "min_us": 20.864000543951988,
+    "max_us": 2241.7280673980713,
+    "sum_us": 2394.2080680280924
+   },
+   "_zero_counted_prediction_gradient_kernel": {
+    "timed": 8,
+    "mean_us": 222.76000515557826,
+    "median_us": 23.871999233961105,
+    "min_us": 13.952000066637993,
+    "max_us": 1625.8560419082642,
+    "sum_us": 1782.080041244626
+   },
+   "_coefficient_backward_kernel": {
+    "timed": 8,
+    "mean_us": 1034.092016518116,
+    "median_us": 665.4080152511597,
+    "min_us": 632.64000415802,
+    "max_us": 3701.1520862579346,
+    "sum_us": 8272.736132144928
+   },
+   "_excess_backward_kernel": {
+    "timed": 8,
+    "mean_us": 207.94000616297126,
+    "median_us": 51.96800082921982,
+    "min_us": 47.775998711586,
+    "max_us": 1306.8480491638184,
+    "sum_us": 1663.52004930377
+   },
+   "_publish_values_backward_kernel": {
+    "timed": 16,
+    "mean_us": 8534.234007966006,
+    "median_us": 18.079999834299088,
+    "min_us": 4.127999767661095,
+    "max_us": 27702.463150024414,
+    "sum_us": 136547.7441274561
+   },
+   "_linear_input_backward_kernel": {
+    "timed": 176,
+    "mean_us": 128.40345548465848,
+    "median_us": 28.64000014960766,
+    "min_us": 24.224000051617622,
+    "max_us": 2048.7680435180664,
+    "sum_us": 22599.008165299892
+   },
+   "_linear_parameter_backward_partial_kernel": {
+    "timed": 176,
+    "mean_us": 132.0552721259777,
+    "median_us": 26.367999613285065,
+    "min_us": 5.760000087320805,
+    "max_us": 2182.271957397461,
+    "sum_us": 23241.727894172072
+   },
+   "_linear_parameter_backward_reduce_kernel": {
+    "timed": 176,
+    "mean_us": 48.926362377559684,
+    "median_us": 5.791999865323305,
+    "min_us": 2.9120000544935465,
+    "max_us": 2130.9759616851807,
+    "sum_us": 8611.039778450504
+   },
+   "_scatter_hidden_gradient_kernel": {
+    "timed": 16,
+    "mean_us": 436.2440026598051,
+    "median_us": 18.144000321626663,
+    "min_us": 16.672000288963318,
+    "max_us": 1788.7680530548096,
+    "sum_us": 6979.904042556882
+   },
+   "_add_layer_norm_input_pair_backward_kernel": {
+    "timed": 128,
+    "mean_us": 63.26275093306322,
+    "median_us": 30.719999223947525,
+    "min_us": 28.44800055027008,
+    "max_us": 2039.9041175842285,
+    "sum_us": 8097.632119432092
+   },
+   "_prefix_deinterleave_gradient_kernel": {
+    "timed": 96,
+    "mean_us": 84.84366578583528,
+    "median_us": 16.127999871969223,
+    "min_us": 2.400000113993883,
+    "max_us": 2213.1199836730957,
+    "sum_us": 8144.991915440187
+   },
+   "zero_matrix_kernel": {
+    "timed": 40,
+    "mean_us": 158.7704004254192,
+    "median_us": 12.703999876976013,
+    "min_us": 11.231999844312668,
+    "max_us": 1236.448049545288,
+    "sum_us": 6350.8160170167685
+   },
+   "_latent_join_backward_kernel": {
+    "timed": 8,
+    "mean_us": 539.0280070714653,
+    "median_us": 46.720001846551895,
+    "min_us": 44.415999203920364,
+    "max_us": 1815.7440423965454,
+    "sum_us": 4312.224056571722
+   },
+   "_address_select_join_backward_kernel": {
+    "timed": 16,
+    "mean_us": 387.3479934409261,
+    "median_us": 79.00799810886383,
+    "min_us": 71.32799923419952,
+    "max_us": 2077.5039196014404,
+    "sum_us": 6197.567895054817
+   },
+   "_public_precision_backward_kernel": {
+    "timed": 16,
+    "mean_us": 234.42799621261656,
+    "median_us": 13.887999579310417,
+    "min_us": 4.064000211656094,
+    "max_us": 1610.751986503601,
+    "sum_us": 3750.847939401865
+   },
+   "_fit_backward_kernel": {
+    "timed": 16,
+    "mean_us": 239.76600088644773,
+    "median_us": 23.64799939095974,
+    "min_us": 4.991999827325344,
+    "max_us": 1609.2159748077393,
+    "sum_us": 3836.2560141831636
+   },
+   "_reconstruction_backward_kernel": {
+    "timed": 16,
+    "mean_us": 251.73999613616616,
+    "median_us": 17.40800030529499,
+    "min_us": 6.047999951988459,
+    "max_us": 1784.6720218658447,
+    "sum_us": 4027.8399381786585
+   },
+   "_program_feature_backward_kernel": {
+    "timed": 16,
+    "mean_us": 187.89599312003702,
+    "median_us": 44.73600164055824,
+    "min_us": 28.672000393271446,
+    "max_us": 2348.83189201355,
+    "sum_us": 3006.3358899205923
+   },
+   "_program_parameter_backward_kernel": {
+    "timed": 16,
+    "mean_us": 238.6839995160699,
+    "median_us": 110.07999628782272,
+    "min_us": 68.2239979505539,
+    "max_us": 2363.9039993286133,
+    "sum_us": 3818.943992257118
+   },
+   "_document_moments_backward_kernel": {
+    "timed": 16,
+    "mean_us": 279.75799958221614,
+    "median_us": 28.831999748945236,
+    "min_us": 6.111999973654747,
+    "max_us": 2047.6160049438477,
+    "sum_us": 4476.127993315458
+   },
+   "_copy_counted_backward_kernel": {
+    "timed": 32,
+    "mean_us": 221.7150001815753,
+    "median_us": 19.039999693632126,
+    "min_us": 4.095999989658594,
+    "max_us": 1605.407953262329,
+    "sum_us": 7094.88000581041
+   },
+   "_silu_backward_kernel": {
+    "timed": 16,
+    "mean_us": 255.52400143351406,
+    "median_us": 20.51199972629547,
+    "min_us": 14.431999996304512,
+    "max_us": 1760.9280347824097,
+    "sum_us": 4088.384022936225
+   },
+   "_field_vectors_backward_kernel": {
+    "timed": 16,
+    "mean_us": 233.89999847859144,
+    "median_us": 17.75999926030636,
+    "min_us": 4.064000211656094,
+    "max_us": 1663.2319688796997,
+    "sum_us": 3742.399975657463
+   },
+   "_softplus_backward_kernel": {
+    "timed": 16,
+    "mean_us": 242.34399848501198,
+    "median_us": 15.904000028967857,
+    "min_us": 4.095999989658594,
+    "max_us": 1695.647954940796,
+    "sum_us": 3877.5039757601917
+   },
+   "_gather_projected_gradient_kernel": {
+    "timed": 32,
+    "mean_us": 5691.203030932229,
+    "median_us": 22.84800074994564,
+    "min_us": 16.575999557971954,
+    "max_us": 32816.70379638672,
+    "sum_us": 182118.49698983133
+   },
+   "_packed_sparse_tree_law_kernel": {
+    "timed": 16,
+    "mean_us": 9664.27400172688,
+    "median_us": 1169.4400310516357,
+    "min_us": 56.703999638557434,
+    "max_us": 49916.67175292969,
+    "sum_us": 154628.3840276301
+   },
+   "_decoded_direct_significance_kernel": {
+    "timed": 8,
+    "mean_us": 558.5680045187473,
+    "median_us": 114.20799791812897,
+    "min_us": 100.28800368309021,
+    "max_us": 1769.2159414291382,
+    "sum_us": 4468.544036149979
+   },
+   "_decoded_parent_closure_kernel": {
+    "timed": 24,
+    "mean_us": 790.6746696680784,
+    "median_us": 283.03998708724976,
+    "min_us": 153.1520038843155,
+    "max_us": 2708.9920043945312,
+    "sum_us": 18976.192072033882
+   },
+   "_decoded_sparse_tree_law_kernel": {
+    "timed": 8,
+    "mean_us": 523.7320112064481,
+    "median_us": 56.223999708890915,
+    "min_us": 51.35999992489815,
+    "max_us": 1824.288010597229,
+    "sum_us": 4189.856089651585
+   },
+   "_successor_comparison_kernel": {
+    "timed": 8,
+    "mean_us": 472.93201135471463,
+    "median_us": 18.783999606966972,
+    "min_us": 14.08000010997057,
+    "max_us": 1633.5999965667725,
+    "sum_us": 3783.456090837717
+   },
+   "_document_fit_kernel": {
+    "timed": 16,
+    "mean_us": 169.13599660620093,
+    "median_us": 25.37599951028824,
+    "min_us": 12.927999719977379,
+    "max_us": 2344.831943511963,
+    "sum_us": 2706.175945699215
+   },
+   "_gradient_bucket_statistics_kernel": {
+    "timed": 104,
+    "mean_us": 57.90769174480094,
+    "median_us": 45.43999955058098,
+    "min_us": 7.327999919652939,
+    "max_us": 1838.655948638916,
+    "sum_us": 6022.399941459298
+   }
+  },
+  "site_timing": {
+   "_author_complete_story_kernel @ src/data/sparse_renderers/text.py:874": {
+    "timed": 10,
+    "mean_us": 23144.351691007614,
+    "median_us": 951.0080218315125,
+    "min_us": 793.503999710083,
+    "max_us": 222787.61291503906,
+    "sum_us": 231443.51691007614
+   },
+   "_build_text_bvh_parents_kernel @ src/data/sparse_renderers/text.py:892": {
+    "timed": 10,
+    "mean_us": 117.34079997986555,
+    "median_us": 12.35199999064207,
+    "min_us": 11.42400037497282,
+    "max_us": 1047.8399991989136,
+    "sum_us": 1173.4079997986555
+   },
+   "_dragon_kernel @ src/data/sparse_renderers/dragon.py:145": {
+    "timed": 10,
+    "mean_us": 171.41760434024036,
+    "median_us": 5.824000108987093,
+    "min_us": 5.760000087320805,
+    "max_us": 1645.6960439682007,
+    "sum_us": 1714.1760434024036
+   },
+   "_solid_kernel @ src/data/sparse_renderers/solid.py:103": {
+    "timed": 10,
+    "mean_us": 144.55039438325912,
+    "median_us": 18.144000321626663,
+    "min_us": 3.7120000924915075,
+    "max_us": 1311.6159439086914,
+    "sum_us": 1445.5039438325912
+   },
+   "_checkerboard_kernel @ src/data/sparse_renderers/checkerboard.py:119": {
+    "timed": 10,
+    "mean_us": 164.64959979057312,
+    "median_us": 18.688000738620758,
+    "min_us": 16.672000288963318,
+    "max_us": 1464.2879962921143,
+    "sum_us": 1646.4959979057312
+   },
+   "_finalize_mixed_source_operands_kernel @ src/data/analytic_source_operands_triton.py:74": {
+    "timed": 10,
+    "mean_us": 116.87679626047611,
+    "median_us": 18.94400082528591,
+    "min_us": 13.69599997997284,
+    "max_us": 1003.5519599914551,
+    "sum_us": 1168.7679626047611
+   },
+   "_fill_source_epsilon_kernel @ src/data/source_epsilon_sampling_triton.py:80": {
+    "timed": 10,
+    "mean_us": 129.41760066896677,
+    "median_us": 18.719999119639397,
+    "min_us": 13.439999893307686,
+    "max_us": 1124.4800090789795,
+    "sum_us": 1294.1760066896677
+   },
+   "_initialize_sparse_keyed_rows_kernel @ src/data/sparse_haar_functional.py:636": {
+    "timed": 20,
+    "mean_us": 387.6479974016547,
+    "median_us": 577.8239965438843,
+    "min_us": 7.488000206649303,
+    "max_us": 1640.9599781036377,
+    "sum_us": 7752.959948033094
+   },
+   "_initialize_dragon_background_kernel @ src/data/analytic_field_triton.py:3161": {
+    "timed": 10,
+    "mean_us": 402.42880899459124,
+    "median_us": 24.57600086927414,
+    "min_us": 22.52800017595291,
+    "max_us": 3800.0640869140625,
+    "sum_us": 4024.2880899459124
+   },
+   "_count_text_glyphs_kernel @ src/data/analytic_field_triton.py:3194": {
+    "timed": 10,
+    "mean_us": 87.66400257591158,
+    "median_us": 16.448000445961952,
+    "min_us": 3.0400000978261232,
+    "max_us": 773.2800245285034,
+    "sum_us": 876.6400257591158
+   },
+   "_expand_text_sample_hash_kernel @ src/data/analytic_field_triton.py:3207": {
+    "timed": 10,
+    "mean_us": 5504.288005828857,
+    "median_us": 5274.303913116455,
+    "min_us": 4245.215892791748,
+    "max_us": 9928.607940673828,
+    "sum_us": 55042.880058288574
+   },
+   "_evaluate_text_overlay_values_kernel @ src/data/analytic_field_triton.py:3233": {
+    "timed": 10,
+    "mean_us": 859.0048111975193,
+    "median_us": 38.43199834227562,
+    "min_us": 31.488001346588135,
+    "max_us": 8259.77611541748,
+    "sum_us": 8590.048111975193
+   },
+   "_scatter_text_overlay_hash_kernel @ src/data/analytic_field_triton.py:3256": {
+    "timed": 10,
+    "mean_us": 566.1119922995567,
+    "median_us": 308.57598781585693,
+    "min_us": 245.12000381946564,
+    "max_us": 2948.8959312438965,
+    "sum_us": 5661.119922995567
+   },
+   "_seed_analytic_tree_kernel @ src/data/analytic_coefficient_tree_triton.py:579": {
+    "timed": 10,
+    "mean_us": 140.1088000740856,
+    "median_us": 4.095999989658594,
+    "min_us": 4.031999967992306,
+    "max_us": 1351.2639999389648,
+    "sum_us": 1401.088000740856
+   },
+   "_expand_analytic_tree_wave_kernel @ src/data/analytic_coefficient_tree_triton.py:603": {
+    "timed": 80,
+    "mean_us": 123.98720006458461,
+    "median_us": 50.84799975156784,
+    "min_us": 17.44000054895878,
+    "max_us": 3233.8240146636963,
+    "sum_us": 9918.976005166769
+   },
+   "_close_analytic_tree_wave_kernel @ src/data/analytic_coefficient_tree_triton.py:633": {
+    "timed": 40,
+    "mean_us": 20.927200000733137,
+    "median_us": 3.7440001033246517,
+    "min_us": 2.463999902829528,
+    "max_us": 657.151997089386,
+    "sum_us": 837.0880000293255
+   },
+   "_reduce_analytic_tree_wave_kernel @ src/data/analytic_coefficient_tree_triton.py:642": {
+    "timed": 40,
+    "mean_us": 157.42239961400628,
+    "median_us": 65.11999666690826,
+    "min_us": 37.50399872660637,
+    "max_us": 3033.8239669799805,
+    "sum_us": 6296.895984560251
+   },
+   "_finalize_sparse_region_rms_kernel @ src/data/analytic_field_triton.py:3312": {
+    "timed": 10,
+    "mean_us": 88.4576004347764,
+    "median_us": 3.7440001033246517,
+    "min_us": 1.6959999920800328,
+    "max_us": 821.5360045433044,
+    "sum_us": 884.576004347764
+   },
+   "_count_dragon_background_detail_cells_kernel @ src/data/analytic_field_triton.py:3320": {
+    "timed": 10,
+    "mean_us": 177.44640179444104,
+    "median_us": 4.608000162988901,
+    "min_us": 3.1679999083280563,
+    "max_us": 1693.9200162887573,
+    "sum_us": 1774.4640179444104
+   },
+   "_emit_dragon_background_detail_kernel @ src/data/analytic_field_triton.py:3343": {
+    "timed": 10,
+    "mean_us": 450.45759826898575,
+    "median_us": 194.0159946680069,
+    "min_us": 173.98400604724884,
+    "max_us": 2761.183977127075,
+    "sum_us": 4504.5759826898575
+   },
+   "_epsilon_support_kernel @ src/data/sparse_haar_functional.py:735": {
+    "timed": 10,
+    "mean_us": 881.6319855861366,
+    "median_us": 16.383999958634377,
+    "min_us": 10.528000071644783,
+    "max_us": 7767.295837402344,
+    "sum_us": 8816.319855861366
+   },
+   "_scatter_ztc_closure_kernel @ src/data/sparse_haar_functional.py:769": {
+    "timed": 10,
+    "mean_us": 262.8031983971596,
+    "median_us": 106.97600245475769,
+    "min_us": 100.89600086212158,
+    "max_us": 1647.9359865188599,
+    "sum_us": 2628.0319839715958
+   },
+   "_measure_sparse_ztc_critical_edges_kernel @ src/data/sparse_ztc_field_statistics.py:198": {
+    "timed": 26,
+    "mean_us": 149.9766162954844,
+    "median_us": 27.295999228954315,
+    "min_us": 23.16799946129322,
+    "max_us": 1830.5280208587646,
+    "sum_us": 3899.3920236825943
+   },
+   "_normalize_sparse_ztc_critical_edges_kernel @ src/data/sparse_ztc_field_statistics.py:220": {
+    "timed": 26,
+    "mean_us": 71.30461386763133,
+    "median_us": 21.75999991595745,
+    "min_us": 10.432000271975994,
+    "max_us": 879.9039721488953,
+    "sum_us": 1853.9199605584145
+   },
+   "_initialize_sparse_geometry_kernel @ src/data/sparse_haar_functional.py:832": {
+    "timed": 10,
+    "mean_us": 154.37759710475802,
+    "median_us": 18.303999677300453,
+    "min_us": 14.336000196635723,
+    "max_us": 1372.9599714279175,
+    "sum_us": 1543.7759710475802
+   },
+   "_finalize_sparse_ztc_rows_kernel @ src/data/sparse_haar_functional.py:848": {
+    "timed": 10,
+    "mean_us": 307.9871892929077,
+    "median_us": 73.7600028514862,
+    "min_us": 62.39999830722809,
+    "max_us": 2428.191900253296,
+    "sum_us": 3079.871892929077
+   },
+   "_publish_sparse_offsets_kernel @ src/data/sparse_haar_functional.py:886": {
+    "timed": 10,
+    "mean_us": 105.08479913696647,
+    "median_us": 16.736000776290894,
+    "min_us": 12.768000364303589,
+    "max_us": 906.7519903182983,
+    "sum_us": 1050.8479913696647
+   },
+   "_sparse_normalization_metadata_kernel @ src/data/sparse_metadata_triton.py:184": {
+    "timed": 9,
+    "mean_us": 858.9013463093174,
+    "median_us": 20.927999168634415,
+    "min_us": 19.680000841617584,
+    "max_us": 7543.136119842529,
+    "sum_us": 7730.112116783857
+   },
+   "_copy_sparse_coefficient_prefix_kernel @ src/data/sparse_multilod.py:443": {
+    "timed": 8,
+    "mean_us": 784.4639904797077,
+    "median_us": 758.7839961051941,
+    "min_us": 398.144006729126,
+    "max_us": 2019.9038982391357,
+    "sum_us": 6275.711923837662
+   },
+   "_prepare_sparse_coefficient_document_layout_kernel @ src/data/sparse_multilod.py:469": {
+    "timed": 8,
+    "mean_us": 655.9120007441379,
+    "median_us": 26.655999943614006,
+    "min_us": 3.8399999029934406,
+    "max_us": 5134.624004364014,
+    "sum_us": 5247.296005953103
+   },
+   "_sparse_document_offsets_kernel @ src/data/sparse_multilod.py:506": {
+    "timed": 8,
+    "mean_us": 213.19200471043587,
+    "median_us": 16.095999628305435,
+    "min_us": 14.560000039637089,
+    "max_us": 1594.1120386123657,
+    "sum_us": 1705.536037683487
+   },
+   "_prepare_sparse_coefficient_token_rows_kernel @ src/data/sparse_multilod.py:511": {
+    "timed": 8,
+    "mean_us": 252.23599281162024,
+    "median_us": 21.79200015962124,
+    "min_us": 20.031999796628952,
+    "max_us": 1868.127942085266,
+    "sum_us": 2017.8879424929619
+   },
+   "_geometry_log2_kernel @ src/dnn/modules/sparse_multilod_indices_triton.py:104": {
+    "timed": 8,
+    "mean_us": 243.76799864694476,
+    "median_us": 27.904000133275986,
+    "min_us": 22.143999114632607,
+    "max_us": 1766.6879892349243,
+    "sum_us": 1950.143989175558
+   },
+   "_decode_scale_program_kernel @ src/data/sparse_metadata_triton.py:332": {
+    "timed": 8,
+    "mean_us": 282.6719959266484,
+    "median_us": 24.224000051617622,
+    "min_us": 17.376000061631203,
+    "max_us": 2100.2559661865234,
+    "sum_us": 2261.375967413187
+   },
+   "_route_document_offsets_kernel @ src/dnn/modules/sparse_encoder_prefix_layout.py:368": {
+    "timed": 24,
+    "mean_us": 166.09333529292294,
+    "median_us": 19.328000023961067,
+    "min_us": 13.728000223636627,
+    "max_us": 1497.6320266723633,
+    "sum_us": 3986.240047030151
+   },
+   "_sparse_encoder_prefix_kernel @ src/dnn/modules/sparse_encoder_prefix_layout.py:379": {
+    "timed": 24,
+    "mean_us": 316.36267077798647,
+    "median_us": 31.136000528931618,
+    "min_us": 23.264000192284584,
+    "max_us": 3851.8080711364746,
+    "sum_us": 7592.704098671675
+   },
+   "_sparse_attention_band_kernel @ src/dnn/modules/sparse_attention_band_layout.py:196": {
+    "timed": 48,
+    "mean_us": 189.573333831504,
+    "median_us": 17.40800030529499,
+    "min_us": 7.199999876320362,
+    "max_us": 2274.7199535369873,
+    "sum_us": 9099.520023912191
+   },
+   "_prepare_interval_kernel @ src/dnn/modules/counted_coefficient_operands_triton.py:304": {
+    "timed": 32,
+    "mean_us": 16167.491082538618,
+    "median_us": 23.423999547958374,
+    "min_us": 12.992000207304955,
+    "max_us": 46050.880432128906,
+    "sum_us": 517359.71464123577
+   },
+   "_linear_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:702": {
+    "timed": 48,
+    "mean_us": 385.2213369682431,
+    "median_us": 127.48800218105316,
+    "min_us": 32.287999987602234,
+    "max_us": 1938.1120204925537,
+    "sum_us": 18490.62417447567
+   },
+   "_scatter_projected_kernel @ src/dnn/modules/counted_coefficient_operands_triton.py:512": {
+    "timed": 32,
+    "mean_us": 5107.784956227988,
+    "median_us": 18.94400082528591,
+    "min_us": 8.1599997356534,
+    "max_us": 31265.119552612305,
+    "sum_us": 163449.11859929562
+   },
+   "_zero_physical_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2174": {
+    "timed": 48,
+    "mean_us": 207.48400125497332,
+    "median_us": 19.840000197291374,
+    "min_us": 12.896000407636166,
+    "max_us": 1476.1279821395874,
+    "sum_us": 9959.232060238719
+   },
+   "_prefix_interleave_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2181": {
+    "timed": 48,
+    "mean_us": 221.88999986974522,
+    "median_us": 20.416000857949257,
+    "min_us": 11.648000217974186,
+    "max_us": 1781.599998474121,
+    "sum_us": 10650.71999374777
+   },
+   "_layer_norm_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1801": {
+    "timed": 256,
+    "mean_us": 79.95350029523252,
+    "median_us": 28.44800055027008,
+    "min_us": 18.592000007629395,
+    "max_us": 1804.8319816589355,
+    "sum_us": 20468.096075579524
+   },
+   "_bias_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:975": {
+    "timed": 424,
+    "mean_us": 112.04490521131962,
+    "median_us": 28.16000021994114,
+    "min_us": 12.927999719977379,
+    "max_us": 1541.2160158157349,
+    "sum_us": 47507.03980959952
+   },
+   "_attention_merge_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:344": {
+    "timed": 40,
+    "mean_us": 280.41440285742283,
+    "median_us": 29.08799983561039,
+    "min_us": 18.65600049495697,
+    "max_us": 1850.2399921417236,
+    "sum_us": 11216.576114296913
+   },
+   "_add_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1142": {
+    "timed": 168,
+    "mean_us": 82.87600101903081,
+    "median_us": 27.83999964594841,
+    "min_us": 13.824000023305416,
+    "max_us": 1655.4880142211914,
+    "sum_us": 13923.168171197176
+   },
+   "_index_select_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:88": {
+    "timed": 40,
+    "mean_us": 250.05920033436269,
+    "median_us": 20.99199965596199,
+    "min_us": 13.024000450968742,
+    "max_us": 1480.1599979400635,
+    "sum_us": 10002.368013374507
+   },
+   "_softplus_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:204": {
+    "timed": 16,
+    "mean_us": 390.3039962169714,
+    "median_us": 17.56799966096878,
+    "min_us": 13.183999806642532,
+    "max_us": 3067.456007003784,
+    "sum_us": 6244.863939471543
+   },
+   "_bound_document_offsets_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_documents.py:88": {
+    "timed": 16,
+    "mean_us": 225.69399699568748,
+    "median_us": 21.056000143289566,
+    "min_us": 13.151999562978745,
+    "max_us": 1400.447964668274,
+    "sum_us": 3611.1039519309998
+   },
+   "_document_ids_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_documents.py:98": {
+    "timed": 16,
+    "mean_us": 238.17599844187498,
+    "median_us": 16.736000776290894,
+    "min_us": 7.807999849319458,
+    "max_us": 1620.576024055481,
+    "sum_us": 3810.8159750699997
+   },
+   "_field_vectors_forward_kernel @ src/dnn/modules/counted_epsilon_ztc_field_vectors.py:114": {
+    "timed": 16,
+    "mean_us": 235.1519981166348,
+    "median_us": 17.503999173641205,
+    "min_us": 13.024000450968742,
+    "max_us": 1547.3599433898926,
+    "sum_us": 3762.4319698661566
+   },
+   "_position_embedding_indices_kernel @ src/dnn/modules/counted_epsilon_ztc_position_embedding.py:74": {
+    "timed": 16,
+    "mean_us": 259.61799698416144,
+    "median_us": 19.999999552965164,
+    "min_us": 13.439999893307686,
+    "max_us": 1849.6960401535034,
+    "sum_us": 4153.887951746583
+   },
+   "_embedding_bag_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1930": {
+    "timed": 16,
+    "mean_us": 247.52599431667477,
+    "median_us": 29.791999608278275,
+    "min_us": 21.183999255299568,
+    "max_us": 1532.2879552841187,
+    "sum_us": 3960.4159090667963
+   },
+   "_silu_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2039": {
+    "timed": 16,
+    "mean_us": 230.17999686999246,
+    "median_us": 17.75999926030636,
+    "min_us": 13.69599997997284,
+    "max_us": 1543.3919429779053,
+    "sum_us": 3682.8799499198794
+   },
+   "_copy_counted_forward_kernel @ src/dnn/modules/counted_epsilon_ztc_feature_copy.py:102": {
+    "timed": 32,
+    "mean_us": 212.33300182211678,
+    "median_us": 15.296000055968761,
+    "min_us": 7.519999984651804,
+    "max_us": 1529.919981956482,
+    "sum_us": 6794.656058307737
+   },
+   "_document_moments_forward_kernel @ src/dnn/modules/counted_epsilon_ztc_document_moments.py:135": {
+    "timed": 16,
+    "mean_us": 259.6760064479895,
+    "median_us": 28.31999957561493,
+    "min_us": 13.055999763309956,
+    "max_us": 1815.8080577850342,
+    "sum_us": 4154.816103167832
+   },
+   "_finite_scalar_residual_route_kernel @ src/dnn/modules/rvq_route_search.py:248": {
+    "timed": 16,
+    "mean_us": 288.3699854137376,
+    "median_us": 34.46400165557861,
+    "min_us": 25.79200081527233,
+    "max_us": 4113.311767578125,
+    "sum_us": 4613.9197666198015
+   },
+   "_initialize_program_statistics_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_program.py:144": {
+    "timed": 16,
+    "mean_us": 117.91999766137451,
+    "median_us": 23.840000852942467,
+    "min_us": 19.039999693632126,
+    "max_us": 1538.0159616470337,
+    "sum_us": 1886.7199625819921
+   },
+   "_program_token_offsets_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_program.py:154": {
+    "timed": 16,
+    "mean_us": 100.92599742347375,
+    "median_us": 15.424000099301338,
+    "min_us": 13.151999562978745,
+    "max_us": 1388.0319595336914,
+    "sum_us": 1614.81595877558
+   },
+   "_pack_program_ids_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_program.py:160": {
+    "timed": 16,
+    "mean_us": 107.82799904700369,
+    "median_us": 16.863999888300896,
+    "min_us": 13.024000450968742,
+    "max_us": 1488.7679815292358,
+    "sum_us": 1725.247984752059
+   },
+   "_count_program_ids_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_program.py:169": {
+    "timed": 16,
+    "mean_us": 104.12199978600256,
+    "median_us": 15.39199985563755,
+    "min_us": 6.271999794989824,
+    "max_us": 1462.3039960861206,
+    "sum_us": 1665.951996576041
+   },
+   "_program_entropy_kernel @ src/dnn/modules/counted_epsilon_ztc_rvq_program.py:182": {
+    "timed": 16,
+    "mean_us": 113.13800295465626,
+    "median_us": 14.368000440299511,
+    "min_us": 5.727999843657017,
+    "max_us": 1617.6960468292236,
+    "sum_us": 1810.2080472745001
+   },
+   "_program_forward_kernel @ src/dnn/modules/epsilon_ztc_sparse_projection.py:210": {
+    "timed": 16,
+    "mean_us": 223.8699933513999,
+    "median_us": 96.89600020647049,
+    "min_us": 89.40800279378891,
+    "max_us": 2150.2718925476074,
+    "sum_us": 3581.9198936223984
+   },
+   "_reconstruction_forward_kernel @ src/dnn/modules/counted_epsilon_ztc_reconstruction.py:129": {
+    "timed": 16,
+    "mean_us": 241.7800000985153,
+    "median_us": 18.97599920630455,
+    "min_us": 15.519999898970127,
+    "max_us": 1571.3599920272827,
+    "sum_us": 3868.480001576245
+   },
+   "_fit_statistics_kernel @ src/dnn/modules/counted_epsilon_ztc_field_fit.py:148": {
+    "timed": 16,
+    "mean_us": 253.14200442517176,
+    "median_us": 15.456000342965126,
+    "min_us": 13.183999806642532,
+    "max_us": 1732.9920530319214,
+    "sum_us": 4050.272070802748
+   },
+   "_finalize_fit_kernel @ src/dnn/modules/counted_epsilon_ztc_field_fit.py:156": {
+    "timed": 16,
+    "mean_us": 223.0400010885205,
+    "median_us": 14.688000082969666,
+    "min_us": 6.175999995321035,
+    "max_us": 1437.7599954605103,
+    "sum_us": 3568.640017416328
+   },
+   "_public_precision_forward_kernel @ src/dnn/modules/counted_epsilon_ztc_public_precision.py:105": {
+    "timed": 16,
+    "mean_us": 228.42000573291443,
+    "median_us": 15.87199978530407,
+    "min_us": 7.391999941319227,
+    "max_us": 1432.4480295181274,
+    "sum_us": 3654.720091726631
+   },
+   "_transport_route_offsets_kernel @ src/dnn/modules/sparse_multilod_indices_triton.py:220": {
+    "timed": 16,
+    "mean_us": 117.9700035136193,
+    "median_us": 17.503999173641205,
+    "min_us": 12.575999833643436,
+    "max_us": 1632.6080560684204,
+    "sum_us": 1887.5200562179089
+   },
+   "_transport_route_tokens_kernel @ src/dnn/modules/sparse_multilod_indices_triton.py:228": {
+    "timed": 16,
+    "mean_us": 111.20599793503061,
+    "median_us": 17.184000462293625,
+    "min_us": 13.439999893307686,
+    "max_us": 1537.7919673919678,
+    "sum_us": 1779.2959669604897
+   },
+   "_invert_source_to_sequence_kernel @ src/dnn/modules/counted_epsilon_ztc_route_supervision.py:37": {
+    "timed": 16,
+    "mean_us": 208.2240001182072,
+    "median_us": 19.648000597953796,
+    "min_us": 13.024000450968742,
+    "max_us": 1274.783968925476,
+    "sum_us": 3331.584001891315
+   },
+   "_route_supervision_forward_kernel @ src/dnn/modules/counted_epsilon_ztc_route_supervision.py:44": {
+    "timed": 16,
+    "mean_us": 318.5760079068132,
+    "median_us": 19.7759997099638,
+    "min_us": 13.407999649643898,
+    "max_us": 2430.1440715789795,
+    "sum_us": 5097.216126509011
+   },
+   "_document_scale_prefixes_kernel @ src/dnn/modules/counted_epsilon_ztc_route_execution.py:24": {
+    "timed": 16,
+    "mean_us": 126.75000354647636,
+    "median_us": 26.240000501275063,
+    "min_us": 18.17600056529045,
+    "max_us": 1644.0000534057617,
+    "sum_us": 2028.0000567436218
+   },
+   "_document_offsets_kernel @ src/dnn/modules/counted_epsilon_ztc_route_execution.py:33": {
+    "timed": 16,
+    "mean_us": 107.95400355709717,
+    "median_us": 17.72800087928772,
+    "min_us": 13.311999849975109,
+    "max_us": 1471.2320566177368,
+    "sum_us": 1727.2640569135547
+   },
+   "_final_layout_kernel @ src/dnn/modules/counted_epsilon_ztc_route_execution.py:40": {
+    "timed": 16,
+    "mean_us": 259.4319992349483,
+    "median_us": 20.864000543951988,
+    "min_us": 13.248000293970108,
+    "max_us": 1621.7279434204102,
+    "sum_us": 4150.911987759173
+   },
+   "zero_scalar_kernel @ src/dnn/modules/sparse_route_target_join.py:228": {
+    "timed": 16,
+    "mean_us": 98.105997312814,
+    "median_us": 16.063999384641647,
+    "min_us": 10.495999827980995,
+    "max_us": 1331.5199613571167,
+    "sum_us": 1569.695957005024
+   },
+   "_target_join_kernel @ src/dnn/modules/sparse_route_target_join.py:234": {
+    "timed": 16,
+    "mean_us": 597.2180098760873,
+    "median_us": 31.74399957060814,
+    "min_us": 24.12799932062626,
+    "max_us": 3159.5840454101562,
+    "sum_us": 9555.488158017397
+   },
+   "_zero_selected_coefficient_statistics_kernel @ src/data/sparse_coefficient_statistics.py:108": {
+    "timed": 16,
+    "mean_us": 105.89199978858232,
+    "median_us": 18.112000077962875,
+    "min_us": 13.69599997997284,
+    "max_us": 1413.2159948349,
+    "sum_us": 1694.2719966173172
+   },
+   "_accumulate_selected_coefficient_statistics_kernel @ src/data/sparse_coefficient_statistics.py:118": {
+    "timed": 16,
+    "mean_us": 150.59799968730658,
+    "median_us": 33.504001796245575,
+    "min_us": 26.528000831604004,
+    "max_us": 1907.263994216919,
+    "sum_us": 2409.5679949969053
+   },
+   "_finalize_selected_document_rms_kernel @ src/data/sparse_coefficient_statistics.py:136": {
+    "timed": 16,
+    "mean_us": 107.28400386869907,
+    "median_us": 15.072000212967396,
+    "min_us": 7.935999892652035,
+    "max_us": 1497.0240592956543,
+    "sum_us": 1716.5440618991852
+   },
+   "_route_embedding_ids_kernel @ src/dnn/modules/sparse_multilod_indices_triton.py:150": {
+    "timed": 16,
+    "mean_us": 416.7140070348978,
+    "median_us": 18.144000321626663,
+    "min_us": 13.120000250637531,
+    "max_us": 6409.984111785889,
+    "sum_us": 6667.424112558365
+   },
+   "_compose_counted_positions_kernel @ src/dnn/modules/sparse_layout_common.py:52": {
+    "timed": 16,
+    "mean_us": 329.97799676377326,
+    "median_us": 16.416000202298164,
+    "min_us": 13.75999953597784,
+    "max_us": 2715.2318954467773,
+    "sum_us": 5279.647948220372
+   },
+   "_add_layer_norm_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1301": {
+    "timed": 128,
+    "mean_us": 68.3004994498333,
+    "median_us": 37.66399994492531,
+    "min_us": 28.64000014960766,
+    "max_us": 1929.8559427261353,
+    "sum_us": 8742.463929578662
+   },
+   "_linear_forward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:771": {
+    "timed": 128,
+    "mean_us": 159.25950021483004,
+    "median_us": 134.49600338935852,
+    "min_us": 118.8800036907196,
+    "max_us": 1274.5599746704102,
+    "sum_us": 20385.216027498245
+   },
+   "_gather_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1497": {
+    "timed": 144,
+    "mean_us": 85.52977679452549,
+    "median_us": 40.73600098490715,
+    "min_us": 16.416000202298164,
+    "max_us": 1819.7439908981323,
+    "sum_us": 12316.28785841167
+   },
+   "_zero_physical_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1573": {
+    "timed": 16,
+    "mean_us": 201.52600080473348,
+    "median_us": 20.767999812960625,
+    "min_us": 14.592000283300877,
+    "max_us": 1024.8960256576538,
+    "sum_us": 3224.4160128757358
+   },
+   "_scatter_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1583": {
+    "timed": 16,
+    "mean_us": 6446.905983961187,
+    "median_us": 1027.2959470748901,
+    "min_us": 13.439999893307686,
+    "max_us": 33584.9609375,
+    "sum_us": 103150.495743379
+   },
+   "_address_select_join_kernel @ src/dnn/modules/sparse_route_address_select_join.py:235": {
+    "timed": 16,
+    "mean_us": 344.98400054872036,
+    "median_us": 94.97600048780441,
+    "min_us": 84.70399677753448,
+    "max_us": 1933.8560104370117,
+    "sum_us": 5519.744008779526
+   },
+   "_latent_join_kernel @ src/dnn/modules/sparse_route_latent_join.py:217": {
+    "timed": 16,
+    "mean_us": 499.0839920938015,
+    "median_us": 61.59999966621399,
+    "min_us": 49.15200173854828,
+    "max_us": 1854.6240329742432,
+    "sum_us": 7985.343873500824
+   },
+   "_gather_hidden_kernel @ src/dnn/modules/counted_coefficient_outputs_triton.py:165": {
+    "timed": 16,
+    "mean_us": 496.0340008838102,
+    "median_us": 20.99199965596199,
+    "min_us": 12.896000407636166,
+    "max_us": 2257.472038269043,
+    "sum_us": 7936.544014140964
+   },
+   "_publish_values_kernel @ src/dnn/modules/counted_coefficient_outputs_triton.py:323": {
+    "timed": 8,
+    "mean_us": 13673.635891871527,
+    "median_us": 20.06400004029274,
+    "min_us": 12.896000407636166,
+    "max_us": 38014.81628417969,
+    "sum_us": 109389.08713497221
+   },
+   "_sparse_scale_ordered_lookup_kernel @ src/data/sparse_ordered_lookup.py:165": {
+    "timed": 16,
+    "mean_us": 219.18400563299656,
+    "median_us": 26.208000257611275,
+    "min_us": 20.576000213623047,
+    "max_us": 3068.2880878448486,
+    "sum_us": 3506.944090127945
+   },
+   "_coefficient_statistics_kernel @ src/losses/sparse_coefficient_triton.py:574": {
+    "timed": 8,
+    "mean_us": 1726.9400358200073,
+    "median_us": 1228.8000583648682,
+    "min_us": 1159.5200300216675,
+    "max_us": 5404.032230377197,
+    "sum_us": 13815.520286560059
+   },
+   "_excess_statistics_kernel @ src/losses/sparse_coefficient_triton.py:610": {
+    "timed": 8,
+    "mean_us": 175.91200163587928,
+    "median_us": 63.64800035953522,
+    "min_us": 59.51999872922897,
+    "max_us": 974.016010761261,
+    "sum_us": 1407.2960130870342
+   },
+   "_a_field_statistics_kernel @ src/losses/counted_epsilon_ztc_field_triton.py:465": {
+    "timed": 8,
+    "mean_us": 423.02001221105456,
+    "median_us": 38.55999931693077,
+    "min_us": 34.94400158524513,
+    "max_us": 3113.6960983276367,
+    "sum_us": 3384.1600976884365
+   },
+   "_b_field_statistics_kernel @ src/losses/counted_epsilon_ztc_field_triton.py:483": {
+    "timed": 8,
+    "mean_us": 414.13599462248385,
+    "median_us": 32.80000016093254,
+    "min_us": 25.18399991095066,
+    "max_us": 3090.559959411621,
+    "sum_us": 3313.087956979871
+   },
+   "_counted_successor_forward_kernel @ src/losses/counted_epsilon_successor.py:124": {
+    "timed": 32,
+    "mean_us": 319.9150034633931,
+    "median_us": 25.34399926662445,
+    "min_us": 12.06399966031313,
+    "max_us": 2227.0400524139404,
+    "sum_us": 10237.280110828578
+   },
+   "_counted_successor_backward_kernel @ src/losses/counted_epsilon_successor.py:144": {
+    "timed": 24,
+    "mean_us": 448.3920026880999,
+    "median_us": 52.70399898290634,
+    "min_us": 34.2399999499321,
+    "max_us": 2744.704008102417,
+    "sum_us": 10761.408064514399
+   },
+   "_bias_parameter_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1070": {
+    "timed": 424,
+    "mean_us": 116.24958486414849,
+    "median_us": 23.64799939095974,
+    "min_us": 4.095999989658594,
+    "max_us": 2034.0800285339355,
+    "sum_us": 49289.82398239896
+   },
+   "_finalize_parameter_reduction_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1082": {
+    "timed": 424,
+    "mean_us": 73.0419617403246,
+    "median_us": 3.871999913826585,
+    "min_us": 2.0800000056624413,
+    "max_us": 1524.191975593567,
+    "sum_us": 30969.791777897626
+   },
+   "_copy_live_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1090": {
+    "timed": 424,
+    "mean_us": 97.8697355142531,
+    "median_us": 16.863999888300896,
+    "min_us": 5.504000000655651,
+    "max_us": 1590.5920267105103,
+    "sum_us": 41496.76785804331
+   },
+   "_index_select_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:114": {
+    "timed": 40,
+    "mean_us": 267.48879570513964,
+    "median_us": 26.847999542951584,
+    "min_us": 17.72800087928772,
+    "max_us": 1697.4719762802124,
+    "sum_us": 10699.551828205585
+   },
+   "_layer_norm_input_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1833": {
+    "timed": 256,
+    "mean_us": 78.10112462902907,
+    "median_us": 26.72000043094158,
+    "min_us": 18.36800016462803,
+    "max_us": 1831.8400382995605,
+    "sum_us": 19993.887905031443
+   },
+   "_layer_norm_parameter_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1846": {
+    "timed": 256,
+    "mean_us": 79.84774997385102,
+    "median_us": 22.784000262618065,
+    "min_us": 9.983999654650688,
+    "max_us": 1940.0639533996582,
+    "sum_us": 20441.023993305862
+   },
+   "_finalize_parameter_reduction_pair_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1863": {
+    "timed": 256,
+    "mean_us": 55.96662548214226,
+    "median_us": 3.7440001033246517,
+    "min_us": 3.008000086992979,
+    "max_us": 1682.0160150527954,
+    "sum_us": 14327.45612342842
+   },
+   "_copy_live_rows_pair_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1164": {
+    "timed": 168,
+    "mean_us": 74.26419047572251,
+    "median_us": 18.432000651955605,
+    "min_us": 13.151999562978745,
+    "max_us": 1588.3840322494507,
+    "sum_us": 12476.383999921381
+   },
+   "_attention_merge_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:376": {
+    "timed": 40,
+    "mean_us": 277.219195314683,
+    "median_us": 19.45599913597107,
+    "min_us": 10.239999741315842,
+    "max_us": 1762.5919580459595,
+    "sum_us": 11088.76781258732
+   },
+   "_b_field_gradient_kernel @ src/losses/counted_epsilon_ztc_field_triton.py:538": {
+    "timed": 8,
+    "mean_us": 300.3759905695915,
+    "median_us": 8.191999979317188,
+    "min_us": 5.8559998869895935,
+    "max_us": 2311.039924621582,
+    "sum_us": 2403.007924556732
+   },
+   "_a_distillation_gradient_kernel @ src/losses/counted_epsilon_ztc_field_triton.py:556": {
+    "timed": 8,
+    "mean_us": 299.27600850351155,
+    "median_us": 22.048000246286392,
+    "min_us": 20.864000543951988,
+    "max_us": 2241.7280673980713,
+    "sum_us": 2394.2080680280924
+   },
+   "_zero_counted_prediction_gradient_kernel @ src/losses/sparse_coefficient_triton.py:683": {
+    "timed": 8,
+    "mean_us": 222.76000515557826,
+    "median_us": 23.871999233961105,
+    "min_us": 13.952000066637993,
+    "max_us": 1625.8560419082642,
+    "sum_us": 1782.080041244626
+   },
+   "_coefficient_backward_kernel @ src/losses/sparse_coefficient_triton.py:705": {
+    "timed": 8,
+    "mean_us": 1034.092016518116,
+    "median_us": 665.4080152511597,
+    "min_us": 632.64000415802,
+    "max_us": 3701.1520862579346,
+    "sum_us": 8272.736132144928
+   },
+   "_excess_backward_kernel @ src/losses/sparse_coefficient_triton.py:739": {
+    "timed": 8,
+    "mean_us": 207.94000616297126,
+    "median_us": 51.96800082921982,
+    "min_us": 47.775998711586,
+    "max_us": 1306.8480491638184,
+    "sum_us": 1663.52004930377
+   },
+   "_publish_values_backward_kernel @ src/dnn/modules/counted_coefficient_outputs_triton.py:358": {
+    "timed": 16,
+    "mean_us": 8534.234007966006,
+    "median_us": 18.079999834299088,
+    "min_us": 4.127999767661095,
+    "max_us": 27702.463150024414,
+    "sum_us": 136547.7441274561
+   },
+   "_linear_input_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:728": {
+    "timed": 48,
+    "mean_us": 330.27400289817405,
+    "median_us": 71.84000313282013,
+    "min_us": 24.224000051617622,
+    "max_us": 2048.7680435180664,
+    "sum_us": 15853.152139112353
+   },
+   "_linear_parameter_backward_partial_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:657": {
+    "timed": 176,
+    "mean_us": 132.0552721259777,
+    "median_us": 26.367999613285065,
+    "min_us": 5.760000087320805,
+    "max_us": 2182.271957397461,
+    "sum_us": 23241.727894172072
+   },
+   "_linear_parameter_backward_reduce_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:677": {
+    "timed": 176,
+    "mean_us": 48.926362377559684,
+    "median_us": 5.791999865323305,
+    "min_us": 2.9120000544935465,
+    "max_us": 2130.9759616851807,
+    "sum_us": 8611.039778450504
+   },
+   "_scatter_hidden_gradient_kernel @ src/dnn/modules/counted_coefficient_outputs_triton.py:203": {
+    "timed": 16,
+    "mean_us": 436.2440026598051,
+    "median_us": 18.144000321626663,
+    "min_us": 16.672000288963318,
+    "max_us": 1788.7680530548096,
+    "sum_us": 6979.904042556882
+   },
+   "_zero_physical_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1527": {
+    "timed": 144,
+    "mean_us": 12.566222168970853,
+    "median_us": 12.736000120639801,
+    "min_us": 8.00000037997961,
+    "max_us": 28.672000393271446,
+    "sum_us": 1809.5359923318028
+   },
+   "_scatter_rows_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1537": {
+    "timed": 144,
+    "mean_us": 53.559333545207565,
+    "median_us": 24.224000051617622,
+    "min_us": 14.751999638974667,
+    "max_us": 1068.0960416793823,
+    "sum_us": 7712.544030509889
+   },
+   "_linear_input_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:797": {
+    "timed": 128,
+    "mean_us": 52.70200020459015,
+    "median_us": 28.224000707268715,
+    "min_us": 26.176000013947487,
+    "max_us": 1118.7200546264648,
+    "sum_us": 6745.856026187539
+   },
+   "_add_layer_norm_input_pair_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1334": {
+    "timed": 128,
+    "mean_us": 63.26275093306322,
+    "median_us": 30.719999223947525,
+    "min_us": 28.44800055027008,
+    "max_us": 2039.9041175842285,
+    "sum_us": 8097.632119432092
+   },
+   "_layer_norm_parameter_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1358": {
+    "timed": 128,
+    "mean_us": 24.462249988573603,
+    "median_us": 24.159999564290047,
+    "min_us": 21.47199958562851,
+    "max_us": 44.19200122356415,
+    "sum_us": 3131.167998537421
+   },
+   "_finalize_parameter_reduction_pair_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1374": {
+    "timed": 128,
+    "mean_us": 3.9257500393432565,
+    "median_us": 3.7120000924915075,
+    "min_us": 2.368000103160739,
+    "max_us": 18.144000321626663,
+    "sum_us": 502.49600503593683
+   },
+   "_prefix_deinterleave_gradient_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2227": {
+    "timed": 96,
+    "mean_us": 84.84366578583528,
+    "median_us": 16.127999871969223,
+    "min_us": 2.400000113993883,
+    "max_us": 2213.1199836730957,
+    "sum_us": 8144.991915440187
+   },
+   "zero_matrix_kernel @ src/dnn/modules/sparse_route_latent_join.py:272": {
+    "timed": 8,
+    "mean_us": 397.42400276008993,
+    "median_us": 20.479999482631683,
+    "min_us": 12.032000347971916,
+    "max_us": 1236.448049545288,
+    "sum_us": 3179.3920220807195
+   },
+   "_latent_join_backward_kernel @ src/dnn/modules/sparse_route_latent_join.py:279": {
+    "timed": 8,
+    "mean_us": 539.0280070714653,
+    "median_us": 46.720001846551895,
+    "min_us": 44.415999203920364,
+    "max_us": 1815.7440423965454,
+    "sum_us": 4312.224056571722
+   },
+   "zero_matrix_kernel @ src/dnn/modules/sparse_route_address_select_join.py:289": {
+    "timed": 16,
+    "mean_us": 183.023999852594,
+    "median_us": 12.927999719977379,
+    "min_us": 11.392000131309032,
+    "max_us": 927.3920059204102,
+    "sum_us": 2928.383997641504
+   },
+   "zero_matrix_kernel @ src/dnn/modules/sparse_route_address_select_join.py:298": {
+    "timed": 16,
+    "mean_us": 15.189999830909073,
+    "median_us": 11.96799986064434,
+    "min_us": 11.231999844312668,
+    "max_us": 23.903999477624893,
+    "sum_us": 243.03999729454517
+   },
+   "_address_select_join_backward_kernel @ src/dnn/modules/sparse_route_address_select_join.py:306": {
+    "timed": 16,
+    "mean_us": 387.3479934409261,
+    "median_us": 79.00799810886383,
+    "min_us": 71.32799923419952,
+    "max_us": 2077.5039196014404,
+    "sum_us": 6197.567895054817
+   },
+   "_public_precision_backward_kernel @ src/dnn/modules/counted_epsilon_ztc_public_precision.py:127": {
+    "timed": 16,
+    "mean_us": 234.42799621261656,
+    "median_us": 13.887999579310417,
+    "min_us": 4.064000211656094,
+    "max_us": 1610.751986503601,
+    "sum_us": 3750.847939401865
+   },
+   "_fit_backward_kernel @ src/dnn/modules/counted_epsilon_ztc_field_fit.py:185": {
+    "timed": 16,
+    "mean_us": 239.76600088644773,
+    "median_us": 23.64799939095974,
+    "min_us": 4.991999827325344,
+    "max_us": 1609.2159748077393,
+    "sum_us": 3836.2560141831636
+   },
+   "_reconstruction_backward_kernel @ src/dnn/modules/counted_epsilon_ztc_reconstruction.py:167": {
+    "timed": 16,
+    "mean_us": 251.73999613616616,
+    "median_us": 17.40800030529499,
+    "min_us": 6.047999951988459,
+    "max_us": 1784.6720218658447,
+    "sum_us": 4027.8399381786585
+   },
+   "_program_feature_backward_kernel @ src/dnn/modules/epsilon_ztc_sparse_projection.py:267": {
+    "timed": 16,
+    "mean_us": 187.89599312003702,
+    "median_us": 44.73600164055824,
+    "min_us": 28.672000393271446,
+    "max_us": 2348.83189201355,
+    "sum_us": 3006.3358899205923
+   },
+   "_program_parameter_backward_kernel @ src/dnn/modules/epsilon_ztc_sparse_projection.py:283": {
+    "timed": 16,
+    "mean_us": 238.6839995160699,
+    "median_us": 110.07999628782272,
+    "min_us": 68.2239979505539,
+    "max_us": 2363.9039993286133,
+    "sum_us": 3818.943992257118
+   },
+   "_document_moments_backward_kernel @ src/dnn/modules/counted_epsilon_ztc_document_moments.py:173": {
+    "timed": 16,
+    "mean_us": 279.75799958221614,
+    "median_us": 28.831999748945236,
+    "min_us": 6.111999973654747,
+    "max_us": 2047.6160049438477,
+    "sum_us": 4476.127993315458
+   },
+   "_copy_counted_backward_kernel @ src/dnn/modules/counted_epsilon_ztc_feature_copy.py:120": {
+    "timed": 32,
+    "mean_us": 221.7150001815753,
+    "median_us": 19.039999693632126,
+    "min_us": 4.095999989658594,
+    "max_us": 1605.407953262329,
+    "sum_us": 7094.88000581041
+   },
+   "_silu_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2056": {
+    "timed": 16,
+    "mean_us": 255.52400143351406,
+    "median_us": 20.51199972629547,
+    "min_us": 14.431999996304512,
+    "max_us": 1760.9280347824097,
+    "sum_us": 4088.384022936225
+   },
+   "_field_vectors_backward_kernel @ src/dnn/modules/counted_epsilon_ztc_field_vectors.py:138": {
+    "timed": 16,
+    "mean_us": 233.89999847859144,
+    "median_us": 17.75999926030636,
+    "min_us": 4.064000211656094,
+    "max_us": 1663.2319688796997,
+    "sum_us": 3742.399975657463
+   },
+   "_softplus_backward_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:224": {
+    "timed": 16,
+    "mean_us": 242.34399848501198,
+    "median_us": 15.904000028967857,
+    "min_us": 4.095999989658594,
+    "max_us": 1695.647954940796,
+    "sum_us": 3877.5039757601917
+   },
+   "_gather_projected_gradient_kernel @ src/dnn/modules/counted_coefficient_operands_triton.py:556": {
+    "timed": 32,
+    "mean_us": 5691.203030932229,
+    "median_us": 22.84800074994564,
+    "min_us": 16.575999557971954,
+    "max_us": 32816.70379638672,
+    "sum_us": 182118.49698983133
+   },
+   "_packed_sparse_tree_law_kernel @ src/data/sparse_tree_statistics.py:364": {
+    "timed": 16,
+    "mean_us": 9664.27400172688,
+    "median_us": 1169.4400310516357,
+    "min_us": 56.703999638557434,
+    "max_us": 49916.67175292969,
+    "sum_us": 154628.3840276301
+   },
+   "_decoded_direct_significance_kernel @ src/data/sparse_tree_statistics.py:445": {
+    "timed": 8,
+    "mean_us": 558.5680045187473,
+    "median_us": 114.20799791812897,
+    "min_us": 100.28800368309021,
+    "max_us": 1769.2159414291382,
+    "sum_us": 4468.544036149979
+   },
+   "_decoded_parent_closure_kernel @ src/data/sparse_tree_statistics.py:461": {
+    "timed": 24,
+    "mean_us": 790.6746696680784,
+    "median_us": 283.03998708724976,
+    "min_us": 153.1520038843155,
+    "max_us": 2708.9920043945312,
+    "sum_us": 18976.192072033882
+   },
+   "_decoded_sparse_tree_law_kernel @ src/data/sparse_tree_statistics.py:480": {
+    "timed": 8,
+    "mean_us": 523.7320112064481,
+    "median_us": 56.223999708890915,
+    "min_us": 51.35999992489815,
+    "max_us": 1824.288010597229,
+    "sum_us": 4189.856089651585
+   },
+   "_successor_comparison_kernel @ src/data/sparse_tree_statistics.py:520": {
+    "timed": 8,
+    "mean_us": 472.93201135471463,
+    "median_us": 18.783999606966972,
+    "min_us": 14.08000010997057,
+    "max_us": 1633.5999965667725,
+    "sum_us": 3783.456090837717
+   },
+   "_document_fit_kernel @ src/dnn/modules/counted_epsilon_ztc_document_fit.py:72": {
+    "timed": 16,
+    "mean_us": 169.13599660620093,
+    "median_us": 25.37599951028824,
+    "min_us": 12.927999719977379,
+    "max_us": 2344.831943511963,
+    "sum_us": 2706.175945699215
+   },
+   "_gradient_bucket_statistics_kernel @ .venv/lib/python3.12/site-packages/de_fault_transformer/train/overlapped_gradient_reduction.py:360": {
+    "timed": 104,
+    "mean_us": 57.90769174480094,
+    "median_us": 45.43999955058098,
+    "min_us": 7.327999919652939,
+    "max_us": 1838.655948638916,
+    "sum_us": 6022.399941459298
+   }
+  },
+  "timed_launches": 6995
+ },
+ "targets": {
+  "src.dnn.modules.counted_coefficient_operands_triton:prepare_counted_coefficient_projection_operands": {
+   "calls": 16,
+   "captured_samples": 2,
+   "timed": 16,
+   "median_us": 703.6479711532593,
+   "mean_us": 33028.06373313069,
+   "sum_us": 528449.0197300911
+  },
+  "src.dnn.modules.counted_coefficient_operands_triton:scatter_counted_projected_rows": {
+   "calls": 16,
+   "captured_samples": 2,
+   "timed": 16,
+   "median_us": 642.6560282707214,
+   "mean_us": 10852.805715054274,
+   "sum_us": 173644.89144086838
+  },
+  "src.dnn.modules.counted_coefficient_outputs_triton:prepare_counted_decoder_hidden_operands": {
+   "calls": 8,
+   "captured_samples": 2,
+   "timed": 8,
+   "median_us": 942.7520036697388,
+   "mean_us": 1959.8159864544868,
+   "sum_us": 15678.527891635895
+  },
+  "src.dnn.modules.counted_coefficient_outputs_triton:publish_counted_decoder_values": {
+   "calls": 8,
+   "captured_samples": 2,
+   "timed": 8,
+   "median_us": 449.3120014667511,
+   "mean_us": 14126.807644963264,
+   "sum_us": 113014.46115970612
+  }
+ },
+ "cuda_visible_devices": "1"
+}
