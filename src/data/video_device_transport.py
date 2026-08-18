@@ -58,7 +58,7 @@ def open_device_video_transport(
 def _requests(
     transport: DeviceVideoTransport,
     sample_ids: torch.Tensor,
-) -> tuple[tuple[int, VideoMediaRecord, int], ...]:
+) -> tuple[tuple[int, VideoMediaRecord, int, int], ...]:
     requests = []
     for document, key in enumerate(sample_ids.tolist()):
         population_index = (
@@ -73,7 +73,14 @@ def _requests(
         ]
         available = max(media.frame_count - transport.decode_span, 1)
         first = _mix64(span_key + transport.sampling_seed) % available
-        requests.append((document, media, min(first + offset, media.frame_count - 1)))
+        requests.append(
+            (
+                document,
+                media,
+                first,
+                min(offset, media.frame_count - first - 1),
+            )
+        )
     return tuple(requests)
 
 
@@ -112,20 +119,21 @@ def decode_device_video_batch(
     """Decode one deterministic request relation without host image storage."""
 
     requests = _requests(transport, sample_ids)
-    groups: dict[str, list[tuple[int, VideoMediaRecord, int]]] = {}
+    groups: dict[tuple[str, int], list[tuple[int, VideoMediaRecord, int, int]]] = {}
     for request in requests:
-        groups.setdefault(request[1].path, []).append(request)
+        groups.setdefault((request[1].path, request[2]), []).append(request)
     output: list[torch.Tensor | None] = [None] * len(requests)
     artifact_ids = [0] * len(requests)
     slot = transport.slots[slot_index]
-    for path, group in groups.items():
+    for (path, first), group in groups.items():
         decoder = _decoder(transport, slot, path)
-        frames = decoder.get_batch_frames_by_index(
-            [request[2] for request in group]
+        decoder.seek_to_index(first)
+        frames = decoder.get_batch_frames(
+            max(request[3] for request in group) + 1
         )
         tensors = tuple(torch.from_dlpack(frame) for frame in frames)
-        for request, tensor in zip(group, tensors, strict=True):
-            output[request[0]] = tensor
+        for request in group:
+            output[request[0]] = tensors[request[3]]
             artifact_ids[request[0]] = request[1].artifact_id
     return tuple(output), tuple(artifact_ids)
 
