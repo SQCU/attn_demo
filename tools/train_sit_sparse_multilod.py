@@ -17,6 +17,7 @@ import torch.distributed as distributed
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from codec.compiled_execution import compile_codec_model  # noqa: E402
 from codec.diloco import DiLoCoIsland  # noqa: E402
 from codec.sit_continuous_experiment import (  # noqa: E402
     DTYPES,
@@ -118,6 +119,9 @@ def train(
     if bool(training["activation_recomputation"]):
         model.encoder.backbone.enable_layer_recomputation_()
         model.decoder.backbone.enable_layer_recomputation_()
+    # Whole issued-forward compilation is the configured `compiler` boundary;
+    # the sparse candidate chain disables it unless an experiment enables it.
+    compile_codec_model(model, configuration)
     data_module = open_sparse_multilod_autoencoding_data_module(
         model_configuration=model_values,
         data_configuration=configuration["data"],

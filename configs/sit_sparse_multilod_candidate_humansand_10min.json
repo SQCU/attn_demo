@@ -2,6 +2,9 @@
   "experiment_configuration": "configs/sit_continuous_dragon_text_haar_morton_1472_support_preserving_epsilon_ztp_10min.json",
   "execution_recipe_configuration": "configs/execution/sit_humansand_4over6_sm120.json",
   "name": "sit_sparse_multilod_candidate_humansand_10min",
+  "compiler": {
+    "enabled": false
+  },
   "model": {
     "scale_count": null,
     "coefficient_serialization": {
