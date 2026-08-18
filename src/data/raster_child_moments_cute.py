@@ -40,6 +40,8 @@ class RasterChildMomentWorkspace(NamedTuple):
     normalization_spans: torch.Tensor
     approximation: torch.Tensor
     details: torch.Tensor
+    document_square_sums: torch.Tensor
+    document_rms: torch.Tensor
 
 
 def allocate_raster_child_moment_workspace(
@@ -48,6 +50,7 @@ def allocate_raster_child_moment_workspace(
     brick_capacity: int,
     cells_per_brick: int,
     channels: int,
+    document_capacity: int,
 ) -> RasterChildMomentWorkspace:
     """Allocate one reusable carrier for a caller-authored brick relation."""
 
@@ -84,6 +87,12 @@ def allocate_raster_child_moment_workspace(
             channels,
             dtype=reference.dtype,
             device=device,
+        ),
+        document_square_sums=torch.empty(
+            document_capacity, dtype=torch.float32, device=device
+        ),
+        document_rms=torch.empty(
+            document_capacity, dtype=torch.float32, device=device
         ),
     )
 

@@ -62,13 +62,42 @@ class PackedSparseHaarTransformOperands(NamedTuple):
     cells_per_brick: int
 
 
+def prepare_raster_sparse_haar_source(
+    operands: RasterSparseHaarTransformOperands,
+) -> None:
+    """Read the source surfaces once into the reusable moment continuation."""
+
+    moments = operands.moments
+    raster_document_rms_from_surfaces_out(
+        operands.raster_pointers,
+        operands.image_sizes,
+        operands.document_count,
+        moments.document_square_sums,
+        moments.document_rms,
+        operands.input_scale,
+        operands.channels,
+    )
+    raster_child_moments_out(
+        operands.raster_pointers,
+        operands.image_sizes,
+        operands.levels,
+        operands.document_count,
+        operands.active_scale_count,
+        operands.work_group_ids,
+        operands.work_local_units,
+        moments.child_sums,
+        moments.normalization_spans,
+        operands.input_scale,
+        operands.channels,
+    )
+
+
 def produce_raster_sparse_haar_candidates(
     operands: RasterSparseHaarTransformOperands,
     workspace: PackedSparseHaarWorkspace,
 ) -> None:
     """Transcode a ragged raster stream to exact sparse Haar candidates."""
 
-    raster_pointers = operands.raster_pointers
     image_sizes = operands.image_sizes
     levels = operands.levels
     document_count = operands.document_count
@@ -78,7 +107,6 @@ def produce_raster_sparse_haar_candidates(
     work_local_units = operands.work_local_units
     work_group_offsets = operands.work_group_offsets
     moments = operands.moments
-    input_scale = operands.input_scale
     maximum_scale_count = operands.maximum_scale_count
     channels = operands.channels
     cells_per_brick = operands.cells_per_brick
@@ -86,34 +114,14 @@ def produce_raster_sparse_haar_candidates(
     workspace.status.zero_()
     workspace.required_row_capacity.zero_()
     workspace.required_work_capacity.zero_()
-    raster_document_rms_from_surfaces_out(
-        raster_pointers,
-        image_sizes,
-        document_count,
-        workspace.document_square_sums,
-        workspace.document_rms,
-        input_scale,
-        channels,
-    )
+    workspace.document_square_sums.copy_(moments.document_square_sums)
+    workspace.document_rms.copy_(moments.document_rms)
     initialize_sparse_keyed_rows(
         workspace.contribution_document_ids,
         workspace.contribution_scale_ids,
         workspace.contribution_ordinals,
         workspace.contribution_values,
         workspace.contribution_count,
-    )
-    raster_child_moments_out(
-        raster_pointers,
-        image_sizes,
-        levels,
-        document_count,
-        active_scale_count,
-        work_group_ids,
-        work_local_units,
-        moments.child_sums,
-        moments.normalization_spans,
-        input_scale,
-        channels,
     )
     transform_and_publish_child_moments(
         moments,
