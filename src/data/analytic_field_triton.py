@@ -192,6 +192,168 @@ def _count_text_glyphs_kernel(
     tl.store(glyph_counts + document, count, mask=live)
 
 
+@triton.jit
+def _text_overlay_value(
+    document,
+    artifact_id,
+    row,
+    column,
+    packed_density,
+    document_float_values,
+    document_float_offsets,
+    document_integer_values,
+    document_integer_offsets,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    image_sizes,
+    live,
+    maximum_morton_bit_count,
+):
+    height = tl.load(image_sizes + document * 2, mask=live, other=1)
+    width = tl.load(image_sizes + document * 2 + 1, mask=live, other=1)
+    float_offset = tl.load(
+        document_float_offsets + document, mask=live, other=0
+    )
+    integer_offset = tl.load(
+        document_integer_offsets + document, mask=live, other=0
+    )
+    parameter = document_float_values + float_offset
+    integer_parameter = document_integer_values + integer_offset
+    base = _evaluate_text_background_node(
+        TEXT_SOLID_RENDERER_TL + (artifact_id & 3),
+        artifact_id,
+        parameter,
+        integer_parameter,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        row,
+        column,
+        tl.full(row.shape, 1, tl.int64),
+        height,
+        width,
+        live,
+        maximum_morton_bit_count,
+    )
+    foreground = tl.load(integer_parameter + 1, mask=live, other=0)
+    density0 = packed_density & TEXT_OPTICAL_DENSITY_MASK_TL
+    density1 = (
+        packed_density >> TEXT_OPTICAL_DENSITY_BITS_TL
+    ) & TEXT_OPTICAL_DENSITY_MASK_TL
+    density2 = (
+        packed_density >> (2 * TEXT_OPTICAL_DENSITY_BITS_TL)
+    ) & TEXT_OPTICAL_DENSITY_MASK_TL
+    alpha0 = tl.where(
+        density0 == TEXT_OPTICAL_DENSITY_MASK_TL,
+        1.0,
+        1.0
+        - tl.exp(-density0.to(tl.float32) / TEXT_OPTICAL_DENSITY_SCALE_TL),
+    )
+    alpha1 = tl.where(
+        density1 == TEXT_OPTICAL_DENSITY_MASK_TL,
+        1.0,
+        1.0
+        - tl.exp(-density1.to(tl.float32) / TEXT_OPTICAL_DENSITY_SCALE_TL),
+    )
+    alpha2 = tl.where(
+        density2 == TEXT_OPTICAL_DENSITY_MASK_TL,
+        1.0,
+        1.0
+        - tl.exp(-density2.to(tl.float32) / TEXT_OPTICAL_DENSITY_SCALE_TL),
+    )
+    foreground0 = (foreground & 255).to(tl.float32) * (1.0 / 255.0)
+    foreground1 = ((foreground >> 8) & 255).to(tl.float32) * (1.0 / 255.0)
+    foreground2 = ((foreground >> 16) & 255).to(tl.float32) * (1.0 / 255.0)
+    composite0 = base[2] * (1.0 - alpha0) + foreground0 * alpha0
+    composite1 = base[3] * (1.0 - alpha1) + foreground1 * alpha1
+    composite2 = base[4] * (1.0 - alpha2) + foreground2 * alpha2
+    return (
+        composite0 - base[2],
+        composite1 - base[3],
+        composite2 - base[4],
+        composite0 * composite0
+        + composite1 * composite1
+        + composite2 * composite2
+        - base[5]
+        - base[6]
+        - base[7],
+    )
+
+
+@triton.jit(
+    do_not_specialize=[
+        "active_slot_capacity",
+        "maximum_morton_bit_count",
+    ],
+    do_not_specialize_on_alignment=["active_slot_capacity"],
+)
+def _evaluate_text_overlay_values_kernel(
+    document_artifact_ids,
+    document_float_values,
+    document_float_offsets,
+    document_integer_values,
+    document_integer_offsets,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    image_sizes,
+    document_energy,
+    point_document_ids,
+    point_rows,
+    point_columns,
+    point_optical_density,
+    active_slots,
+    active_slot_count,
+    active_slot_capacity,
+    point_values,
+    documents,
+    maximum_morton_bit_count,
+    BLOCK: tl.constexpr,
+):
+    logical = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    stride = tl.num_programs(0) * BLOCK
+    logical_count = tl.minimum(tl.load(active_slot_count), active_slot_capacity)
+    active = logical < logical_count
+    while tl.sum(active.to(tl.int32), axis=0) > 0:
+        point = tl.load(active_slots + logical, mask=active, other=0)
+        document = tl.load(
+            point_document_ids + point, mask=active, other=0
+        ) & 0xFFFFFFFF
+        live = active & (document >= 0) & (document < documents)
+        artifact_id = tl.load(
+            document_artifact_ids + document, mask=live, other=0
+        )
+        row = tl.load(point_rows + point, mask=live, other=0)
+        column = tl.load(point_columns + point, mask=live, other=0)
+        packed_density = tl.load(
+            point_optical_density + point, mask=live, other=0
+        ).to(tl.int64)
+        delta0, delta1, delta2, correction = _text_overlay_value(
+            document,
+            artifact_id,
+            row,
+            column,
+            packed_density,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            image_sizes,
+            live,
+            maximum_morton_bit_count,
+        )
+        tl.store(point_values + point * 3, delta0, mask=live)
+        tl.store(point_values + point * 3 + 1, delta1, mask=live)
+        tl.store(point_values + point * 3 + 2, delta2, mask=live)
+        tl.atomic_add(document_energy + document, correction, mask=live)
+        logical += stride
+        active = logical < logical_count
+
+
 @triton.jit(
     do_not_specialize=["documents", "hash_capacity"],
     do_not_specialize_on_alignment=["hash_capacity"],
@@ -2791,24 +2953,15 @@ def _emit_dragon_background_detail_kernel(
     ],
     do_not_specialize_on_alignment=["active_slot_capacity"],
 )
-def _evaluate_text_overlay_hash_kernel(
-    document_artifact_ids,
-    document_float_values,
-    document_float_offsets,
-    document_integer_values,
-    document_integer_offsets,
-    artifact_float_values,
-    artifact_integer_values,
-    descriptors,
+def _scatter_text_overlay_hash_kernel(
     image_sizes,
-    document_energy,
     point_document_ids,
     point_rows,
     point_columns,
-    point_optical_density,
     active_slots,
     active_slot_count,
     active_slot_capacity,
+    point_values,
     levels,
     output_document_ids,
     output_scale_ids,
@@ -2821,7 +2974,6 @@ def _evaluate_text_overlay_hash_kernel(
     output_capacity,
     documents,
     maximum_morton_bit_count,
-    ACTIVE_KIND: tl.constexpr,
     CELLS_PER_BRICK: tl.constexpr,
     ROW_WIDTH: tl.constexpr,
     BLOCK: tl.constexpr,
@@ -2840,128 +2992,15 @@ def _evaluate_text_overlay_hash_kernel(
         )
         document = document_tag & 0xFFFFFFFF
         live = active & (document >= 0) & (document < documents)
-        artifact_id = tl.load(
-            document_artifact_ids + document,
-            mask=live,
-            other=0,
-        )
-        if ACTIVE_KIND != MIXED_RENDERER_TL:
-            live &= (artifact_id & 3) == (
-                ACTIVE_KIND - TEXT_SOLID_RENDERER_TL
-            )
         row = tl.load(point_rows + point, mask=live, other=0)
         column = tl.load(point_columns + point, mask=live, other=0)
-        packed_density = tl.load(
-            point_optical_density + point,
-            mask=live,
-            other=0,
-        ).to(tl.int64)
         height = tl.load(image_sizes + document * 2, mask=live, other=1)
         width = tl.load(
             image_sizes + document * 2 + 1, mask=live, other=1
         )
-        float_offset = tl.load(
-            document_float_offsets + document,
-            mask=live,
-            other=0,
-        )
-        integer_offset = tl.load(
-            document_integer_offsets + document,
-            mask=live,
-            other=0,
-        )
-        parameter = document_float_values + float_offset
-        integer_parameter = document_integer_values + integer_offset
-        if ACTIVE_KIND == MIXED_RENDERER_TL:
-            base = _evaluate_mixed_field_node(
-                TEXT_SOLID_RENDERER_TL + (artifact_id & 3),
-                artifact_id,
-                parameter,
-                integer_parameter,
-                artifact_float_values,
-                artifact_integer_values,
-                descriptors,
-                row,
-                column,
-                tl.full(row.shape, 1, tl.int64),
-                height,
-                width,
-                live,
-                maximum_morton_bit_count,
-                INCLUDE_TEXT=False,
-            )
-        else:
-            base = _evaluate_field_node(
-                artifact_id,
-                parameter,
-                integer_parameter,
-                artifact_float_values,
-                artifact_integer_values,
-                descriptors,
-                row,
-                column,
-                tl.full(row.shape, 1, tl.int64),
-                height,
-                width,
-                live,
-                KIND=ACTIVE_KIND,
-                INCLUDE_TEXT=False,
-                max_bits=maximum_morton_bit_count,
-            )
-        foreground = tl.load(integer_parameter + 1, mask=live, other=0)
-        density0 = packed_density & TEXT_OPTICAL_DENSITY_MASK_TL
-        density1 = (
-            packed_density >> TEXT_OPTICAL_DENSITY_BITS_TL
-        ) & TEXT_OPTICAL_DENSITY_MASK_TL
-        density2 = (
-            packed_density >> (2 * TEXT_OPTICAL_DENSITY_BITS_TL)
-        ) & TEXT_OPTICAL_DENSITY_MASK_TL
-        alpha0 = tl.where(
-            density0 == TEXT_OPTICAL_DENSITY_MASK_TL,
-            1.0,
-            1.0
-            - tl.exp(
-                -density0.to(tl.float32) / TEXT_OPTICAL_DENSITY_SCALE_TL
-            ),
-        )
-        alpha1 = tl.where(
-            density1 == TEXT_OPTICAL_DENSITY_MASK_TL,
-            1.0,
-            1.0
-            - tl.exp(
-                -density1.to(tl.float32) / TEXT_OPTICAL_DENSITY_SCALE_TL
-            ),
-        )
-        alpha2 = tl.where(
-            density2 == TEXT_OPTICAL_DENSITY_MASK_TL,
-            1.0,
-            1.0
-            - tl.exp(
-                -density2.to(tl.float32) / TEXT_OPTICAL_DENSITY_SCALE_TL
-            ),
-        )
-        foreground0 = (foreground & 255).to(tl.float32) * (1.0 / 255.0)
-        foreground1 = ((foreground >> 8) & 255).to(tl.float32) * (1.0 / 255.0)
-        foreground2 = ((foreground >> 16) & 255).to(tl.float32) * (1.0 / 255.0)
-        composite0 = base[2] * (1.0 - alpha0) + foreground0 * alpha0
-        composite1 = base[3] * (1.0 - alpha1) + foreground1 * alpha1
-        composite2 = base[4] * (1.0 - alpha2) + foreground2 * alpha2
-        delta0 = composite0 - base[2]
-        delta1 = composite1 - base[3]
-        delta2 = composite2 - base[4]
-        correction = (
-            composite0 * composite0
-            + composite1 * composite1
-            + composite2 * composite2
-            - base[5]
-            - base[6]
-            - base[7]
-        )
-        tl.atomic_add(
-            document_energy + document,
-            correction,
-            mask=live & (scale == 0),
-        )
+        delta0 = tl.load(point_values + point * 3, mask=live, other=0.0)
+        delta1 = tl.load(point_values + point * 3 + 1, mask=live, other=0.0)
+        delta2 = tl.load(point_values + point * 3 + 2, mask=live, other=0.0)
         level = tl.load(levels + document, mask=live, other=-1)
         coefficient_live = live & (scale < scale_capacity) & (scale <= level)
         exponent = tl.where(scale <= 1, level, level - scale + 1)
@@ -3190,11 +3229,8 @@ def prepare_sparse_analytic_overlay(
             BLOCK=128,
             num_warps=4,
         )
-        overlay_grid = (
-            min(128, triton.cdiv(hash_capacity, 128)),
-            scale_capacity,
-        )
-        _evaluate_text_overlay_hash_kernel[overlay_grid](
+        point_programs = min(128, triton.cdiv(hash_capacity, 128))
+        _evaluate_text_overlay_values_kernel[(point_programs,)](
             document_artifact_ids,
             document_float_values,
             document_float_offsets,
@@ -3212,6 +3248,22 @@ def prepare_sparse_analytic_overlay(
             active_slots,
             region_count,
             active_slots.shape[0],
+            region_sums,
+            documents,
+            maximum_morton_bit_count,
+            BLOCK=128,
+        )
+        _scatter_text_overlay_hash_kernel[
+            (point_programs, scale_capacity)
+        ](
+            image_sizes,
+            region_document_ids,
+            region_rows,
+            region_columns,
+            active_slots,
+            region_count,
+            active_slots.shape[0],
+            region_sums,
             levels,
             output_document_ids,
             output_scale_ids,
@@ -3224,7 +3276,6 @@ def prepare_sparse_analytic_overlay(
             output_document_ids.shape[0],
             documents,
             maximum_morton_bit_count,
-            ACTIVE_KIND=MIXED_RENDERER,
             CELLS_PER_BRICK=cells_per_brick,
             ROW_WIDTH=output_values.shape[1],
             BLOCK=128,
