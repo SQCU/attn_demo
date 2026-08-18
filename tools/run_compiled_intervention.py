@@ -173,36 +173,52 @@ class DeferredCompile:
         leading = max(leading, int(tensor.shape[0]))
         return torch.empty((leading, *tensor.shape[1:]), dtype=tensor.dtype, device=tensor.device)
 
-    def _bind(self, args, kwargs):
-        from de_fault_transformer.tensor_cuda_graph import _bind_tensor_tree, _map_tensor_tree
-
-        operands = (tuple(args), {key: kwargs[key] for key in self.BOUND_KEYWORDS if key in kwargs})
-        for attempt in range(2):
-            if self.carriers is None:
-                self.carriers = (
-                    _map_tensor_tree(operands[0], self._carrier, {}),
-                    {key: _map_tensor_tree(value, self._carrier, {}) for key, value in operands[1].items()},
-                )
+    def _bind_tree(self, static, value, destinations, sources):
+        """Return the bound tree: carriers for tensors, current values otherwise."""
+        if isinstance(value, torch.Tensor):
+            if (
+                isinstance(static, torch.Tensor)
+                and static.dtype == value.dtype
+                and static.device == value.device
+                and static.ndim == value.ndim
+                and (value.ndim == 0 or (static.shape[1:] == value.shape[1:] and value.shape[0] <= static.shape[0]))
+            ):
+                carrier = static
+            else:
+                carrier = self._carrier(value)
                 self.growths += 1
-                print(f"[deferred compile] carriers (re)allocated #{self.growths}", flush=True)
-            destinations: list[torch.Tensor] = []
-            sources: list[torch.Tensor] = []
-            try:
-                _bind_tensor_tree(self.carriers[0], operands[0], destinations, sources, set())
-                for key in operands[1]:
-                    _bind_tensor_tree(self.carriers[1][key], operands[1][key], destinations, sources, set())
-            except ValueError as error:
-                if attempt == 0:
-                    print(f"[deferred compile] carrier growth: {error}", flush=True)
-                    self.carriers = None
-                    continue
-                raise
-            if destinations:
-                torch._foreach_copy_(destinations, sources)
-            bound_kwargs = dict(kwargs)
-            bound_kwargs.update(self.carriers[1])
-            return self.carriers[0], bound_kwargs
-        raise RuntimeError("unreachable")
+            destination = carrier if value.ndim == 0 or value.shape[0] == carrier.shape[0] else carrier.narrow(0, 0, value.shape[0])
+            destinations.append(destination)
+            sources.append(value)
+            return carrier
+        if isinstance(value, tuple):
+            static_items = static if isinstance(static, tuple) and len(static) == len(value) else (None,) * len(value)
+            bound = tuple(self._bind_tree(s_, v_, destinations, sources) for s_, v_ in zip(static_items, value))
+            return type(value)(*bound) if hasattr(value, "_fields") else bound
+        if isinstance(value, list):
+            static_items = static if isinstance(static, list) and len(static) == len(value) else [None] * len(value)
+            return [self._bind_tree(s_, v_, destinations, sources) for s_, v_ in zip(static_items, value)]
+        if isinstance(value, dict):
+            static_items = static if isinstance(static, dict) else {}
+            return {k: self._bind_tree(static_items.get(k), v_, destinations, sources) for k, v_ in value.items()}
+        return value
+
+    def _bind(self, args, kwargs):
+        before = self.growths
+        destinations: list[torch.Tensor] = []
+        sources: list[torch.Tensor] = []
+        static_args, static_kwargs = self.carriers if self.carriers is not None else (None, {})
+        bound_args = self._bind_tree(static_args, tuple(args), destinations, sources)
+        bound_kwargs = dict(kwargs)
+        for key in self.BOUND_KEYWORDS:
+            if key in kwargs:
+                bound_kwargs[key] = self._bind_tree(static_kwargs.get(key), kwargs[key], destinations, sources)
+        self.carriers = (bound_args, {key: bound_kwargs[key] for key in self.BOUND_KEYWORDS if key in bound_kwargs})
+        if self.growths != before:
+            print(f"[deferred compile] carriers grown ({self.growths - before} leaves) at call {self.calls}", flush=True)
+        if destinations:
+            torch._foreach_copy_(destinations, sources)
+        return bound_args, bound_kwargs
 
     def __call__(self, *args, **kwargs):
         self.calls += 1
