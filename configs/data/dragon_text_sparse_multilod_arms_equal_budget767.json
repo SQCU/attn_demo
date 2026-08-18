@@ -20,7 +20,11 @@
       "w_own": 1.0,
       "w_sibling_deviation": 0.0,
       "w_concentration": 0.0,
-      "budget": 767,
+      "budget": {
+        "function": "log_uniform_count_budget",
+        "minimum": 64,
+        "maximum": 767
+      },
       "sampling_seed": 20260813
     }
   }

@@ -56,6 +56,14 @@ from src.data.ztc_publication import (
     publish_sampled_epsilon_support,
     reserve_sampled_epsilon_publication_arena,
 )
+from src.data.ztc_budget_sampling import (
+    LogUniformTotalCount,
+    LogUniformTotalCountOperands,
+)
+from src.data.ztc_rejection import LOG_UNIFORM_COUNT_BUDGET
+from quack.sparse_tree_document_budget import (
+    sample_sparse_tree_document_budgets_out,
+)
 
 
 DRAGON_KIND = 1
@@ -326,6 +334,12 @@ def _empty_slot(
         device_rejection_tiebreak_seed=torch.empty(
             documents, dtype=torch.int64, device=device
         ),
+        device_active_document_count=torch.zeros(
+            1, dtype=torch.int64, device=device
+        ),
+        device_budget_rng_state=torch.zeros(
+            2, dtype=torch.int64, device=device
+        ),
         sampled=allocate_sampled_epsilon_publication_arena(
             workspace.values,
             row_capacity=workspace.row_capacity,
@@ -551,6 +565,26 @@ def open_source(
             device=device,
         ),
         rejection_family=rejection_configuration,
+        budget_function=(
+            LogUniformTotalCount()
+            if rejection_configuration.budget_function
+            == LOG_UNIFORM_COUNT_BUDGET
+            else None
+        ),
+        budget_count_bounds=(
+            None
+            if rejection_configuration.budget_bounds is None
+            else torch.tensor(
+                rejection_configuration.budget_bounds,
+                dtype=torch.int64,
+                device=device,
+            )
+        ),
+        budget_sampling_seed=torch.tensor(
+            (rejection_configuration.sampling_seed,),
+            dtype=torch.int64,
+            device=device,
+        ),
         channels=int(reference["channels"]),
         cells_per_brick=serialization.cells_per_brick,
         artifact_float_values=artifact_float,
@@ -809,7 +843,11 @@ def _stage_operands(
                 rejection.w_sibling_deviation_bounds
             ),
             w_concentration_bounds=rejection.w_concentration_bounds,
-            budget_bounds=rejection.budget_bounds,
+            budget_bounds=(
+                None
+                if rejection.budget_function == LOG_UNIFORM_COUNT_BUDGET
+                else rejection.budget_bounds
+            ),
         )
         slot.device_rejection_w_own[:count].copy_(
             rejection_w_own
@@ -820,7 +858,21 @@ def _stage_operands(
         slot.device_rejection_w_concentration[:count].copy_(
             rejection_w_concentration
         )
-        slot.device_rejection_budget[:count].copy_(rejection_budget)
+        if rejection.budget_function == LOG_UNIFORM_COUNT_BUDGET:
+            slot.device_active_document_count.fill_(count)
+            sample_sparse_tree_document_budgets_out(
+                source.budget_function,
+                LogUniformTotalCountOperands(
+                    sample_ids=slot.device_sample_ids,
+                    count_bounds=source.budget_count_bounds,
+                    sampling_seed=source.budget_sampling_seed,
+                ),
+                slot.device_active_document_count,
+                slot.device_budget_rng_state,
+                slot.device_rejection_budget,
+            )
+        else:
+            slot.device_rejection_budget[:count].copy_(rejection_budget)
         slot.device_rejection_tiebreak_seed[:count].copy_(
             rejection_tiebreak_seed
         )

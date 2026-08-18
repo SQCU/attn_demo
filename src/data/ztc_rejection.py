@@ -18,6 +18,8 @@ REJECTION_BUDGET_STREAM = 0xC0AC29B7C97C50DD
 REJECTION_TIEBREAK_SEED_STREAM = 0x3F84D5B5B5470917
 
 REJECTION_NO_BUDGET = -1
+LOG_UNIFORM_COUNT_BUDGET = "log_uniform_count_budget"
+UNIFORM_INTEGER_COUNT_BUDGET = "uniform_integer_count_budget"
 
 _UNIFORM24_SCALE = 1.0 / 16777216.0
 _UNBOUNDED_BUDGET = 1 << 62
@@ -38,6 +40,7 @@ class RejectionFamilyConfiguration(NamedTuple):
     w_own_bounds: tuple[float, float]
     w_sibling_deviation_bounds: tuple[float, float]
     w_concentration_bounds: tuple[float, float]
+    budget_function: str
     budget_bounds: tuple[int, int] | None
 
 
@@ -58,14 +61,26 @@ def parse_rejection_family(section: object) -> RejectionFamilyConfiguration:
     values = section if isinstance(section, Mapping) else section._asdict()
     budget = values["budget"]
     if budget is None:
+        budget_function = UNIFORM_INTEGER_COUNT_BUDGET
         budget_bounds = None
     elif isinstance(budget, Mapping):
+        budget_function = str(
+            budget.get("function", UNIFORM_INTEGER_COUNT_BUDGET)
+        )
+        if budget_function not in {
+            LOG_UNIFORM_COUNT_BUDGET,
+            UNIFORM_INTEGER_COUNT_BUDGET,
+        }:
+            raise ValueError(
+                f"unknown rejection budget function {budget_function!r}"
+            )
         low = int(budget["minimum"])
         high = int(budget["maximum"])
         if low < 0 or high < low:
             raise ValueError("rejection budget bounds must be non-negative and ordered")
         budget_bounds = (low, high)
     else:
+        budget_function = UNIFORM_INTEGER_COUNT_BUDGET
         value = int(budget)
         if value < 0:
             raise ValueError("rejection budget must be non-negative")
@@ -87,6 +102,7 @@ def parse_rejection_family(section: object) -> RejectionFamilyConfiguration:
         w_concentration_bounds=_weight_bounds(
             values["w_concentration"], "w_concentration"
         ),
+        budget_function=budget_function,
         budget_bounds=budget_bounds,
     )
 
@@ -310,6 +326,8 @@ __all__ = [
     "REJECTION_W_OWN_STREAM",
     "REJECTION_W_SIBLING_DEVIATION_STREAM",
     "RejectionFamilyConfiguration",
+    "LOG_UNIFORM_COUNT_BUDGET",
+    "UNIFORM_INTEGER_COUNT_BUDGET",
     "draw_rejection_operands",
     "mix_u64",
     "parse_rejection_family",

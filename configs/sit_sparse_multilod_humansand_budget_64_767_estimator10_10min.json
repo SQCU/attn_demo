@@ -4,11 +4,8 @@
   "model": {
     "sparse_multilod": {
       "sample_weighting": {
-        "function": "log_uniform_count_budget",
-        "count_bounds": {
-          "minimum": 64,
-          "maximum": 767
-        }
+        "function": "supplied_count_budget",
+        "count_bounds": null
       }
     }
   },
