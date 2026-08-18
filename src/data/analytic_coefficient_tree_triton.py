@@ -1,11 +1,9 @@
-"""Parallel analytic-scene lowering directly into sparse Haar rows.
+"""Renderer-neutral coefficient-tree reference for analytic source moments.
 
-The geometric quadtree is an intermediate relation, not a Python scheduler.
-Every unresolved node in one wave is evaluated in parallel.  Resolved node
-moments are reduced bottom-up into Haar coefficients, so no terminal-region ×
-scale expansion, open-addressed region replay, or second geometry traversal is
-performed.  The fixed wave sequence is intended to be captured once by the
-source-owned CUDA graph; image depth remains device data.
+Configuration supplies one already-composed moment functional; this module
+contains no renderer identities or numerical dispatch.  The remaining scale
+wave traversal is a reference boundary while source-authored moment relations
+move to the direct sparse Haar scatter.
 """
 
 import torch

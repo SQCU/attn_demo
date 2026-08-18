@@ -231,3 +231,68 @@ still identifies `analytic_field_triton.py` (2,471 lines),
 split must follow the already-distinct relations—text authoring, counted point
 publication, spatial reduction/value evaluation, and codec-owned Haar
 scatter—not introduce wrapper types or another scheduler.
+
+## Configured producer function composition
+
+The subsequent review found a separate inversion at the source/compiler
+boundary. Source configuration selected renderer functions, but scene
+authorship reduced them to integer tags. The coefficient kernel then decoded
+those tags inside a universal field traversal, evaluated several unrelated
+renderer algebras under masks, and selected one result. This erased the
+configured function precisely where specialization and composition belonged.
+
+The corrected data flow is:
+
+```text
+renderer configuration
+  -> ordered coefficient-moment functionals
+  -> construction-time composition compiler
+  -> one configured moment functional
+
+authored document identity + artifact identity
+  -> one device producer-ordinal scheduler
+  -> producer ordinal per document
+
+configured moment functional
+  + producer ordinals
+  + counted geometry wave
+  -> one coefficient contribution relation
+```
+
+The producer ordinal has no renderer semantics in the shared kernel. It is
+only an index into the ordered function composition emitted for this source
+configuration. Numerical leaf functions never inspect source-kind tags, and
+shared geometry code never names Dragon, text, solid, checkerboard, or a later
+source.
+
+Triton does not treat a tuple of JIT functions as an indexable compile-time
+value. Calling the whole tree once per leaf was therefore tried and rejected:
+on batch 128 it produced 5.95--18.30 ms source calls with 47.5% coefficient of
+variation and, for the checked eight-document sample, changed the published
+row count from the reference 917 to 888. The rejected implementation remains
+in commit `c6fd258c7` as evidence rather than an alternate path.
+
+The retained implementation compiles the configured tuple into one ordinary
+Triton functional at source construction. The hot kernel calls that one
+functional once per visited node; there is no renderer loop, global renderer
+switch, duplicated tree, or fixed four-renderer ABI. On the same ws-1 device,
+the exact batch-128, four-scale, sample-ID 256--383 comparison measured:
+
+| implementation | mean synchronized source latency | rows |
+|---|---:|---:|
+| pre-change `5f339dc27` | 5.9596 ms | 16,168 |
+| configured composition `88c99d760` | 5.9637 ms | 16,168 |
+
+The configured version's fixed-input coefficient of variation was 0.68%.
+This establishes non-regression of the compiler boundary, not completion of
+the producer-performance work.
+
+The source-shape comparison over the original eight-file tranche changed from
+125 definitions, 97 normalized behaviors, and 98 call edges to 128, 101, and
+95 respectively. The removed mixed evaluator explains the edge reduction;
+the construction compiler is a new behavior and lives outside that original
+path set. The remaining finding is still `FUNCTION_THICKET` in
+`analytic_coefficient_tree_triton.py`: host-authored scale waves and an
+intermediate coefficient tree remain production work. The final direct
+producer must delete that traversal, not conceal it behind the configured
+functional.
