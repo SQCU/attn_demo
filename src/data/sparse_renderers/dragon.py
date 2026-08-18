@@ -6,7 +6,7 @@ import torch
 import triton
 import triton.language as tl
 
-from src.data.sparse_document_renderer import SparseDocumentRendererBinding
+from src.data.image_pattern_synthesis import ImagePatternShaderBinding
 from .common import draw, uniform
 
 
@@ -165,8 +165,8 @@ def binding(
     device: torch.device,
     sheet_count: int,
     sampling_seed: int,
-) -> SparseDocumentRendererBinding:
-    return SparseDocumentRendererBinding(
+) -> ImagePatternShaderBinding:
+    return ImagePatternShaderBinding(
         operation=torch.ops.attn_demo_sparse_renderer.dragon,
         float_values=torch.empty(0, dtype=torch.float32, device=device),
         integer_values=torch.tensor(

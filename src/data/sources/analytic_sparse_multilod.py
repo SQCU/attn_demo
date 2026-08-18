@@ -25,6 +25,13 @@ from src.data.analytic_source_operands_triton import (
 from src.data.configuration import load_data_source_configuration
 from src.data.dragon_field_artifact import load_dragon_field_artifact
 from src.data.image_serialization import ImageCoefficientSerialization
+from src.data.image_pattern_synthesis import (
+    CompiledImagePatternStream,
+    ImagePatternShaderBinding,
+    ImagePatternSynthesisContinuation,
+    compile_image_pattern_shader,
+    synthesize_image_patterns,
+)
 from src.data.source_sampling_aot import (
     assign_source_identities_out,
     draw_open_dyadic_geometry_by_kind_out,
@@ -33,15 +40,18 @@ from src.data.source_sampling_aot import (
 from src.data.source_epsilon_sampling_triton import (
     fill_source_epsilon_schedule,
 )
-from src.data.sparse_document_renderer import (
-    SparseDocumentRendererBinding,
-    render_sparse_document_scenes,
+from src.data.sparse_coefficient_rejection import (
+    compile_ground_truth_epsilon_rejection,
+    reject_sparse_coefficients,
 )
-from src.data.sparse_document_scene import (
-    SparseCoefficientSynthesisRequest,
+from src.data.analytic_sparse_haar_triton import (
+    AnalyticSparseHaarTransformOperands,
+    produce_analytic_sparse_haar_candidates,
 )
-from src.data.sparse_document_synthesizer import (
-    synthesize_sparse_document_coefficients,
+from src.data.sparse_haar_ztc_stream import (
+    CompiledSparseHaarTransform,
+    SparseHaarZTCInputStream,
+    stream_sparse_haar_ground_truth_ztc,
 )
 from src.data.sparse_renderers import (
     checkerboard_binding,
@@ -62,7 +72,6 @@ from src.data.ztc_publication import (
     allocate_sampled_epsilon_publication_arena,
     compact_sampled_epsilon_publication,
     draw_rejection_operands,
-    publish_sampled_epsilon_support,
     reserve_sampled_epsilon_publication_arena,
 )
 from src.data.ztc_budget_sampling import (
@@ -101,7 +110,9 @@ class StagedAnalyticSparseBatch:
         self.sample_ids = sample_ids
         self.document_count = document_count
         self.maximum_scale_count = 0
-        self.synthesis_request: SparseCoefficientSynthesisRequest | None = None
+        self.pattern_stream: CompiledImagePatternStream | None = None
+        self.pattern_continuation: ImagePatternSynthesisContinuation | None = None
+        self.haar_stream: SparseHaarZTCInputStream | None = None
         self.coefficients: PackedSparseHaarCoefficients | None = None
         self.coefficient_workspace: PackedSparseHaarWorkspace | None = None
         self.coefficient_document_count = 0
@@ -675,7 +686,7 @@ def open_source(
         artifact_float_values=artifact_float,
         artifact_integer_values=artifact_integer,
         kind_artifact_descriptors=descriptors,
-        renderer_bindings=tuple(renderers),
+        pattern_shader=compile_image_pattern_shader(tuple(renderers)),
         coefficient_functionals=coefficient_functionals,
         coefficient_functional=coefficient_functional,
         text_coefficient_functionals=text_coefficient_functionals,
@@ -861,8 +872,8 @@ def _stage_operands(
                 pages.source_parameter_bytes.view(count, 32),
                 non_blocking=True,
             )
-        authored_scene = render_sparse_document_scenes(
-            source.renderer_bindings,
+        authored_scene, authored_continuation = synthesize_image_patterns(
+            source.pattern_shader,
             source.coefficient_functional,
             len(source.coefficient_functionals),
             source.text_coefficient_functionals,
@@ -886,6 +897,8 @@ def _stage_operands(
             dragon_kind=DRAGON_KIND,
             text_kind=TEXT_KIND,
         )
+        staged.pattern_stream = authored_scene
+        staged.pattern_continuation = authored_continuation
         finalize_mixed_source_operands(
             device_kinds,
             device_parameters,
@@ -1001,10 +1014,6 @@ def _stage_operands(
             channels=source.channels,
             cells_per_brick=source.cells_per_brick,
         )
-        staged.synthesis_request = SparseCoefficientSynthesisRequest(
-            geometry=geometry,
-            scene=authored_scene,
-        )
         if (
             staged.coefficients is None
             or staged.coefficient_workspace is not slot.workspace
@@ -1035,6 +1044,17 @@ def _stage_operands(
             staged.coefficient_workspace = slot.workspace
             staged.coefficient_document_count = count
             staged.coefficient_scale_count = scale_count
+        staged.haar_stream = SparseHaarZTCInputStream(
+            transform=CompiledSparseHaarTransform(
+                function=produce_analytic_sparse_haar_candidates,
+                operands=AnalyticSparseHaarTransformOperands(
+                    geometry=geometry,
+                    patterns=authored_scene,
+                ),
+            ),
+            geometry=geometry,
+            output=staged.coefficients,
+        )
     return True
 
 
@@ -1043,7 +1063,7 @@ def _launch_production(
     staged: StagedAnalyticSparseBatch,
 ) -> None:
     slot = source.slots[staged.slot_index]
-    request = staged.synthesis_request
+    input_stream = staged.haar_stream
     workspace = slot.workspace
     slot.sampled = reserve_sampled_epsilon_publication_arena(
         slot.sampled,
@@ -1062,20 +1082,23 @@ def _launch_production(
     )
 
     def execute() -> PackedSparseHaarCoefficients:
-        synthesize_sparse_document_coefficients(
-            request,
+        coefficients, _continuation = stream_sparse_haar_ground_truth_ztc(
+            input_stream,
             workspace,
         )
-        return publish_sampled_epsilon_support(
-            staged.coefficients,
-            slot.sampled,
-            row_count=workspace.row_capacity,
-            document_count=staged.document_count,
-            scale_count=staged.maximum_scale_count,
-            minimum_threshold_scale=(
-                source.rejection_family.minimum_threshold_scale
+        selected, _rejection_continuation = reject_sparse_coefficients(
+            coefficients,
+            compile_ground_truth_epsilon_rejection(
+                row_count=workspace.row_capacity,
+                document_count=staged.document_count,
+                scale_count=staged.maximum_scale_count,
+                minimum_threshold_scale=(
+                    source.rejection_family.minimum_threshold_scale
+                ),
             ),
+            slot.sampled,
         )
+        return selected
 
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
         if slot.production_graph_signature != signature:

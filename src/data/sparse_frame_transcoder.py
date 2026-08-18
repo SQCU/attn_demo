@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from typing import NamedTuple
+
 import torch
 
 from .analytic_sparse_haar import PackedSparseHaarWorkspace
-from .analytic_sparse_haar_triton import publish_sparse_haar_candidates
 from .sparse_frame_ingress_cute import (
     packed_haar_candidates_out,
     packed_haar_document_rms_out,
@@ -19,6 +20,41 @@ from .sparse_haar_functional import (
     scatter_sparse_ztc_closure,
     stable_reduce_sparse_keyed_sums,
 )
+
+
+class RasterSparseHaarTransformOperands(NamedTuple):
+    """One ragged raster stream expressed entirely as tensor operands."""
+
+    raster_values: torch.Tensor
+    raster_offsets: torch.Tensor
+    image_sizes: torch.Tensor
+    levels: torch.Tensor
+    document_count: torch.Tensor
+    active_scale_count: torch.Tensor
+    analysis_relative_epsilon: torch.Tensor
+    work_group_counts: torch.Tensor
+    work_group_offsets: torch.Tensor
+    active_group_control: torch.Tensor
+    input_scale: float
+    maximum_scale_count: int
+    channels: int
+    cells_per_brick: int
+
+
+class PackedSparseHaarTransformOperands(NamedTuple):
+    """Naive- or Morton-packed coefficient ingress tensor operands."""
+
+    input_values: torch.Tensor
+    input_group_offsets: torch.Tensor
+    image_sizes: torch.Tensor
+    levels: torch.Tensor
+    document_count: torch.Tensor
+    analysis_relative_epsilon: torch.Tensor
+    active_group_control: torch.Tensor
+    morton_input: bool
+    maximum_scale_count: int
+    channels: int
+    cells_per_brick: int
 
 
 def prepare_raster_work_groups(
@@ -47,25 +83,26 @@ def prepare_raster_work_groups(
     torch.cumsum(flat, dim=0, out=work_group_offsets[1 : flat.numel() + 1])
 
 
-def execute_raster_haar_ingress(
-    raster_values: torch.Tensor,
-    raster_offsets: torch.Tensor,
-    image_sizes: torch.Tensor,
-    levels: torch.Tensor,
-    document_count: torch.Tensor,
-    active_scale_count: torch.Tensor,
-    analysis_relative_epsilon: torch.Tensor,
-    work_group_counts: torch.Tensor,
-    work_group_offsets: torch.Tensor,
-    active_group_control: torch.Tensor,
+def produce_raster_sparse_haar_candidates(
+    operands: RasterSparseHaarTransformOperands,
     workspace: PackedSparseHaarWorkspace,
-    *,
-    input_scale: float,
-    maximum_scale_count: int,
-    channels: int,
-    cells_per_brick: int,
 ) -> None:
-    """Transcode a ragged raster tensor without a dense coefficient carrier."""
+    """Transcode a ragged raster stream to exact sparse Haar candidates."""
+
+    raster_values = operands.raster_values
+    raster_offsets = operands.raster_offsets
+    image_sizes = operands.image_sizes
+    levels = operands.levels
+    document_count = operands.document_count
+    active_scale_count = operands.active_scale_count
+    analysis_relative_epsilon = operands.analysis_relative_epsilon
+    work_group_counts = operands.work_group_counts
+    work_group_offsets = operands.work_group_offsets
+    active_group_control = operands.active_group_control
+    input_scale = operands.input_scale
+    maximum_scale_count = operands.maximum_scale_count
+    channels = operands.channels
+    cells_per_brick = operands.cells_per_brick
 
     workspace.status.zero_()
     workspace.required_row_capacity.zero_()
@@ -189,33 +226,24 @@ def execute_raster_haar_ingress(
         cells_per_brick,
         channels,
     )
-    publish_sparse_haar_candidates(
-        image_sizes,
-        levels,
-        analysis_relative_epsilon,
-        workspace,
-        maximum_scale_count=maximum_scale_count,
-        channels=channels,
-        cells_per_brick=cells_per_brick,
-    )
 
 
-def execute_packed_haar_ingress(
-    input_values: torch.Tensor,
-    input_group_offsets: torch.Tensor,
-    image_sizes: torch.Tensor,
-    levels: torch.Tensor,
-    document_count: torch.Tensor,
-    analysis_relative_epsilon: torch.Tensor,
-    active_group_control: torch.Tensor,
+def produce_packed_sparse_haar_candidates(
+    operands: PackedSparseHaarTransformOperands,
     workspace: PackedSparseHaarWorkspace,
-    *,
-    morton_input: bool,
-    maximum_scale_count: int,
-    channels: int,
-    cells_per_brick: int,
 ) -> None:
     """Transcode packed Haar bricks by direct Morton reads or row gathers."""
+
+    input_values = operands.input_values
+    input_group_offsets = operands.input_group_offsets
+    image_sizes = operands.image_sizes
+    levels = operands.levels
+    document_count = operands.document_count
+    analysis_relative_epsilon = operands.analysis_relative_epsilon
+    active_group_control = operands.active_group_control
+    morton_input = operands.morton_input
+    channels = operands.channels
+    cells_per_brick = operands.cells_per_brick
 
     workspace.status.zero_()
     workspace.required_row_capacity.zero_()
@@ -270,19 +298,10 @@ def execute_packed_haar_ingress(
         workspace.candidate_count,
         workspace.radix_workspace,
     )
-    publish_sparse_haar_candidates(
-        image_sizes,
-        levels,
-        analysis_relative_epsilon,
-        workspace,
-        maximum_scale_count=maximum_scale_count,
-        channels=channels,
-        cells_per_brick=cells_per_brick,
-    )
-
-
 __all__ = [
-    "execute_packed_haar_ingress",
-    "execute_raster_haar_ingress",
+    "PackedSparseHaarTransformOperands",
+    "RasterSparseHaarTransformOperands",
     "prepare_raster_work_groups",
+    "produce_packed_sparse_haar_candidates",
+    "produce_raster_sparse_haar_candidates",
 ]

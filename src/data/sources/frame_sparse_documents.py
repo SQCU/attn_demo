@@ -26,13 +26,24 @@ from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.source_epsilon_sampling_triton import (
     fill_source_epsilon_schedule,
 )
-from src.data.sparse_frame_transcoder import execute_raster_haar_ingress
+from src.data.sparse_coefficient_rejection import (
+    compile_ground_truth_epsilon_rejection,
+    reject_sparse_coefficients,
+)
+from src.data.sparse_frame_transcoder import (
+    RasterSparseHaarTransformOperands,
+    produce_raster_sparse_haar_candidates,
+)
+from src.data.sparse_haar_ztc_stream import (
+    CompiledSparseHaarTransform,
+    SparseHaarZTCInputStream,
+    stream_sparse_haar_ground_truth_ztc,
+)
 from src.data.ztc_publication import (
     RejectionFamilyConfiguration,
     allocate_sampled_epsilon_publication_arena,
     compact_sampled_epsilon_publication,
     draw_rejection_operands,
-    publish_sampled_epsilon_support,
     reserve_sampled_epsilon_publication_arena,
 )
 
@@ -510,32 +521,48 @@ def _bind_and_launch(
             ),
             rejection_budget_minimum_scale=rejection.budget_minimum_scale,
         )
-        execute_raster_haar_ingress(
-            slot.raster_values,
-            slot.raster_offsets,
-            slot.image_sizes,
-            slot.levels,
-            slot.active_document_count,
-            slot.active_scale_count,
-            slot.analysis_relative_epsilon,
-            slot.work_group_counts,
-            slot.work_group_offsets,
-            slot.active_group_control,
-            slot.workspace,
-            input_scale=source.input_scale,
-            maximum_scale_count=scales,
-            channels=source.channels,
-            cells_per_brick=source.cells_per_brick,
-        )
-        staged.coefficients = publish_sampled_epsilon_support(
-            staged.coefficients,
-            slot.sampled,
-            row_count=slot.workspace.row_capacity,
-            document_count=count,
-            scale_count=scales,
-            minimum_threshold_scale=(
-                source.rejection_family.minimum_threshold_scale
+        input_stream = SparseHaarZTCInputStream(
+            transform=CompiledSparseHaarTransform(
+                function=produce_raster_sparse_haar_candidates,
+                operands=RasterSparseHaarTransformOperands(
+                    raster_values=slot.raster_values,
+                    raster_offsets=slot.raster_offsets,
+                    image_sizes=slot.image_sizes,
+                    levels=slot.levels,
+                    document_count=slot.active_document_count,
+                    active_scale_count=slot.active_scale_count,
+                    analysis_relative_epsilon=(
+                        slot.analysis_relative_epsilon
+                    ),
+                    work_group_counts=slot.work_group_counts,
+                    work_group_offsets=slot.work_group_offsets,
+                    active_group_control=slot.active_group_control,
+                    input_scale=source.input_scale,
+                    maximum_scale_count=scales,
+                    channels=source.channels,
+                    cells_per_brick=source.cells_per_brick,
+                ),
             ),
+            geometry=geometry,
+            output=staged.coefficients,
+        )
+        staged.coefficients, _continuation = (
+            stream_sparse_haar_ground_truth_ztc(
+                input_stream,
+                slot.workspace,
+            )
+        )
+        staged.coefficients, _rejection_continuation = reject_sparse_coefficients(
+            staged.coefficients,
+            compile_ground_truth_epsilon_rejection(
+                row_count=slot.workspace.row_capacity,
+                document_count=count,
+                scale_count=scales,
+                minimum_threshold_scale=(
+                    source.rejection_family.minimum_threshold_scale
+                ),
+            ),
+            slot.sampled,
         )
         slot.host_status.copy_(slot.workspace.status, non_blocking=True)
         slot.host_logical_row_count.copy_(

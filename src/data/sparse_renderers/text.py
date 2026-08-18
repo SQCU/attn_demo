@@ -11,7 +11,7 @@ import torch
 import triton
 import triton.language as tl
 
-from src.data.sparse_document_renderer import SparseDocumentRendererBinding
+from src.data.image_pattern_synthesis import ImagePatternShaderBinding
 from src.data.text_sparse_scene import pack_layout_distribution
 
 
@@ -1004,7 +1004,7 @@ def pack_integer_artifact(
     return torch.cat((descriptor, *flattened))
 
 
-def binding(device, source) -> SparseDocumentRendererBinding:
+def binding(device, source) -> ImagePatternShaderBinding:
     policies = pack_layout_distribution(
         source.layout_distribution,
         device="cpu",
@@ -1038,7 +1038,7 @@ def binding(device, source) -> SparseDocumentRendererBinding:
         policies.float_values.reshape(-1),
         source.background_style_thresholds.to(torch.float32),
     )).to(device, non_blocking=True)
-    return SparseDocumentRendererBinding(
+    return ImagePatternShaderBinding(
         operation=torch.ops.attn_demo_sparse_renderer.text,
         float_values=floats,
         integer_values=artifact,
