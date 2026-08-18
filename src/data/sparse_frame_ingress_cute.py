@@ -35,9 +35,13 @@ from quack.cute_dsl_utils import torch2cute_dtype_map
 from quack.dsl import cute_op
 
 from .sparse_morton_cute import inverse_compact_rectangular_morton
+from .sparse_raster_haar_bricks_cute import (
+    THREADS as _THREADS,
+    cta_sum as _cta_sum,
+    raster_component_sum as _raster_component_sum,
+)
 
 
-_THREADS = 256
 _FINE_CELLS_PER_CTA = 128
 _FINE_SUPPORT_LIMIT = 64
 _SEARCH_STEPS = 48
@@ -61,76 +65,6 @@ def _find_group(index: Int64, terminal: Int64, offsets: cute.Tensor):
         elif probe:
             upper = middle
     return lower
-
-
-@cute.jit
-def _cta_sum(value: Float32, shared: cute.Tensor, thread: Int32):
-    shared[thread] = value
-    cute.arch.sync_threads()
-    stride = Int32(_THREADS // 2)
-    while stride > 0:
-        if thread < stride:
-            shared[thread] = Float32(shared[thread]) + Float32(
-                shared[thread + stride]
-            )
-        cute.arch.sync_threads()
-        stride = stride >> Int32(1)
-    return Float32(shared[0])
-
-
-@cute.jit
-def _raster_component_sum(
-    raster_pointers: cute.Tensor,
-    document: Int64,
-    height: Int64,
-    width: Int64,
-    coefficient_row: Int64,
-    coefficient_column: Int64,
-    span: Int64,
-    channel: Int64,
-    orientation: Int64,
-    channels: Int64,
-    input_scale: Float32,
-    shared: cute.Tensor,
-    thread: Int32,
-):
-    """Cooperatively form one approximation or detail scalar."""
-
-    support = span * span
-    pixel = Int64(thread)
-    partial = Float32(0.0)
-    half = span >> Int64(1)
-    top = coefficient_row * span
-    left = coefficient_column * span
-    while pixel < support:
-        local_row = pixel // span
-        local_column = pixel - local_row * span
-        image_row = top + local_row
-        image_column = left + local_column
-        inside = image_row < height and image_column < width
-        source = (image_row * width + image_column) * channels + channel
-        sample = Float32(0.0)
-        if inside:
-            pointer = cute.make_ptr(
-                Uint8,
-                Int64(raster_pointers[document]) + source,
-                cute.AddressSpace.gmem,
-                assumed_align=1,
-            )
-            sample = Float32(cute.make_tensor(pointer, cute.make_layout(1))[0]) * input_scale
-        if orientation == 0:
-            partial = partial + sample
-        elif orientation == 1:
-            partial = partial + (
-                -sample if local_column >= half else sample
-            )
-        elif orientation == 2:
-            partial = partial + (-sample if local_row >= half else sample)
-        else:
-            diagonal = (local_row >= half) != (local_column >= half)
-            partial = partial + (-sample if diagonal else sample)
-        pixel = pixel + Int64(_THREADS)
-    return _cta_sum(partial, shared, thread) / Float32(span)
 
 
 @cute.jit
@@ -1449,60 +1383,6 @@ def raster_haar_significant_keys_out(
 
 
 @cute_op(
-    "attn_demo::raster_haar_retained_values_out",
-    mutates_args=("output_values",),
-    device_types="cuda",
-)
-def raster_haar_retained_values_out(
-    raster_pointers: Tensor,
-    image_sizes: Tensor,
-    levels: Tensor,
-    analysis_relative_epsilon: Tensor,
-    document_rms: Tensor,
-    work_group_offsets: Tensor,
-    active_group_control: Tensor,
-    output_scale_ids: Tensor,
-    output_document_ids: Tensor,
-    output_ordinals: Tensor,
-    output_values: Tensor,
-    output_count: Tensor,
-    required_work_capacity: Tensor,
-    status: Tensor,
-    input_scale: float,
-    cells_per_brick: int,
-    channels: int,
-) -> None:
-    compiled = _compile_raster_haar_pass(
-        _cute_dtype(output_values.dtype),
-        image_sizes.shape[0],
-        work_group_offsets.shape[0] - 1,
-        output_values.shape[0],
-        output_values.shape[0],
-        cells_per_brick,
-        channels,
-        output_values.shape[1],
-        True,
-    )
-    compiled(
-        raster_pointers,
-        image_sizes,
-        levels,
-        analysis_relative_epsilon,
-        document_rms,
-        work_group_offsets,
-        active_group_control,
-        output_scale_ids,
-        output_document_ids,
-        output_ordinals,
-        output_values,
-        output_count.reshape(1),
-        required_work_capacity.reshape(1),
-        status.reshape(1),
-        input_scale,
-    )
-
-
-@cute_op(
     "attn_demo::packed_haar_document_rms_out",
     mutates_args=("document_square_sums", "document_rms"),
     device_types="cuda",
@@ -1617,7 +1497,6 @@ __all__ = [
     "packed_haar_candidates_out",
     "packed_haar_document_rms_out",
     "raster_document_rms_out",
-    "raster_haar_retained_values_out",
     "raster_haar_significant_keys_out",
     "raster_work_group_counts_out",
 ]
