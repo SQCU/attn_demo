@@ -733,17 +733,9 @@ def execute_analytic_coefficient_tree(
         maximum_morton_bit_count,
         BLOCK=block,
     )
-    # Every expansion and reduction kernel is already a persistent
-    # grid-stride program.  Launching one CTA for every physical arena tile
-    # defeats that design: a counted frontier of a few thousand rows was
-    # scheduling thousands of empty CTAs for every source kind and wave.
-    # One resident CTA per SM covers the device while the grid-stride loop
-    # consumes the device-authored wave terminal.
-    resident_programs = torch.cuda.get_device_properties(
-        node_documents.device
-    ).multi_processor_count
     programs = min(
-        resident_programs,
+        4096,
+        max(128, documents * 32),
         triton.cdiv(node_capacity, block),
     )
     for wave in range(scale_capacity):
