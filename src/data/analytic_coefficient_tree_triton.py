@@ -203,8 +203,10 @@ def _expand_analytic_tree_wave_kernel(
                 source_live,
                 maximum_morton_bit_count,
             )
-        residual = (renderer_kind == DRAGON_KIND_TL) | (
-            renderer_kind == TEXT_DRAGON_RENDERER_TL
+        budget = tl.load(rejection_budget + document, mask=source_live, other=-1)
+        residual = (budget < 0) & (
+            (renderer_kind == DRAGON_KIND_TL)
+            | (renderer_kind == TEXT_DRAGON_RENDERER_TL)
         )
         area, sine_sum, sine_square = analytic_background_phase_moments(
             parameter, top, left, size, height, width
@@ -232,7 +234,6 @@ def _expand_analytic_tree_wave_kernel(
         )
         terminal = source_live & moments[0]
         requested_split = source_live & ~moments[0] & (size > 1)
-        budget = tl.load(rejection_budget + document, mask=source_live, other=-1)
         node_limit = tl.maximum(budget * CELLS_PER_BRICK, 1)
         reservation = tl.atomic_add(
             document_node_counts + document,

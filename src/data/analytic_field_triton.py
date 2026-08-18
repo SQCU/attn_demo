@@ -2634,6 +2634,7 @@ def _initialize_dragon_background_kernel(
     document_float_offsets,
     image_sizes,
     levels,
+    rejection_budget,
     document_energy,
     output_document_ids,
     output_scale_ids,
@@ -2661,7 +2662,12 @@ def _initialize_dragon_background_kernel(
     artifact_id = tl.load(
         document_artifact_ids + document, mask=active, other=0
     )
-    live = active & _is_dragon_background_renderer(kind, artifact_id)
+    budget = tl.load(rejection_budget + document, mask=active, other=-1)
+    live = (
+        active
+        & (budget < 0)
+        & _is_dragon_background_renderer(kind, artifact_id)
+    )
     level = tl.load(levels + document, mask=live, other=0)
     span = 1 << level
     height = tl.load(image_sizes + document * 2, mask=live, other=1)
@@ -2736,6 +2742,7 @@ def _count_dragon_background_detail_cells_kernel(
     document_float_offsets,
     image_sizes,
     levels,
+    rejection_budget,
     analysis_relative_epsilon,
     document_rms,
     counts,
@@ -2753,8 +2760,10 @@ def _count_dragon_background_detail_cells_kernel(
         document_artifact_ids + document, mask=live, other=0
     )
     level = tl.load(levels + document, mask=live, other=-1)
+    budget = tl.load(rejection_budget + document, mask=live, other=-1)
     detail = (
         live
+        & (budget < 0)
         & (scale > 0)
         & (scale < scale_capacity)
         & (scale <= level)
@@ -3133,6 +3142,7 @@ def prepare_sparse_analytic_overlay(
     descriptors: torch.Tensor,
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
+    rejection_budget: torch.Tensor,
     relative_epsilon: torch.Tensor,
     document_energy: torch.Tensor,
     document_rms: torch.Tensor,
@@ -3175,6 +3185,7 @@ def prepare_sparse_analytic_overlay(
         document_float_offsets,
         image_sizes,
         levels,
+        rejection_budget,
         document_energy,
         output_document_ids,
         output_scale_ids,
@@ -3297,6 +3308,7 @@ def finalize_sparse_analytic_background(
     document_float_offsets: torch.Tensor,
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
+    rejection_budget: torch.Tensor,
     analysis_relative_epsilon: torch.Tensor,
     document_energy: torch.Tensor,
     document_rms: torch.Tensor,
@@ -3334,6 +3346,7 @@ def finalize_sparse_analytic_background(
         document_float_offsets,
         image_sizes,
         levels,
+        rejection_budget,
         analysis_relative_epsilon,
         document_rms,
         group_counts,
