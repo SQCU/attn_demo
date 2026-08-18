@@ -109,7 +109,8 @@ def schedule_sparse_document_producers(
 
 def render_sparse_document_scenes(
     bindings: tuple[SparseDocumentRendererBinding, ...],
-    coefficient_functionals: tuple[object, ...],
+    coefficient_functional: object,
+    producer_count: int,
     text_coefficient_functionals: tuple[tuple[int, object], ...],
     sample_ids: torch.Tensor,
     document_kind_ids: torch.Tensor,
@@ -158,7 +159,7 @@ def render_sparse_document_scenes(
         producer_kind_schedule,
         producer_artifact_schedule,
         output_document_producer_ids,
-        len(coefficient_functionals),
+        producer_count,
     )
     return PackedSparseDocumentScene(
         program=PackedAnalyticSourceProgram(
@@ -173,7 +174,7 @@ def render_sparse_document_scenes(
             kind_artifact_descriptors=kind_artifact_descriptors,
             document_producer_ids=output_document_producer_ids,
         ),
-        coefficient_functionals=coefficient_functionals,
+        coefficient_functional=coefficient_functional,
         text_coefficient_functionals=text_coefficient_functionals,
     )
 

@@ -54,6 +54,9 @@ from src.data.tinystories_sparse_page_program import (
     TinyStoriesSparsePageSource,
     open_tinystories_sparse_page_source,
 )
+from src.data.triton_function_composition import (
+    compose_analytic_moment_functionals,
+)
 from src.data.ztc_publication import (
     RejectionFamilyConfiguration,
     allocate_sampled_epsilon_publication_arena,
@@ -145,6 +148,7 @@ def _coefficient_function_schedule(
     device: torch.device,
 ) -> tuple[
     tuple[object, ...],
+    object,
     tuple[tuple[int, object], ...],
     torch.Tensor,
     torch.Tensor,
@@ -180,6 +184,7 @@ def _coefficient_function_schedule(
             artifact_schedule[artifact] = slot
     return (
         tuple(functionals),
+        compose_analytic_moment_functionals(tuple(functionals)),
         tuple(text_functionals),
         kind_schedule.to(device, non_blocking=True),
         artifact_schedule.to(device, non_blocking=True),
@@ -608,6 +613,7 @@ def open_source(
             )
     (
         coefficient_functionals,
+        coefficient_functional,
         text_coefficient_functionals,
         producer_kind_schedule,
         producer_artifact_schedule,
@@ -671,6 +677,7 @@ def open_source(
         kind_artifact_descriptors=descriptors,
         renderer_bindings=tuple(renderers),
         coefficient_functionals=coefficient_functionals,
+        coefficient_functional=coefficient_functional,
         text_coefficient_functionals=text_coefficient_functionals,
         producer_kind_schedule=producer_kind_schedule,
         producer_artifact_schedule=producer_artifact_schedule,
@@ -856,7 +863,8 @@ def _stage_operands(
             )
         authored_scene = render_sparse_document_scenes(
             source.renderer_bindings,
-            source.coefficient_functionals,
+            source.coefficient_functional,
+            len(source.coefficient_functionals),
             source.text_coefficient_functionals,
             device_local_ids,
             device_kinds,

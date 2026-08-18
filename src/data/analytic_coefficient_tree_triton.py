@@ -120,7 +120,6 @@ def _evaluate_analytic_tree_wave_kernel(
     documents,
     wave,
     maximum_morton_bit_count,
-    PRODUCER: tl.constexpr,
     MOMENT_FUNCTION: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -139,7 +138,6 @@ def _evaluate_analytic_tree_wave_kernel(
         producer = tl.load(
             document_producer_ids + document, mask=live, other=-1
         )
-        live &= producer == PRODUCER
         artifact_id = tl.load(
             document_artifact_ids + document, mask=live, other=0
         )
@@ -154,6 +152,7 @@ def _evaluate_analytic_tree_wave_kernel(
         parameter = document_float_values + float_offset
         integer_parameter = document_integer_values + integer_offset
         moments = MOMENT_FUNCTION(
+            producer,
             artifact_id,
             parameter,
             integer_parameter,
@@ -541,7 +540,7 @@ def _reduce_analytic_tree_wave_kernel(
 
 def execute_analytic_coefficient_tree(
     document_producer_ids: torch.Tensor,
-    moment_functionals: tuple[object, ...],
+    moment_functional: object,
     document_artifact_ids: torch.Tensor,
     document_float_values: torch.Tensor,
     document_float_offsets: torch.Tensor,
@@ -612,35 +611,33 @@ def execute_analytic_coefficient_tree(
             documents * maximum_root_cells * (1 << (2 * wave)),
         )
         programs = max(1, triton.cdiv(wave_node_bound, block))
-        for producer, moment_function in enumerate(moment_functionals):
-            _evaluate_analytic_tree_wave_kernel[(programs,)](
-                document_producer_ids,
-                document_artifact_ids,
-                document_float_values,
-                document_float_offsets,
-                document_integer_values,
-                document_integer_offsets,
-                artifact_float_values,
-                artifact_integer_values,
-                descriptors,
-                image_sizes,
-                node_documents,
-                node_tops,
-                node_lefts,
-                node_sizes,
-                node_sums,
-                node_first_children,
-                wave_offsets,
-                document_energy,
-                node_capacity,
-                documents,
-                wave,
-                maximum_morton_bit_count,
-                PRODUCER=producer,
-                MOMENT_FUNCTION=moment_function,
-                BLOCK=block,
-                num_warps=4,
-            )
+        _evaluate_analytic_tree_wave_kernel[(programs,)](
+            document_producer_ids,
+            document_artifact_ids,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            image_sizes,
+            node_documents,
+            node_tops,
+            node_lefts,
+            node_sizes,
+            node_sums,
+            node_first_children,
+            wave_offsets,
+            document_energy,
+            node_capacity,
+            documents,
+            wave,
+            maximum_morton_bit_count,
+            MOMENT_FUNCTION=moment_functional,
+            BLOCK=block,
+            num_warps=4,
+        )
         _scatter_analytic_tree_children_kernel[(programs,)](
             node_documents,
             node_tops,

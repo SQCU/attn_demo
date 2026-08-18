@@ -10,7 +10,7 @@ class PackedSparseDocumentScene(NamedTuple):
     """One authored ragged document batch, independent of LOD and viewer."""
 
     program: PackedAnalyticSourceProgram
-    coefficient_functionals: tuple[object, ...]
+    coefficient_functional: object
     text_coefficient_functionals: tuple[tuple[int, object], ...]
 
 

@@ -31,7 +31,7 @@ def execute_sparse_haar_production(
     analysis_relative_epsilon: torch.Tensor,
     document_kind_ids: torch.Tensor,
     document_producer_ids: torch.Tensor,
-    coefficient_functionals: tuple[object, ...],
+    coefficient_functional: object,
     text_coefficient_functionals: tuple[tuple[int, object], ...],
     document_artifact_ids: torch.Tensor,
     document_float_values: torch.Tensor,
@@ -65,7 +65,7 @@ def execute_sparse_haar_production(
     workspace.document_square_sums.zero_()
     execute_analytic_coefficient_tree(
         document_producer_ids,
-        coefficient_functionals,
+        coefficient_functional,
         document_artifact_ids,
         document_float_values,
         document_float_offsets,
