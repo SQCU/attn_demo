@@ -1,0 +1,25 @@
+{
+  "experiment_configuration": "configs/sit_continuous_sparse_multilod_data_rca_10s.json",
+  "name": "sit_sparse_multilod_launch_capture_6s",
+  "runtime": {
+    "cpu_affinity_by_local_rank": [
+      [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+      [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+    ]
+  },
+  "training": {
+    "maximum_training_seconds": 6.0
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_launch_capture_6s"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_launch_capture_6s/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_launch_capture_6s",
+    "intermittent": {
+      "enabled": false
+    }
+  }
+}
