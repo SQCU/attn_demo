@@ -22,7 +22,6 @@ from dc_attention.sparse_keyed_segmented_reduce import (
 )
 from .sparse_haar_addressing import (
     compact_rectangular_morton_rank,
-    find_or_insert_sparse_coefficient_key,
 )
 
 
@@ -551,8 +550,7 @@ def _scatter_ztc_closure_kernel(
     BLOCK: tl.constexpr,
 ):
     link = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    link_capacity = row_capacity * (scale_capacity + 1)
-    physical = link < link_capacity
+    physical = link < output_capacity
     row = link // (scale_capacity + 1)
     slot = link - row * (scale_capacity + 1)
     row_live = row < tl.load(logical_row_count)
@@ -577,45 +575,31 @@ def _scatter_ztc_closure_kernel(
     live = physical & (self_link | ancestor_link)
     emitted_scale = tl.where(self_link, scale, parent_scale)
     emitted_ordinal = tl.where(self_link, ordinal, parent_ordinal)
-    output, stored, created = find_or_insert_sparse_coefficient_key(
-        output_document_ids,
-        output_scale_ids,
-        output_ordinals,
-        document,
-        emitted_scale,
-        emitted_ordinal,
-        live,
-        output_capacity,
-    )
+    tl.store(output_document_ids + link, document, mask=live)
+    tl.store(output_scale_ids + link, emitted_scale, mask=live)
+    tl.store(output_ordinals + link, emitted_ordinal, mask=live)
     for bit in range(4):
-        tl.atomic_add(
-            output_mask_bits + output * 4 + bit,
+        tl.store(
+            output_mask_bits + link * 4 + bit,
             tl.where(
                 ancestor_link & ((mask_bit & (1 << bit)) != 0),
                 1,
                 0,
             ),
-            mask=stored,
+            mask=live,
         )
-    created_count = tl.sum(created.to(tl.int32), axis=0)
-    logical_base = tl.atomic_add(
-        output_count, created_count, mask=created_count != 0
-    )
+    leader = tl.program_id(0) == 0
+    required = tl.load(logical_row_count) * (scale_capacity + 1)
+    tl.store(output_count, tl.minimum(required, output_capacity), mask=leader)
     tl.atomic_max(
         required_capacity,
-        logical_base + created_count,
-        mask=created_count != 0,
-    )
-    failed = live & ~stored
-    tl.atomic_max(
-        required_capacity,
-        output_capacity * 2,
-        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+        required,
+        mask=leader,
     )
     tl.atomic_or(
         status,
         32,
-        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+        mask=leader & (required > output_capacity),
     )
 
 
@@ -819,8 +803,8 @@ def scatter_sparse_ztc_closure(
     """Emit only significant rows and their ancestor successor links."""
 
     row_capacity = document_ids.shape[0]
-    link_capacity = row_capacity * (scale_capacity + 1)
-    _scatter_ztc_closure_kernel[(triton.cdiv(link_capacity, 128),)](
+    output_capacity = output_document_ids.shape[0]
+    _scatter_ztc_closure_kernel[(triton.cdiv(output_capacity, 128),)](
         document_ids,
         scale_ids,
         ordinals,
@@ -835,7 +819,7 @@ def scatter_sparse_ztc_closure(
         status,
         row_capacity,
         scale_capacity,
-        output_document_ids.shape[0],
+        output_capacity,
         BLOCK=128,
     )
 
