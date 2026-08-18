@@ -124,6 +124,8 @@ class PackedSparseHaarWorkspace(NamedTuple):
     text_hash_epoch: torch.Tensor
     text_glyph_counts: torch.Tensor
     text_glyph_offsets: torch.Tensor
+    text_point_values: torch.Tensor
+    text_spatial_radix_workspace: torch.Tensor
     contribution_document_ids: torch.Tensor
     contribution_scale_ids: torch.Tensor
     contribution_ordinals: torch.Tensor
@@ -162,6 +164,13 @@ def allocate_sparse_haar_workspace(
     )
     radix_workspace = sparse_keyed_segmented_reduction_workspace(
         contribution_document_ids, contribution_values
+    )
+    text_point_values = torch.empty(
+        row_capacity, 3, dtype=f32, device=device
+    )
+    text_spatial_radix_workspace = sparse_keyed_segmented_reduction_workspace(
+        torch.empty(work_capacity, dtype=torch.int64, device=device),
+        torch.empty(work_capacity, 3, dtype=f32, device=device),
     )
     return PackedSparseHaarWorkspace(
         row_capacity=row_capacity,
@@ -265,6 +274,8 @@ def allocate_sparse_haar_workspace(
         text_glyph_offsets=torch.empty(
             document_capacity + 1, dtype=torch.int64, device=device
         ),
+        text_point_values=text_point_values,
+        text_spatial_radix_workspace=text_spatial_radix_workspace,
         contribution_document_ids=contribution_document_ids,
         contribution_scale_ids=rows(torch.int64),
         contribution_ordinals=rows(torch.int64),

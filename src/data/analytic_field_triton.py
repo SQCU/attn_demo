@@ -201,12 +201,14 @@ def _combine_alpha(accumulated, incoming):
 
 
 @triton.jit
-def _text_overlay_value(
+def text_overlay_value(
     document,
     artifact_id,
     row,
     column,
-    packed_density,
+    density0,
+    density1,
+    density2,
     document_float_values,
     document_float_offsets,
     document_integer_values,
@@ -245,13 +247,6 @@ def _text_overlay_value(
         maximum_morton_bit_count,
     )
     foreground = tl.load(integer_parameter + 1, mask=live, other=0)
-    density0 = packed_density & TEXT_OPTICAL_DENSITY_MASK_TL
-    density1 = (
-        packed_density >> TEXT_OPTICAL_DENSITY_BITS_TL
-    ) & TEXT_OPTICAL_DENSITY_MASK_TL
-    density2 = (
-        packed_density >> (2 * TEXT_OPTICAL_DENSITY_BITS_TL)
-    ) & TEXT_OPTICAL_DENSITY_MASK_TL
     alpha0 = tl.where(
         density0 == TEXT_OPTICAL_DENSITY_MASK_TL,
         1.0,
@@ -337,12 +332,18 @@ def _evaluate_text_overlay_values_kernel(
         packed_density = tl.load(
             point_optical_density + point, mask=live, other=0
         ).to(tl.int64)
-        delta0, delta1, delta2, correction = _text_overlay_value(
+        delta0, delta1, delta2, correction = text_overlay_value(
             document,
             artifact_id,
             row,
             column,
-            packed_density,
+            packed_density & TEXT_OPTICAL_DENSITY_MASK_TL,
+            (
+                packed_density >> TEXT_OPTICAL_DENSITY_BITS_TL
+            ) & TEXT_OPTICAL_DENSITY_MASK_TL,
+            (
+                packed_density >> (2 * TEXT_OPTICAL_DENSITY_BITS_TL)
+            ) & TEXT_OPTICAL_DENSITY_MASK_TL,
             document_float_values,
             document_float_offsets,
             document_integer_values,

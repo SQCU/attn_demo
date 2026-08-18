@@ -126,6 +126,7 @@ def _expand_analytic_tree_wave_kernel(
     documents,
     wave,
     maximum_morton_bit_count,
+    INCLUDE_TEXT: tl.constexpr,
     CELLS_PER_BRICK: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -175,7 +176,7 @@ def _expand_analytic_tree_wave_kernel(
             width,
             live,
             maximum_morton_bit_count,
-            INCLUDE_TEXT=True,
+            INCLUDE_TEXT=INCLUDE_TEXT,
         )
         sum0 = moments[2]
         sum1 = moments[3]
@@ -545,6 +546,7 @@ def execute_analytic_coefficient_tree(
     cells_per_brick: int,
     maximum_root_cells: int,
     maximum_morton_bit_count: int,
+    include_text: bool = True,
 ) -> None:
     """Lower one mixed analytic batch without terminal-region replay."""
 
@@ -608,6 +610,7 @@ def execute_analytic_coefficient_tree(
             documents,
             wave,
             maximum_morton_bit_count,
+            INCLUDE_TEXT=include_text,
             CELLS_PER_BRICK=cells_per_brick,
             BLOCK=block,
             num_warps=4,
