@@ -62,6 +62,7 @@ def text_overlay_value(
     image_sizes,
     live,
     maximum_morton_bit_count,
+    BACKGROUND: tl.constexpr,
 ):
     height = tl.load(image_sizes + document * 2, mask=live, other=1)
     width = tl.load(image_sizes + document * 2 + 1, mask=live, other=1)
@@ -73,8 +74,7 @@ def text_overlay_value(
     )
     parameter = document_float_values + float_offset
     integer_parameter = document_integer_values + integer_offset
-    base = _evaluate_text_background_node(
-        TEXT_SOLID_RENDERER_TL + (artifact_id & 3),
+    base = BACKGROUND(
         artifact_id,
         parameter,
         integer_parameter,
@@ -1140,187 +1140,6 @@ def _evaluate_field_node(
 
 
 @triton.jit
-def _select_mixed_renderer_value(
-    renderer_kind,
-    dragon_value,
-    solid_value,
-    checker_value,
-    text_dragon_value,
-):
-    value = tl.where(
-        renderer_kind == DRAGON_KIND_TL,
-        dragon_value,
-        solid_value,
-    )
-    value = tl.where(
-        renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL,
-        checker_value,
-        value,
-    )
-    return tl.where(
-        renderer_kind == TEXT_DRAGON_RENDERER_TL,
-        text_dragon_value,
-        value,
-    )
-
-
-@triton.jit
-def _evaluate_mixed_field_node(
-    renderer_kind,
-    artifact_id,
-    parameter,
-    integer_parameter,
-    artifact_float_values,
-    artifact_integer_values,
-    descriptors,
-    top,
-    left,
-    size,
-    height,
-    width,
-    active,
-    max_bits,
-    INCLUDE_TEXT: tl.constexpr,
-):
-    """Evaluate every renderer kind in one mixed-document launch."""
-
-    text_active = active & (renderer_kind != DRAGON_KIND_TL)
-    text_descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
-    if INCLUDE_TEXT:
-        text_present, text_alpha = _text_region_alpha(
-            integer_parameter,
-            artifact_integer_values,
-            text_descriptor,
-            top,
-            left,
-            size,
-            height,
-            width,
-            text_active,
-        )
-    else:
-        text_present = tl.zeros(top.shape, tl.int1)
-        text_alpha = tl.zeros(top.shape, tl.int64)
-
-    dragon_like = _evaluate_field_node_from_text(
-        artifact_id,
-        parameter,
-        integer_parameter,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        text_present,
-        text_alpha,
-        top,
-        left,
-        size,
-        height,
-        width,
-        active
-        & (
-            (renderer_kind == DRAGON_KIND_TL)
-            | (renderer_kind == TEXT_DRAGON_RENDERER_TL)
-        ),
-        KIND=TEXT_DRAGON_RENDERER_TL,
-        max_bits=max_bits,
-    )
-    solid = _evaluate_field_node_from_text(
-        artifact_id,
-        parameter,
-        integer_parameter,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        text_present,
-        text_alpha,
-        top,
-        left,
-        size,
-        height,
-        width,
-        active & (renderer_kind == TEXT_SOLID_RENDERER_TL),
-        KIND=TEXT_SOLID_RENDERER_TL,
-        max_bits=max_bits,
-    )
-    checker = _evaluate_field_node_from_text(
-        artifact_id,
-        parameter,
-        integer_parameter,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        text_present,
-        text_alpha,
-        top,
-        left,
-        size,
-        height,
-        width,
-        active & (renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL),
-        KIND=TEXT_CHECKERBOARD_RENDERER_TL,
-        max_bits=max_bits,
-    )
-    return (
-        _select_mixed_renderer_value(
-            renderer_kind,
-            dragon_like[0],
-            solid[0],
-            checker[0],
-            dragon_like[0],
-        ),
-        _select_mixed_renderer_value(
-            renderer_kind,
-            dragon_like[1],
-            solid[1],
-            checker[1],
-            dragon_like[1],
-        ),
-        _select_mixed_renderer_value(
-            renderer_kind,
-            dragon_like[2],
-            solid[2],
-            checker[2],
-            dragon_like[2],
-        ),
-        _select_mixed_renderer_value(
-            renderer_kind,
-            dragon_like[3],
-            solid[3],
-            checker[3],
-            dragon_like[3],
-        ),
-        _select_mixed_renderer_value(
-            renderer_kind,
-            dragon_like[4],
-            solid[4],
-            checker[4],
-            dragon_like[4],
-        ),
-        _select_mixed_renderer_value(
-            renderer_kind,
-            dragon_like[5],
-            solid[5],
-            checker[5],
-            dragon_like[5],
-        ),
-        _select_mixed_renderer_value(
-            renderer_kind,
-            dragon_like[6],
-            solid[6],
-            checker[6],
-            dragon_like[6],
-        ),
-        _select_mixed_renderer_value(
-            renderer_kind,
-            dragon_like[7],
-            solid[7],
-            checker[7],
-            dragon_like[7],
-        ),
-    )
-
-
-@triton.jit
 def _evaluate_dragon_field_node(
     artifact_id,
     parameter,
@@ -1358,8 +1177,7 @@ def _evaluate_dragon_field_node(
 
 
 @triton.jit
-def _evaluate_text_background_node(
-    renderer_kind,
+def _evaluate_text_solid_background_node(
     artifact_id,
     parameter,
     integer_parameter,
@@ -1374,9 +1192,7 @@ def _evaluate_text_background_node(
     active,
     max_bits,
 ):
-    """Evaluate only the three configured text-background algebras."""
-
-    solid = _evaluate_field_node(
+    return _evaluate_field_node(
         artifact_id,
         parameter,
         integer_parameter,
@@ -1388,12 +1204,30 @@ def _evaluate_text_background_node(
         size,
         height,
         width,
-        active & (renderer_kind == TEXT_SOLID_RENDERER_TL),
+        active,
         KIND=TEXT_SOLID_RENDERER_TL,
         INCLUDE_TEXT=False,
         max_bits=max_bits,
     )
-    checker = _evaluate_field_node(
+
+
+@triton.jit
+def _evaluate_text_checkerboard_background_node(
+    artifact_id,
+    parameter,
+    integer_parameter,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    top,
+    left,
+    size,
+    height,
+    width,
+    active,
+    max_bits,
+):
+    return _evaluate_field_node(
         artifact_id,
         parameter,
         integer_parameter,
@@ -1405,12 +1239,30 @@ def _evaluate_text_background_node(
         size,
         height,
         width,
-        active & (renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL),
+        active,
         KIND=TEXT_CHECKERBOARD_RENDERER_TL,
         INCLUDE_TEXT=False,
         max_bits=max_bits,
     )
-    dragon = _evaluate_field_node(
+
+
+@triton.jit
+def _evaluate_text_dragon_background_node(
+    artifact_id,
+    parameter,
+    integer_parameter,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    top,
+    left,
+    size,
+    height,
+    width,
+    active,
+    max_bits,
+):
+    return _evaluate_field_node(
         artifact_id,
         parameter,
         integer_parameter,
@@ -1422,20 +1274,10 @@ def _evaluate_text_background_node(
         size,
         height,
         width,
-        active & (renderer_kind == TEXT_DRAGON_RENDERER_TL),
+        active,
         KIND=TEXT_DRAGON_RENDERER_TL,
         INCLUDE_TEXT=False,
         max_bits=max_bits,
-    )
-    return (
-        _select_mixed_renderer_value(renderer_kind, solid[0], solid[0], checker[0], dragon[0]),
-        _select_mixed_renderer_value(renderer_kind, solid[1], solid[1], checker[1], dragon[1]),
-        _select_mixed_renderer_value(renderer_kind, solid[2], solid[2], checker[2], dragon[2]),
-        _select_mixed_renderer_value(renderer_kind, solid[3], solid[3], checker[3], dragon[3]),
-        _select_mixed_renderer_value(renderer_kind, solid[4], solid[4], checker[4], dragon[4]),
-        _select_mixed_renderer_value(renderer_kind, solid[5], solid[5], checker[5], dragon[5]),
-        _select_mixed_renderer_value(renderer_kind, solid[6], solid[6], checker[6], dragon[6]),
-        _select_mixed_renderer_value(renderer_kind, solid[7], solid[7], checker[7], dragon[7]),
     )
 
 
@@ -2306,9 +2148,16 @@ def finalize_sparse_analytic_rms(
 # Public Triton functionals used by the coefficient-tree lowering.  They are
 # the one numerical definition of analytic field moments and Morton geometry;
 # the tree scheduler owns only address publication and reduction order.
-analytic_field_node_moments = _evaluate_mixed_field_node
 analytic_dragon_field_node_moments = _evaluate_dragon_field_node
-analytic_text_background_node_moments = _evaluate_text_background_node
+analytic_text_solid_background_node_moments = (
+    _evaluate_text_solid_background_node
+)
+analytic_text_checkerboard_background_node_moments = (
+    _evaluate_text_checkerboard_background_node
+)
+analytic_text_dragon_background_node_moments = (
+    _evaluate_text_dragon_background_node
+)
 analytic_text_field_node_moments = _evaluate_text_field_node
 analytic_background_phase_moments = _background_phase_moments
 analytic_background_channel_sums = _background_channel_sums
@@ -2463,9 +2312,10 @@ __all__ = [
     "analytic_dragon_field_node_moments",
     "analytic_background_channel_sums",
     "analytic_background_phase_moments",
-    "analytic_field_node_moments",
     "analytic_morton_coordinates",
-    "analytic_text_background_node_moments",
+    "analytic_text_checkerboard_background_node_moments",
+    "analytic_text_dragon_background_node_moments",
+    "analytic_text_solid_background_node_moments",
     "analytic_text_field_node_moments",
     "finalize_sparse_analytic_rms",
 ]

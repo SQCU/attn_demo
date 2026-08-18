@@ -30,6 +30,11 @@ def execute_sparse_haar_production(
     levels: torch.Tensor,
     analysis_relative_epsilon: torch.Tensor,
     document_kind_ids: torch.Tensor,
+    document_producer_ids: torch.Tensor,
+    producer_document_ids: torch.Tensor,
+    producer_document_counts: torch.Tensor,
+    coefficient_functionals: tuple[object, ...],
+    text_coefficient_functionals: tuple[tuple[int, object], ...],
     document_artifact_ids: torch.Tensor,
     document_float_values: torch.Tensor,
     document_float_offsets: torch.Tensor,
@@ -61,7 +66,9 @@ def execute_sparse_haar_production(
     )
     workspace.document_square_sums.zero_()
     execute_analytic_coefficient_tree(
-        document_kind_ids,
+        producer_document_ids,
+        producer_document_counts,
+        coefficient_functionals,
         document_artifact_ids,
         document_float_values,
         document_float_offsets,
@@ -94,7 +101,6 @@ def execute_sparse_haar_production(
         cells_per_brick=cells_per_brick,
         maximum_root_cells=maximum_root_row_count * cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
-        include_text=False,
     )
     stable_reduce_sparse_keyed_sums(
         workspace.contribution_document_ids,
@@ -126,6 +132,8 @@ def execute_sparse_haar_production(
         artifact_integer_values,
         kind_artifact_descriptors,
         image_sizes,
+        document_producer_ids,
+        text_coefficient_functionals,
         workspace.document_square_sums,
         workspace.text_glyph_counts,
         workspace.text_glyph_offsets,

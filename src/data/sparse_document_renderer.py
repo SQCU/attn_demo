@@ -10,6 +10,8 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
+import triton
+import triton.language as tl
 
 from .analytic_field_program import PackedAnalyticSourceProgram
 from .sparse_document_scene import PackedSparseDocumentScene
@@ -36,8 +38,95 @@ class SparseDocumentRendererBinding(NamedTuple):
     sampling_seed: int
 
 
+@triton.jit(do_not_specialize=["documents"])
+def _schedule_sparse_document_producers_kernel(
+    document_kind_ids,
+    document_artifact_ids,
+    kind_schedule,
+    artifact_schedule,
+    document_producer_ids,
+    producer_document_ids,
+    producer_document_counts,
+    documents,
+    kind_count: tl.constexpr,
+    artifact_count: tl.constexpr,
+    producer_count: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    document = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = document < documents
+    kind = tl.load(document_kind_ids + document, mask=live, other=0)
+    valid_kind = live & (kind >= 0) & (kind < kind_count)
+    mode = tl.load(kind_schedule + kind * 3, mask=valid_kind, other=-1)
+    base = tl.load(kind_schedule + kind * 3 + 1, mask=valid_kind, other=-1)
+    mask = tl.load(kind_schedule + kind * 3 + 2, mask=valid_kind, other=0)
+    artifact = tl.load(
+        document_artifact_ids + document, mask=valid_kind, other=0
+    )
+    artifact_index = base + (artifact & mask)
+    indirect = (
+        valid_kind
+        & (mode != 0)
+        & (artifact_index >= 0)
+        & (artifact_index < artifact_count)
+    )
+    indirect_slot = tl.load(
+        artifact_schedule + artifact_index, mask=indirect, other=-1
+    )
+    producer = tl.where(mode == 0, base, indirect_slot)
+    scheduled = valid_kind & (producer >= 0) & (producer < producer_count)
+    position = tl.atomic_add(
+        producer_document_counts + producer,
+        1,
+        mask=scheduled,
+    )
+    tl.store(
+        producer_document_ids + producer * documents + position,
+        document,
+        mask=scheduled & (position < documents),
+    )
+    tl.store(
+        document_producer_ids + document,
+        tl.where(scheduled, producer, -1),
+        mask=live,
+    )
+
+
+def schedule_sparse_document_producers(
+    document_kind_ids: torch.Tensor,
+    document_artifact_ids: torch.Tensor,
+    kind_schedule: torch.Tensor,
+    artifact_schedule: torch.Tensor,
+    document_producer_ids: torch.Tensor,
+    producer_document_ids: torch.Tensor,
+    producer_document_counts: torch.Tensor,
+) -> None:
+    """Compact document indices into configured producer segments."""
+
+    documents = document_kind_ids.shape[0]
+    producer_document_counts.zero_()
+    _schedule_sparse_document_producers_kernel[
+        (triton.cdiv(documents, 128),)
+    ](
+        document_kind_ids,
+        document_artifact_ids,
+        kind_schedule,
+        artifact_schedule,
+        document_producer_ids,
+        producer_document_ids,
+        producer_document_counts,
+        documents,
+        kind_count=kind_schedule.shape[0],
+        artifact_count=artifact_schedule.shape[0],
+        producer_count=producer_document_counts.shape[0],
+        BLOCK=128,
+    )
+
+
 def render_sparse_document_scenes(
     bindings: tuple[SparseDocumentRendererBinding, ...],
+    coefficient_functionals: tuple[object, ...],
+    text_coefficient_functionals: tuple[tuple[int, object], ...],
     sample_ids: torch.Tensor,
     document_kind_ids: torch.Tensor,
     image_sizes: torch.Tensor,
@@ -50,12 +139,16 @@ def render_sparse_document_scenes(
     artifact_float_values: torch.Tensor,
     artifact_integer_values: torch.Tensor,
     kind_artifact_descriptors: torch.Tensor,
+    producer_kind_schedule: torch.Tensor,
+    producer_artifact_schedule: torch.Tensor,
     output_parameters: torch.Tensor,
     output_artifact_ids: torch.Tensor,
+    output_document_producer_ids: torch.Tensor,
+    output_producer_document_ids: torch.Tensor,
+    output_producer_document_counts: torch.Tensor,
     *,
     dragon_kind: int,
     text_kind: int,
-    contains_text: bool,
 ) -> PackedSparseDocumentScene:
     """Author packed analytic scenes into caller-owned device arenas."""
 
@@ -77,6 +170,15 @@ def render_sparse_document_scenes(
             output_parameters,
             output_artifact_ids,
         )
+    schedule_sparse_document_producers(
+        document_kind_ids,
+        output_artifact_ids,
+        producer_kind_schedule,
+        producer_artifact_schedule,
+        output_document_producer_ids,
+        output_producer_document_ids,
+        output_producer_document_counts,
+    )
     return PackedSparseDocumentScene(
         program=PackedAnalyticSourceProgram(
             document_kind_ids=document_kind_ids,
@@ -88,12 +190,17 @@ def render_sparse_document_scenes(
             artifact_float_values=artifact_float_values,
             artifact_integer_values=artifact_integer_values,
             kind_artifact_descriptors=kind_artifact_descriptors,
+            document_producer_ids=output_document_producer_ids,
+            producer_document_ids=output_producer_document_ids,
+            producer_document_counts=output_producer_document_counts,
         ),
-        contains_text=contains_text,
+        coefficient_functionals=coefficient_functionals,
+        text_coefficient_functionals=text_coefficient_functionals,
     )
 
 
 __all__ = [
     "SparseDocumentRendererBinding",
     "render_sparse_document_scenes",
+    "schedule_sparse_document_producers",
 ]

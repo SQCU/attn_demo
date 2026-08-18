@@ -9,9 +9,9 @@ from .analytic_sparse_haar import PackedAnalyticFieldGeometry
 class PackedSparseDocumentScene(NamedTuple):
     """One authored ragged document batch, independent of LOD and viewer."""
 
-
     program: PackedAnalyticSourceProgram
-    contains_text: bool
+    coefficient_functionals: tuple[object, ...]
+    text_coefficient_functionals: tuple[tuple[int, object], ...]
 
 
 class SparseCoefficientSynthesisRequest(NamedTuple):

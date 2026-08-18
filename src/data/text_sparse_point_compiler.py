@@ -534,6 +534,7 @@ def _evaluate_text_points_kernel(
     artifact_integer_values,
     descriptors,
     image_sizes,
+    document_producer_ids,
     document_energy,
     point_documents,
     point_rows,
@@ -546,6 +547,8 @@ def _evaluate_text_points_kernel(
     coefficient_scale_count,
     documents,
     maximum_morton_bit_count,
+    producer_id: tl.constexpr,
+    BACKGROUND: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     point = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
@@ -554,6 +557,10 @@ def _evaluate_text_points_kernel(
     live = physical & (point < logical_count)
     document = tl.load(point_documents + point, mask=live, other=0)
     live &= (document >= 0) & (document < documents)
+    live &= (
+        tl.load(document_producer_ids + document, mask=live, other=-1)
+        == producer_id
+    )
     artifact_id = tl.load(
         document_artifact_ids + document, mask=live, other=0
     )
@@ -589,6 +596,7 @@ def _evaluate_text_points_kernel(
         image_sizes,
         live,
         maximum_morton_bit_count,
+        BACKGROUND=BACKGROUND,
     )
     tl.store(point_densities + point * 3, delta0, mask=live)
     tl.store(point_densities + point * 3 + 1, delta1, mask=live)
@@ -611,6 +619,8 @@ def compile_sparse_text_points(
     artifact_integer_values: torch.Tensor,
     descriptors: torch.Tensor,
     image_sizes: torch.Tensor,
+    document_producer_ids: torch.Tensor,
+    text_coefficient_functionals: tuple[tuple[int, object], ...],
     document_energy: torch.Tensor,
     document_glyph_counts: torch.Tensor,
     document_glyph_offsets: torch.Tensor,
@@ -738,30 +748,36 @@ def compile_sparse_text_points(
         point_count,
         radix_workspace,
     )
-    _evaluate_text_points_kernel[(triton.cdiv(output_point_capacity, 128),)](
-        document_artifact_ids,
-        document_float_values,
-        document_float_offsets,
-        document_integer_values,
-        document_integer_offsets,
-        artifact_float_values,
-        artifact_integer_values,
-        descriptors,
-        image_sizes,
-        document_energy,
-        candidate_documents,
-        candidate_rows,
-        candidate_columns,
-        candidate_densities,
-        point_count,
-        required_row_capacity,
-        status,
-        output_point_capacity,
-        coefficient_scale_count,
-        documents,
-        maximum_morton_bit_count,
-        BLOCK=128,
-    )
+    for producer_id, background in text_coefficient_functionals:
+        _evaluate_text_points_kernel[
+            (triton.cdiv(output_point_capacity, 128),)
+        ](
+            document_artifact_ids,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            image_sizes,
+            document_producer_ids,
+            document_energy,
+            candidate_documents,
+            candidate_rows,
+            candidate_columns,
+            candidate_densities,
+            point_count,
+            required_row_capacity,
+            status,
+            output_point_capacity,
+            coefficient_scale_count,
+            documents,
+            maximum_morton_bit_count,
+            producer_id=producer_id,
+            BACKGROUND=background,
+            BLOCK=128,
+        )
     return (
         candidate_documents[:output_point_capacity],
         candidate_rows[:output_point_capacity],

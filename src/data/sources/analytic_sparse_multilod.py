@@ -13,6 +13,12 @@ from src.data.analytic_sparse_haar import (
     allocate_sparse_haar_workspace,
     bind_sparse_haar_producer_arena,
 )
+from src.data.analytic_field_triton import (
+    analytic_dragon_field_node_moments,
+    analytic_text_checkerboard_background_node_moments,
+    analytic_text_dragon_background_node_moments,
+    analytic_text_solid_background_node_moments,
+)
 from src.data.analytic_source_operands_triton import (
     finalize_mixed_source_operands,
 )
@@ -130,6 +136,54 @@ def statistics(
 
 def _mapping(values: object) -> Mapping[str, object]:
     return values if isinstance(values, Mapping) else vars(values)
+
+
+def _coefficient_function_schedule(
+    *,
+    has_dragon: bool,
+    text_background_styles: tuple[str, ...],
+    device: torch.device,
+) -> tuple[
+    tuple[object, ...],
+    tuple[tuple[int, object], ...],
+    torch.Tensor,
+    torch.Tensor,
+]:
+    """Compile renderer configuration into functions and segment lookups."""
+
+    functionals = []
+    text_functionals = []
+    kind_schedule = torch.full((KIND_COUNT, 3), -1, dtype=torch.int64)
+    artifact_schedule = torch.full((4,), -1, dtype=torch.int64)
+    if has_dragon:
+        slot = len(functionals)
+        functionals.append(analytic_dragon_field_node_moments)
+        kind_schedule[DRAGON_KIND] = torch.tensor((0, slot, 0))
+    if text_background_styles:
+        kind_schedule[TEXT_KIND] = torch.tensor((1, 0, 3))
+        definitions = {
+            "solid": (0, analytic_text_solid_background_node_moments),
+            "checkerboard": (
+                1,
+                analytic_text_checkerboard_background_node_moments,
+            ),
+            "dragon_sdf": (
+                2,
+                analytic_text_dragon_background_node_moments,
+            ),
+        }
+        for name in text_background_styles:
+            artifact, functional = definitions[name]
+            slot = len(functionals)
+            functionals.append(functional)
+            text_functionals.append((slot, functional))
+            artifact_schedule[artifact] = slot
+    return (
+        tuple(functionals),
+        tuple(text_functionals),
+        kind_schedule.to(device, non_blocking=True),
+        artifact_schedule.to(device, non_blocking=True),
+    )
 
 
 def _kind_values(
@@ -298,6 +352,20 @@ def _empty_slot(
         ),
         device_artifact_ids=torch.empty(
             documents, dtype=torch.int64, device=device
+        ),
+        device_document_producer_ids=torch.empty(
+            documents, dtype=torch.int64, device=device
+        ),
+        device_producer_document_ids=torch.empty(
+            len(source.coefficient_functionals),
+            documents,
+            dtype=torch.int64,
+            device=device,
+        ),
+        device_producer_document_counts=torch.empty(
+            len(source.coefficient_functionals),
+            dtype=torch.int64,
+            device=device,
         ),
         device_text_identities=torch.empty(
             documents, 32, dtype=torch.uint8, device=device
@@ -549,6 +617,16 @@ def open_source(
                     int(text["sampling_seed"]),
                 )
             )
+    (
+        coefficient_functionals,
+        text_coefficient_functionals,
+        producer_kind_schedule,
+        producer_artifact_schedule,
+    ) = _coefficient_function_schedule(
+        has_dragon=dragon is not None,
+        text_background_styles=text_background_styles,
+        device=device,
+    )
     source = AnalyticSparseMultiLODSource(
         device=device,
         stream=stream,
@@ -603,6 +681,10 @@ def open_source(
         artifact_integer_values=artifact_integer,
         kind_artifact_descriptors=descriptors,
         renderer_bindings=tuple(renderers),
+        coefficient_functionals=coefficient_functionals,
+        text_coefficient_functionals=text_coefficient_functionals,
+        producer_kind_schedule=producer_kind_schedule,
+        producer_artifact_schedule=producer_artifact_schedule,
         text_pages=text_pages,
         initial_row_capacity=int(workspace_values["initial_row_capacity"]),
         initial_work_capacity=int(workspace_values["initial_work_capacity"]),
@@ -785,6 +867,8 @@ def _stage_operands(
             )
         authored_scene = render_sparse_document_scenes(
             source.renderer_bindings,
+            source.coefficient_functionals,
+            source.text_coefficient_functionals,
             device_local_ids,
             device_kinds,
             device_sizes,
@@ -797,11 +881,15 @@ def _stage_operands(
             source.artifact_float_values,
             source.artifact_integer_values,
             source.kind_artifact_descriptors,
+            source.producer_kind_schedule,
+            source.producer_artifact_schedule,
             device_parameters,
             slot.device_artifact_ids[:count],
+            slot.device_document_producer_ids[:count],
+            slot.device_producer_document_ids[:, :count],
+            slot.device_producer_document_counts,
             dragon_kind=DRAGON_KIND,
             text_kind=TEXT_KIND,
-            contains_text=source.text_pages is not None,
         )
         finalize_mixed_source_operands(
             device_kinds,
