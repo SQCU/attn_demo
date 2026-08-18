@@ -103,6 +103,7 @@ dependencies = [
 [package.optional-dependencies]
 cuda = [
     { name = "cuda-toolkit", extra = ["nvcc"], marker = "sys_platform == 'linux'" },
+    { name = "pynvvideocodec", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
 ]
 viz = [
     { name = "matplotlib" },
@@ -126,6 +127,7 @@ requires-dist = [
     { name = "pillow", marker = "extra == 'viz'", specifier = ">=10.0" },
     { name = "psutil", specifier = ">=6.1.1" },
     { name = "pyarrow", specifier = ">=21.0.0" },
+    { name = "pynvvideocodec", marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'cuda'", specifier = "==2.2.0" },
     { name = "pyyaml" },
     { name = "redis" },
     { name = "setuptools", specifier = ">=75.8.0" },
@@ -1532,6 +1534,16 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/a3/11/767522582afab1b884d277de0e6e011640cb9d7292a38694b4b1a1df1ae8/pyelftools-0.33.tar.gz", hash = "sha256:660d82dcbeb8e83d1702bd97f223f761625da06111c0cc988eac6b8ab0c1b61f", size = 15068655, upload-time = "2026-05-29T12:56:22.553Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/46/2a/f9697576603dae937727827505a6126a066affb227034e77e6f9068910da/pyelftools-0.33-py3-none-any.whl", hash = "sha256:f215ad5f47d3f1373a21496a6c9e0707c622840d0622f23ff7ce08678b020036", size = 201178, upload-time = "2026-05-29T12:56:20.587Z" },
+]
+
+[[package]]
+name = "pynvvideocodec"
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6b/1d/e5601e313855234ae4a8e6d9883e0b99dad2016625cc379f03755f81d0eb/pynvvideocodec-2.2.0-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:9218da028188cbc61ce221e59454712d6a7562e81074626fd02bbcf7ef152f98", size = 26435935, upload-time = "2026-07-28T09:40:16.485Z" },
+    { url = "https://files.pythonhosted.org/packages/4c/0e/ebdf5fa81ac1bb216113888e74f0c2ab9782061f9e424c363847e9cf48c5/pynvvideocodec-2.2.0-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:715658ab9ba756215d2ef755009ff4a58da8ae6a32e3a7de7daa66c9b39c7f2b", size = 26435901, upload-time = "2026-07-28T09:41:00.92Z" },
+    { url = "https://files.pythonhosted.org/packages/9d/76/2a4b07115b18d9295edb1d525d89d524ca5b484e9f4200a0f92191615d51/pynvvideocodec-2.2.0-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:0e0438dab630476f6fe137b6789b703226a3ca982a2322f9e84f6acc78993362", size = 26433405, upload-time = "2026-07-28T09:42:09.804Z" },
 ]
 
 [[package]]

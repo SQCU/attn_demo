@@ -25,8 +25,7 @@ from .sparse_haar_functional import (
 class RasterSparseHaarTransformOperands(NamedTuple):
     """One ragged raster stream expressed entirely as tensor operands."""
 
-    raster_values: torch.Tensor
-    raster_offsets: torch.Tensor
+    raster_pointers: torch.Tensor
     image_sizes: torch.Tensor
     levels: torch.Tensor
     document_count: torch.Tensor
@@ -89,8 +88,7 @@ def produce_raster_sparse_haar_candidates(
 ) -> None:
     """Transcode a ragged raster stream to exact sparse Haar candidates."""
 
-    raster_values = operands.raster_values
-    raster_offsets = operands.raster_offsets
+    raster_pointers = operands.raster_pointers
     image_sizes = operands.image_sizes
     levels = operands.levels
     document_count = operands.document_count
@@ -118,8 +116,7 @@ def produce_raster_sparse_haar_candidates(
         cells_per_brick,
     )
     raster_document_rms_out(
-        raster_values,
-        raster_offsets,
+        raster_pointers,
         image_sizes,
         document_count,
         workspace.document_square_sums,
@@ -135,8 +132,7 @@ def produce_raster_sparse_haar_candidates(
         workspace.contribution_count,
     )
     raster_haar_significant_keys_out(
-        raster_values,
-        raster_offsets,
+        raster_pointers,
         image_sizes,
         levels,
         analysis_relative_epsilon,
@@ -207,8 +203,7 @@ def produce_raster_sparse_haar_candidates(
     workspace.candidate_values.zero_()
     workspace.candidate_count.copy_(workspace.logical_row_count)
     raster_haar_retained_values_out(
-        raster_values,
-        raster_offsets,
+        raster_pointers,
         image_sizes,
         levels,
         analysis_relative_epsilon,

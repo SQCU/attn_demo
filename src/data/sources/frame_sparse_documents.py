@@ -1,18 +1,10 @@
-"""Ragged decoded-frame source using the shared sparse Haar transcoder.
-
-Files are decoded into one source-owned, double-buffered raster publication.
-The raster never crosses the data-module boundary.  One CuTe transform emits
-only analysis-floor coefficient keys and retained values; the source-neutral
-Haar/ZTC functional owns every subsequent operation.
-"""
+"""Encoded-video source using DLPack surfaces and shared sparse Haar."""
 
 from collections.abc import Mapping
-from concurrent.futures import ThreadPoolExecutor
 import math
 from types import SimpleNamespace
 
 import torch
-from torchvision.io import ImageReadMode, decode_image, read_file
 
 from src.data.analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
@@ -21,7 +13,6 @@ from src.data.analytic_sparse_haar import (
     allocate_sparse_haar_workspace,
     bind_sparse_haar_producer_arena,
 )
-from src.data.frame_manifest import load_frame_manifest_paths
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.source_epsilon_sampling_triton import (
     fill_source_epsilon_schedule,
@@ -39,6 +30,11 @@ from src.data.sparse_haar_ztc_stream import (
     SparseHaarZTCInputStream,
     stream_sparse_haar_ground_truth_ztc,
 )
+from src.data.video_device_transport import (
+    decode_device_video_batch,
+    open_device_video_transport,
+)
+from src.data.video_manifest import load_video_population
 from src.data.sparse_coefficient_rejection_kernels import (
     RejectionFamilyConfiguration,
     allocate_sampled_epsilon_publication_arena,
@@ -69,6 +65,8 @@ class StagedFrameSparseBatch:
         self.haar_stream: SparseHaarZTCInputStream | None = None
         self.coefficients: PackedSparseHaarCoefficients | None = None
         self.reusing_slot = False
+        self.decode_future = None
+        self.frame_surfaces: tuple[torch.Tensor, ...] = ()
 
 
 FrameSparseDocumentsSource = SimpleNamespace
@@ -89,20 +87,6 @@ def statistics(
 
 def _mapping(values: object) -> Mapping[str, object]:
     return values if isinstance(values, Mapping) else vars(values)
-
-
-def _decode_native_frame(path: str) -> torch.Tensor:
-    """Decode one complete frame without imposing a training geometry."""
-
-    return (
-        decode_image(
-            read_file(path),
-            mode=ImageReadMode.RGB,
-            apply_exif_orientation=True,
-        )
-        .permute(1, 2, 0)
-        .contiguous()
-    )
 
 
 def _empty_slot(
@@ -128,21 +112,10 @@ def _empty_slot(
     return _FrameSlot(
         sample_ids=torch.empty(documents, **host_i64),
         host_source_artifact_ids=torch.empty(documents, **host_i64),
-        host_raster_values=torch.empty(
-            source.initial_raster_value_capacity,
-            dtype=torch.uint8,
-            device="cpu",
-            pin_memory=True,
-        ),
-        host_raster_offsets=torch.empty(documents + 1, **host_i64),
+        host_raster_pointers=torch.empty(documents, **host_i64),
         host_image_sizes=torch.empty(documents, 2, **host_i64),
         host_levels=torch.empty(documents, **host_i64),
-        raster_values=torch.empty(
-            source.initial_raster_value_capacity,
-            dtype=torch.uint8,
-            device=device,
-        ),
-        raster_offsets=torch.empty(documents + 1, dtype=torch.int64, device=device),
+        raster_pointers=torch.empty(documents, dtype=torch.int64, device=device),
         image_sizes=torch.empty(documents, 2, dtype=torch.int64, device=device),
         levels=torch.empty(documents, dtype=torch.int64, device=device),
         active_document_count=torch.zeros((), dtype=torch.int64, device=device),
@@ -204,7 +177,6 @@ def _empty_slot(
         completion=torch.cuda.Event(blocking=False),
         reuse=torch.cuda.Event(blocking=False),
         document_capacity=documents,
-        raster_capacity=source.initial_raster_value_capacity,
         acquired=False,
     )
 
@@ -221,28 +193,28 @@ def open_source(
     depth = _mapping(values["scale_depth"])
     schedule = _mapping(values["relative_epsilon_schedule"])
     anchors = tuple(float(value) for value in schedule["anchors"])
+    stream = torch.cuda.Stream(device=device)
+    populations = tuple(
+        load_video_population(
+            str(_mapping(population)["manifest"]),
+            str(_mapping(population)["media_root"]),
+        )
+        for population in values["video_populations"]
+    )
     source = FrameSparseDocumentsSource(
         device=device,
-        stream=torch.cuda.Stream(device=device),
+        stream=stream,
         slots=(),
         stages=(),
         next_slot=0,
-        decoder_pool=ThreadPoolExecutor(
-            max_workers=int(values["decode_worker_count"]),
-            thread_name_prefix="sparse-frame-decode",
-        ),
-        frame_populations=(
-            tuple(
-                load_frame_manifest_paths(str(path))
-                for path in values["frame_population_manifests"]
-            )
-            if "frame_population_manifests" in values
-            else (load_frame_manifest_paths(str(values["frames_manifest"])),)
-        ),
-        population_stride=(
-            int(values["population_stride"])
-            if "frame_population_manifests" in values
-            else None
+        video_transport=open_device_video_transport(
+            device=device,
+            stream=stream,
+            populations=populations,
+            population_stride=int(values["population_stride"]),
+            decode_span=int(values["decode_span"]),
+            decoder_cache_size=int(values["decoder_cache_size"]),
+            sampling_seed=int(values["video_sampling_seed"]),
         ),
         target_coarsest_dimension=int(depth["target_coarsest_dimension"]),
         minimum_levels=int(depth["minimum_levels"]),
@@ -260,9 +232,6 @@ def open_source(
         initial_work_capacity=int(workspace["initial_work_capacity"]),
         initial_document_capacity=int(workspace["initial_document_capacity"]),
         initial_scale_capacity=int(workspace["initial_scale_capacity"]),
-        initial_raster_value_capacity=int(
-            workspace["initial_raster_value_capacity"]
-        ),
     )
     source.slots = (_empty_slot(source), _empty_slot(source))
     source.stages = tuple(
@@ -301,28 +270,9 @@ def acquire_batch(
     staged.haar_stream = None
     staged.coefficients = None
     staged.reusing_slot = reusing
+    staged.decode_future = None
+    staged.frame_surfaces = ()
     return staged
-
-
-def _reserve_raster(
-    source: FrameSparseDocumentsSource,
-    slot: _FrameSlot,
-    scalar_count: int,
-    wait_for_reuse: bool,
-) -> None:
-    if scalar_count <= slot.raster_capacity:
-        return
-    if wait_for_reuse:
-        slot.reuse.synchronize()
-    capacity = max(scalar_count, slot.raster_capacity * 2)
-    slot.host_raster_values = torch.empty(
-        capacity, dtype=torch.uint8, device="cpu", pin_memory=True
-    )
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        slot.raster_values = torch.empty(
-            capacity, dtype=torch.uint8, device=source.device
-        )
-    slot.raster_capacity = capacity
 
 
 def _decode_batch(
@@ -330,63 +280,28 @@ def _decode_batch(
     staged: StagedFrameSparseBatch,
     slot: _FrameSlot,
 ) -> None:
-    keys = tuple(int(value) for value in staged.sample_ids.tolist())
-    population_indices = tuple(
-        0
-        if source.population_stride is None
-        else (key // source.population_stride) % len(source.frame_populations)
-        for key in keys
+    frames, artifact_ids = decode_device_video_batch(
+        source.video_transport,
+        staged.slot_index,
+        staged.sample_ids,
     )
-    frame_indices = tuple(
-        key % len(source.frame_populations[population])
-        for key, population in zip(keys, population_indices, strict=True)
-    )
-    frame_paths = tuple(
-        source.frame_populations[population][frame]
-        for population, frame in zip(
-            population_indices, frame_indices, strict=True
-        )
-    )
-    frames = tuple(
-        source.decoder_pool.map(
-            _decode_native_frame,
-            frame_paths,
-        )
-    )
-    scalar_counts = tuple(frame.numel() for frame in frames)
-    total = sum(scalar_counts)
-    _reserve_raster(source, slot, total, staged.reusing_slot)
-    offset = 0
-    slot.host_raster_offsets[0] = 0
-    for document, (frame, scalar_count) in enumerate(zip(frames, scalar_counts)):
+    staged.frame_surfaces = frames
+    for document, (frame, artifact_id) in enumerate(
+        zip(frames, artifact_ids, strict=True)
+    ):
         height, width, channels = frame.shape
-        slot.host_raster_values[offset : offset + scalar_count].copy_(
-            frame.reshape(-1)
-        )
-        offset += scalar_count
-        slot.host_raster_offsets[document + 1] = offset
+        slot.host_raster_pointers[document] = frame.data_ptr()
         slot.host_image_sizes[document, 0] = height
         slot.host_image_sizes[document, 1] = width
         ratio = max(min(height, width) // source.target_coarsest_dimension, 1)
         slot.host_levels[document] = max(
             source.minimum_levels, ratio.bit_length() - 1
         )
-        slot.host_source_artifact_ids[document] = (
-            population_indices[document]
-            * (
-                source.population_stride
-                if source.population_stride is not None
-                else 0
-            )
-            + frame_indices[document]
-        )
+        slot.host_source_artifact_ids[document] = artifact_id
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
         count = staged.document_count
-        slot.raster_values[:total].copy_(
-            slot.host_raster_values[:total], non_blocking=True
-        )
-        slot.raster_offsets[: count + 1].copy_(
-            slot.host_raster_offsets[: count + 1], non_blocking=True
+        slot.raster_pointers[:count].copy_(
+            slot.host_raster_pointers[:count], non_blocking=True
         )
         slot.image_sizes[:count].copy_(
             slot.host_image_sizes[:count], non_blocking=True
@@ -527,8 +442,7 @@ def _bind_and_launch(
             transform=CompiledSparseHaarTransform(
                 function=produce_raster_sparse_haar_candidates,
                 operands=RasterSparseHaarTransformOperands(
-                    raster_values=slot.raster_values,
-                    raster_offsets=slot.raster_offsets,
+                    raster_pointers=slot.raster_pointers,
                     image_sizes=slot.image_sizes,
                     levels=slot.levels,
                     document_count=slot.active_document_count,
@@ -587,7 +501,6 @@ def stage_batch(
 ) -> None:
     staged.maximum_scale_count = maximum_scale_count
     slot = source.slots[staged.slot_index]
-    _decode_batch(source, staged, slot)
     _reserve_workspace(
         source,
         slot,
@@ -595,6 +508,20 @@ def stage_batch(
         scale_capacity=maximum_scale_count,
         wait_for_reuse=staged.reusing_slot,
     )
+    staged.decode_future = source.video_transport.executor.submit(
+        _decode_and_launch,
+        source,
+        staged,
+        slot,
+    )
+
+
+def _decode_and_launch(
+    source: FrameSparseDocumentsSource,
+    staged: StagedFrameSparseBatch,
+    slot: _FrameSlot,
+) -> None:
+    _decode_batch(source, staged, slot)
     _bind_and_launch(source, staged, slot)
 
 
@@ -603,6 +530,7 @@ def retire_batch(
     staged: StagedFrameSparseBatch,
 ) -> PackedSparseHaarCoefficients:
     slot = source.slots[staged.slot_index]
+    staged.decode_future.result()
     while True:
         slot.completion.synchronize()
         if int(slot.host_status) == 0:

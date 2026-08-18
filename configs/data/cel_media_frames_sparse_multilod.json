@@ -1,21 +1,28 @@
 {
   "config": {
     "modality": "frame_sparse_documents",
-    "frame_population_manifests": [
-      "data/raw/cel_media_frames/utena/manifest.json",
-      "data/raw/cel_media_frames/animatrix/manifest.json"
+    "video_populations": [
+      {
+        "manifest": "data/raw/cel_media_videos/utena/manifest.json",
+        "media_root": "data/raw/cel_media_videos/utena"
+      },
+      {
+        "manifest": "data/raw/cel_media_videos/animatrix/manifest.json",
+        "media_root": "data/raw/cel_media_videos/animatrix"
+      }
     ],
     "population_stride": 1099511627776,
+    "decode_span": 256,
+    "decoder_cache_size": 8,
+    "video_sampling_seed": 20260818,
     "channels": 3,
     "dtype": "float32",
     "input_scale": 0.00392156862745098,
-    "decode_worker_count": 16,
     "workspace": {
       "initial_row_capacity": 65536,
       "initial_work_capacity": 262144,
       "initial_document_capacity": 128,
-      "initial_scale_capacity": 8,
-      "initial_raster_value_capacity": 100663296
+      "initial_scale_capacity": 8
     },
     "scale_depth": {
       "target_coarsest_dimension": 32,

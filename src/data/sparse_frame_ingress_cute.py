@@ -80,8 +80,7 @@ def _cta_sum(value: Float32, shared: cute.Tensor, thread: Int32):
 
 @cute.jit
 def _raster_component_sum(
-    raster_values: cute.Tensor,
-    raster_offsets: cute.Tensor,
+    raster_pointers: cute.Tensor,
     document: Int64,
     height: Int64,
     width: Int64,
@@ -109,14 +108,16 @@ def _raster_component_sum(
         image_row = top + local_row
         image_column = left + local_column
         inside = image_row < height and image_column < width
-        source = (
-            Int64(raster_offsets[document])
-            + (image_row * width + image_column) * channels
-            + channel
-        )
+        source = (image_row * width + image_column) * channels + channel
         sample = Float32(0.0)
         if inside:
-            sample = Float32(raster_values[source]) * input_scale
+            pointer = cute.make_ptr(
+                Uint8,
+                Int64(raster_pointers[document]) + source,
+                cute.AddressSpace.gmem,
+                assumed_align=1,
+            )
+            sample = Float32(cute.make_tensor(pointer, cute.make_layout(1))[0]) * input_scale
         if orientation == 0:
             partial = partial + sample
         elif orientation == 1:
@@ -134,8 +135,7 @@ def _raster_component_sum(
 
 @cute.jit
 def _raster_component_serial_sum(
-    raster_values: cute.Tensor,
-    raster_offsets: cute.Tensor,
+    raster_pointers: cute.Tensor,
     document: Int64,
     height: Int64,
     width: Int64,
@@ -162,12 +162,14 @@ def _raster_component_serial_sum(
         image_column = left + local_column
         sample = Float32(0.0)
         if image_row < height and image_column < width:
-            source = (
-                Int64(raster_offsets[document])
-                + (image_row * width + image_column) * channels
-                + channel
+            source = (image_row * width + image_column) * channels + channel
+            pointer = cute.make_ptr(
+                Uint8,
+                Int64(raster_pointers[document]) + source,
+                cute.AddressSpace.gmem,
+                assumed_align=1,
             )
-            sample = Float32(raster_values[source]) * input_scale
+            sample = Float32(cute.make_tensor(pointer, cute.make_layout(1))[0]) * input_scale
         if orientation == 0:
             partial = partial + sample
         elif orientation == 1:
@@ -193,8 +195,7 @@ class RasterDocumentRMS:
     @cute.jit
     def __call__(
         self,
-        raster_values: cute.Tensor,
-        raster_offsets: cute.Tensor,
+        raster_pointers: cute.Tensor,
         image_sizes: cute.Tensor,
         active_document_count: cute.Tensor,
         document_square_sums: cute.Tensor,
@@ -203,8 +204,7 @@ class RasterDocumentRMS:
         stream: cuda.CUstream,
     ):
         self.kernel(
-            raster_values,
-            raster_offsets,
+            raster_pointers,
             image_sizes,
             active_document_count,
             document_square_sums,
@@ -219,8 +219,7 @@ class RasterDocumentRMS:
     @cute.kernel
     def kernel(
         self,
-        raster_values: cute.Tensor,
-        raster_offsets: cute.Tensor,
+        raster_pointers: cute.Tensor,
         image_sizes: cute.Tensor,
         active_document_count: cute.Tensor,
         document_square_sums: cute.Tensor,
@@ -247,9 +246,15 @@ class RasterDocumentRMS:
                 * Int64(self.channels)
             )
             index = Int64(thread)
-            base = Int64(raster_offsets[document])
+            base = Int64(raster_pointers[document])
             while index < scalar_count:
-                value = Float32(raster_values[base + index]) * input_scale
+                pointer = cute.make_ptr(
+                    Uint8,
+                    base + index,
+                    cute.AddressSpace.gmem,
+                    assumed_align=1,
+                )
+                value = Float32(cute.make_tensor(pointer, cute.make_layout(1))[0]) * input_scale
                 partial = partial + value * value
                 index = index + Int64(_THREADS)
         square_sum = _cta_sum(partial, reduction, thread)
@@ -371,8 +376,7 @@ class RasterHaarPass:
     @cute.jit
     def __call__(
         self,
-        raster_values: cute.Tensor,
-        raster_offsets: cute.Tensor,
+        raster_pointers: cute.Tensor,
         image_sizes: cute.Tensor,
         levels: cute.Tensor,
         analysis_relative_epsilon: cute.Tensor,
@@ -390,8 +394,7 @@ class RasterHaarPass:
         stream: cuda.CUstream,
     ):
         self.kernel(
-            raster_values,
-            raster_offsets,
+            raster_pointers,
             image_sizes,
             levels,
             analysis_relative_epsilon,
@@ -415,8 +418,7 @@ class RasterHaarPass:
     @cute.kernel
     def kernel(
         self,
-        raster_values: cute.Tensor,
-        raster_offsets: cute.Tensor,
+        raster_pointers: cute.Tensor,
         image_sizes: cute.Tensor,
         levels: cute.Tensor,
         analysis_relative_epsilon: cute.Tensor,
@@ -520,8 +522,7 @@ class RasterHaarPass:
                 value = Float32(0.0)
                 if cell_live:
                     value = _raster_component_serial_sum(
-                        raster_values,
-                        raster_offsets,
+                        raster_pointers,
                         document,
                         height,
                         width,
@@ -625,8 +626,7 @@ class RasterHaarPass:
                     value = Float32(0.0)
                     if cell_live:
                         value = _raster_component_sum(
-                            raster_values,
-                            raster_offsets,
+                            raster_pointers,
                             document,
                             height,
                             width,
@@ -1106,20 +1106,16 @@ class PackedHaarCandidates:
 
 @jit_cache
 def _compile_raster_document_rms(
-    input_dtype,
-    raster_capacity: int,
     document_capacity: int,
     channels: int,
 ):
-    raster = fake_tensor(input_dtype, (raster_capacity,))
-    offsets = fake_tensor(Int64, (document_capacity + 1,))
+    pointers = fake_tensor(Int64, (document_capacity,))
     sizes = fake_tensor(Int64, (document_capacity, 2))
     scalar = fake_tensor(Int64, (1,))
     documents_f32 = fake_tensor(Float32, (document_capacity,))
     return cute.compile(
         RasterDocumentRMS(document_capacity, channels),
-        raster,
-        offsets,
+        pointers,
         sizes,
         scalar,
         documents_f32,
@@ -1158,9 +1154,7 @@ def _compile_raster_work_group_counts(
 
 @jit_cache
 def _compile_raster_haar_pass(
-    input_dtype,
     output_dtype,
-    raster_capacity: int,
     document_capacity: int,
     group_capacity: int,
     work_capacity: int,
@@ -1170,8 +1164,7 @@ def _compile_raster_haar_pass(
     row_width: int,
     write_values: bool,
 ):
-    raster = fake_tensor(input_dtype, (raster_capacity,))
-    offsets = fake_tensor(Int64, (document_capacity + 1,))
+    pointers = fake_tensor(Int64, (document_capacity,))
     sizes = fake_tensor(Int64, (document_capacity, 2))
     levels = fake_tensor(Int64, (document_capacity,))
     documents_f32 = fake_tensor(Float32, (document_capacity,))
@@ -1191,8 +1184,7 @@ def _compile_raster_haar_pass(
             row_width,
             write_values,
         ),
-        raster,
-        offsets,
+        pointers,
         sizes,
         levels,
         documents_f32,
@@ -1365,8 +1357,7 @@ def raster_work_group_counts_out(
     device_types="cuda",
 )
 def raster_document_rms_out(
-    raster_values: Tensor,
-    raster_offsets: Tensor,
+    raster_pointers: Tensor,
     image_sizes: Tensor,
     active_document_count: Tensor,
     document_square_sums: Tensor,
@@ -1375,14 +1366,11 @@ def raster_document_rms_out(
     channels: int,
 ) -> None:
     compiled = _compile_raster_document_rms(
-        _cute_dtype(raster_values.dtype),
-        raster_values.shape[0],
         image_sizes.shape[0],
         channels,
     )
     compiled(
-        raster_values,
-        raster_offsets,
+        raster_pointers,
         image_sizes,
         active_document_count.reshape(1),
         document_square_sums,
@@ -1404,8 +1392,7 @@ def raster_document_rms_out(
     device_types="cuda",
 )
 def raster_haar_significant_keys_out(
-    raster_values: Tensor,
-    raster_offsets: Tensor,
+    raster_pointers: Tensor,
     image_sizes: Tensor,
     levels: Tensor,
     analysis_relative_epsilon: Tensor,
@@ -1425,16 +1412,10 @@ def raster_haar_significant_keys_out(
 ) -> None:
     row_width = output_values.shape[1]
     compiled = _compile_raster_haar_pass(
-        _cute_dtype(raster_values.dtype),
         _cute_dtype(output_values.dtype),
-        raster_values.shape[0],
         image_sizes.shape[0],
         work_group_offsets.shape[0] - 1,
-        max(
-            1,
-            raster_values.shape[0] // channels // _FINE_SUPPORT_LIMIT
-            + work_group_offsets.shape[0] - 1,
-        ),
+        output_scale_ids.shape[0],
         output_values.shape[0],
         cells_per_brick,
         channels,
@@ -1444,8 +1425,7 @@ def raster_haar_significant_keys_out(
     required_work_capacity.zero_()
     output_count.zero_()
     compiled(
-        raster_values,
-        raster_offsets,
+        raster_pointers,
         image_sizes,
         levels,
         analysis_relative_epsilon,
@@ -1474,8 +1454,7 @@ def raster_haar_significant_keys_out(
     device_types="cuda",
 )
 def raster_haar_retained_values_out(
-    raster_values: Tensor,
-    raster_offsets: Tensor,
+    raster_pointers: Tensor,
     image_sizes: Tensor,
     levels: Tensor,
     analysis_relative_epsilon: Tensor,
@@ -1494,16 +1473,10 @@ def raster_haar_retained_values_out(
     channels: int,
 ) -> None:
     compiled = _compile_raster_haar_pass(
-        _cute_dtype(raster_values.dtype),
         _cute_dtype(output_values.dtype),
-        raster_values.shape[0],
         image_sizes.shape[0],
         work_group_offsets.shape[0] - 1,
-        max(
-            1,
-            raster_values.shape[0] // channels // _FINE_SUPPORT_LIMIT
-            + work_group_offsets.shape[0] - 1,
-        ),
+        output_values.shape[0],
         output_values.shape[0],
         cells_per_brick,
         channels,
@@ -1511,8 +1484,7 @@ def raster_haar_retained_values_out(
         True,
     )
     compiled(
-        raster_values,
-        raster_offsets,
+        raster_pointers,
         image_sizes,
         levels,
         analysis_relative_epsilon,

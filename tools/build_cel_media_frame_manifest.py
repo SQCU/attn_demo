@@ -1,7 +1,8 @@
-"""Author deterministic timestamped still-frame caches from local media."""
+#!/usr/bin/env python3
+"""Author a video population manifest without decoding or caching frames."""
 
 from argparse import ArgumentParser
-from concurrent.futures import ThreadPoolExecutor
+from fractions import Fraction
 import hashlib
 import json
 from pathlib import Path
@@ -9,7 +10,6 @@ import re
 import subprocess
 
 
-ROOT = Path(__file__).resolve().parents[1]
 MEDIA_SUFFIXES = frozenset((".mkv", ".mp4", ".mov", ".webm"))
 
 
@@ -23,7 +23,7 @@ def _probe(path: Path) -> dict[str, object]:
                 "-select_streams",
                 "v:0",
                 "-show_entries",
-                "format=duration:stream=index,width,height,pix_fmt,color_space,color_transfer,color_primaries",
+                "format=duration:stream=width,height,nb_frames,avg_frame_rate",
                 "-of",
                 "json",
                 str(path),
@@ -43,115 +43,26 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _extract(task: tuple[Path, float, Path]) -> str:
-    source, timestamp, output = task
-    output.parent.mkdir(parents=True, exist_ok=True)
-    if not output.exists():
-        subprocess.run(
-            (
-                "ffmpeg",
-                "-v",
-                "error",
-                "-ss",
-                f"{timestamp:.9f}",
-                "-i",
-                str(source),
-                "-map",
-                "0:v:0",
-                "-frames:v",
-                "1",
-                "-an",
-                "-sn",
-                "-threads",
-                "1",
-                "-c:v",
-                "png",
-                "-y",
-                str(output),
-            ),
-            check=True,
-        )
-    return str(output.relative_to(ROOT))
-
-
-def build(
-    *,
-    title: str,
-    media_root: Path,
-    include_pattern: str,
-    samples_per_file: int,
-    output_root: Path,
-    workers: int,
-) -> Path:
-    include = re.compile(include_pattern)
-    media = tuple(
-        path
-        for path in sorted(media_root.rglob("*"))
-        if path.is_file()
-        and path.suffix.lower() in MEDIA_SUFFIXES
-        and not path.name.endswith(".part")
-        and include.search(path.name)
+def _record(path: Path, root: Path, artifact_id: int) -> dict[str, object]:
+    probe = _probe(path)
+    stream = probe["streams"][0]
+    duration = float(probe["format"]["duration"])
+    rate = float(Fraction(str(stream["avg_frame_rate"])))
+    declared = str(stream.get("nb_frames", "N/A"))
+    frame_count = (
+        int(declared) if declared not in ("", "N/A") else max(1, int(duration * rate))
     )
-    entries = []
-    tasks = []
-    frame_records = []
-    for media_index, path in enumerate(media):
-        probe = _probe(path)
-        stream = probe["streams"][0]
-        duration = float(probe["format"]["duration"])
-        timestamps = tuple(
-            duration * (sample_index + 0.5) / samples_per_file
-            for sample_index in range(samples_per_file)
-        )
-        records = []
-        for sample_index, timestamp in enumerate(timestamps):
-            output = (
-                output_root
-                / "frames"
-                / f"media_{media_index:04d}_sample_{sample_index:04d}.png"
-            )
-            tasks.append((path, timestamp, output))
-            record = {
-                "path": str(output.relative_to(ROOT)),
-                "requested_timestamp_seconds": timestamp,
-                "sample_index": sample_index,
-            }
-            records.append(record)
-            frame_records.append(record)
-        entries.append(
-            {
-                "status": "ok",
-                "title": title,
-                "media_path": str(path),
-                "media_sha256": _sha256(path),
-                "media_bytes": path.stat().st_size,
-                "duration_seconds": duration,
-                "video_stream": stream,
-                "frames": records,
-            }
-        )
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        tuple(pool.map(_extract, tasks))
-    manifest_path = output_root / "manifest.json"
-    manifest_path.parent.mkdir(parents=True, exist_ok=True)
-    manifest_path.write_text(
-        json.dumps(
-            {
-                "format": "cel_media_frame_manifest_v1",
-                "title": title,
-                "sampling": {
-                    "kind": "uniform_midpoint_per_media_file",
-                    "samples_per_file": samples_per_file,
-                },
-                "media_count": len(entries),
-                "frame_count": len(frame_records),
-                "entries": entries,
-            },
-            indent=2,
-        )
-        + "\n"
-    )
-    return manifest_path
+    return {
+        "path": str(path.relative_to(root)),
+        "artifact_id": artifact_id,
+        "sha256": _sha256(path),
+        "bytes": path.stat().st_size,
+        "duration_seconds": duration,
+        "frame_count": frame_count,
+        "average_fps": rate,
+        "width": int(stream["width"]),
+        "height": int(stream["height"]),
+    }
 
 
 def main() -> None:
@@ -159,24 +70,31 @@ def main() -> None:
     parser.add_argument("--title", required=True)
     parser.add_argument("--media-root", type=Path, required=True)
     parser.add_argument("--include-pattern", default=".*")
-    parser.add_argument("--samples-per-file", type=int, required=True)
-    parser.add_argument("--output-root", type=Path, required=True)
-    parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--output", type=Path, required=True)
     values = parser.parse_args()
-    output_root = (
-        values.output_root
-        if values.output_root.is_absolute()
-        else ROOT / values.output_root
+    include = re.compile(values.include_pattern)
+    media = tuple(
+        path
+        for path in sorted(values.media_root.rglob("*"))
+        if path.is_file()
+        and path.suffix.lower() in MEDIA_SUFFIXES
+        and not path.name.endswith(".part")
+        and include.search(path.name)
     )
-    print(
-        build(
-            title=values.title,
-            media_root=values.media_root.expanduser().resolve(),
-            include_pattern=values.include_pattern,
-            samples_per_file=values.samples_per_file,
-            output_root=output_root,
-            workers=values.workers,
+    values.output.parent.mkdir(parents=True, exist_ok=True)
+    values.output.write_text(
+        json.dumps(
+            {
+                "format": "video_population_manifest_v1",
+                "title": values.title,
+                "media": [
+                    _record(path, values.media_root, index)
+                    for index, path in enumerate(media)
+                ],
+            },
+            indent=2,
         )
+        + "\n"
     )
 
 
