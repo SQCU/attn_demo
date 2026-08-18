@@ -3493,7 +3493,7 @@ def _launch_sparse_region_pass(
         512,
         triton.cdiv(documents * maximum_root_cells, block),
     )
-    operands = (
+    _produce_sparse_regions_kernel[(programs,)](
         document_kind_ids,
         document_artifact_ids,
         document_float_values,
@@ -3520,22 +3520,13 @@ def _launch_sparse_region_pass(
         maximum_root_cells,
         documents,
         maximum_morton_bit_count,
+        STACK_SIZE=FIELD_STACK_SIZE,
+        ACTIVE_KIND=MIXED_RENDERER,
+        ENERGY_PASS=energy_pass,
+        INCLUDE_TEXT=include_text,
+        BLOCK=block,
+        num_warps=1,
     )
-    for active_kind in (
-        DRAGON_KIND,
-        TEXT_SOLID_RENDERER,
-        TEXT_CHECKERBOARD_RENDERER,
-        TEXT_DRAGON_RENDERER,
-    ):
-        _produce_sparse_regions_kernel[(programs,)](
-            *operands,
-            STACK_SIZE=FIELD_STACK_SIZE,
-            ACTIVE_KIND=active_kind,
-            ENERGY_PASS=energy_pass,
-            INCLUDE_TEXT=include_text,
-            BLOCK=block,
-            num_warps=1,
-        )
 
 
 def prepare_sparse_analytic_overlay(
