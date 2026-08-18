@@ -446,6 +446,20 @@ def open_source(
             "initial_scale_capacity",
         )
     }
+    budget_bounds = rejection_configuration.budget_bounds
+    if budget_bounds is not None:
+        document_capacity = workspace_values["initial_document_capacity"]
+        maximum_budget = max(int(budget_bounds[1]), 1)
+        budgeted_rows = document_capacity * maximum_budget
+        budgeted_work = budgeted_rows * serialization.cells_per_brick
+        row_capacity = 1 << max(budgeted_rows - 1, 0).bit_length()
+        work_capacity = 1 << max(budgeted_work - 1, 0).bit_length()
+        workspace_values["initial_row_capacity"] = min(
+            workspace_values["initial_row_capacity"], row_capacity
+        )
+        workspace_values["initial_work_capacity"] = min(
+            workspace_values["initial_work_capacity"], work_capacity
+        )
     geometry_integer = torch.zeros(
         KIND_COUNT, 4, dtype=torch.int64, pin_memory=True
     )
