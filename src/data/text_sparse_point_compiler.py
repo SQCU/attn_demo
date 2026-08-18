@@ -267,8 +267,16 @@ def _count_text_sample_candidates_kernel(
         count += geometry[14] * geometry[15]
     tl.store(candidate_counts + glyph, tl.where(live, count, 0), mask=physical)
     leader = glyph == 0
-    tl.atomic_max(required_capacity, glyph_total, mask=leader)
-    tl.atomic_or(status, 8, mask=leader & (glyph_total > glyph_capacity))
+    tl.atomic_max(
+        required_capacity,
+        glyph_total + tl.zeros(glyph.shape, tl.int64),
+        mask=leader,
+    )
+    tl.atomic_or(
+        status,
+        tl.full(glyph.shape, 8, tl.int32),
+        mask=leader & (glyph_total > glyph_capacity),
+    )
 
 
 @triton.jit(
@@ -429,8 +437,16 @@ def _emit_text_sample_candidates_kernel(
             mask=physical,
         )
     leader = candidate == 0
-    tl.atomic_max(required_capacity, total, mask=leader)
-    tl.atomic_or(status, 8, mask=leader & (total > candidate_capacity))
+    tl.atomic_max(
+        required_capacity,
+        total + tl.zeros(candidate.shape, tl.int64),
+        mask=leader,
+    )
+    tl.atomic_or(
+        status,
+        tl.full(candidate.shape, 8, tl.int32),
+        mask=leader & (total > candidate_capacity),
+    )
 
 
 @triton.jit(
@@ -508,8 +524,16 @@ def _evaluate_text_points_kernel(
     tl.atomic_add(document_energy + document, correction, mask=live)
     leader = point == 0
     required = logical_count * coefficient_scale_count
-    tl.atomic_max(required_row_capacity, required, mask=leader)
-    tl.atomic_or(status, 16, mask=leader & (logical_count > point_capacity))
+    tl.atomic_max(
+        required_row_capacity,
+        required + tl.zeros(point.shape, tl.int64),
+        mask=leader,
+    )
+    tl.atomic_or(
+        status,
+        tl.full(point.shape, 16, tl.int32),
+        mask=leader & (logical_count > point_capacity),
+    )
 
 
 def compile_sparse_text_points(

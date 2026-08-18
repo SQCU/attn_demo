@@ -251,8 +251,16 @@ def _concatenate_sparse_keyed_relations_kernel(
         )
         tl.store(output_values + row * WIDTH + column, value, mask=physical)
     leader = row == 0
-    tl.atomic_max(required_capacity, total, mask=leader)
-    tl.atomic_or(status, 16, mask=leader & (total > capacity))
+    tl.atomic_max(
+        required_capacity,
+        total + tl.zeros(row.shape, tl.int64),
+        mask=leader,
+    )
+    tl.atomic_or(
+        status,
+        tl.full(row.shape, 16, tl.int32),
+        mask=leader & (total > capacity),
+    )
 
 
 @triton.jit(
