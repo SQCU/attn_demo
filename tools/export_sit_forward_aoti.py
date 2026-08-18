@@ -71,6 +71,7 @@ def register_pytree_types(*trees) -> list[str]:
             serialized_type_name=f"{cls.__module__}.{cls.__qualname__}",
             to_dumpable_context=lambda context: None,
             from_dumpable_context=lambda dumpable: None,
+            flatten_with_keys_fn=lambda value: ([], value),
         )
 
     def visit(value) -> None:
