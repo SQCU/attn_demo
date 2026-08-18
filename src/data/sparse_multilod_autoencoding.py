@@ -268,7 +268,6 @@ class SparseMultiLODDataModule:
         source: (
             AnalyticSparseMultiLODSource
             | FrameSparseDocumentsSource
-            | CandidateCorpusSource
             | SparseZTCChainSource
         ),
         source_functionals: SparseCoefficientSourceFunctionals,
