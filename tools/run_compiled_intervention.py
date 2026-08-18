@@ -154,7 +154,7 @@ class DeferredCompile:
 
     BOUND_KEYWORDS = ("sparsity_operands",)
 
-    def __init__(self, model: torch.nn.Module, *, warmup_calls: int, backend: str, dynamic: bool, fullgraph: bool, options: dict, headroom: float) -> None:
+    def __init__(self, model: torch.nn.Module, *, warmup_calls: int, backend: str, dynamic: bool, fullgraph: bool, options: dict, headroom: float, dynamic_leading: bool = False) -> None:
         self.model = model
         self.warmup_calls = warmup_calls
         self.calls = 0
@@ -162,6 +162,7 @@ class DeferredCompile:
         self.compiled = None
         self.arguments = {"backend": backend, "dynamic": dynamic, "fullgraph": fullgraph, "options": options}
         self.headroom = headroom
+        self.dynamic_leading = dynamic_leading
         self.carriers = None
         self.growths = 0
         self.growth_log: list[str] = []
@@ -175,7 +176,13 @@ class DeferredCompile:
             return torch.zeros_like(tensor)
         leading = int(math.ceil(tensor.shape[0] * self.headroom / 256.0) * 256) if self.headroom > 1.0 else int(tensor.shape[0])
         leading = max(leading, int(tensor.shape[0]))
-        return torch.zeros((leading, *tensor.shape[1:]), dtype=tensor.dtype, device=tensor.device)
+        carrier = torch.zeros((leading, *tensor.shape[1:]), dtype=tensor.dtype, device=tensor.device)
+        if self.dynamic_leading:
+            # Only the leading (row / document / scale) extent is symbolic; the
+            # trailing extents and every Python int stay specialized, so one
+            # graph serves every high-water growth of the carriers.
+            torch._dynamo.maybe_mark_dynamic(carrier, 0)
+        return carrier
 
     def _bind_tree(self, static, value, destinations, sources, path="operands"):
         """Return the bound tree: carriers for tensors, current values otherwise."""
@@ -259,6 +266,12 @@ def main() -> None:
         "(the sparse model's capacities are monotone high-water marks, so shapes settle)",
     )
     parser.add_argument("--cache-size-limit", type=int, default=64)
+    parser.add_argument(
+        "--dynamic-leading",
+        action="store_true",
+        help="mark dim 0 of every input carrier dynamic (torch._dynamo.maybe_mark_dynamic) so carrier growth "
+        "does not recompile; combine with --static so trailing extents stay specialized",
+    )
     parser.add_argument("--carrier-headroom", type=float, default=1.0, help="leading-extent headroom for input carriers (rounded to 256 rows); 1.0 = exact high-water like graph capture")
     parser.add_argument("--triton-layout", default="flexible_layout", help="torch._inductor.config.triton_kernel_default_layout_constraint (empty to keep default)")
     parser.add_argument("--diagnose-carriers", action="store_true", help="bind carriers during eager warmup too and log which operand leaves change shape")
@@ -340,6 +353,7 @@ def main() -> None:
             fullgraph=arguments.fullgraph,
             options=options,
             headroom=arguments.carrier_headroom,
+            dynamic_leading=arguments.dynamic_leading,
         )
         deferred.diagnose = arguments.diagnose_carriers
 

@@ -1,0 +1,18 @@
+Dynamo `TensorVariable.specialize` casts fully-static sizes to `int` but keeps
+`value.stride()` as-is; a tensor whose sizes carry no free symbols can still
+hold constant-valued `SymInt` strides (a view of a marked-dynamic tensor
+refined to a constant), and `_method_size_stride("stride", dim)` then feeds
+that `SymInt` to `ConstantVariable.create`, which rejects it:
+
+    AssertionError: Cannot construct `ConstantVariable` for value of type <class 'torch.SymInt'>.
+
+Observed on torch 2.13.0.dev+cu130 at a user Triton launch site reading
+`output_gradient.stride(0)` inside an autograd.Function backward.  Applied to
+the ws-1 study venv (`.venv_b`) with `patch -p1` from site-packages.
+--- a/torch/_dynamo/variables/tensor.py
++++ b/torch/_dynamo/variables/tensor.py
+@@
+-            props["stride"] = tuple(value.stride())
++            props["stride"] = tuple(
++                int(s) if is_symbolic(s) else s for s in value.stride()
++            )
