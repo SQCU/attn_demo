@@ -577,6 +577,21 @@ def _populate_calls(
                     symbol.calls.add(initializer)
             elif resolved in functions:
                 symbol.calls.add(resolved)
+            elif (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "apply"
+                and (owner := _resolve_callable(
+                    node.func.value, symbol.module, symbol.owner_class,
+                    local_types, functions, classes,
+                )) in classes
+                and "forward" in classes[owner].methods
+            ):
+                # torch.autograd.Function.apply dispatches to forward (and
+                # backward under autograd); both are call-graph edges.
+                symbol.calls.add(classes[owner].methods["forward"])
+                backward = classes[owner].methods.get("backward")
+                if backward is not None:
+                    symbol.calls.add(backward)
             else:
                 try:
                     symbol.unresolved_calls.add(ast.unparse(node.func))

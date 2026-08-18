@@ -920,6 +920,33 @@ def pack_integer_artifact(
         ),
         dtype=torch.int64,
     )
+    phase_boxes = glyphs.glyph_phase_boxes.reshape(-1, 6).to(torch.int64)
+    phase_widths = phase_boxes[:, 4].clamp_min(0)
+    phase_heights = phase_boxes[:, 5].clamp_min(0)
+    dense_counts = phase_widths * phase_heights
+    dense_offsets = torch.cat((
+        torch.zeros(1, dtype=torch.int64),
+        dense_counts.cumsum(0),
+    ))
+    dense_alpha = torch.zeros(
+        int(dense_offsets[-1]), dtype=torch.int64
+    )
+    sparse_counts = glyphs.glyph_phase_coverage_offsets.diff().to(
+        torch.int64
+    )
+    sparse_phases = torch.repeat_interleave(
+        torch.arange(phase_boxes.shape[0], dtype=torch.int64),
+        sparse_counts,
+    )
+    dense_positions = (
+        dense_offsets.index_select(0, sparse_phases)
+        + glyphs.coverage_y.to(torch.int64)
+        * phase_widths.index_select(0, sparse_phases)
+        + glyphs.coverage_x.to(torch.int64)
+    )
+    dense_alpha.index_copy_(
+        0, dense_positions, glyphs.coverage_alpha.to(torch.int64)
+    )
     arrays = (
         glyphs.font_sizes,
         glyphs.glyph_advances_q6,
@@ -937,6 +964,8 @@ def pack_integer_artifact(
         policy_integer_values,
         candidate_scale_values,
         candidate_scale_offsets,
+        dense_offsets,
+        dense_alpha,
     )
     offsets = []
     cursor = DESCRIPTOR_WIDTH
@@ -957,6 +986,8 @@ def pack_integer_artifact(
     descriptor[24] = offsets[13]
     descriptor[27] = offsets[14]
     descriptor[28] = offsets[15]
+    descriptor[29] = offsets[16]
+    descriptor[30] = offsets[17]
     return torch.cat((descriptor, *flattened))
 
 

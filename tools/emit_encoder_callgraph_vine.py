@@ -936,6 +936,10 @@ class FlowEmitter:
             name = "k_" + sanitize(ast.unparse(func).replace(".", "_"))
         elif isinstance(func, ast.Name):
             name = "k_" + sanitize(func.id)
+        elif isinstance(func, ast.Subscript) and isinstance(func.value, (ast.Name, ast.Attribute)):
+            # Triton launch `kernel[grid](args)`: the grid is the first leaf argument.
+            name = "k_launch_" + sanitize(ast.unparse(func.value).replace(".", "_"))
+            arguments_ast = [func.slice, *arguments_ast]
         else:
             self.value(func, indent, node_id)
             name = "k_dynamic"

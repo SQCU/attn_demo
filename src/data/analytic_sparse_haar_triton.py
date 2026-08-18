@@ -1,23 +1,23 @@
-"""Sparse-region producer for open-depth analytic Haar documents.
+"""Parallel analytic-scene producer for open-depth sparse Haar documents.
 
-Renderers publish a sparse partition of source space.  One scale-parallel Haar
-scatter maps those regions to coefficient keys, one radix reduction combines
-equal keys, and the same reducer closes the epsilon zero tree.  Image depth is
-never Python control flow or a kernel specialization.
+Authored geometry is lowered directly to sparse coefficient keys.  Quadtree
+moments are reduced once; terminal rectangles are never replayed per scale.
 """
 
 import torch
 
 from .analytic_field_triton import (
-    emit_sparse_analytic_background_regions,
+    finalize_sparse_analytic_background,
     prepare_sparse_analytic_overlay,
+)
+from .analytic_coefficient_tree_triton import (
+    execute_analytic_coefficient_tree,
 )
 from .analytic_sparse_haar import PackedSparseHaarWorkspace
 from .sparse_haar_functional import (
     epsilon_support_from_sparse_coefficients,
     finalize_sparse_ztc_rows,
     initialize_sparse_keyed_rows,
-    scatter_sparse_region_haar_contributions,
     scatter_sparse_ztc_closure,
     stable_reduce_sparse_keyed_sums,
 )
@@ -99,7 +99,7 @@ def execute_sparse_haar_production(
         maximum_morton_bit_count=maximum_morton_bit_count,
         contains_text=contains_text,
     )
-    emit_sparse_analytic_background_regions(
+    execute_analytic_coefficient_tree(
         document_kind_ids,
         document_artifact_ids,
         document_float_values,
@@ -111,34 +111,45 @@ def execute_sparse_haar_production(
         kind_artifact_descriptors,
         image_sizes,
         levels,
-        analysis_relative_epsilon,
-        workspace.document_rms,
+        workspace.region_document_ids,
+        workspace.region_rows,
+        workspace.region_columns,
+        workspace.region_sizes,
+        workspace.region_sums,
+        workspace.region_first_children,
+        workspace.region_count,
+        workspace.region_wave_offsets,
         workspace.document_square_sums,
-        workspace.region_document_ids,
-        workspace.region_rows,
-        workspace.region_columns,
-        workspace.region_sizes,
-        workspace.region_sums,
-        workspace.region_count,
-        workspace.required_work_capacity,
-        workspace.status,
-        maximum_root_cells=maximum_root_row_count * cells_per_brick,
-        maximum_morton_bit_count=maximum_morton_bit_count,
-    )
-    scatter_sparse_region_haar_contributions(
-        workspace.region_document_ids,
-        workspace.region_rows,
-        workspace.region_columns,
-        workspace.region_sizes,
-        workspace.region_sums,
-        workspace.region_count,
-        image_sizes,
-        levels,
         workspace.contribution_document_ids,
         workspace.contribution_scale_ids,
         workspace.contribution_ordinals,
         workspace.contribution_values,
         workspace.contribution_count,
+        workspace.required_work_capacity,
+        workspace.required_row_capacity,
+        workspace.status,
+        scale_capacity=maximum_scale_count,
+        cells_per_brick=cells_per_brick,
+        maximum_root_cells=maximum_root_row_count * cells_per_brick,
+        maximum_morton_bit_count=maximum_morton_bit_count,
+    )
+    finalize_sparse_analytic_background(
+        document_kind_ids,
+        document_artifact_ids,
+        document_float_values,
+        document_float_offsets,
+        image_sizes,
+        levels,
+        analysis_relative_epsilon,
+        workspace.document_square_sums,
+        workspace.document_rms,
+        workspace.contribution_document_ids,
+        workspace.contribution_scale_ids,
+        workspace.contribution_ordinals,
+        workspace.contribution_values,
+        workspace.contribution_count,
+        workspace.metadata_counts,
+        workspace.metadata_prefix,
         workspace.required_row_capacity,
         workspace.status,
         scale_capacity=maximum_scale_count,
