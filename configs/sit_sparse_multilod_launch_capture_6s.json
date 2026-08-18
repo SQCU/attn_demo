@@ -1,5 +1,5 @@
 {
-  "experiment_configuration": "configs/sit_continuous_sparse_multilod_data_rca_10s.json",
+  "experiment_configuration": "configs/sit_sparse_multilod_candidate_humansand_batch128_eager_30s.json",
   "name": "sit_sparse_multilod_launch_capture_6s",
   "runtime": {
     "cpu_affinity_by_local_rank": [
@@ -8,7 +8,8 @@
     ]
   },
   "training": {
-    "maximum_training_seconds": 6.0
+    "maximum_training_seconds": 6.0,
+    "cuda_graph_training_update": false
   },
   "checkpoint": {
     "directory": "runs/sit_sparse_multilod_launch_capture_6s"
