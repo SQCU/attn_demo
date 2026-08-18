@@ -1539,6 +1539,125 @@ def _evaluate_mixed_field_node(
 
 
 @triton.jit
+def _evaluate_dragon_field_node(
+    artifact_id,
+    parameter,
+    integer_parameter,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    top,
+    left,
+    size,
+    height,
+    width,
+    active,
+    max_bits,
+):
+    """Evaluate the Dragon algebra once for a Dragon document."""
+
+    return _evaluate_field_node(
+        artifact_id,
+        parameter,
+        integer_parameter,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        top,
+        left,
+        size,
+        height,
+        width,
+        active,
+        KIND=DRAGON_KIND_TL,
+        INCLUDE_TEXT=False,
+        max_bits=max_bits,
+    )
+
+
+@triton.jit
+def _evaluate_text_background_node(
+    renderer_kind,
+    artifact_id,
+    parameter,
+    integer_parameter,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    top,
+    left,
+    size,
+    height,
+    width,
+    active,
+    max_bits,
+):
+    """Evaluate only the three configured text-background algebras."""
+
+    solid = _evaluate_field_node(
+        artifact_id,
+        parameter,
+        integer_parameter,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        top,
+        left,
+        size,
+        height,
+        width,
+        active & (renderer_kind == TEXT_SOLID_RENDERER_TL),
+        KIND=TEXT_SOLID_RENDERER_TL,
+        INCLUDE_TEXT=False,
+        max_bits=max_bits,
+    )
+    checker = _evaluate_field_node(
+        artifact_id,
+        parameter,
+        integer_parameter,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        top,
+        left,
+        size,
+        height,
+        width,
+        active & (renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL),
+        KIND=TEXT_CHECKERBOARD_RENDERER_TL,
+        INCLUDE_TEXT=False,
+        max_bits=max_bits,
+    )
+    dragon = _evaluate_field_node(
+        artifact_id,
+        parameter,
+        integer_parameter,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        top,
+        left,
+        size,
+        height,
+        width,
+        active & (renderer_kind == TEXT_DRAGON_RENDERER_TL),
+        KIND=TEXT_DRAGON_RENDERER_TL,
+        INCLUDE_TEXT=False,
+        max_bits=max_bits,
+    )
+    return (
+        _select_mixed_renderer_value(renderer_kind, solid[0], solid[0], checker[0], dragon[0]),
+        _select_mixed_renderer_value(renderer_kind, solid[1], solid[1], checker[1], dragon[1]),
+        _select_mixed_renderer_value(renderer_kind, solid[2], solid[2], checker[2], dragon[2]),
+        _select_mixed_renderer_value(renderer_kind, solid[3], solid[3], checker[3], dragon[3]),
+        _select_mixed_renderer_value(renderer_kind, solid[4], solid[4], checker[4], dragon[4]),
+        _select_mixed_renderer_value(renderer_kind, solid[5], solid[5], checker[5], dragon[5]),
+        _select_mixed_renderer_value(renderer_kind, solid[6], solid[6], checker[6], dragon[6]),
+        _select_mixed_renderer_value(renderer_kind, solid[7], solid[7], checker[7], dragon[7]),
+    )
+
+
+@triton.jit
 def _evaluate_roots_dfs_block(
     document_kind_ids,
     document_artifact_ids,
@@ -3199,6 +3318,8 @@ def finalize_sparse_analytic_background(
 # the one numerical definition of analytic field moments and Morton geometry;
 # the tree scheduler owns only address publication and reduction order.
 analytic_field_node_moments = _evaluate_mixed_field_node
+analytic_dragon_field_node_moments = _evaluate_dragon_field_node
+analytic_text_background_node_moments = _evaluate_text_background_node
 analytic_background_phase_moments = _background_phase_moments
 analytic_background_channel_sums = _background_channel_sums
 analytic_morton_coordinates = _morton_coordinates
@@ -3350,11 +3471,13 @@ def _execute_cuda(
 
 
 __all__ = [
+    "analytic_dragon_field_node_moments",
     "analytic_background_channel_sums",
     "analytic_background_phase_moments",
     "analytic_field_node_moments",
     "analytic_is_dragon_background_renderer",
     "analytic_morton_coordinates",
+    "analytic_text_background_node_moments",
     "finalize_sparse_analytic_background",
     "prepare_sparse_analytic_overlay",
 ]
