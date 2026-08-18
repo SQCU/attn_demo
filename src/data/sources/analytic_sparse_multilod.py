@@ -761,7 +761,9 @@ def acquire_batch(
     staged.sample_ids = slot.sample_ids[:document_count]
     staged.document_count = document_count
     staged.maximum_scale_count = 0
-    staged.synthesis_request = None
+        staged.pattern_stream = None
+        staged.pattern_continuation = None
+        staged.haar_stream = None
     staged.coefficients = None
     staged.pages = None
     staged.reusing_slot = reusing_slot
@@ -1257,7 +1259,7 @@ def retire_batch(
                 scale_capacity=current.maximum_scale_count,
             )
         staged.coefficients = bind_sparse_haar_producer_arena(
-            staged.synthesis_request.geometry,
+            staged.haar_stream.geometry,
             slot.workspace,
             rejection_w_own=slot.device_rejection_w_own[
                 : staged.document_count
@@ -1284,6 +1286,9 @@ def retire_batch(
             rejection_budget_minimum_scale=(
                 source.rejection_family.budget_minimum_scale
             ),
+        )
+        staged.haar_stream = staged.haar_stream._replace(
+            output=staged.coefficients,
         )
         staged.coefficient_workspace = slot.workspace
         staged.coefficient_document_count = staged.document_count
