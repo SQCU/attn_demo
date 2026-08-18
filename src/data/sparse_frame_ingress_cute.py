@@ -273,7 +273,6 @@ class RasterHaarPass:
         self,
         group_capacity: int,
         document_capacity: int,
-        schedule_capacity: int,
         row_capacity: int,
         cells_per_brick: int,
         channels: int,
@@ -282,10 +281,6 @@ class RasterHaarPass:
     ) -> None:
         self.group_capacity = group_capacity
         self.document_capacity = document_capacity
-        self.workers_per_group = max(
-            1,
-            (schedule_capacity + group_capacity - 1) // group_capacity,
-        )
         self.row_capacity = row_capacity
         self.search_steps = max(1, row_capacity.bit_length())
         self.cells_per_brick = cells_per_brick
@@ -330,7 +325,7 @@ class RasterHaarPass:
             status,
             input_scale,
         ).launch(
-            grid=[self.group_capacity * self.workers_per_group, 1, 1],
+            grid=[self.group_capacity, 1, 1],
             block=[_THREADS, 1, 1],
             stream=stream,
         )
@@ -355,11 +350,9 @@ class RasterHaarPass:
         input_scale: Float32,
     ):
         thread, _, _ = cute.arch.thread_idx()
-        block, _, _ = cute.arch.block_idx()
+        group, _, _ = cute.arch.block_idx()
         thread = Int32(thread)
-        block = Int64(block)
-        group = block // Int64(self.workers_per_group)
-        worker = block - group * Int64(self.workers_per_group)
+        group = Int64(group)
         documents = Int64(self.document_capacity)
         scale = group // documents
         document = group - scale * documents
@@ -395,7 +388,7 @@ class RasterHaarPass:
                 * Float32(analysis_relative_epsilon[document])
             )
         if fine:
-            tile_first = worker * Int64(_FINE_CELLS_PER_CTA)
+            tile_first = Int64(0)
             while tile_first < plane_cells:
                 local_cell = tile_first + Int64(thread)
                 cell_live = (
@@ -502,11 +495,9 @@ class RasterHaarPass:
                                 utils.elem_pointer(status, 0), Int32(1)
                             )
                 cute.arch.sync_threads()
-                tile_first = tile_first + Int64(
-                    self.workers_per_group * _FINE_CELLS_PER_CTA
-                )
+                tile_first = tile_first + Int64(_FINE_CELLS_PER_CTA)
         else:
-            ordinal = worker
+            ordinal = Int64(0)
             while ordinal * Int64(self.cells_per_brick) < plane_cells:
                 brick_first_cell = ordinal * Int64(self.cells_per_brick)
                 brick_live = live and brick_first_cell < plane_cells
@@ -598,7 +589,7 @@ class RasterHaarPass:
                             cute.arch.atomic_add(
                                 utils.elem_pointer(status, 0), Int32(1)
                             )
-                ordinal = ordinal + Int64(self.workers_per_group)
+                ordinal = ordinal + Int64(1)
 
 
 @cute.jit
@@ -1057,7 +1048,6 @@ def _compile_raster_haar_pass(
     output_dtype,
     document_capacity: int,
     group_capacity: int,
-    schedule_capacity: int,
     row_capacity: int,
     cells_per_brick: int,
     channels: int,
@@ -1077,7 +1067,6 @@ def _compile_raster_haar_pass(
         RasterHaarPass(
             group_capacity,
             document_capacity,
-            schedule_capacity,
             row_capacity,
             cells_per_brick,
             channels,
@@ -1280,7 +1269,6 @@ def raster_haar_significant_keys_out(
     required_work_capacity: Tensor,
     status: Tensor,
     input_scale: float,
-    schedule_capacity: int,
     maximum_scale_count: int,
     cells_per_brick: int,
     channels: int,
@@ -1290,7 +1278,6 @@ def raster_haar_significant_keys_out(
         _cute_dtype(output_values.dtype),
         image_sizes.shape[0],
         image_sizes.shape[0] * maximum_scale_count,
-        schedule_capacity,
         output_values.shape[0],
         cells_per_brick,
         channels,
@@ -1344,7 +1331,6 @@ def raster_haar_retained_values_out(
     required_work_capacity: Tensor,
     status: Tensor,
     input_scale: float,
-    schedule_capacity: int,
     maximum_scale_count: int,
     cells_per_brick: int,
     channels: int,
@@ -1353,7 +1339,6 @@ def raster_haar_retained_values_out(
         _cute_dtype(output_values.dtype),
         image_sizes.shape[0],
         image_sizes.shape[0] * maximum_scale_count,
-        schedule_capacity,
         output_values.shape[0],
         cells_per_brick,
         channels,
