@@ -153,6 +153,13 @@ def _empty_slot(
         source_kind_ids=torch.full(
             (documents,), FRAME_KIND, dtype=torch.int64, device=device
         ),
+        work_group_counts=torch.empty(
+            scales, documents, dtype=torch.int64, device=device
+        ),
+        work_group_offsets=torch.empty(
+            scales * documents + 1, dtype=torch.int64, device=device
+        ),
+        active_group_control=torch.empty(2, dtype=torch.int64, device=device),
         workspace=workspace,
         sampled=allocate_sampled_epsilon_publication_arena(
             workspace.values,
@@ -356,6 +363,14 @@ def _reserve_workspace(
         physical_row_width=3 * source.channels * source.cells_per_brick,
         cells_per_brick=source.cells_per_brick,
     )
+    slot.work_group_counts = torch.empty(
+        scales, slot.document_capacity, dtype=torch.int64, device=source.device
+    )
+    slot.work_group_offsets = torch.empty(
+        scales * slot.document_capacity + 1,
+        dtype=torch.int64,
+        device=source.device,
+    )
 
 
 def _bind_and_launch(
@@ -453,6 +468,9 @@ def _bind_and_launch(
                     analysis_relative_epsilon=(
                         slot.analysis_relative_epsilon
                     ),
+                    work_group_counts=slot.work_group_counts,
+                    work_group_offsets=slot.work_group_offsets,
+                    active_group_control=slot.active_group_control,
                     input_scale=source.input_scale,
                     maximum_scale_count=scales,
                     channels=source.channels,
