@@ -169,6 +169,13 @@ def main() -> None:
     parser.add_argument("--fullgraph", action="store_true")
     parser.add_argument("--cudagraphs", action="store_true", help="inductor triton.cudagraphs (reduce-overhead style)")
     parser.add_argument(
+        "--static",
+        action="store_true",
+        help="disable automatic dynamic shapes: specialize per shape and allow many recompiles "
+        "(the sparse model's capacities are monotone high-water marks, so shapes settle)",
+    )
+    parser.add_argument("--cache-size-limit", type=int, default=64)
+    parser.add_argument(
         "--legacy-shims",
         action="store_true",
         help="install the pre-upstream Python shims (functional hsand out-ops, idempotent binds); "
@@ -180,6 +187,12 @@ def main() -> None:
         install_functional_hsand_ops()
         install_idempotent_binds()
 
+    if arguments.static:
+        torch._dynamo.config.automatic_dynamic_shapes = False
+    torch._dynamo.config.cache_size_limit = arguments.cache_size_limit
+    torch._dynamo.config.accumulated_cache_size_limit = max(
+        torch._dynamo.config.accumulated_cache_size_limit, 8 * arguments.cache_size_limit
+    )
     options = {
         "max_autotune": False,
         "max_autotune_gemm": False,
