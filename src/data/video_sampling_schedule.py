@@ -31,6 +31,7 @@ class VideoSamplingSchedule(NamedTuple):
     span_starts: torch.Tensor
     span_offsets: torch.Tensor
     decode_order: torch.Tensor
+    decode_keys: torch.Tensor
     batch_offsets: torch.Tensor
 
 
@@ -151,6 +152,10 @@ def compile_video_sampling_schedule(
     decode_order = decode_order[
         torch.argsort(media_indices[decode_order], stable=True)
     ]
+    decode_keys = (
+        media_indices[decode_order] * (1 << 48)
+        + aligned_starts[decode_order]
+    )
     batch_offsets = torch.arange(
         0,
         flat.shape[0] + 1,
@@ -164,6 +169,7 @@ def compile_video_sampling_schedule(
         span_starts=aligned_starts,
         span_offsets=aligned_offsets,
         decode_order=decode_order,
+        decode_keys=decode_keys,
         batch_offsets=batch_offsets,
     )
 
@@ -190,6 +196,21 @@ def select_scheduled_video_batch(
     )
 
 
+def scheduled_span_positions(
+    schedule: VideoSamplingSchedule,
+    media_index: int,
+    span_start: int,
+) -> torch.Tensor:
+    """Return future presentation rows sharing one encoded decode span."""
+
+    key = media_index * (1 << 48) + span_start
+    bounds = torch.searchsorted(
+        schedule.decode_keys,
+        torch.tensor((key, key + 1), dtype=torch.int64),
+    )
+    return schedule.decode_order[bounds[0] : bounds[1]]
+
+
 __all__ = [
     "ScheduledVideoBatch",
     "VideoMediaCatalog",
@@ -197,4 +218,5 @@ __all__ = [
     "compile_video_media_catalog",
     "compile_video_sampling_schedule",
     "select_scheduled_video_batch",
+    "scheduled_span_positions",
 ]
