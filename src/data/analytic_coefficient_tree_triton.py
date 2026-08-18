@@ -576,12 +576,12 @@ def execute_analytic_coefficient_tree(
         maximum_morton_bit_count,
         BLOCK=block,
     )
-    programs = min(
-        4096,
-        max(128, documents * 32),
-        triton.cdiv(node_capacity, block),
-    )
     for wave in range(scale_capacity):
+        wave_node_bound = min(
+            node_capacity,
+            documents * maximum_root_cells * (1 << (2 * wave)),
+        )
+        programs = max(1, triton.cdiv(wave_node_bound, block))
         _expand_analytic_tree_wave_kernel[(programs,)](
             document_kind_ids,
             document_artifact_ids,
@@ -621,6 +621,11 @@ def execute_analytic_coefficient_tree(
             wave,
         )
     for wave in reversed(range(scale_capacity)):
+        wave_node_bound = min(
+            node_capacity,
+            documents * maximum_root_cells * (1 << (2 * wave)),
+        )
+        programs = max(1, triton.cdiv(wave_node_bound, block))
         _reduce_analytic_tree_wave_kernel[(programs,)](
             image_sizes,
             levels,
