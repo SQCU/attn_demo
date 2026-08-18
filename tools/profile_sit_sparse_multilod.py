@@ -26,6 +26,7 @@ def main() -> None:
     ) as profile:
         train(
             arguments.configuration,
+            fold_index=None,
             resume_path=None,
             deployment_path=None,
             island_name=None,
@@ -35,6 +36,27 @@ def main() -> None:
         sort_by="self_cuda_time_total",
         row_limit=arguments.row_limit,
     ))
+    # Device-time split by kernel family: where a whole-forward compiler could
+    # act (aten pointwise/reshape glue) versus opaque libraries and Triton.
+    families = {}
+    for row in averages:
+        cuda = float(getattr(row, "self_device_time_total", getattr(row, "self_cuda_time_total", 0.0)))
+        if cuda <= 0.0 or row.key.startswith("cuda") or row.key.startswith("Memcpy"):
+            continue
+        key = row.key
+        if key.startswith("triton_") or key.startswith("_") or "_kernel" in key:
+            family = "triton/custom"
+        elif "gemm" in key.lower() or "cutlass" in key.lower() or "sm120" in key.lower() or "sm90" in key.lower() or "nvjet" in key.lower():
+            family = "gemm/cutlass"
+        elif key.startswith("aten::") or "elementwise_kernel" in key or "vectorized" in key or "reduce_kernel" in key or "index" in key.lower():
+            family = "aten"
+        else:
+            family = "other"
+        families[family] = families.get(family, 0.0) + cuda
+    total = sum(families.values()) or 1.0
+    print("device time by family (us, share):")
+    for family, value in sorted(families.items(), key=lambda kv: -kv[1]):
+        print(f"  {family:14s} {value:14.0f} {value / total:6.1%}")
     print(averages.table(
         sort_by="self_cpu_time_total",
         row_limit=arguments.row_limit,
