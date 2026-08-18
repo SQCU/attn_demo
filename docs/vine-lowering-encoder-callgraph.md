@@ -419,3 +419,45 @@ So the interventions rank, per step:
 | pageable DtoH memcpys (`Memcpy DtoH (Pageable)`, ~2.7 ms/step) | 2.7 | 6 % | pin the terminal‑host arrival buffers |
 | `static_tuple_constexpr_launch_merge` ×6 (proved) | 0.4 | 1 % (0 % under graphs except interval pack) | done, off by default |
 | warmup/capture per capacity slot | ~2.1 s per captured step | one‑time | shrink slots / persist captured graphs |
+
+### Whole‑forward compile, second attempt (deferred compile + shims)
+
+`tools/run_compiled_intervention.py` compiles the model forward after two
+eager calls with two experiment shims installed (mutating, return‑nothing
+custom‑op wrappers around the hsand dequantize out‑ops; idempotent guards
+around `load_hsand_tensor_dispatcher` / `bind_selfopt_cuda_extension`).
+Result on ws‑1 (5090): the alias error and the lazy‑bind breaks are gone,
+compilation of the forward proceeds through ~130 dynamo frames in >20
+minutes, then **the compiled backward fails**:
+`one of the variables needed for gradient computation has been modified by
+an inplace operation: torch.cuda.ByteTensor [11534336] version 408, expected
+368` — the 11.5 MB `HumanSandExecutionWorkspace` uint8 arena. The hsand op
+family declares `Tensor workspace` (non‑mutating) but writes it, and the
+de_fault_transformer autograd Functions keep the arena on `ctx` rather than
+`save_for_backward`, so eager never checks the version; AOTAutograd saves it
+properly and the reuse across layers trips the check.
+
+Remaining graph breaks (16): int‑returning workspace‑bytes ops
+(`hsand_grouped_linear_workspace_bytes` → "unsupported operator"), quack
+`sparse_tree_policy.py:551/568/579`, `sparse_tree_document_budget.py:121`,
+`quack/cache`, DFT `counted_route.py:179/415`, and in‑repo
+`src/dnn/modules/counted_epsilon_ztc_feature_copy.py:111/145`.
+
+Prerequisites for (B), now enumerated:
+
+1. dc_attention hsand ABI: `Tensor(a!) workspace` (and any other written
+   operand) in every grouped‑linear/backward/wgrad schema; out‑ops return
+   `()`; workspace‑bytes ops hoisted out of the forward or made SymInt‑safe.
+   Needs the SM120 dispatcher DSO rebuilt (`tools/build_hsand_sm120.py`) —
+   worktree `~/.cache/dca-worktrees/functional-hsand-ops` at the pinned rev.
+2. de_fault_transformer: `save_for_backward` semantics for the arena (or a
+   per‑layer arena slice with stable versions), idempotent binds, and
+   `preflight` moved out of `_ensure_prepared` in the forward.
+3. quack sparse tree policy / cache and the two in‑repo feature‑copy sites:
+   graph‑break audit.
+4. Fragmentation: ~130 frames means each counted_terminal autograd Function
+   is its own opaque island; fusion across them needs them exposed as
+   functional custom ops too.
+
+Until 1–2 land, whole‑forward compilation cannot be measured; the ceiling
+estimate stays ≤5 ms of the 45 ms graph‑mode step.
