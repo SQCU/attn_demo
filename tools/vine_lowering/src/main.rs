@@ -203,6 +203,7 @@ struct ExprTypeDump {
   kind: String,
   depth: usize,
   ty: String,
+  line: Option<usize>,
 }
 
 #[derive(Serialize, Default)]
@@ -264,6 +265,7 @@ struct InterfaceDump {
 #[derive(Serialize)]
 struct StageDump {
   id: usize,
+  line: Option<usize>,
   layer: usize,
   interface: usize,
   header: String,
@@ -278,6 +280,7 @@ struct StageDump {
 struct StepDump {
   kind: String,
   detail: Option<String>,
+  line: Option<usize>,
   ports: Vec<PortDump>,
 }
 
@@ -728,10 +731,29 @@ fn span_location(files: &IdxVec<vine::components::loader::FileId, FileInfo>, spa
 // ---------------------------------------------------------------------------
 // TIR
 
+/// Resolves spans to 1-based lines within one file (the main module file);
+/// spans in other files map to `None` so the pairing stays file-local.
+#[derive(Clone, Copy)]
+struct LineMap<'a> {
+  file: Option<vine::components::loader::FileId>,
+  files: &'a IdxVec<vine::components::loader::FileId, FileInfo>,
+}
+
+impl LineMap<'_> {
+  fn line(&self, span: Span) -> Option<usize> {
+    if span == Span::NONE || Some(span.file) != self.file {
+      return None;
+    }
+    let file = self.files.get(span.file)?;
+    Some(file.line_starts.partition_point(|&start| start <= span.start))
+  }
+}
+
 struct TirWalker<'a> {
   chart: &'a Chart,
   types: &'a Types,
   structs: &'a StructContents,
+  lines: LineMap<'a>,
   dump: TirDump,
 }
 
@@ -828,7 +850,12 @@ impl TirWalker<'_> {
     *self.dump.expr_kinds.entry(kind.to_owned()).or_default() += 1;
     let shown = self.show(expr.ty);
     self.dump.type_census.add(&shown, self.structs);
-    self.dump.expr_types.push(ExprTypeDump { kind: kind.to_owned(), depth, ty: shown.clone() });
+    self.dump.expr_types.push(ExprTypeDump {
+      kind: kind.to_owned(),
+      depth,
+      ty: shown.clone(),
+      line: self.lines.line(expr.span),
+    });
     let d = depth + 1;
     match &*expr.kind {
       TirExprKind::Hole
@@ -963,11 +990,17 @@ impl TirWalker<'_> {
   }
 }
 
-fn tir_dump(chart: &Chart, structs: &StructContents, tir: &Tir) -> (TirDump, Signature) {
+fn tir_dump(
+  chart: &Chart,
+  structs: &StructContents,
+  lines: LineMap<'_>,
+  tir: &Tir,
+) -> (TirDump, Signature) {
   let mut walker = TirWalker {
     chart,
     types: &tir.types,
     structs,
+    lines,
     dump: TirDump {
       expr_count: 0,
       pat_count: 0,
@@ -1111,7 +1144,20 @@ fn step_name_and_detail(chart: &Chart, vir: &Vir, step: &Step) -> (String, Optio
   }
 }
 
-fn vir_dump(chart: &Chart, structs: &StructContents, vir: &Vir) -> VirDump {
+fn step_span(step: &Step) -> Span {
+  match step {
+    Step::Invoke(span, ..) | Step::Call(span, ..) | Step::Const(span, ..) => *span,
+    _ => step
+      .ports()
+      .find_map(|p| match p.kind {
+        PortKind::Wire(span, _) => Some(span),
+        _ => None,
+      })
+      .unwrap_or(Span::NONE),
+  }
+}
+
+fn vir_dump(chart: &Chart, structs: &StructContents, lines: LineMap<'_>, vir: &Vir) -> VirDump {
   let mut census = TypeCensus::default();
   let mut step_kinds = BTreeMap::new();
   let mut header_kinds = BTreeMap::new();
@@ -1170,7 +1216,7 @@ fn vir_dump(chart: &Chart, structs: &StructContents, vir: &Vir) -> VirDump {
       for p in &step_ports {
         *port_kinds.entry(p.kind.split(':').next().unwrap_or("").to_owned()).or_default() += 1;
       }
-      steps.push(StepDump { kind, detail, ports: step_ports });
+      steps.push(StepDump { kind, detail, line: lines.line(step_span(step)), ports: step_ports });
     }
     for p in &header_ports {
       *port_kinds.entry(p.kind.split(':').next().unwrap_or("").to_owned()).or_default() += 1;
@@ -1182,6 +1228,7 @@ fn vir_dump(chart: &Chart, structs: &StructContents, vir: &Vir) -> VirDump {
     wires += stage.wires.count();
     stages.push(StageDump {
       id: stage.id.0,
+      line: lines.line(stage.span),
       layer: stage.layer.0,
       interface: stage.interface.0,
       header: header_name(&stage.header).to_owned(),
@@ -1286,6 +1333,13 @@ fn main() {
 
   let chart = &compiler.chart;
   let mut totals = Totals::default();
+  let main_display = format!("{main_name}.vi");
+  let main_file = compiler
+    .files
+    .iter()
+    .find(|(_, info)| info.name == main_display || info.name.ends_with(&format!("/{main_display}")))
+    .map(|(id, _)| id);
+  let lines = LineMap { file: main_file, files: &compiler.files };
 
   // Struct declarations: content types are rendered from the struct
   // signatures so nominal user types can be expanded structurally.
@@ -1330,10 +1384,11 @@ fn main() {
     {
       continue;
     }
-    let (tir, signature) = tir_dump(chart, &struct_contents, &fragment.tir);
-    let vir_final = compiler.vir.get(fragment_id).map(|vir| vir_dump(chart, &struct_contents, vir));
+    let (tir, signature) = tir_dump(chart, &struct_contents, lines, &fragment.tir);
+    let vir_final =
+      compiler.vir.get(fragment_id).map(|vir| vir_dump(chart, &struct_contents, lines, vir));
     let vir_distilled =
-      distilled.get(&fragment_id.0).map(|vir| vir_dump(chart, &struct_contents, vir));
+      distilled.get(&fragment_id.0).map(|vir| vir_dump(chart, &struct_contents, lines, vir));
     let Some(vir_final) = vir_final else { continue };
     let (file, line) = span_location(&compiler.files, fragment.tir.span);
     let type_params = match &chart.generics[fragment.generics].kind {
