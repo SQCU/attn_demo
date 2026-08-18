@@ -112,15 +112,6 @@ def _empty_slot(
         physical_row_width=row_width,
         cells_per_brick=source.cells_per_brick,
     )
-    work_relation = compile_raster_work_relation(
-        source.video_transport.catalog.image_sizes,
-        document_capacity=documents,
-        scale_capacity=scales,
-        target_coarsest_dimension=source.target_coarsest_dimension,
-        minimum_levels=source.minimum_levels,
-        cells_per_brick=source.cells_per_brick,
-        device=device,
-    )
     host_i64 = dict(dtype=torch.int64, device="cpu", pin_memory=True)
     return _FrameSlot(
         sample_ids=torch.empty(documents, **host_i64),
@@ -165,8 +156,9 @@ def _empty_slot(
         source_kind_ids=torch.full(
             (documents,), FRAME_KIND, dtype=torch.int64, device=device
         ),
-        work_group_ids=work_relation.group_ids,
-        work_local_units=work_relation.local_units,
+        work_group_ids=torch.empty(0, dtype=torch.int64, device=device),
+        work_local_units=torch.empty(0, dtype=torch.int64, device=device),
+        work_relation_scale_count=-1,
         workspace=workspace,
         sampled=allocate_sampled_epsilon_publication_arena(
             workspace.values,
@@ -370,17 +362,28 @@ def _reserve_workspace(
         physical_row_width=3 * source.channels * source.cells_per_brick,
         cells_per_brick=source.cells_per_brick,
     )
-    work_relation = compile_raster_work_relation(
+
+
+def _select_work_relation(
+    source: FrameSparseDocumentsSource,
+    slot: _FrameSlot,
+    scale_count: int,
+) -> None:
+    if slot.work_relation_scale_count == scale_count:
+        return
+    relation = compile_raster_work_relation(
         source.video_transport.catalog.image_sizes,
         document_capacity=slot.document_capacity,
-        scale_capacity=scales,
+        scale_capacity=scale_count,
         target_coarsest_dimension=source.target_coarsest_dimension,
         minimum_levels=source.minimum_levels,
         cells_per_brick=source.cells_per_brick,
         device=source.device,
     )
-    slot.work_group_ids = work_relation.group_ids
-    slot.work_local_units = work_relation.local_units
+    slot.work_group_ids = relation.group_ids
+    slot.work_local_units = relation.local_units
+    slot.work_relation_scale_count = scale_count
+    source.stream.wait_stream(torch.cuda.current_stream(source.device))
 
 
 def _bind_and_launch(
@@ -536,6 +539,7 @@ def stage_batch(
         scale_capacity=maximum_scale_count,
         wait_for_reuse=staged.reusing_slot,
     )
+    _select_work_relation(source, slot, maximum_scale_count)
     staged.decode_future = source.video_transport.executor.submit(
         _decode_and_launch,
         source,
