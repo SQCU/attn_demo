@@ -40,26 +40,11 @@ def _find_segment(offsets, segment_count, index, active):
 
 
 @triton.jit
-def _find_segment_scalar(offsets, segment_count, index, active):
-    low = tl.zeros((), tl.int64)
-    high = segment_count.to(tl.int64)
+def _find_inclusive_prefix(prefix, segment_count, index, active):
+    low = tl.zeros(index.shape, tl.int64)
+    high = segment_count.to(tl.int64) + tl.zeros(index.shape, tl.int64)
     searching = active & (low < high)
-    while searching:
-        middle = (low + high) // 2
-        stop = tl.load(offsets + middle + 1, mask=searching, other=0)
-        before_stop = index < stop
-        low = tl.where(searching & ~before_stop, middle + 1, low)
-        high = tl.where(searching & before_stop, middle, high)
-        searching = active & (low < high)
-    return low
-
-
-@triton.jit
-def _find_inclusive_prefix_scalar(prefix, segment_count, index, active):
-    low = tl.zeros((), tl.int64)
-    high = segment_count.to(tl.int64)
-    searching = active & (low < high)
-    while searching:
+    while tl.sum(searching.to(tl.int32), axis=0) > 0:
         middle = (low + high) // 2
         stop = tl.load(prefix + middle, mask=searching, other=0)
         before_stop = index < stop
@@ -180,7 +165,7 @@ def _emit_sparse_text_samples_kernel(
     sample_stride = tl.num_programs(0).to(tl.int64)
     processing = sample < sample_total
     while processing:
-        glyph = _find_inclusive_prefix_scalar(
+        glyph = _find_inclusive_prefix(
             glyph_sample_prefix,
             glyph_total,
             sample,
@@ -191,7 +176,7 @@ def _emit_sparse_text_samples_kernel(
             mask=processing & (glyph > 0),
             other=0,
         )
-        document = _find_segment_scalar(
+        document = _find_segment(
             glyph_offsets, documents, glyph, processing
         )
         glyph_index = glyph - tl.load(
