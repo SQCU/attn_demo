@@ -213,3 +213,21 @@ stop enumerating millions of output-geometry candidate locations when glyph
 coverage can be lowered to analytic point or moment contributions with bounded
 intermediate cardinality, while retaining the same shared scatter, reduction,
 and publication calls.
+
+## Structural receipt
+
+The deterministic source-graph comparison over the exact five-file baseline
+moved from 6,564 to 5,476 lines, 122 to 109 definitions, 106 to 94 normalized
+behaviors, 55 to 45 call edges, and 78 to 61 loops.  The new
+`text_sparse_point_compiler.py` did not exist in that saved path set.  Including
+it makes the current graph six files, 6,249 lines, 120 definitions, 104
+behaviors, 52 call edges, and 67 loops—still smaller than the old graph while
+providing the new direct relation.
+
+This is not yet a clean terminal structure.  The source-shape confrontation
+still identifies `analytic_field_triton.py` (2,471 lines),
+`sparse_haar_functional.py` (981 lines), and
+`text_sparse_point_compiler.py` (773 lines) as accumulated modules.  The next
+split must follow the already-distinct relations—text authoring, counted point
+publication, spatial reduction/value evaluation, and codec-owned Haar
+scatter—not introduce wrapper types or another scheduler.
