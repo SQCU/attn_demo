@@ -179,25 +179,39 @@ _SAMPLER_CONTEXTS: dict[int, tuple[object, list[object], list[bool]]] = {}
 _SAMPLER_HANDLES: dict[tuple[object, ...], int] = {}
 
 
+def _sampler_key(value: object) -> object:
+    """Structural key of one sampler operand tree, traceable by dynamo.
+
+    Tensors contribute only their presence; NamedTuples, tuples, lists and
+    dicts their shape; primitives their value; other objects (the weighting
+    function, the field) their identity.  No ``TreeSpec`` is stringified, so
+    strict export traces this as plain Python.
+    """
+
+    if isinstance(value, torch.Tensor):
+        return "T"
+    if isinstance(value, (tuple, list)):
+        return (type(value).__name__, tuple(_sampler_key(item) for item in value))
+    if isinstance(value, dict):
+        return ("dict", tuple((name, _sampler_key(item)) for name, item in value.items()))
+    if isinstance(value, (int, float, bool, str, type(None))):
+        return value
+    return id(value)
+
+
 def _sampler_flatten(arguments: dict[str, object]) -> tuple[list[torch.Tensor], int]:
     from torch.utils import _pytree as pytree
 
-    leaves, spec = pytree.tree_flatten(arguments)
-    is_tensor = [isinstance(leaf, torch.Tensor) for leaf in leaves]
-    tensors = [leaf for leaf in leaves if isinstance(leaf, torch.Tensor)]
-    constants = [leaf for leaf in leaves if not isinstance(leaf, torch.Tensor)]
-    key = (
-        str(spec),
-        tuple(
-            id(leaf) if not isinstance(leaf, (int, float, bool, str, type(None))) else leaf
-            for leaf in constants
-        ),
-    )
+    key = _sampler_key(arguments)
     handle = _SAMPLER_HANDLES.get(key)
     if handle is None:
+        leaves, spec = pytree.tree_flatten(arguments)
+        is_tensor = [isinstance(leaf, torch.Tensor) for leaf in leaves]
+        constants = [leaf for leaf in leaves if not isinstance(leaf, torch.Tensor)]
         handle = len(_SAMPLER_HANDLES)
         _SAMPLER_HANDLES[key] = handle
         _SAMPLER_CONTEXTS[handle] = (spec, constants, is_tensor)
+    tensors = [leaf for leaf in pytree.tree_leaves(arguments) if isinstance(leaf, torch.Tensor)]
     return tensors, handle
 
 
