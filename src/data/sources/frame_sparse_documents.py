@@ -9,6 +9,7 @@ Haar/ZTC functional owns every subsequent operation.
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 import math
+from types import SimpleNamespace
 
 import torch
 from torchvision.io import ImageReadMode, decode_image, read_file
@@ -40,11 +41,7 @@ FRAME_KIND = 3
 PROVENANCE_WIDTH = 16
 
 
-class _FrameSlot:
-    """Private storage whose sole schema is the allocator invocation."""
-
-    def __init__(self, **storage: object) -> None:
-        self.__dict__ = storage
+_FrameSlot = SimpleNamespace
 
 
 class StagedFrameSparseBatch:
@@ -62,41 +59,20 @@ class StagedFrameSparseBatch:
         self.reusing_slot = False
 
 
-class FrameSparseDocumentsSource:
-    def __init__(self, **state: object) -> None:
-        self.__dict__ = state
+FrameSparseDocumentsSource = SimpleNamespace
 
-    def acquire_batch(self, document_count: int) -> StagedFrameSparseBatch:
-        return acquire_batch(self, document_count)
 
-    def stage_batch(
-        self, staged: StagedFrameSparseBatch, maximum_scale_count: int
-    ) -> None:
-        stage_batch(self, staged, maximum_scale_count)
-
-    def retire_batch(
-        self, staged: StagedFrameSparseBatch
-    ) -> PackedSparseHaarCoefficients:
-        return retire_batch(self, staged)
-
-    def release_batch(
-        self,
-        staged: StagedFrameSparseBatch,
-        consumer_stream: torch.cuda.Stream,
-    ) -> None:
-        release_batch(self, staged, consumer_stream)
-
-    def statistics(
-        self,
-        coefficients: PackedSparseHaarCoefficients,
-        document_row_counts: torch.Tensor,
-    ) -> dict[str, torch.Tensor]:
-        return {
-            "frame_document_sparse_rows": document_row_counts,
-            "frame_mean_sparse_rows": document_row_counts.to(
-                torch.float32
-            ).mean(),
-        }
+def statistics(
+    source: FrameSparseDocumentsSource,
+    coefficients: PackedSparseHaarCoefficients,
+    document_row_counts: torch.Tensor,
+) -> dict[str, torch.Tensor]:
+    return {
+        "frame_document_sparse_rows": document_row_counts,
+        "frame_mean_sparse_rows": document_row_counts.to(
+            torch.float32
+        ).mean(),
+    }
 
 
 def _mapping(values: object) -> Mapping[str, object]:
@@ -641,4 +617,5 @@ __all__ = [
     "release_batch",
     "retire_batch",
     "stage_batch",
+    "statistics",
 ]

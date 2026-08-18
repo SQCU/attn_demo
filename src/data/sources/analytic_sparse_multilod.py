@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 import math
+from types import SimpleNamespace
 
 import torch
 
@@ -66,11 +67,7 @@ DRAGON_PARAMETER_WIDTH = 27
 PROVENANCE_WIDTH = DRAGON_PARAMETER_WIDTH * 4
 
 
-class _SourceSlot:
-    """Private storage whose sole schema is the allocator invocation."""
-
-    def __init__(self, **storage: object) -> None:
-        self.__dict__ = storage
+_SourceSlot = SimpleNamespace
 
 
 class StagedAnalyticSparseBatch:
@@ -96,58 +93,31 @@ class StagedAnalyticSparseBatch:
         self.reusing_slot = False
 
 
-class AnalyticSparseMultiLODSource:
-    """Immutable source artifacts plus two independently owned live slots."""
+AnalyticSparseMultiLODSource = SimpleNamespace
 
-    def __init__(self, **state: object) -> None:
-        self.__dict__ = state
 
-    def acquire_batch(
-        self, document_count: int
-    ) -> StagedAnalyticSparseBatch:
-        return acquire_batch(self, document_count)
+def statistics(
+    source: AnalyticSparseMultiLODSource,
+    coefficients: PackedSparseHaarCoefficients,
+    document_row_counts: torch.Tensor,
+) -> dict[str, torch.Tensor]:
+    """Reduce source-template occupancy without inspecting image space."""
 
-    def stage_batch(
-        self,
-        staged: StagedAnalyticSparseBatch,
-        maximum_scale_count: int,
-    ) -> None:
-        stage_batch(self, staged, maximum_scale_count)
-
-    def retire_batch(
-        self, staged: StagedAnalyticSparseBatch
-    ) -> PackedSparseHaarCoefficients | None:
-        return retire_batch(self, staged)
-
-    def release_batch(
-        self,
-        staged: StagedAnalyticSparseBatch,
-        consumer_stream: torch.cuda.Stream,
-    ) -> None:
-        release_batch(self, staged, consumer_stream)
-
-    def statistics(
-        self,
-        coefficients: PackedSparseHaarCoefficients,
-        document_row_counts: torch.Tensor,
-    ) -> dict[str, torch.Tensor]:
-        """Reduce source-template occupancy without inspecting image space."""
-
-        template = coefficients.source_artifact_ids.bitwise_and(3)
-        text = coefficients.source_kind_ids.eq(TEXT_KIND)
-        styles = torch.arange(3, dtype=torch.int64, device=template.device)
-        membership = text[:, None] & template[:, None].eq(styles[None, :])
-        counts = membership.sum(0)
-        row_sums = (
-            membership.to(document_row_counts.dtype)
-            * document_row_counts[:, None]
-        ).sum(0)
-        return {
-            "text_background_document_counts": counts,
-            "text_background_mean_sparse_rows": (
-                row_sums / counts.clamp_min(1).to(row_sums.dtype)
-            ),
-        }
+    template = coefficients.source_artifact_ids.bitwise_and(3)
+    text = coefficients.source_kind_ids.eq(TEXT_KIND)
+    styles = torch.arange(3, dtype=torch.int64, device=template.device)
+    membership = text[:, None] & template[:, None].eq(styles[None, :])
+    counts = membership.sum(0)
+    row_sums = (
+        membership.to(document_row_counts.dtype)
+        * document_row_counts[:, None]
+    ).sum(0)
+    return {
+        "text_background_document_counts": counts,
+        "text_background_mean_sparse_rows": (
+            row_sums / counts.clamp_min(1).to(row_sums.dtype)
+        ),
+    }
 
 
 def _mapping(values: object) -> Mapping[str, object]:
@@ -1110,4 +1080,5 @@ __all__ = [
     "release_batch",
     "retire_batch",
     "stage_batch",
+    "statistics",
 ]

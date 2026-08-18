@@ -1,6 +1,6 @@
 """Data-module boundary for row-sparse spectral autoencoding."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import NamedTuple, cast
 
 import torch
@@ -23,12 +23,22 @@ from .sparse_multilod import (
 from .sources.analytic_sparse_multilod import (
     AnalyticSparseMultiLODSource,
     StagedAnalyticSparseBatch,
+    acquire_batch as acquire_analytic_sparse_batch,
     open_source as open_analytic_sparse_source,
+    release_batch as release_analytic_sparse_batch,
+    retire_batch as retire_analytic_sparse_batch,
+    stage_batch as stage_analytic_sparse_batch,
+    statistics as analytic_sparse_statistics,
 )
 from .sources.frame_sparse_documents import (
     FrameSparseDocumentsSource,
     StagedFrameSparseBatch,
+    acquire_batch as acquire_frame_sparse_batch,
     open_source as open_frame_sparse_documents_source,
+    release_batch as release_frame_sparse_batch,
+    retire_batch as retire_frame_sparse_batch,
+    stage_batch as stage_frame_sparse_batch,
+    statistics as frame_sparse_statistics,
 )
 from .sources.sparse_ztc_chain import (
     SparseZTCChainSource,
@@ -76,6 +86,16 @@ class SparseMultiLODCorpusInitialization(NamedTuple):
     log_critical_epsilon: torch.Tensor
     field_validity: torch.Tensor
     metadata_rvq_rows: PackedIntegerDescriptorRows
+
+
+class SparseCoefficientSourceFunctionals(NamedTuple):
+    """Higher-order ownership operations for one source state."""
+
+    acquire: Callable[..., object]
+    stage: Callable[..., None]
+    retire: Callable[..., PackedSparseHaarCoefficients]
+    release: Callable[..., None]
+    statistics: Callable[..., dict[str, torch.Tensor]]
 
 
 def sparse_epsilon_ztc_field_validity(
@@ -250,12 +270,14 @@ class SparseMultiLODDataModule:
             | FrameSparseDocumentsSource
             | SparseZTCChainSource
         ),
+        source_functionals: SparseCoefficientSourceFunctionals,
         serialization: ImageCoefficientSerialization,
         metadata_descriptor_width: int,
         scale_normalization_fractional_bits: int,
         rejection_configuration: RejectionFamilyConfiguration,
     ) -> None:
         self.source = source
+        self.source_functionals = source_functionals
         self.serialization = serialization
         self.metadata_descriptor_width = metadata_descriptor_width
         self.scale_normalization_fractional_bits = (
@@ -318,7 +340,7 @@ class SparseMultiLODDataModule:
     ):
         """Borrow one source-owned identity and tensor-program slot."""
 
-        return self.source.acquire_batch(document_count)
+        return self.source_functionals.acquire(self.source, document_count)
 
     def stage_coefficient_program(
         self,
@@ -329,7 +351,9 @@ class SparseMultiLODDataModule:
         ),
         maximum_scale_count: int,
     ) -> None:
-        self.source.stage_batch(staged, maximum_scale_count)
+        self.source_functionals.stage(
+            self.source, staged, maximum_scale_count
+        )
 
     def stage_policy_operands(
         self,
@@ -385,7 +409,7 @@ class SparseMultiLODDataModule:
             | StagedSparseZTCChainBatch
         ),
     ) -> PackedSparseHaarCoefficients:
-        coefficients = self.source.retire_batch(staged)
+        coefficients = self.source_functionals.retire(self.source, staged)
         if self.policy_events is not None:
             torch.cuda.current_stream(self.source.device).wait_event(
                 self.policy_events[staged.slot_index]
@@ -413,7 +437,9 @@ class SparseMultiLODDataModule:
         ),
         consumer_stream: torch.cuda.Stream,
     ) -> None:
-        self.source.release_batch(staged, consumer_stream)
+        self.source_functionals.release(
+            self.source, staged, consumer_stream
+        )
 
     def prepare_corpus_initialization(
         self,
@@ -459,7 +485,9 @@ class SparseMultiLODDataModule:
     ) -> dict[str, torch.Tensor]:
         """Publish source-owned sparse measures at report boundaries."""
 
-        return self.source.statistics(coefficients, document_row_counts)
+        return self.source_functionals.statistics(
+            self.source, coefficients, document_row_counts
+        )
 
 def open_sparse_multilod_data_module(
     *,
@@ -473,15 +501,41 @@ def open_sparse_multilod_data_module(
 
     values = config if isinstance(config, Mapping) else vars(config)
     rejection_configuration = parse_rejection_family(values["rejection"])
+    analytic = SparseCoefficientSourceFunctionals(
+        acquire=acquire_analytic_sparse_batch,
+        stage=stage_analytic_sparse_batch,
+        retire=retire_analytic_sparse_batch,
+        release=release_analytic_sparse_batch,
+        statistics=analytic_sparse_statistics,
+    )
+    frame = SparseCoefficientSourceFunctionals(
+        acquire=acquire_frame_sparse_batch,
+        stage=stage_frame_sparse_batch,
+        retire=retire_frame_sparse_batch,
+        release=release_frame_sparse_batch,
+        statistics=frame_sparse_statistics,
+    )
+    chain = SparseCoefficientSourceFunctionals(
+        acquire=SparseZTCChainSource.acquire_batch,
+        stage=SparseZTCChainSource.stage_batch,
+        retire=SparseZTCChainSource.retire_batch,
+        release=SparseZTCChainSource.release_batch,
+        statistics=SparseZTCChainSource.statistics,
+    )
     source_modules = {
-        "sparse_ztc_chain": open_sparse_ztc_chain_source,
-        "analytic_sparse_multilod": open_analytic_sparse_source,
-        "dragon_sdf": open_analytic_sparse_source,
-        "tinystories_glyph_fields": open_analytic_sparse_source,
-        "mixture": open_analytic_sparse_source,
-        "frame_sparse_documents": open_frame_sparse_documents_source,
+        "sparse_ztc_chain": (open_sparse_ztc_chain_source, chain),
+        "analytic_sparse_multilod": (open_analytic_sparse_source, analytic),
+        "dragon_sdf": (open_analytic_sparse_source, analytic),
+        "tinystories_glyph_fields": (open_analytic_sparse_source, analytic),
+        "mixture": (open_analytic_sparse_source, analytic),
+        "frame_sparse_documents": (
+            open_frame_sparse_documents_source,
+            frame,
+        ),
     }
-    open_source = source_modules[str(values["modality"])]
+    open_source, source_functionals = source_modules[
+        str(values["modality"])
+    ]
     state = open_source(
         config=config,
         device=device,
@@ -490,6 +544,7 @@ def open_sparse_multilod_data_module(
     )
     return SparseMultiLODDataModule(
         source=state,
+        source_functionals=source_functionals,
         serialization=serialization,
         metadata_descriptor_width=metadata_descriptor_width,
         scale_normalization_fractional_bits=(
