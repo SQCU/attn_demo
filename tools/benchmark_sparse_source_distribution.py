@@ -6,10 +6,15 @@ from collections import defaultdict
 import json
 import math
 from pathlib import Path
+import sys
 from time import perf_counter
 from typing import NamedTuple
 
 import torch
+
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 from codec.sit_configuration_io import load_configuration
 from src.data import open_sparse_multilod_autoencoding_data_module
