@@ -169,12 +169,26 @@ class DeferredCompile:
         self.diagnose = False
         model.forward = self
 
+    @staticmethod
+    def _slab_rows(tensor: torch.Tensor) -> int:
+        """Leading-extent capacity of the slab a view narrows: counted inputs
+        are views of capacity-sized arenas, and binding carriers to the arena
+        capacity (not the observed extent) keeps every leading extent constant
+        within a capacity epoch -- data changes values, never program shape."""
+        if tensor.ndim == 0 or tensor.numel() == 0:
+            return int(tensor.shape[0]) if tensor.ndim else 0
+        row_stride = tensor.stride(0)
+        if row_stride <= 0:
+            return int(tensor.shape[0])
+        capacity = tensor.untyped_storage().nbytes() // tensor.element_size() // row_stride
+        return max(int(capacity), int(tensor.shape[0]))
+
     def _carrier(self, tensor: torch.Tensor) -> torch.Tensor:
         # Zero-filled: the tail beyond the bound extent must be sane data (zero
         # is a valid index / count / value) rather than allocator garbage.
         if tensor.ndim == 0:
             return torch.zeros_like(tensor)
-        leading = int(math.ceil(tensor.shape[0] * self.headroom / 256.0) * 256) if self.headroom > 1.0 else int(tensor.shape[0])
+        leading = self._slab_rows(tensor) if self.headroom <= 1.0 else int(math.ceil(self._slab_rows(tensor) * self.headroom / 256.0) * 256)
         leading = max(leading, int(tensor.shape[0]))
         carrier = torch.zeros((leading, *tensor.shape[1:]), dtype=tensor.dtype, device=tensor.device)
         if self.dynamic_leading:
