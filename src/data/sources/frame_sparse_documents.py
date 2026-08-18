@@ -25,6 +25,9 @@ from src.data.sparse_frame_transcoder import (
     RasterSparseHaarTransformOperands,
     produce_raster_sparse_haar_candidates,
 )
+from src.data.sparse_raster_work_relation import (
+    compile_raster_work_relation,
+)
 from src.data.sparse_haar_ztc_stream import (
     CompiledSparseHaarTransform,
     SparseHaarZTCInputStream,
@@ -109,6 +112,15 @@ def _empty_slot(
         physical_row_width=row_width,
         cells_per_brick=source.cells_per_brick,
     )
+    work_relation = compile_raster_work_relation(
+        source.video_transport.catalog.image_sizes,
+        document_capacity=documents,
+        scale_capacity=scales,
+        target_coarsest_dimension=source.target_coarsest_dimension,
+        minimum_levels=source.minimum_levels,
+        cells_per_brick=source.cells_per_brick,
+        device=device,
+    )
     host_i64 = dict(dtype=torch.int64, device="cpu", pin_memory=True)
     return _FrameSlot(
         sample_ids=torch.empty(documents, **host_i64),
@@ -153,13 +165,8 @@ def _empty_slot(
         source_kind_ids=torch.full(
             (documents,), FRAME_KIND, dtype=torch.int64, device=device
         ),
-        work_group_counts=torch.empty(
-            scales, documents, dtype=torch.int64, device=device
-        ),
-        work_group_offsets=torch.empty(
-            scales * documents + 1, dtype=torch.int64, device=device
-        ),
-        active_group_control=torch.empty(2, dtype=torch.int64, device=device),
+        work_group_ids=work_relation.group_ids,
+        work_local_units=work_relation.local_units,
         workspace=workspace,
         sampled=allocate_sampled_epsilon_publication_arena(
             workspace.values,
@@ -363,14 +370,17 @@ def _reserve_workspace(
         physical_row_width=3 * source.channels * source.cells_per_brick,
         cells_per_brick=source.cells_per_brick,
     )
-    slot.work_group_counts = torch.empty(
-        scales, slot.document_capacity, dtype=torch.int64, device=source.device
-    )
-    slot.work_group_offsets = torch.empty(
-        scales * slot.document_capacity + 1,
-        dtype=torch.int64,
+    work_relation = compile_raster_work_relation(
+        source.video_transport.catalog.image_sizes,
+        document_capacity=slot.document_capacity,
+        scale_capacity=scales,
+        target_coarsest_dimension=source.target_coarsest_dimension,
+        minimum_levels=source.minimum_levels,
+        cells_per_brick=source.cells_per_brick,
         device=source.device,
     )
+    slot.work_group_ids = work_relation.group_ids
+    slot.work_local_units = work_relation.local_units
 
 
 def _bind_and_launch(
@@ -468,9 +478,8 @@ def _bind_and_launch(
                     analysis_relative_epsilon=(
                         slot.analysis_relative_epsilon
                     ),
-                    work_group_counts=slot.work_group_counts,
-                    work_group_offsets=slot.work_group_offsets,
-                    active_group_control=slot.active_group_control,
+                    work_group_ids=slot.work_group_ids,
+                    work_local_units=slot.work_local_units,
                     input_scale=source.input_scale,
                     maximum_scale_count=scales,
                     channels=source.channels,
