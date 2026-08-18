@@ -358,6 +358,9 @@ def _empty_slot(
         ),
         status_event=torch.cuda.Event(blocking=False),
         reuse_event=torch.cuda.Event(blocking=False),
+        production_graph=None,
+        production_graph_signature=None,
+        production_graph_output=None,
         document_capacity=documents,
         integer_capacity=max(
             1,
@@ -957,12 +960,21 @@ def _launch_production(
         scale_capacity=workspace.maximum_scale_count,
         document_capacity=slot.document_capacity,
     )
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+    signature = (
+        id(workspace),
+        slot.sampled.values.data_ptr(),
+        slot.device_source_bytes.data_ptr(),
+        slot.device_integer_values.data_ptr(),
+        staged.document_count,
+        staged.maximum_scale_count,
+    )
+
+    def execute() -> PackedSparseHaarCoefficients:
         synthesize_sparse_document_coefficients(
             request,
             workspace,
         )
-        staged.coefficients = publish_sampled_epsilon_support(
+        return publish_sampled_epsilon_support(
             staged.coefficients,
             slot.sampled,
             row_count=workspace.row_capacity,
@@ -972,6 +984,27 @@ def _launch_production(
                 source.rejection_family.minimum_threshold_scale
             ),
         )
+
+    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+        if slot.production_graph_signature != signature:
+            # Exercise every lazy CUDA/CuTe/Triton binding before capture.
+            # The synchronization is paid only when a physical arena or the
+            # static batch envelope changes; steady production is one replay.
+            execute()
+            source.stream.synchronize()
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(
+                graph,
+                stream=source.stream,
+                capture_error_mode="thread_local",
+            ):
+                graph_output = execute()
+            slot.production_graph = graph
+            slot.production_graph_output = graph_output
+            slot.production_graph_signature = signature
+        else:
+            slot.production_graph.replay()
+        staged.coefficients = slot.production_graph_output
         slot.host_status.copy_(workspace.status, non_blocking=True)
         slot.host_logical_row_count.copy_(
             staged.coefficients.logical_row_count, non_blocking=True
