@@ -77,6 +77,11 @@ def counted_route_from_workspace(
     )
 
 
+# The carrier sampler is a host-scheduled program of cute-compiled policy
+# kernels writing caller-owned route storage under no_grad; it is one opaque
+# boundary for whole-forward compilation rather than a set of untraceable
+# launches inside the traced region.
+@torch.compiler.disable
 def sample_counted_epsilon_ztc_carrier(
     *,
     sample_weighting: EpsilonZTCSampleWeighting,
