@@ -193,6 +193,14 @@ def _count_text_glyphs_kernel(
 
 
 @triton.jit
+def _combine_alpha(accumulated, incoming):
+    return tl.minimum(
+        TEXT_OPTICAL_DENSITY_MASK_TL,
+        accumulated + incoming,
+    )
+
+
+@triton.jit
 def _text_overlay_value(
     document,
     artifact_id,
