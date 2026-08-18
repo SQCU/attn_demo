@@ -168,7 +168,7 @@ def allocate_sparse_haar_workspace(
     radix_workspace = sparse_keyed_segmented_reduction_workspace(
         contribution_document_ids, contribution_values
     )
-    text_point_capacity = max(work_capacity // 8, 1)
+    text_point_capacity = max(row_capacity // maximum_scale_count, 1)
     text_point_document_ids = torch.empty(
         text_point_capacity, dtype=torch.int64, device=device
     )
