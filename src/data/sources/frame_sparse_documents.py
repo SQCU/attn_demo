@@ -33,6 +33,7 @@ from src.data.sparse_haar_ztc_stream import (
 from src.data.video_device_transport import (
     decode_device_video_batch,
     open_device_video_transport,
+    plan_device_video_transport,
 )
 from src.data.video_manifest import load_video_population
 from src.data.sparse_coefficient_rejection_kernels import (
@@ -273,6 +274,14 @@ def acquire_batch(
     staged.decode_future = None
     staged.frame_surfaces = ()
     return staged
+
+
+def plan_sample_ids(
+    source: FrameSparseDocumentsSource, sample_ids: torch.Tensor
+) -> None:
+    """Compile future identities into one reusable media decode schedule."""
+
+    plan_device_video_transport(source.video_transport, sample_ids)
 
 
 def _decode_batch(
@@ -574,6 +583,7 @@ __all__ = [
     "StagedFrameSparseBatch",
     "acquire_batch",
     "open_source",
+    "plan_sample_ids",
     "release_batch",
     "retire_batch",
     "stage_batch",

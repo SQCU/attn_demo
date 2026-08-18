@@ -97,6 +97,56 @@ def sample_ids(
     )
 
 
+def sample_id_horizon(
+    configuration,
+    *,
+    images_seen: int,
+    image_stride: int,
+    horizon_batches: int,
+    rank: int,
+    island_id: int,
+    island_count: int,
+) -> torch.Tensor:
+    """Author future sample identities once, preserving presentation order."""
+
+    physical = int(configuration["training"]["physical_microbatch"])
+    batches = torch.arange(horizon_batches, dtype=torch.int64)[:, None]
+    documents = torch.arange(physical, dtype=torch.int64)[None, :]
+    identities = images_seen + batches * image_stride + rank * physical + documents
+    return identities.mul(island_count).add(
+        int(configuration["training"]["sample_key_start"]) + island_id
+    )
+
+
+def plan_source_horizon(
+    data_module,
+    configuration,
+    *,
+    images_seen: int,
+    image_stride: int,
+    rank: int,
+    island_id: int,
+    island_count: int,
+) -> None:
+    horizon_batches = data_module.sample_schedule_horizon_batches
+    begin = data_module.sample_schedule_begin
+    end = data_module.sample_schedule_end
+    if begin is not None and begin <= images_seen < end:
+        return
+    relation = sample_id_horizon(
+        configuration,
+        images_seen=images_seen,
+        image_stride=image_stride,
+        horizon_batches=horizon_batches,
+        rank=rank,
+        island_id=island_id,
+        island_count=island_count,
+    )
+    data_module.plan_coefficient_programs(relation)
+    data_module.sample_schedule_begin = images_seen
+    data_module.sample_schedule_end = images_seen + horizon_batches * image_stride
+
+
 def stage_source(
     data_module,
     configuration,
@@ -106,6 +156,7 @@ def stage_source(
     rank: int,
     island_id: int,
     island_count: int,
+    image_stride: int,
     a_estimator_probability: float,
     b_estimator_probability: float,
     rvq_sampling_temperature: float,
@@ -116,6 +167,15 @@ def stage_source(
     policy_seed: int,
 ):
     physical = int(configuration["training"]["physical_microbatch"])
+    plan_source_horizon(
+        data_module,
+        configuration,
+        images_seen=images_seen,
+        image_stride=image_stride,
+        rank=rank,
+        island_id=island_id,
+        island_count=island_count,
+    )
     staged = data_module.acquire_coefficient_program(physical)
     sample_ids(
         configuration,
@@ -151,6 +211,7 @@ __all__ = [
     "load_deployment",
     "rank_path",
     "retire_source",
+    "sample_id_horizon",
     "sample_ids",
     "save_training_checkpoint",
     "stage_source",

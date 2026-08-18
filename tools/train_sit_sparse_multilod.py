@@ -198,6 +198,7 @@ def train(
             rank=rank,
             island_id=0,
             island_count=1,
+            image_stride=physical * world_size,
             a_estimator_probability=initial_distribution["a_probability"],
             b_estimator_probability=initial_distribution["b_probability"],
             rvq_sampling_temperature=initial_distribution["rvq_temperature"],
@@ -454,6 +455,7 @@ def train(
         rank=rank,
         island_id=island_id,
         island_count=island_count,
+        image_stride=image_stride,
         a_estimator_probability=sampled_distribution["a_probability"],
         b_estimator_probability=sampled_distribution["b_probability"],
         rvq_sampling_temperature=sampled_distribution["rvq_temperature"],
@@ -498,6 +500,7 @@ def train(
             rank=rank,
             island_id=island_id,
             island_count=island_count,
+            image_stride=image_stride,
             a_estimator_probability=next_sampled_distribution[
                 "a_probability"
             ],

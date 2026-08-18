@@ -35,6 +35,7 @@ from .sources.frame_sparse_documents import (
     StagedFrameSparseBatch,
     acquire_batch as acquire_frame_sparse_batch,
     open_source as open_frame_sparse_documents_source,
+    plan_sample_ids as plan_frame_sample_ids,
     release_batch as release_frame_sparse_batch,
     retire_batch as retire_frame_sparse_batch,
     stage_batch as stage_frame_sparse_batch,
@@ -96,6 +97,13 @@ class SparseCoefficientSourceFunctionals(NamedTuple):
     retire: Callable[..., PackedSparseHaarCoefficients]
     release: Callable[..., None]
     statistics: Callable[..., dict[str, torch.Tensor]]
+    plan: Callable[..., None]
+
+
+def plan_random_access_sample_ids(
+    source: object, sample_ids: torch.Tensor
+) -> None:
+    """Synthetic sources already admit every identity without transport work."""
 
 
 def sparse_epsilon_ztc_field_validity(
@@ -284,6 +292,9 @@ class SparseMultiLODDataModule:
             scale_normalization_fractional_bits
         )
         self.rejection_configuration = rejection_configuration
+        self.sample_schedule_horizon_batches = 1
+        self.sample_schedule_begin: int | None = None
+        self.sample_schedule_end: int | None = None
         self.policy_arenas: tuple[
             SparsePolicyOperandArena, SparsePolicyOperandArena
         ] | None = None
@@ -341,6 +352,11 @@ class SparseMultiLODDataModule:
         """Borrow one source-owned identity and tensor-program slot."""
 
         return self.source_functionals.acquire(self.source, document_count)
+
+    def plan_coefficient_programs(self, sample_ids: torch.Tensor) -> None:
+        """Compile a deterministic future identity relation for the source."""
+
+        self.source_functionals.plan(self.source, sample_ids)
 
     def stage_coefficient_program(
         self,
@@ -507,6 +523,7 @@ def open_sparse_multilod_data_module(
         retire=retire_analytic_sparse_batch,
         release=release_analytic_sparse_batch,
         statistics=analytic_sparse_statistics,
+        plan=plan_random_access_sample_ids,
     )
     frame = SparseCoefficientSourceFunctionals(
         acquire=acquire_frame_sparse_batch,
@@ -514,6 +531,7 @@ def open_sparse_multilod_data_module(
         retire=retire_frame_sparse_batch,
         release=release_frame_sparse_batch,
         statistics=frame_sparse_statistics,
+        plan=plan_frame_sample_ids,
     )
     chain = SparseCoefficientSourceFunctionals(
         acquire=SparseZTCChainSource.acquire_batch,
@@ -521,6 +539,7 @@ def open_sparse_multilod_data_module(
         retire=SparseZTCChainSource.retire_batch,
         release=SparseZTCChainSource.release_batch,
         statistics=SparseZTCChainSource.statistics,
+        plan=plan_random_access_sample_ids,
     )
     source_modules = {
         "sparse_ztc_chain": (open_sparse_ztc_chain_source, chain),
@@ -542,7 +561,7 @@ def open_sparse_multilod_data_module(
         serialization=serialization,
         rejection_configuration=rejection_configuration,
     )
-    return SparseMultiLODDataModule(
+    module = SparseMultiLODDataModule(
         source=state,
         source_functionals=source_functionals,
         serialization=serialization,
@@ -552,6 +571,10 @@ def open_sparse_multilod_data_module(
         ),
         rejection_configuration=rejection_configuration,
     )
+    module.sample_schedule_horizon_batches = int(
+        values.get("sample_schedule_horizon_batches", 1)
+    )
+    return module
 
 
 def open_sparse_multilod_autoencoding_data_module(
