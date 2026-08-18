@@ -283,3 +283,48 @@ Caveats: conditions/iterables that are not locals stay holes (no constant
 folding); leaf kernels have no shapes; lambdas/nested defs skipped (8);
 `.venv` sources are read from the working tree, so counts move with
 concurrent edits.
+
+## Fusion atomics from the annotation pass — first measured up
+
+`tools/annotate_fusion_atomics.py` matches a lookup table of atomics against
+the loop records of the pairing (kind, independent‑vs‑carried from the
+analyzer's liveness, kernel sequence, borrowed containers, carried types)
+and writes each match onto the Python graph node
+(`*_flow.fusion_annotations.json`). With Triton launches named
+`k_launch_<kernel>` and `Function.apply` followed into autograd
+forward/backward, the reachable set is 192 fns / 521 leaves / 30 loops:
+
+| atomic | sites |
+| --- | --- |
+| `static_tuple_constexpr_launch_merge` | **7**: `counted_coefficient_operands_triton.py` prepare/scatter‑fwd/gather‑bwd, `counted_coefficient_outputs_triton.py` gather_hidden/scatter_hidden_gradient/publish_values_backward, `de_fault_transformer/counted_terminal.py:2213` prefix_deinterleave_gradient |
+| `independent_call_batch` | 8 (`spectral_image_tokenizer_encoder.py:249` stage‑count loop, `rope.py:281`, factorized_projection comprehensions ×2, …) |
+| `carried_pointwise_chain` | 4 (RVQ digit‑plane loops `integer_metadata_rvq.py:276/307`; two sm90 host loops are heuristic false positives) |
+| `grow_and_replay_capture` | 1 (`sit_capacity_execution.py:36`) |
+| `carried_sequential_stack` | 1 (block stack) |
+
+First rewrite: `prepare_counted_coefficient_projection_operands_merged` in
+`src/dnn/modules/counted_coefficient_operands_triton.py`. The constexpr body
+is factored into `_prepare_interval_body`; the paired kernel wraps it; the
+merged kernel selects the coarse or detail specialization from a flattened
+program id (`row_programs × (coarse_cols + detail_cols)`), so two launches
+become one with no wasted programs. Measured with
+`tools/benchmark_prepare_interval_fusion.py` on ws‑3 (RTX PRO 6000 Blackwell,
+torch 2.11.0+cu128, 200 iterations, `prepare_interval_fusion_ws3.json`):
+
+| rows | widths (c/d/src) | idx | eager paired → merged (µs) | × | CUDA‑graph paired → merged | × | host launch (µs) | max diff |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 4096 | 48/96/96 | no | 24.2 → 13.2 | **1.84** | 6.2 → 4.1 | 1.50 | 23.6 → 13.2 | 0 |
+| 32768 | 64/192/192 | no | 23.6 → 13.4 | **1.76** | 12.3 → 10.3 | 1.20 | 23.7 → 13.3 | 0 |
+| 32768 | 64/192/192 | yes | 24.9 → 13.3 | **1.87** | 16.4 → 12.3 | 1.33 | 23.6 → 13.2 | 0 |
+| 262144 | 64/192/192 | no | 177.0 → 165.0 | 1.07 | 177.4 → 165.9 | 1.07 | 23.2 → 13.3 | 0 |
+| 262144 | 192/192/192 | yes | 228.3 → 185.4 | **1.23** | 228.8 → 186.1 | 1.23 | 23.4 → 13.2 | 0 |
+| 1048576 | 64/192/192 | no | 435.6 → 405.1 | 1.08 | 436.0 → 405.9 | 1.07 | 23.6 → 13.1 | 0 |
+
+Bit‑exact in every case. Small/medium arenas are launch‑bound and the merge
+halves the host launch cost (1.8×); under CUDA‑graph replay the merge still
+wins 1.2–1.5× (one kernel node, both scale classes fill the machine
+together); at 262k–1M rows the kernels are memory‑bound and the merge gives
+1.07–1.23× from co‑scheduling the narrow coarse pass with the detail pass.
+The paired launch remains the default in the model path; switching it (and
+applying the same rewrite to the other six sites) is a separate change now
+that the difference is on record.

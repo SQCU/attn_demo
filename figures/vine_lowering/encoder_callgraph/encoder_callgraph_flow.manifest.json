@@ -54,7 +54,7 @@
         "short_circuit": 1
       },
       "holes_at_type_conflicts": 7,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 1
     },
     "src.data.sparse_metadata_triton:allocate_sparse_scale_decode_workspace": {
@@ -229,7 +229,7 @@
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "src.dnn.modules.sparse_route_join_workspace:allocate_sparse_route_join_workspace": {
@@ -247,7 +247,7 @@
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder.project_counted_sparse_rows": {
@@ -287,6 +287,24 @@
       "static_edges": 0,
       "python_locals": 0
     },
+    "de_fault_transformer.counted_terminal:_CountedScatterRows.backward": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 20
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 6
+    },
+    "de_fault_transformer.counted_terminal:_CountedScatterRows.forward": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 16
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 3
+    },
     "de_fault_transformer.counted_terminal:counted_gather_rows": {
       "constructs": {
         "if": 1,
@@ -295,7 +313,7 @@
         "short_circuit": 1
       },
       "holes_at_type_conflicts": 3,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "de_fault_transformer.factorized_projection:ConfiguredProjection.forward": {
@@ -338,7 +356,7 @@
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "src.dnn.modules.counted_coefficient_operands_triton:prepare_counted_coefficient_projection_operands": {
@@ -356,7 +374,7 @@
         "leaf_call": 2
       },
       "holes_at_type_conflicts": 0,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "src.dnn.modules.counted_epsilon_ztc_publication_workspace:allocate_counted_epsilon_ztc_publication_workspace": {
@@ -450,6 +468,46 @@
       "static_edges": 1,
       "python_locals": 9
     },
+    "src.dnn.modules.sparse_route_address_select_join:_SparseRouteAddressSelectJoin.backward": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 69
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 13
+    },
+    "src.dnn.modules.sparse_route_address_select_join:_SparseRouteAddressSelectJoin.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 6,
+        "leaf_call": 47,
+        "raise": 6
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 1,
+      "python_locals": 2
+    },
+    "src.dnn.modules.sparse_route_latent_join:_SparseRouteLatentJoin.backward": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 49
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 13
+    },
+    "src.dnn.modules.sparse_route_latent_join:_SparseRouteLatentJoin.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 5,
+        "leaf_call": 50,
+        "raise": 5
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 1,
+      "python_locals": 2
+    },
     "src.dnn.modules.sparse_route_latent_join:allocate_sparse_route_latent_join_workspace": {
       "constructs": {
         "leaf_call": 3,
@@ -528,7 +586,25 @@
       "static_edges": 0,
       "python_locals": 0
     },
-    "de_fault_transformer.counted_terminal:counted_layer_norm": {
+    "de_fault_transformer.counted_terminal:_CountedGatherRows.backward": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 20
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 6
+    },
+    "de_fault_transformer.counted_terminal:_CountedGatherRows.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 15
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 4
+    },
+    "de_fault_transformer.counted_terminal:_row_grid": {
       "constructs": {
         "leaf_call": 1
       },
@@ -536,12 +612,20 @@
       "static_edges": 0,
       "python_locals": 0
     },
+    "de_fault_transformer.counted_terminal:counted_layer_norm": {
+      "constructs": {
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 2,
+      "python_locals": 0
+    },
     "de_fault_transformer.counted_terminal:counted_prefix_interleave": {
       "constructs": {
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "de_fault_transformer.factorized_projection:IndependentInputProjectionBank.forward": {
@@ -582,6 +666,22 @@
       "static_edges": 0,
       "python_locals": 2
     },
+    "src.data.sparse_metadata_triton:_SparseScaleProgramDecode.backward": {
+      "constructs": {
+        "leaf_call": 21
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 5
+    },
+    "src.data.sparse_metadata_triton:_SparseScaleProgramDecode.forward": {
+      "constructs": {
+        "leaf_call": 26
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 3
+    },
     "src.data.sparse_ztc_field_statistics:measure_sparse_ztc_critical_edges": {
       "constructs": {
         "if": 1,
@@ -591,12 +691,33 @@
       "static_edges": 0,
       "python_locals": 3
     },
+    "src.dnn.modules.counted_coefficient_operands_triton:_CountedProjectionScatter.backward": {
+      "constructs": {
+        "for": 1,
+        "leaf_call": 23
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 10
+    },
+    "src.dnn.modules.counted_coefficient_operands_triton:_CountedProjectionScatter.forward": {
+      "constructs": {
+        "for": 1,
+        "if": 2,
+        "leaf_call": 32,
+        "raise": 2,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 0,
+      "python_locals": 6
+    },
     "src.dnn.modules.counted_coefficient_outputs_triton:prepare_counted_decoder_hidden_operands": {
       "constructs": {
         "leaf_call": 6
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 3
     },
     "src.dnn.modules.counted_coefficient_outputs_triton:publish_counted_decoder_values": {
@@ -604,7 +725,7 @@
         "leaf_call": 2
       },
       "holes_at_type_conflicts": 0,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "src.dnn.modules.counted_epsilon_ztc_publication_workspace:CountedEpsilonZTCPublicationGraph.__init__": {
@@ -658,13 +779,21 @@
       "static_edges": 0,
       "python_locals": 1
     },
+    "src.dnn.modules.sparse_route_join_common:row_program_count": {
+      "constructs": {
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
     "src.dnn.modules.sparse_route_target_join:sparse_route_target_join": {
       "constructs": {
         "leaf_call": 8,
         "struct_construct": 1
       },
       "holes_at_type_conflicts": 3,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 2
     },
     "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead.contextualize_masked_counted": {
@@ -684,12 +813,48 @@
       "static_edges": 1,
       "python_locals": 0
     },
+    "de_fault_transformer.counted_terminal:_CountedLayerNorm.backward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 23
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 16
+    },
+    "de_fault_transformer.counted_terminal:_CountedLayerNorm.forward": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 13,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "de_fault_transformer.counted_terminal:_CountedPrefixInterleave.backward": {
+      "constructs": {
+        "for": 1,
+        "leaf_call": 23
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 10
+    },
+    "de_fault_transformer.counted_terminal:_CountedPrefixInterleave.forward": {
+      "constructs": {
+        "leaf_call": 22
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 5
+    },
     "de_fault_transformer.counted_terminal:counted_softplus": {
       "constructs": {
         "leaf_call": 2
       },
       "holes_at_type_conflicts": 0,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ._exact_residual_tokens": {
@@ -721,12 +886,49 @@
       "static_edges": 3,
       "python_locals": 3
     },
+    "src.dnn.modules.counted_coefficient_outputs_triton:_CountedHiddenOperands.backward": {
+      "constructs": {
+        "for": 1,
+        "leaf_call": 27
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 10
+    },
+    "src.dnn.modules.counted_coefficient_outputs_triton:_CountedHiddenOperands.forward": {
+      "constructs": {
+        "for": 1,
+        "leaf_call": 19
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 7
+    },
+    "src.dnn.modules.counted_coefficient_outputs_triton:_PublishCountedDecoderValues.backward": {
+      "constructs": {
+        "for": 1,
+        "leaf_call": 24
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 7
+    },
+    "src.dnn.modules.counted_coefficient_outputs_triton:_PublishCountedDecoderValues.forward": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 22,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 4
+    },
     "src.dnn.modules.counted_epsilon_ztc_field_fit:counted_epsilon_ztc_field_fit_loss": {
       "constructs": {
         "leaf_call": 3
       },
       "holes_at_type_conflicts": 0,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 2
     },
     "src.dnn.modules.counted_epsilon_ztc_field_vectors:counted_epsilon_ztc_field_vectors": {
@@ -734,7 +936,7 @@
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "src.dnn.modules.counted_epsilon_ztc_public_precision:counted_epsilon_ztc_public_precision": {
@@ -742,7 +944,7 @@
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "src.dnn.modules.counted_epsilon_ztc_reconstruction:counted_epsilon_ztc_reconstruction": {
@@ -750,7 +952,7 @@
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route": {
@@ -767,7 +969,7 @@
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "src.dnn.modules.counted_epsilon_ztc_rvq_documents:prepare_counted_epsilon_ztc_documents": {
@@ -853,8 +1055,26 @@
         "return": 1
       },
       "holes_at_type_conflicts": 5,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "src.dnn.modules.sparse_route_target_join:_SparseRouteTargetJoin.backward": {
+      "constructs": {
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 1,
       "static_edges": 0,
       "python_locals": 0
+    },
+    "src.dnn.modules.sparse_route_target_join:_SparseRouteTargetJoin.forward": {
+      "constructs": {
+        "if": 4,
+        "leaf_call": 25,
+        "raise": 3
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 0,
+      "python_locals": 9
     },
     "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead._contextualize_projected_counted": {
       "constructs": {
@@ -887,12 +1107,30 @@
       "static_edges": 2,
       "python_locals": 6
     },
+    "de_fault_transformer.counted_terminal:_CountedSoftplus.backward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 16
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "de_fault_transformer.counted_terminal:_CountedSoftplus.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 12
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 1
+    },
     "de_fault_transformer.counted_terminal:counted_index_select": {
       "constructs": {
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "de_fault_transformer.counted_terminal:counted_silu": {
@@ -900,7 +1138,7 @@
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ._signed_varint_tokens": {
@@ -988,7 +1226,7 @@
         "leaf_call": 2
       },
       "holes_at_type_conflicts": 0,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 1
     },
     "src.dnn.modules.counted_epsilon_ztc_feature_copy:copy_counted_epsilon_ztc_features": {
@@ -996,8 +1234,44 @@
         "leaf_call": 2
       },
       "holes_at_type_conflicts": 0,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
+    },
+    "src.dnn.modules.counted_epsilon_ztc_field_fit:_CountedFieldFitLoss.backward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 16
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 6
+    },
+    "src.dnn.modules.counted_epsilon_ztc_field_fit:_CountedFieldFitLoss.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 15
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 5
+    },
+    "src.dnn.modules.counted_epsilon_ztc_field_vectors:_CountedFieldVectors.backward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 16
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 4
+    },
+    "src.dnn.modules.counted_epsilon_ztc_field_vectors:_CountedFieldVectors.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 8
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 1
     },
     "src.dnn.modules.counted_epsilon_ztc_position_embedding:counted_epsilon_ztc_field_position_embedding": {
       "constructs": {
@@ -1008,6 +1282,46 @@
       "static_edges": 1,
       "python_locals": 3
     },
+    "src.dnn.modules.counted_epsilon_ztc_public_precision:_CountedPublicPrecision.backward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 14
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 4
+    },
+    "src.dnn.modules.counted_epsilon_ztc_public_precision:_CountedPublicPrecision.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 9
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 2
+    },
+    "src.dnn.modules.counted_epsilon_ztc_reconstruction:_CountedReconstruction.backward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "if_expression": 9,
+        "leaf_call": 32,
+        "return": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 25,
+      "static_edges": 1,
+      "python_locals": 7
+    },
+    "src.dnn.modules.counted_epsilon_ztc_reconstruction:_CountedReconstruction.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 14
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 5
+    },
     "src.dnn.modules.counted_epsilon_ztc_route_execution:finalize_counted_route": {
       "constructs": {
         "leaf_call": 6
@@ -1015,6 +1329,22 @@
       "holes_at_type_conflicts": 0,
       "static_edges": 0,
       "python_locals": 1
+    },
+    "src.dnn.modules.counted_epsilon_ztc_route_supervision:_CountedRouteSupervision.backward": {
+      "constructs": {
+        "leaf_call": 16
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "src.dnn.modules.counted_epsilon_ztc_route_supervision:_CountedRouteSupervision.forward": {
+      "constructs": {
+        "leaf_call": 26
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 6
     },
     "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count": {
       "constructs": {
@@ -1034,6 +1364,22 @@
       "static_edges": 0,
       "python_locals": 0
     },
+    "src.dnn.modules.epsilon_ztc_sparse_projection:_SparseProgramProjection.backward": {
+      "constructs": {
+        "leaf_call": 31
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 15
+    },
+    "src.dnn.modules.epsilon_ztc_sparse_projection:_SparseProgramProjection.forward": {
+      "constructs": {
+        "leaf_call": 12
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 4
+    },
     "dc_attention.projected_attention:ProjectedAttention.forward": {
       "constructs": {
         "call": 6,
@@ -1048,12 +1394,48 @@
       "static_edges": 4,
       "python_locals": 3
     },
+    "de_fault_transformer.counted_terminal:_CountedIndexSelect.backward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 21
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "de_fault_transformer.counted_terminal:_CountedIndexSelect.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 22
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "de_fault_transformer.counted_terminal:_CountedSilu.backward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 10
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 5
+    },
+    "de_fault_transformer.counted_terminal:_CountedSilu.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 4
+    },
     "de_fault_transformer.counted_terminal:counted_add": {
       "constructs": {
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "de_fault_transformer.counted_terminal:counted_attention_merge": {
@@ -1061,7 +1443,7 @@
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "de_fault_transformer.counted_terminal:counted_embedding_bag": {
@@ -1069,7 +1451,7 @@
         "leaf_call": 2
       },
       "holes_at_type_conflicts": 0,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "de_fault_transformer.counted_terminal:counted_linear": {
@@ -1077,7 +1459,7 @@
         "leaf_call": 1
       },
       "holes_at_type_conflicts": 1,
-      "static_edges": 0,
+      "static_edges": 2,
       "python_locals": 0
     },
     "quack.compile_utils:make_fake_tensor": {
@@ -1152,6 +1534,40 @@
       "static_edges": 2,
       "python_locals": 5
     },
+    "src.dnn.modules.counted_epsilon_ztc_document_moments:_CountedDocumentMoments.backward": {
+      "constructs": {
+        "leaf_call": 21
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 7
+    },
+    "src.dnn.modules.counted_epsilon_ztc_document_moments:_CountedDocumentMoments.forward": {
+      "constructs": {
+        "leaf_call": 13
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 4
+    },
+    "src.dnn.modules.counted_epsilon_ztc_feature_copy:_CopyCounted.backward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 16
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 2
+    },
+    "src.dnn.modules.counted_epsilon_ztc_feature_copy:_CopyCounted.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 14
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 1
+    },
     "dc_attention.flex:attend": {
       "constructs": {
         "if_expression": 1,
@@ -1192,6 +1608,80 @@
       "static_edges": 1,
       "python_locals": 0
     },
+    "de_fault_transformer.counted_terminal:_CountedAdd.backward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 10
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 6
+    },
+    "de_fault_transformer.counted_terminal:_CountedAdd.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 13,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "de_fault_transformer.counted_terminal:_CountedAttentionMerge.backward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 40
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 2
+    },
+    "de_fault_transformer.counted_terminal:_CountedAttentionMerge.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 26
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 6
+    },
+    "de_fault_transformer.counted_terminal:_CountedEmbeddingBag.backward": {
+      "constructs": {
+        "leaf_call": 14
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 4
+    },
+    "de_fault_transformer.counted_terminal:_CountedEmbeddingBag.forward": {
+      "constructs": {
+        "leaf_call": 19
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "de_fault_transformer.counted_terminal:_CountedLinear.backward": {
+      "constructs": {
+        "call": 1,
+        "if_expression": 1,
+        "leaf_call": 17
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 1,
+      "python_locals": 10
+    },
+    "de_fault_transformer.counted_terminal:_CountedLinear.forward": {
+      "constructs": {
+        "call": 1,
+        "if_expression": 1,
+        "leaf_call": 16
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 1,
+      "python_locals": 5
+    },
     "quack.sparse_tree_document_budget:SparseTreeDocumentBudget.__init__": {
       "constructs": {
         "leaf_call": 2
@@ -1226,6 +1716,15 @@
       "holes_at_type_conflicts": 5,
       "static_edges": 3,
       "python_locals": 17
+    },
+    "de_fault_transformer.counted_terminal:_linear_parameter_backward": {
+      "constructs": {
+        "if_expression": 3,
+        "leaf_call": 28
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 0,
+      "python_locals": 13
     },
     "dc_attention.rope:HouseholderOrthogonal.forward": {
       "constructs": {
@@ -1449,7 +1948,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "de_fault_transformer.counted_terminal:_CountedScatterRows.backward",
+        "de_fault_transformer.counted_terminal:_CountedScatterRows.forward"
+      ],
       "depth": 2,
       "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
       "line": 2371
@@ -2232,7 +2734,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.sparse_route_address_select_join:_SparseRouteAddressSelectJoin.backward",
+        "src.dnn.modules.sparse_route_address_select_join:_SparseRouteAddressSelectJoin.forward"
+      ],
       "depth": 2,
       "source": "src/dnn/modules/sparse_route_address_select_join.py",
       "line": 339
@@ -2341,7 +2846,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.sparse_route_latent_join:_SparseRouteLatentJoin.backward",
+        "src.dnn.modules.sparse_route_latent_join:_SparseRouteLatentJoin.forward"
+      ],
       "depth": 2,
       "source": "src/dnn/modules/sparse_route_latent_join.py",
       "line": 306
@@ -2478,6 +2986,68 @@
       "line": 17
     },
     {
+      "key": "de_fault_transformer.counted_terminal:_CountedScatterRows.backward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedScatterRows_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 1607
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedScatterRows.forward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedScatterRows_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_values",
+          "T_Any"
+        ],
+        [
+          "p_row_indices",
+          "T_Any"
+        ],
+        [
+          "p_row_terminal",
+          "T_Any"
+        ],
+        [
+          "p_output_terminal",
+          "T_Any"
+        ],
+        [
+          "p_output_rows",
+          "T_Any"
+        ],
+        [
+          "p_index_base",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 1560
+    },
+    {
       "key": "de_fault_transformer.counted_terminal:counted_gather_rows",
       "vine": "m_de_fault_transformer_counted_terminal::f_counted_gather_rows",
       "params": [
@@ -2503,7 +3073,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "de_fault_transformer.counted_terminal:_CountedGatherRows.backward",
+        "de_fault_transformer.counted_terminal:_CountedGatherRows.forward"
+      ],
       "depth": 3,
       "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
       "line": 2350
@@ -2632,7 +3205,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "src.data.sparse_metadata_triton:_SparseScaleProgramDecode.backward",
+        "src.data.sparse_metadata_triton:_SparseScaleProgramDecode.forward"
+      ],
       "depth": 3,
       "source": "src/data/sparse_metadata_triton.py",
       "line": 379
@@ -2726,7 +3302,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.counted_coefficient_operands_triton:_CountedProjectionScatter.backward",
+        "src.dnn.modules.counted_coefficient_operands_triton:_CountedProjectionScatter.forward"
+      ],
       "depth": 3,
       "source": "src/dnn/modules/counted_coefficient_operands_triton.py",
       "line": 582
@@ -3121,6 +3700,194 @@
       "line": 116
     },
     {
+      "key": "src.dnn.modules.sparse_route_address_select_join:_SparseRouteAddressSelectJoin.backward",
+      "vine": "m_src_dnn_modules_sparse_route_address_select_join::f__SparseRouteAddressSelectJoin_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.sparse_route_join_common:row_program_count"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_route_address_select_join.py",
+      "line": 274
+    },
+    {
+      "key": "src.dnn.modules.sparse_route_address_select_join:_SparseRouteAddressSelectJoin.forward",
+      "vine": "m_src_dnn_modules_sparse_route_address_select_join::f__SparseRouteAddressSelectJoin_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_query_scales",
+          "T_Any"
+        ],
+        [
+          "p_query_documents",
+          "T_Any"
+        ],
+        [
+          "p_query_ordinals",
+          "T_Any"
+        ],
+        [
+          "p_query_row_base",
+          "T_Any"
+        ],
+        [
+          "p_logical_query_count",
+          "T_Any"
+        ],
+        [
+          "p_source_scales",
+          "T_Any"
+        ],
+        [
+          "p_source_documents",
+          "T_Any"
+        ],
+        [
+          "p_source_ordinals",
+          "T_Any"
+        ],
+        [
+          "p_logical_source_count",
+          "T_Any"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Any"
+        ],
+        [
+          "p_query_values",
+          "T_Any"
+        ],
+        [
+          "p_source_values",
+          "T_Any"
+        ],
+        [
+          "p_source_index_base",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.sparse_route_join_common:row_program_count"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_route_address_select_join.py",
+      "line": 204
+    },
+    {
+      "key": "src.dnn.modules.sparse_route_latent_join:_SparseRouteLatentJoin.backward",
+      "vine": "m_src_dnn_modules_sparse_route_latent_join::f__SparseRouteLatentJoin_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.sparse_route_join_common:row_program_count"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_route_latent_join.py",
+      "line": 257
+    },
+    {
+      "key": "src.dnn.modules.sparse_route_latent_join:_SparseRouteLatentJoin.forward",
+      "vine": "m_src_dnn_modules_sparse_route_latent_join::f__SparseRouteLatentJoin_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_query_documents",
+          "T_Any"
+        ],
+        [
+          "p_query_scales",
+          "T_Any"
+        ],
+        [
+          "p_query_ordinals",
+          "T_Any"
+        ],
+        [
+          "p_logical_query_count",
+          "T_Any"
+        ],
+        [
+          "p_query_to_sequence",
+          "T_Any"
+        ],
+        [
+          "p_source_documents",
+          "T_Any"
+        ],
+        [
+          "p_source_scales",
+          "T_Any"
+        ],
+        [
+          "p_source_ordinals",
+          "T_Any"
+        ],
+        [
+          "p_logical_source_count",
+          "T_Any"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Any"
+        ],
+        [
+          "p_source_latents",
+          "T_Any"
+        ],
+        [
+          "p_source_index_base",
+          "T_Any"
+        ],
+        [
+          "p_query_index_base",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.sparse_route_join_common:row_program_count"
+      ],
+      "depth": 3,
+      "source": "src/dnn/modules/sparse_route_latent_join.py",
+      "line": 188
+    },
+    {
       "key": "src.dnn.modules.sparse_route_latent_join:allocate_sparse_route_latent_join_workspace",
       "vine": "m_src_dnn_modules_sparse_route_latent_join::f_allocate_sparse_route_latent_join_workspace",
       "params": [
@@ -3327,6 +4094,83 @@
       "line": 20
     },
     {
+      "key": "de_fault_transformer.counted_terminal:_CountedGatherRows.backward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedGatherRows_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 1521
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedGatherRows.forward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedGatherRows_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_values",
+          "T_Any"
+        ],
+        [
+          "p_row_indices",
+          "T_Any"
+        ],
+        [
+          "p_row_terminal",
+          "T_Any"
+        ],
+        [
+          "p_source_terminal",
+          "T_Any"
+        ],
+        [
+          "p_index_base",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 1491
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_row_grid",
+      "vine": "m_de_fault_transformer_counted_terminal::f__row_grid",
+      "params": [
+        [
+          "p_rows",
+          "N32"
+        ],
+        [
+          "p_block_rows",
+          "N32"
+        ]
+      ],
+      "ret": "N32",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 10
+    },
+    {
       "key": "de_fault_transformer.counted_terminal:counted_layer_norm",
       "vine": "m_de_fault_transformer_counted_terminal::f_counted_layer_norm",
       "params": [
@@ -3352,7 +4196,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "de_fault_transformer.counted_terminal:_CountedLayerNorm.backward",
+        "de_fault_transformer.counted_terminal:_CountedLayerNorm.forward"
+      ],
       "depth": 4,
       "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
       "line": 2397
@@ -3387,7 +4234,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "de_fault_transformer.counted_terminal:_CountedPrefixInterleave.backward",
+        "de_fault_transformer.counted_terminal:_CountedPrefixInterleave.forward"
+      ],
       "depth": 4,
       "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
       "line": 2441
@@ -3528,6 +4378,60 @@
       "line": 88
     },
     {
+      "key": "src.data.sparse_metadata_triton:_SparseScaleProgramDecode.backward",
+      "vine": "m_src_data_sparse_metadata_triton::f__SparseScaleProgramDecode_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": "src/data/sparse_metadata_triton.py",
+      "line": 355
+    },
+    {
+      "key": "src.data.sparse_metadata_triton:_SparseScaleProgramDecode.forward",
+      "vine": "m_src_data_sparse_metadata_triton::f__SparseScaleProgramDecode_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_descriptors",
+          "T_Any"
+        ],
+        [
+          "p_document_scale_counts",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ],
+        [
+          "p_scale_count",
+          "T_Any"
+        ],
+        [
+          "p_fractional_bits",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": "src/data/sparse_metadata_triton.py",
+      "line": 321
+    },
+    {
       "key": "src.data.sparse_ztc_field_statistics:measure_sparse_ztc_critical_edges",
       "vine": "m_src_data_sparse_ztc_field_statistics::f_measure_sparse_ztc_critical_edges",
       "params": [
@@ -3595,6 +4499,72 @@
       "line": 172
     },
     {
+      "key": "src.dnn.modules.counted_coefficient_operands_triton:_CountedProjectionScatter.backward",
+      "vine": "m_src_dnn_modules_counted_coefficient_operands_triton::f__CountedProjectionScatter_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": "src/dnn/modules/counted_coefficient_operands_triton.py",
+      "line": 540
+    },
+    {
+      "key": "src.dnn.modules.counted_coefficient_operands_triton:_CountedProjectionScatter.forward",
+      "vine": "m_src_dnn_modules_counted_coefficient_operands_triton::f__CountedProjectionScatter_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_coarse",
+          "T_Any"
+        ],
+        [
+          "p_detail",
+          "T_Any"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Any"
+        ],
+        [
+          "p_coarse_count",
+          "T_Any"
+        ],
+        [
+          "p_detail_count",
+          "T_Any"
+        ],
+        [
+          "p_logical_count",
+          "T_Any"
+        ],
+        [
+          "p_source_index_base",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": "src/dnn/modules/counted_coefficient_operands_triton.py",
+      "line": 488
+    },
+    {
       "key": "src.dnn.modules.counted_coefficient_outputs_triton:prepare_counted_decoder_hidden_operands",
       "vine": "m_src_dnn_modules_counted_coefficient_outputs_triton::f_prepare_counted_decoder_hidden_operands",
       "params": [
@@ -3620,7 +4590,10 @@
         ]
       ],
       "ret": "T_Any",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.counted_coefficient_outputs_triton:_CountedHiddenOperands.backward",
+        "src.dnn.modules.counted_coefficient_outputs_triton:_CountedHiddenOperands.forward"
+      ],
       "depth": 4,
       "source": "src/dnn/modules/counted_coefficient_outputs_triton.py",
       "line": 383
@@ -3651,7 +4624,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.counted_coefficient_outputs_triton:_PublishCountedDecoderValues.backward",
+        "src.dnn.modules.counted_coefficient_outputs_triton:_PublishCountedDecoderValues.forward"
+      ],
       "depth": 4,
       "source": "src/dnn/modules/counted_coefficient_outputs_triton.py",
       "line": 401
@@ -3913,6 +4889,21 @@
       "line": 140
     },
     {
+      "key": "src.dnn.modules.sparse_route_join_common:row_program_count",
+      "vine": "m_src_dnn_modules_sparse_route_join_common::f_row_program_count",
+      "params": [
+        [
+          "p_row_capacity",
+          "N32"
+        ]
+      ],
+      "ret": "N32",
+      "callees": [],
+      "depth": 4,
+      "source": "src/dnn/modules/sparse_route_join_common.py",
+      "line": 8
+    },
+    {
       "key": "src.dnn.modules.sparse_route_target_join:sparse_route_target_join",
       "vine": "m_src_dnn_modules_sparse_route_target_join::f_sparse_route_target_join",
       "params": [
@@ -3982,7 +4973,10 @@
         ]
       ],
       "ret": "T_SparseRouteTargetJoin",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.sparse_route_target_join:_SparseRouteTargetJoin.backward",
+        "src.dnn.modules.sparse_route_target_join:_SparseRouteTargetJoin.forward"
+      ],
       "depth": 4,
       "source": "src/dnn/modules/sparse_route_target_join.py",
       "line": 290
@@ -4056,6 +5050,120 @@
       "line": 704
     },
     {
+      "key": "de_fault_transformer.counted_terminal:_CountedLayerNorm.backward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedLayerNorm_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 1818
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedLayerNorm.forward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedLayerNorm_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_values",
+          "T_Any"
+        ],
+        [
+          "p_weight",
+          "T_Any"
+        ],
+        [
+          "p_bias",
+          "T_Any"
+        ],
+        [
+          "p_epsilon",
+          "T_Any"
+        ],
+        [
+          "p_terminal",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 1793
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedPrefixInterleave.backward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedPrefixInterleave_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2206
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedPrefixInterleave.forward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedPrefixInterleave_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_literal_rows",
+          "T_Any"
+        ],
+        [
+          "p_continuous_rows",
+          "T_Any"
+        ],
+        [
+          "p_literal_positions",
+          "T_Any"
+        ],
+        [
+          "p_continuous_positions",
+          "T_Any"
+        ],
+        [
+          "p_literal_terminal",
+          "T_Any"
+        ],
+        [
+          "p_continuous_terminal",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2152
+    },
+    {
       "key": "de_fault_transformer.counted_terminal:counted_softplus",
       "vine": "m_de_fault_transformer_counted_terminal::f_counted_softplus",
       "params": [
@@ -4073,7 +5181,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "de_fault_transformer.counted_terminal:_CountedSoftplus.backward",
+        "de_fault_transformer.counted_terminal:_CountedSoftplus.forward"
+      ],
       "depth": 5,
       "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
       "line": 2289
@@ -4189,6 +5300,122 @@
       "line": 530
     },
     {
+      "key": "src.dnn.modules.counted_coefficient_outputs_triton:_CountedHiddenOperands.backward",
+      "vine": "m_src_dnn_modules_counted_coefficient_outputs_triton::f__CountedHiddenOperands_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_coarse_gradient",
+          "T_Any"
+        ],
+        [
+          "p_detail_gradient",
+          "T_Any"
+        ],
+        [
+          "p__detail_count_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/counted_coefficient_outputs_triton.py",
+      "line": 190
+    },
+    {
+      "key": "src.dnn.modules.counted_coefficient_outputs_triton:_CountedHiddenOperands.forward",
+      "vine": "m_src_dnn_modules_counted_coefficient_outputs_triton::f__CountedHiddenOperands_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_hidden",
+          "T_Any"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Any"
+        ],
+        [
+          "p_split",
+          "T_Any"
+        ],
+        [
+          "p_terminal",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/counted_coefficient_outputs_triton.py",
+      "line": 145
+    },
+    {
+      "key": "src.dnn.modules.counted_coefficient_outputs_triton:_PublishCountedDecoderValues.backward",
+      "vine": "m_src_dnn_modules_counted_coefficient_outputs_triton::f__PublishCountedDecoderValues_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/counted_coefficient_outputs_triton.py",
+      "line": 349
+    },
+    {
+      "key": "src.dnn.modules.counted_coefficient_outputs_triton:_PublishCountedDecoderValues.forward",
+      "vine": "m_src_dnn_modules_counted_coefficient_outputs_triton::f__PublishCountedDecoderValues_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_coarse",
+          "T_Any"
+        ],
+        [
+          "p_detail",
+          "T_Any"
+        ],
+        [
+          "p_split",
+          "T_Any"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/counted_coefficient_outputs_triton.py",
+      "line": 309
+    },
+    {
       "key": "src.dnn.modules.counted_epsilon_ztc_field_fit:counted_epsilon_ztc_field_fit_loss",
       "vine": "m_src_dnn_modules_counted_epsilon_ztc_field_fit::f_counted_epsilon_ztc_field_fit_loss",
       "params": [
@@ -4210,7 +5437,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_field_fit:_CountedFieldFitLoss.backward",
+        "src.dnn.modules.counted_epsilon_ztc_field_fit:_CountedFieldFitLoss.forward"
+      ],
       "depth": 5,
       "source": "src/dnn/modules/counted_epsilon_ztc_field_fit.py",
       "line": 206
@@ -4237,7 +5467,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_field_vectors:_CountedFieldVectors.backward",
+        "src.dnn.modules.counted_epsilon_ztc_field_vectors:_CountedFieldVectors.forward"
+      ],
       "depth": 5,
       "source": "src/dnn/modules/counted_epsilon_ztc_field_vectors.py",
       "line": 159
@@ -4260,7 +5493,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_public_precision:_CountedPublicPrecision.backward",
+        "src.dnn.modules.counted_epsilon_ztc_public_precision:_CountedPublicPrecision.forward"
+      ],
       "depth": 5,
       "source": "src/dnn/modules/counted_epsilon_ztc_public_precision.py",
       "line": 145
@@ -4291,7 +5527,10 @@
         ]
       ],
       "ret": "(T_Tensor, T_Tensor)",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_reconstruction:_CountedReconstruction.backward",
+        "src.dnn.modules.counted_epsilon_ztc_reconstruction:_CountedReconstruction.forward"
+      ],
       "depth": 5,
       "source": "src/dnn/modules/counted_epsilon_ztc_reconstruction.py",
       "line": 214
@@ -4381,7 +5620,10 @@
         ]
       ],
       "ret": "(T_Tensor, T_Tensor, T_Tensor)",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_route_supervision:_CountedRouteSupervision.backward",
+        "src.dnn.modules.counted_epsilon_ztc_route_supervision:_CountedRouteSupervision.forward"
+      ],
       "depth": 5,
       "source": "src/dnn/modules/counted_epsilon_ztc_route_supervision.py",
       "line": 101
@@ -4738,10 +5980,123 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.epsilon_ztc_sparse_projection:_SparseProgramProjection.backward",
+        "src.dnn.modules.epsilon_ztc_sparse_projection:_SparseProgramProjection.forward"
+      ],
       "depth": 5,
       "source": "src/dnn/modules/epsilon_ztc_sparse_projection.py",
       "line": 319
+    },
+    {
+      "key": "src.dnn.modules.sparse_route_target_join:_SparseRouteTargetJoin.backward",
+      "vine": "m_src_dnn_modules_sparse_route_target_join::f__SparseRouteTargetJoin_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p__value_gradient",
+          "T_Any"
+        ],
+        [
+          "p__source_present_gradient",
+          "T_Any"
+        ],
+        [
+          "p__field_gradient",
+          "T_Any"
+        ],
+        [
+          "p__valid_count_gradient",
+          "T_Any"
+        ],
+        [
+          "p__present_gradient",
+          "T_Any"
+        ],
+        [
+          "p__selected_count_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/sparse_route_target_join.py",
+      "line": 278
+    },
+    {
+      "key": "src.dnn.modules.sparse_route_target_join:_SparseRouteTargetJoin.forward",
+      "vine": "m_src_dnn_modules_sparse_route_target_join::f__SparseRouteTargetJoin_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_query_documents",
+          "T_Any"
+        ],
+        [
+          "p_query_scales",
+          "T_Any"
+        ],
+        [
+          "p_query_ordinals",
+          "T_Any"
+        ],
+        [
+          "p_logical_query_count",
+          "T_Any"
+        ],
+        [
+          "p_source_documents",
+          "T_Any"
+        ],
+        [
+          "p_source_scales",
+          "T_Any"
+        ],
+        [
+          "p_source_ordinals",
+          "T_Any"
+        ],
+        [
+          "p_logical_source_count",
+          "T_Any"
+        ],
+        [
+          "p_source_log_critical_epsilon",
+          "T_Any"
+        ],
+        [
+          "p_source_valid_counts",
+          "T_Any"
+        ],
+        [
+          "p_source_source_positions",
+          "T_Any"
+        ],
+        [
+          "p_source_source_present",
+          "T_Any"
+        ],
+        [
+          "p_layout_geometry",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 5,
+      "source": "src/dnn/modules/sparse_route_target_join.py",
+      "line": 198
     },
     {
       "key": "de_fault_transformer.causal_auxiliary_head:CausalAuxiliaryHead._contextualize_projected_counted",
@@ -4849,6 +6204,56 @@
       "line": 433
     },
     {
+      "key": "de_fault_transformer.counted_terminal:_CountedSoftplus.backward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedSoftplus_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 221
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedSoftplus.forward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedSoftplus_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_values",
+          "T_Any"
+        ],
+        [
+          "p_terminal",
+          "T_Any"
+        ],
+        [
+          "p_offset",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 202
+    },
+    {
       "key": "de_fault_transformer.counted_terminal:counted_index_select",
       "vine": "m_de_fault_transformer_counted_terminal::f_counted_index_select",
       "params": [
@@ -4866,7 +6271,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "de_fault_transformer.counted_terminal:_CountedIndexSelect.backward",
+        "de_fault_transformer.counted_terminal:_CountedIndexSelect.forward"
+      ],
       "depth": 6,
       "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
       "line": 2279
@@ -4885,7 +6293,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "de_fault_transformer.counted_terminal:_CountedSilu.backward",
+        "de_fault_transformer.counted_terminal:_CountedSilu.forward"
+      ],
       "depth": 6,
       "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
       "line": 2432
@@ -5228,7 +6639,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_document_moments:_CountedDocumentMoments.backward",
+        "src.dnn.modules.counted_epsilon_ztc_document_moments:_CountedDocumentMoments.forward"
+      ],
       "depth": 6,
       "source": "src/dnn/modules/counted_epsilon_ztc_document_moments.py",
       "line": 204
@@ -5255,10 +6669,125 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_feature_copy:_CopyCounted.backward",
+        "src.dnn.modules.counted_epsilon_ztc_feature_copy:_CopyCounted.forward"
+      ],
       "depth": 6,
       "source": "src/dnn/modules/counted_epsilon_ztc_feature_copy.py",
       "line": 137
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_field_fit:_CountedFieldFitLoss.backward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_field_fit::f__CountedFieldFitLoss_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ],
+        [
+          "p__statistics_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count"
+      ],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_field_fit.py",
+      "line": 174
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_field_fit:_CountedFieldFitLoss.forward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_field_fit::f__CountedFieldFitLoss_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_source",
+          "T_Any"
+        ],
+        [
+          "p_reconstructed",
+          "T_Any"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count"
+      ],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_field_fit.py",
+      "line": 136
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_field_vectors:_CountedFieldVectors.backward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_field_vectors::f__CountedFieldVectors_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count"
+      ],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_field_vectors.py",
+      "line": 132
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_field_vectors:_CountedFieldVectors.forward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_field_vectors::f__CountedFieldVectors_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_location",
+          "T_Any"
+        ],
+        [
+          "p_precision",
+          "T_Any"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count"
+      ],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_field_vectors.py",
+      "line": 106
     },
     {
       "key": "src.dnn.modules.counted_epsilon_ztc_position_embedding:counted_epsilon_ztc_field_position_embedding",
@@ -5302,6 +6831,118 @@
       "line": 59
     },
     {
+      "key": "src.dnn.modules.counted_epsilon_ztc_public_precision:_CountedPublicPrecision.backward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_public_precision::f__CountedPublicPrecision_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count"
+      ],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_public_precision.py",
+      "line": 123
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_public_precision:_CountedPublicPrecision.forward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_public_precision::f__CountedPublicPrecision_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_vectors",
+          "T_Any"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count"
+      ],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_public_precision.py",
+      "line": 102
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_reconstruction:_CountedReconstruction.backward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_reconstruction::f__CountedReconstruction_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_reconstructed_gradient",
+          "T_Any"
+        ],
+        [
+          "p_public_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count"
+      ],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_reconstruction.py",
+      "line": 148
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_reconstruction:_CountedReconstruction.forward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_reconstruction::f__CountedReconstruction_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_contributions",
+          "T_Any"
+        ],
+        [
+          "p_base_field",
+          "T_Any"
+        ],
+        [
+          "p_source",
+          "T_Any"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count"
+      ],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_reconstruction.py",
+      "line": 116
+    },
+    {
       "key": "src.dnn.modules.counted_epsilon_ztc_route_execution:finalize_counted_route",
       "vine": "m_src_dnn_modules_counted_epsilon_ztc_route_execution::f_finalize_counted_route",
       "params": [
@@ -5323,6 +6964,80 @@
       "depth": 6,
       "source": "src/dnn/modules/counted_epsilon_ztc_route_execution.py",
       "line": 16
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_route_supervision:_CountedRouteSupervision.backward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_route_supervision::f__CountedRouteSupervision_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_nll_gradient",
+          "T_Any"
+        ],
+        [
+          "p__correct_gradient",
+          "T_Any"
+        ],
+        [
+          "p__count_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_route_supervision.py",
+      "line": 73
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_route_supervision:_CountedRouteSupervision.forward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_route_supervision::f__CountedRouteSupervision_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_locations",
+          "T_Any"
+        ],
+        [
+          "p_precisions",
+          "T_Any"
+        ],
+        [
+          "p_source_to_sequence",
+          "T_Any"
+        ],
+        [
+          "p_document_log_epsilon",
+          "T_Any"
+        ],
+        [
+          "p_target_documents",
+          "T_Any"
+        ],
+        [
+          "p_target_log_critical_epsilon",
+          "T_Any"
+        ],
+        [
+          "p_target_logical_count",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 6,
+      "source": "src/dnn/modules/counted_epsilon_ztc_route_supervision.py",
+      "line": 17
     },
     {
       "key": "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count",
@@ -5373,6 +7088,84 @@
       "depth": 6,
       "source": "src/dnn/modules/epsilon_ztc_sample_weighting.py",
       "line": 74
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_sparse_projection:_SparseProgramProjection.backward",
+      "vine": "m_src_dnn_modules_epsilon_ztc_sparse_projection::f__SparseProgramProjection_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 6,
+      "source": "src/dnn/modules/epsilon_ztc_sparse_projection.py",
+      "line": 243
+    },
+    {
+      "key": "src.dnn.modules.epsilon_ztc_sparse_projection:_SparseProgramProjection.forward",
+      "vine": "m_src_dnn_modules_epsilon_ztc_sparse_projection::f__SparseProgramProjection_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_features",
+          "T_Tensor"
+        ],
+        [
+          "p_document_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_row_base",
+          "T_Tensor"
+        ],
+        [
+          "p_stage_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_token_document_offsets",
+          "T_Tensor"
+        ],
+        [
+          "p_active_stage_counts",
+          "T_Tensor"
+        ],
+        [
+          "p_atom_codes",
+          "T_Tensor"
+        ],
+        [
+          "p_atom_biases",
+          "T_Tensor"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Tensor"
+        ],
+        [
+          "p_output",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 6,
+      "source": "src/dnn/modules/epsilon_ztc_sparse_projection.py",
+      "line": 194
     },
     {
       "key": "dc_attention.projected_attention:ProjectedAttention.forward",
@@ -5427,6 +7220,102 @@
       "line": 160
     },
     {
+      "key": "de_fault_transformer.counted_terminal:_CountedIndexSelect.backward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedIndexSelect_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 107
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedIndexSelect.forward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedIndexSelect_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_values",
+          "T_Any"
+        ],
+        [
+          "p_indices",
+          "T_Any"
+        ],
+        [
+          "p_terminal",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 81
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedSilu.backward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedSilu_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2052
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedSilu.forward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedSilu_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_values",
+          "T_Any"
+        ],
+        [
+          "p_terminal",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 2035
+    },
+    {
       "key": "de_fault_transformer.counted_terminal:counted_add",
       "vine": "m_de_fault_transformer_counted_terminal::f_counted_add",
       "params": [
@@ -5444,7 +7333,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "de_fault_transformer.counted_terminal:_CountedAdd.backward",
+        "de_fault_transformer.counted_terminal:_CountedAdd.forward"
+      ],
       "depth": 7,
       "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
       "line": 2320
@@ -5463,7 +7355,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "de_fault_transformer.counted_terminal:_CountedAttentionMerge.backward",
+        "de_fault_transformer.counted_terminal:_CountedAttentionMerge.forward"
+      ],
       "depth": 7,
       "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
       "line": 2270
@@ -5502,7 +7397,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "de_fault_transformer.counted_terminal:_CountedEmbeddingBag.backward",
+        "de_fault_transformer.counted_terminal:_CountedEmbeddingBag.forward"
+      ],
       "depth": 7,
       "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
       "line": 2409
@@ -5529,7 +7427,10 @@
         ]
       ],
       "ret": "T_Tensor",
-      "callees": [],
+      "callees": [
+        "de_fault_transformer.counted_terminal:_CountedLinear.backward",
+        "de_fault_transformer.counted_terminal:_CountedLinear.forward"
+      ],
       "depth": 7,
       "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
       "line": 2243
@@ -5740,6 +7641,118 @@
       "line": 371
     },
     {
+      "key": "src.dnn.modules.counted_epsilon_ztc_document_moments:_CountedDocumentMoments.backward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_document_moments::f__CountedDocumentMoments_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 7,
+      "source": "src/dnn/modules/counted_epsilon_ztc_document_moments.py",
+      "line": 163
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_document_moments:_CountedDocumentMoments.forward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_document_moments::f__CountedDocumentMoments_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_source",
+          "T_Any"
+        ],
+        [
+          "p_features",
+          "T_Any"
+        ],
+        [
+          "p_document_ids",
+          "T_Any"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Any"
+        ],
+        [
+          "p_workspace",
+          "T_Any"
+        ],
+        [
+          "p_document_count",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 7,
+      "source": "src/dnn/modules/counted_epsilon_ztc_document_moments.py",
+      "line": 122
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_feature_copy:_CopyCounted.backward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_feature_copy::f__CopyCounted_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count"
+      ],
+      "depth": 7,
+      "source": "src/dnn/modules/counted_epsilon_ztc_feature_copy.py",
+      "line": 117
+    },
+    {
+      "key": "src.dnn.modules.counted_epsilon_ztc_feature_copy:_CopyCounted.forward",
+      "vine": "m_src_dnn_modules_counted_epsilon_ztc_feature_copy::f__CopyCounted_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_source",
+          "T_Any"
+        ],
+        [
+          "p_logical_row_count",
+          "T_Any"
+        ],
+        [
+          "p_destination",
+          "T_Any"
+        ],
+        [
+          "p_input_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "src.dnn.modules.counted_epsilon_ztc_rvq_workspace:_rvq_program_count"
+      ],
+      "depth": 7,
+      "source": "src/dnn/modules/counted_epsilon_ztc_feature_copy.py",
+      "line": 91
+    },
+    {
       "key": "dc_attention.flex:attend",
       "vine": "m_dc_attention_flex::f_attend",
       "params": [
@@ -5848,6 +7861,218 @@
       "line": 229
     },
     {
+      "key": "de_fault_transformer.counted_terminal:_CountedAdd.backward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedAdd_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 1157
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedAdd.forward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedAdd_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_left",
+          "T_Any"
+        ],
+        [
+          "p_right",
+          "T_Any"
+        ],
+        [
+          "p_terminal",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 1137
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedAttentionMerge.backward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedAttentionMerge_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 368
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedAttentionMerge.forward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedAttentionMerge_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_attended",
+          "T_Any"
+        ],
+        [
+          "p_terminal",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 332
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedEmbeddingBag.backward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedEmbeddingBag_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 1950
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedEmbeddingBag.forward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedEmbeddingBag_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_indices",
+          "T_Any"
+        ],
+        [
+          "p_weight",
+          "T_Any"
+        ],
+        [
+          "p_terminal",
+          "T_Any"
+        ],
+        [
+          "p_offset2bag",
+          "T_Any"
+        ],
+        [
+          "p_empty_bag_metadata",
+          "T_Any"
+        ],
+        [
+          "p_padding_index",
+          "T_Any"
+        ],
+        [
+          "p_output_scale",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 1916
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedLinear.backward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedLinear_backward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_output_gradient",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_linear_parameter_backward"
+      ],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 722
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_CountedLinear.forward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__CountedLinear_forward",
+      "params": [
+        [
+          "p_ctx",
+          "T_Any"
+        ],
+        [
+          "p_values",
+          "T_Any"
+        ],
+        [
+          "p_weight",
+          "T_Any"
+        ],
+        [
+          "p_bias",
+          "T_Any"
+        ],
+        [
+          "p_terminal",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "de_fault_transformer.counted_terminal:_row_grid"
+      ],
+      "depth": 8,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 697
+    },
+    {
       "key": "quack.sparse_tree_document_budget:SparseTreeDocumentBudget.__init__",
       "vine": "m_quack_sparse_tree_document_budget::f_SparseTreeDocumentBudget___init__",
       "params": [
@@ -5950,6 +8175,41 @@
       "depth": 9,
       "source": ".venv/lib/python3.12/site-packages/dc_attention/rope.py",
       "line": 260
+    },
+    {
+      "key": "de_fault_transformer.counted_terminal:_linear_parameter_backward",
+      "vine": "m_de_fault_transformer_counted_terminal::f__linear_parameter_backward",
+      "params": [
+        [
+          "p_values",
+          "T_Tensor"
+        ],
+        [
+          "p_output_gradient",
+          "T_Tensor"
+        ],
+        [
+          "p_terminal",
+          "T_Tensor"
+        ],
+        [
+          "p_outputs",
+          "N32"
+        ],
+        [
+          "p_fp32_operands",
+          "Bool"
+        ],
+        [
+          "p_has_bias",
+          "Bool"
+        ]
+      ],
+      "ret": "(T_Tensor, Option[T_Tensor])",
+      "callees": [],
+      "depth": 9,
+      "source": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py",
+      "line": 611
     },
     {
       "key": "dc_attention.rope:HouseholderOrthogonal.forward",
