@@ -205,6 +205,7 @@ def _allocate_workspace(
     *,
     row_capacity: int,
     work_capacity: int,
+    text_point_capacity: int,
     document_capacity: int,
     scale_capacity: int,
 ) -> PackedSparseHaarWorkspace:
@@ -212,6 +213,7 @@ def _allocate_workspace(
         source.artifact_float_values,
         row_capacity=row_capacity,
         work_capacity=work_capacity,
+        text_point_capacity=text_point_capacity,
         document_capacity=document_capacity,
         maximum_scale_count=scale_capacity,
         physical_row_width=(
@@ -236,6 +238,10 @@ def _empty_slot(
         source,
         row_capacity=source.initial_row_capacity,
         work_capacity=source.initial_work_capacity,
+        text_point_capacity=max(
+            source.initial_row_capacity * source.initial_scale_capacity,
+            1,
+        ),
         document_capacity=documents,
         scale_capacity=source.initial_scale_capacity,
     )
@@ -354,6 +360,9 @@ def _empty_slot(
             (), dtype=torch.int64, pin_memory=True
         ),
         host_required_work_capacity=torch.empty(
+            (), dtype=torch.int64, pin_memory=True
+        ),
+        host_required_text_point_capacity=torch.empty(
             (), dtype=torch.int64, pin_memory=True
         ),
         status_event=torch.cuda.Event(blocking=False),
@@ -1015,6 +1024,9 @@ def _launch_production(
         slot.host_required_work_capacity.copy_(
             workspace.required_work_capacity, non_blocking=True
         )
+        slot.host_required_text_point_capacity.copy_(
+            workspace.required_text_point_capacity, non_blocking=True
+        )
         slot.status_event.record(source.stream)
 
 
@@ -1059,6 +1071,7 @@ def stage_batch(
                 source,
                 row_capacity=slot.workspace.row_capacity,
                 work_capacity=slot.workspace.work_capacity,
+                text_point_capacity=slot.workspace.text_point_capacity,
                 document_capacity=max(
                     staged.document_count,
                     slot.workspace.document_capacity * 2,
@@ -1105,6 +1118,7 @@ def retire_batch(
             continue
         required_rows = int(slot.host_required_row_capacity)
         required_work = int(slot.host_required_work_capacity)
+        required_text_points = int(slot.host_required_text_point_capacity)
         current = slot.workspace
         if status & 2:
             raise RuntimeError("analytic source program contains an unknown kind")
@@ -1124,6 +1138,14 @@ def retire_batch(
                     max(required_work, current.work_capacity * 2)
                     if status & (1 | 8)
                     else current.work_capacity
+                ),
+                text_point_capacity=(
+                    max(
+                        required_text_points,
+                        current.text_point_capacity * 2,
+                    )
+                    if status & 64
+                    else current.text_point_capacity
                 ),
                 document_capacity=current.document_capacity,
                 scale_capacity=current.maximum_scale_count,

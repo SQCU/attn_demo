@@ -51,6 +51,7 @@ def execute_sparse_haar_production(
     workspace.status.zero_()
     workspace.required_row_capacity.zero_()
     workspace.required_work_capacity.zero_()
+    workspace.required_text_point_capacity.zero_()
     initialize_sparse_keyed_rows(
         workspace.contribution_document_ids,
         workspace.contribution_scale_ids,
@@ -141,6 +142,7 @@ def execute_sparse_haar_production(
         workspace.text_point_count,
         workspace.text_spatial_radix_workspace,
         workspace.required_work_capacity,
+        workspace.required_text_point_capacity,
         workspace.required_row_capacity,
         workspace.status,
         coefficient_scale_count=maximum_scale_count,

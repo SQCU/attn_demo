@@ -81,6 +81,7 @@ class PackedSparseHaarWorkspace(NamedTuple):
 
     row_capacity: int
     work_capacity: int
+    text_point_capacity: int
     document_capacity: int
     maximum_scale_count: int
     cells_per_brick: int
@@ -112,6 +113,7 @@ class PackedSparseHaarWorkspace(NamedTuple):
     ground_truth_scale_valid_counts: torch.Tensor
     ground_truth_scale_nonzero_counts: torch.Tensor
     required_work_capacity: torch.Tensor
+    required_text_point_capacity: torch.Tensor
     status: torch.Tensor
     region_document_ids: torch.Tensor
     region_rows: torch.Tensor
@@ -146,6 +148,7 @@ def allocate_sparse_haar_workspace(
     *,
     row_capacity: int,
     work_capacity: int,
+    text_point_capacity: int,
     document_capacity: int,
     maximum_scale_count: int,
     physical_row_width: int,
@@ -168,7 +171,7 @@ def allocate_sparse_haar_workspace(
     radix_workspace = sparse_keyed_segmented_reduction_workspace(
         contribution_document_ids, contribution_values
     )
-    text_point_capacity = max(work_capacity // 8, 1)
+    text_point_capacity = max(text_point_capacity, 1)
     text_point_document_ids = torch.empty(
         text_point_capacity, dtype=torch.int64, device=device
     )
@@ -182,6 +185,7 @@ def allocate_sparse_haar_workspace(
     return PackedSparseHaarWorkspace(
         row_capacity=row_capacity,
         work_capacity=work_capacity,
+        text_point_capacity=text_point_capacity,
         document_capacity=document_capacity,
         maximum_scale_count=maximum_scale_count,
         cells_per_brick=cells_per_brick,
@@ -249,6 +253,9 @@ def allocate_sparse_haar_workspace(
             scale_shape, dtype=torch.int64, device=device
         ),
         required_work_capacity=torch.zeros(
+            (), dtype=torch.int64, device=device
+        ),
+        required_text_point_capacity=torch.zeros(
             (), dtype=torch.int64, device=device
         ),
         status=torch.zeros((), dtype=torch.int32, device=device),

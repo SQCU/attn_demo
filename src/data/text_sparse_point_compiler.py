@@ -472,7 +472,7 @@ def _compact_text_sample_candidates_kernel(
     point_columns,
     point_densities,
     point_count,
-    required_work_capacity,
+    required_text_point_capacity,
     status,
     candidate_capacity,
     point_capacity,
@@ -513,11 +513,11 @@ def _compact_text_sample_candidates_kernel(
     logical_count = tl.load(candidate_prefix + candidate_capacity - 1)
     tl.store(point_count, tl.minimum(logical_count, point_capacity), mask=leader)
     tl.atomic_max(
-        required_work_capacity,
-        logical_count * 8,
+        required_text_point_capacity,
+        logical_count,
         mask=leader,
     )
-    tl.atomic_or(status, 8, mask=leader & (logical_count > point_capacity))
+    tl.atomic_or(status, 64, mask=leader & (logical_count > point_capacity))
 
 
 @triton.jit(
@@ -627,6 +627,7 @@ def compile_sparse_text_points(
     point_count: torch.Tensor,
     radix_workspace: torch.Tensor,
     required_work_capacity: torch.Tensor,
+    required_text_point_capacity: torch.Tensor,
     required_row_capacity: torch.Tensor,
     status: torch.Tensor,
     *,
@@ -719,7 +720,7 @@ def compile_sparse_text_points(
         point_columns,
         point_densities,
         point_count,
-        required_work_capacity,
+        required_text_point_capacity,
         status,
         candidate_capacity,
         point_capacity,
