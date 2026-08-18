@@ -100,13 +100,33 @@ def _geometry_log2_kernel(
 def fill_field_geometry_log2(
     workspace: SparseMultiLODIndexWorkspace,
     geometry: torch.Tensor,
-) -> None:
+) -> torch.Tensor | None:
+    """Fill ``workspace.field_geometry_log2`` from ``geometry``.
+
+    Eager: writes the workspace arena in place and returns ``None``.
+
+    Under ``torch.compile`` (``torch.compiler.is_compiling()``) the kernel
+    writes a FRESH tensor of the arena's geometry instead of the graph-input
+    arena, and that fresh tensor is RETURNED; compiled callers must read the
+    returned tensor rather than ``workspace.field_geometry_log2``.  The kernel
+    writes only the ``geometry.numel()`` live elements, so the fresh tensor is
+    zero-initialised.
+    """
+
+    compiling = torch.compiler.is_compiling()
+    if compiling:
+        output = torch.zeros_like(workspace.field_geometry_log2)
+    else:
+        output = workspace.field_geometry_log2
     _geometry_log2_kernel[(triton.cdiv(geometry.numel(), 128),)](
         geometry,
-        workspace.field_geometry_log2,
+        output,
         COUNT=geometry.numel(),
         BLOCK=128,
     )
+    if compiling:
+        return output
+    return None
 
 
 @triton.jit
@@ -145,18 +165,39 @@ def fill_route_embedding_ids(
     output: torch.Tensor,
     *,
     codebook_size: int,
-) -> None:
+) -> torch.Tensor | None:
+    """Write stage-offset RVQ embedding ids into ``output``.
+
+    Eager: writes the caller-provided ``output`` (a workspace arena) in place
+    and returns ``None``.
+
+    Under ``torch.compile`` (``torch.compiler.is_compiling()``) the kernel
+    writes a FRESH zero-initialised tensor of ``output``'s geometry instead
+    of the caller-provided arena, and that fresh tensor is RETURNED; compiled
+    callers must embed the returned tensor rather than ``output``.  The
+    kernel writes only the live ``token_start + stage`` slots, so the fresh
+    tensor is zero-initialised.
+    """
+
+    compiling = torch.compiler.is_compiling()
+    if compiling:
+        output_ids = torch.zeros_like(output)
+    else:
+        output_ids = output
     document_count = active_stage_counts.shape[0]
     _route_embedding_ids_kernel[(document_count,)](
         token_ids,
         token_document_offsets,
         active_stage_counts,
-        output,
+        output_ids,
         CODEBOOK_SIZE=codebook_size,
         STAGES=workspace.route_stage_count,
-        COUNT=output.shape[0],
+        COUNT=output_ids.shape[0],
         BLOCK=triton.next_power_of_2(workspace.route_stage_count),
     )
+    if compiling:
+        return output_ids
+    return None
 
 
 @triton.jit
@@ -212,29 +253,71 @@ def select_transport_route_code(
     output_token_ids: torch.Tensor,
     output_document_offsets: torch.Tensor,
     output_stage_counts: torch.Tensor,
-) -> None:
-    """Compact only estimator-selected document programs for backbone transport."""
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor] | None:
+    """Compact only estimator-selected document programs for backbone transport.
+
+    Eager: writes the caller-provided ``output_token_ids``,
+    ``output_document_offsets`` and ``output_stage_counts`` (workspace arenas)
+    in place and returns ``None``.
+
+    Under ``torch.compile`` (``torch.compiler.is_compiling()``) the kernels
+    write FRESH tensors instead of the caller-provided arenas and the fresh
+    tensors are RETURNED as
+    ``(token_ids, document_offsets, stage_counts)``:
+
+    * ``token_ids``: ``zeros_like(output_token_ids)`` (full arena geometry;
+      the kernel writes only the compacted live slots).
+    * ``document_offsets``: ``zeros(document_count + 1)`` in the arena dtype
+      (exactly the ``document_count + 1`` entries the offsets kernel writes;
+      the same entries eager callers read as ``[:document_count + 1]``).
+    * ``stage_counts``: ``zeros(document_count)`` in the arena dtype (exactly
+      the ``document_count`` entries the offsets kernel writes; the same
+      entries eager callers read as ``[:document_count]``).
+
+    Compiled callers must build the transport code from the returned tensors
+    rather than from the workspace arenas.
+    """
 
     document_count = selections.shape[0]
+    compiling = torch.compiler.is_compiling()
+    if compiling:
+        token_ids = torch.zeros_like(output_token_ids)
+        document_offsets = torch.zeros(
+            document_count + 1,
+            dtype=output_document_offsets.dtype,
+            device=output_document_offsets.device,
+        )
+        stage_counts = torch.zeros(
+            document_count,
+            dtype=output_stage_counts.dtype,
+            device=output_stage_counts.device,
+        )
+    else:
+        token_ids = output_token_ids
+        document_offsets = output_document_offsets
+        stage_counts = output_stage_counts
     block = triton.next_power_of_2(max(document_count, 1))
     _transport_route_offsets_kernel[(1,)](
         source_stage_counts,
         selections,
-        output_stage_counts,
-        output_document_offsets,
+        stage_counts,
+        document_offsets,
         DOCUMENTS=document_count,
         BLOCK=block,
     )
     _transport_route_tokens_kernel[(document_count,)](
         source_token_ids,
         source_document_offsets,
-        output_token_ids,
-        output_document_offsets,
-        output_stage_counts,
+        token_ids,
+        document_offsets,
+        stage_counts,
         DOCUMENTS=document_count,
         STAGES=workspace.route_stage_count,
         BLOCK=triton.next_power_of_2(workspace.route_stage_count),
     )
+    if compiling:
+        return token_ids, document_offsets, stage_counts
+    return None
 
 
 __all__ = [

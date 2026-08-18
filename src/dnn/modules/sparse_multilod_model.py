@@ -602,7 +602,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             workspace=workspace,
             scale_count=scale_count,
         )
-        selected_sparse_coefficient_statistics(
+        statistics = selected_sparse_coefficient_statistics(
             execution.document_ids,
             execution.scale_ids,
             target.source_values,
@@ -617,7 +617,20 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             target.scale_nonzero_counts,
             scale_count=scale_count,
         )
-        measure_sparse_ztc_critical_edges(
+        if torch.compiler.is_compiling():
+            # Compile-visible path: the statistics were published into
+            # fresh tensors rather than the workspace arena slices carried
+            # by ``target``; rebind so the critical-edge measurement below
+            # and every downstream reader see the fresh values.
+            document_rms, scale_squared_sums, scale_nonzero_counts = cast(
+                tuple[torch.Tensor, torch.Tensor, torch.Tensor], statistics
+            )
+            target = target._replace(
+                document_rms=document_rms,
+                scale_squared_sums=scale_squared_sums,
+                scale_nonzero_counts=scale_nonzero_counts,
+            )
+        edges = measure_sparse_ztc_critical_edges(
             execution.document_ids,
             execution.scale_ids,
             execution.ordinals,
@@ -633,6 +646,13 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             coefficient_source_present=target.source_present,
             scale_capacity=scale_count,
         )
+        if torch.compiler.is_compiling():
+            # Compile-visible path: the epsilon targets live in a fresh
+            # tensor, not the join workspace's ``log_critical_epsilon``.
+            (log_critical_epsilon,) = cast(tuple[torch.Tensor], edges)
+            target = target._replace(
+                log_critical_epsilon=log_critical_epsilon
+            )
         return target
 
     @staticmethod

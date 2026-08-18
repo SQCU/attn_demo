@@ -141,11 +141,48 @@ def publish_counted_epsilon_ztc_program_statistics(
         document_count + 1,
         workspace.stage_count * workspace.codebook_size,
     )
+    if torch.compiler.is_compiling():
+        # Compile-visible path: every kernel-written operand is a fresh
+        # tensor of exactly the geometry the kernels address, never a
+        # workspace arena or a slice of one (Inductor materialises mutated
+        # arena slices as compact buffers and then clones them through the
+        # arena's full storage size).  ``token_offsets`` is fully written
+        # (documents 0..document_count); ``token_ids`` receives only the
+        # active prefixes, ``entropy_counts`` and ``entropy_bits`` are
+        # atomically accumulated, so those start zeroed.  The fresh
+        # tensors are what this function returns.
+        device = stage_ids.device
+        entropy_counts = torch.zeros(
+            workspace.stage_count,
+            workspace.codebook_size,
+            dtype=workspace.entropy_counts.dtype,
+            device=device,
+        )
+        entropy_bits = torch.zeros(
+            (),
+            dtype=workspace.entropy_bits_per_document.dtype,
+            device=device,
+        )
+        token_offsets = torch.empty(
+            document_count + 1,
+            dtype=workspace.token_document_offsets.dtype,
+            device=device,
+        )
+        token_ids = torch.zeros(
+            document_count * workspace.stage_count,
+            dtype=workspace.token_ids.dtype,
+            device=device,
+        )
+    else:
+        entropy_counts = workspace.entropy_counts
+        entropy_bits = workspace.entropy_bits_per_document
+        token_offsets = workspace.token_document_offsets
+        token_ids = workspace.token_ids
     _initialize_program_statistics_kernel[
         (_rvq_program_count(item_count, 128),)
     ](
-        workspace.entropy_counts,
-        workspace.entropy_bits_per_document,
+        entropy_counts,
+        entropy_bits,
         DOCUMENTS=document_count,
         STAGES=workspace.stage_count,
         CODEBOOK_SIZE=workspace.codebook_size,
@@ -153,15 +190,15 @@ def publish_counted_epsilon_ztc_program_statistics(
     )
     _program_token_offsets_kernel[(1,)](
         active_stage_counts,
-        workspace.token_document_offsets,
+        token_offsets,
         DOCUMENTS=document_count,
         BLOCK=triton.next_power_of_2(document_count + 1),
     )
     _pack_program_ids_kernel[(document_count,)](
         stage_ids,
         active_stage_counts,
-        workspace.token_document_offsets,
-        workspace.token_ids,
+        token_offsets,
+        token_ids,
         DOCUMENTS=document_count,
         STAGES=workspace.stage_count,
         BLOCK=triton.next_power_of_2(workspace.stage_count),
@@ -174,22 +211,22 @@ def publish_counted_epsilon_ztc_program_statistics(
     ](
         stage_ids,
         active_stage_counts,
-        workspace.entropy_counts,
+        entropy_counts,
         DOCUMENTS=document_count,
         STAGES=workspace.stage_count,
         CODEBOOK_SIZE=workspace.codebook_size,
     )
     _program_entropy_kernel[(workspace.stage_count,)](
-        workspace.entropy_counts,
-        workspace.entropy_bits_per_document,
+        entropy_counts,
+        entropy_bits,
         DOCUMENTS=document_count,
         CODEBOOK_SIZE=workspace.codebook_size,
         BLOCK=triton.next_power_of_2(workspace.codebook_size),
     )
     return (
-        workspace.token_ids[: document_count * workspace.stage_count],
-        workspace.token_document_offsets[: document_count + 1],
-        workspace.entropy_bits_per_document,
+        token_ids[: document_count * workspace.stage_count],
+        token_offsets[: document_count + 1],
+        entropy_bits,
     )
 
 

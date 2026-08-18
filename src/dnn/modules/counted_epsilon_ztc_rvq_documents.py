@@ -85,12 +85,35 @@ def prepare_counted_epsilon_ztc_documents(
         raise ValueError(
             "epsilon-ZTC RVQ document count exceeds workspace capacity"
         )
+    if torch.compiler.is_compiling():
+        # Compile-visible path: the kernels write fresh tensors instead of
+        # the caller-owned workspace arenas, so no user-defined kernel
+        # mutates a graph input.  The bounded offsets cover exactly
+        # ``document_count + 1`` entries (every one written); document IDs
+        # cover the full row capacity but only live rows are written, so
+        # zeros keep the tail defined.  The arenas are still published
+        # below (see the ``copy_`` after the kernels) because downstream
+        # readers such as ``counted_epsilon_ztc_document_moments`` and the
+        # sparse multi-LoD model read ``workspace.document_offsets`` /
+        # ``workspace.document_ids`` directly rather than the returned
+        # tensors; without that publication they would observe stale arena
+        # contents under compile.
+        device = logical_row_count.device
+        bounded_offsets = torch.empty(
+            document_count + 1, dtype=torch.int64, device=device
+        )
+        document_ids = torch.zeros(
+            workspace.row_capacity, dtype=torch.int64, device=device
+        )
+    else:
+        bounded_offsets = workspace.document_offsets
+        document_ids = workspace.document_ids
     _bound_document_offsets_kernel[
         (_rvq_program_count(document_count + 1, 128),)
     ](
         document_offsets,
         logical_row_count,
-        workspace.document_offsets,
+        bounded_offsets,
         DOCUMENTS=document_count,
         ROW_CAPACITY=workspace.row_capacity,
         BLOCK=128,
@@ -98,17 +121,25 @@ def prepare_counted_epsilon_ztc_documents(
     _document_ids_kernel[
         (_rvq_program_count(workspace.row_capacity, 128),)
     ](
-        workspace.document_offsets,
+        bounded_offsets,
         logical_row_count,
-        workspace.document_ids,
+        document_ids,
         DOCUMENTS=document_count,
         ROW_CAPACITY=workspace.row_capacity,
         SEARCH_STEPS=max(1, document_count.bit_length()),
         BLOCK=128,
     )
+    if torch.compiler.is_compiling():
+        # Publish the fresh results into the caller-owned arenas through
+        # plain functionalizable copies (not kernel side effects), so every
+        # reader of ``workspace.document_offsets`` / ``workspace.document_ids``
+        # inside or after the compiled region sees exactly what the eager
+        # path leaves there.  In eager the kernels already wrote the arenas.
+        workspace.document_offsets[: document_count + 1].copy_(bounded_offsets)
+        workspace.document_ids.copy_(document_ids)
     return (
-        workspace.document_offsets[: document_count + 1],
-        workspace.document_ids,
+        bounded_offsets[: document_count + 1],
+        document_ids,
     )
 
 

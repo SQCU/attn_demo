@@ -154,8 +154,6 @@ class _CountedFieldFitLoss(torch.autograd.Function):
         else:
             statistics = workspace.fit_statistics
             output = workspace.fit_loss
-        source_gradient = workspace.fit_source_gradient
-        reconstructed_gradient = workspace.fit_reconstructed_gradient
         statistic_blocks = _rvq_program_count(source.shape[0], 128)
         _fit_statistics_kernel[(statistic_blocks,)](
             source,

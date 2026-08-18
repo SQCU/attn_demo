@@ -185,10 +185,31 @@ def measure_sparse_ztc_critical_edges(
     coefficient_source_positions: torch.Tensor | None = None,
     coefficient_source_present: torch.Tensor | None = None,
     scale_capacity: int,
-) -> None:
-    """Publish exact continuous epsilon targets on retained graph edges."""
+) -> tuple[torch.Tensor] | None:
+    """Publish exact continuous epsilon targets on retained graph edges.
 
-    log_critical_epsilon.zero_()
+    Eager execution zeroes and writes the caller-provided
+    ``log_critical_epsilon`` in place and returns ``None``.  Under
+    ``torch.compile`` that caller tensor is a workspace arena buffer that
+    Inductor would treat as a mutated graph input, so the compile-visible
+    path ignores it, accumulates into a fresh zero tensor of exactly the
+    ``(route_capacity, 4)`` geometry the kernels address, and returns
+    ``(log_critical_epsilon,)``; the caller must rebind its readers to the
+    returned tensor.
+    """
+
+    compiling = torch.compiler.is_compiling()
+    if compiling:
+        # Compile-visible path: atomic maxima over found edges start from a
+        # fresh zero field instead of zeroing a graph input in place.
+        log_critical_epsilon = torch.zeros(
+            route_document_ids.shape[0],
+            4,
+            dtype=log_critical_epsilon.dtype,
+            device=log_critical_epsilon.device,
+        )
+    else:
+        log_critical_epsilon.zero_()
     coefficient_capacity = coefficient_document_ids.shape[0]
     link_capacity = coefficient_capacity * scale_capacity
     indexed = coefficient_source_positions is not None
@@ -227,6 +248,9 @@ def measure_sparse_ztc_critical_edges(
         route_document_ids.shape[0],
         BLOCK=128,
     )
+    if compiling:
+        return (log_critical_epsilon,)
+    return None
 
 
 __all__ = ["measure_sparse_ztc_critical_edges"]

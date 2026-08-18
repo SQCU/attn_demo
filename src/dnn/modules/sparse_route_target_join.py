@@ -212,12 +212,34 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
         layout_geometry,
         workspace,
     ):
-        output_source_positions = workspace.source_positions
-        output_source_present = workspace.source_present
-        output_log_critical_epsilon = workspace.log_critical_epsilon
-        output_valid_counts = workspace.valid_counts
-        output_present = workspace.present
-        selected_count = workspace.selected_count
+        compiling = torch.compiler.is_compiling()
+        if compiling:
+            # Compile-visible path: publish fresh outputs instead of the
+            # caller-owned arena buffers (Inductor clones a mutated arena
+            # slice through the arena's storage geometry, and returning a
+            # graph-input alias leaks autograd identity across steps).  The
+            # kernel writes only live rows and atomically accumulates the
+            # selected count, so every fresh output starts as zeros of the
+            # arena buffer's shape/dtype/device.
+            output_source_positions = torch.zeros_like(
+                workspace.source_positions
+            )
+            output_source_present = torch.zeros_like(
+                workspace.source_present
+            )
+            output_log_critical_epsilon = torch.zeros_like(
+                workspace.log_critical_epsilon
+            )
+            output_valid_counts = torch.zeros_like(workspace.valid_counts)
+            output_present = torch.zeros_like(workspace.present)
+            selected_count = torch.zeros_like(workspace.selected_count)
+        else:
+            output_source_positions = workspace.source_positions
+            output_source_present = workspace.source_present
+            output_log_critical_epsilon = workspace.log_critical_epsilon
+            output_valid_counts = workspace.valid_counts
+            output_present = workspace.present
+            selected_count = workspace.selected_count
         query_capacity = query_ordinals.shape[0]
         if workspace.query_capacity != query_capacity:
             raise ValueError("target join query capacity does not match")
@@ -225,7 +247,9 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             raise ValueError("target join valid-count workspace is wrong")
         if output_present.shape != (query_capacity,):
             raise ValueError("target join presence workspace is wrong")
-        zero_scalar_kernel[(1,)](selected_count)
+        if not compiling:
+            # The fresh compile-path count is already zero.
+            zero_scalar_kernel[(1,)](selected_count)
         composed = source_source_positions is not None
         if source_source_positions is None:
             source_source_positions = source_ordinals
@@ -325,6 +349,35 @@ def sparse_route_target_join(
         workspace,
     )
     document_count = layout_geometry.shape[0]
+    if torch.compiler.is_compiling():
+        # Compile-visible path: the statistics fields are fresh zero tensors
+        # of exactly the counted geometry instead of arena slices.  They are
+        # placeholders until ``selected_sparse_coefficient_statistics``
+        # publishes its fresh results, which the caller rebinds onto this
+        # NamedTuple, so downstream readers never touch a mutated slice of
+        # the workspace arena.
+        return SparseRouteTargetJoin(
+            source_values,
+            outputs[0],
+            *outputs[1:],
+            torch.zeros(
+                document_count,
+                dtype=workspace.document_rms.dtype,
+                device=workspace.document_rms.device,
+            ),
+            torch.zeros(
+                document_count,
+                scale_count,
+                dtype=workspace.scale_squared_sums.dtype,
+                device=workspace.scale_squared_sums.device,
+            ),
+            torch.zeros(
+                document_count,
+                scale_count,
+                dtype=workspace.scale_nonzero_counts.dtype,
+                device=workspace.scale_nonzero_counts.device,
+            ),
+        )
     return SparseRouteTargetJoin(
         source_values,
         outputs[0],

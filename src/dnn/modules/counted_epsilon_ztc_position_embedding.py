@@ -69,8 +69,27 @@ def counted_epsilon_ztc_field_position_embedding(
     """Apply the ordinary embedding bag to device-counted Morton bytes."""
 
     bag_width = 2 * radix_count
-    indices = workspace.position_indices.view(workspace.row_capacity, bag_width)
-    offset2bag = workspace.position_offset2bag
+    if torch.compiler.is_compiling():
+        # Compile-visible path: the kernel writes every element of both
+        # index buffers (rows < ROW_CAPACITY, all BAG_WIDTH lanes), so fresh
+        # tensors of the exact addressed geometry replace the workspace
+        # arenas; the embedding bag below reads the fresh tensors.
+        indices = torch.empty(
+            workspace.row_capacity,
+            bag_width,
+            dtype=workspace.position_indices.dtype,
+            device=workspace.position_indices.device,
+        )
+        offset2bag = torch.empty(
+            workspace.row_capacity * bag_width,
+            dtype=workspace.position_offset2bag.dtype,
+            device=workspace.position_offset2bag.device,
+        )
+    else:
+        indices = workspace.position_indices.view(
+            workspace.row_capacity, bag_width
+        )
+        offset2bag = workspace.position_offset2bag
     _position_embedding_indices_kernel[
         (triton.cdiv(workspace.row_capacity + 1, _INDEX_ROWS_PER_PROGRAM),)
     ](

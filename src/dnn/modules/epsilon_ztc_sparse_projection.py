@@ -341,6 +341,15 @@ def sparse_epsilon_ztc_program_contributions(
             dtype=torch.float32,
             device=features.device,
         )
+    elif torch.compiler.is_compiling():
+        # Compile-visible path: the forward kernel writes rows
+        # [0, features.shape[0]) of the caller-owned workspace arena; under
+        # Inductor a mutated arena (or slice) operand is materialized and
+        # cloned over the arena's storage, so publish a fresh tensor of the
+        # arena's geometry instead and return that.  zeros_like keeps any
+        # tail rows past the launch grid defined.  Eager keeps writing into
+        # the caller's buffer unchanged.
+        output = torch.zeros_like(output)
     return _SparseProgramProjection.apply(
         features,
         document_ids,

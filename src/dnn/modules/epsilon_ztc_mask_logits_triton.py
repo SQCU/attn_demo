@@ -126,11 +126,31 @@ def fill_counted_epsilon_ztc_argmax_masks(
     minimum_threshold_scale: int,
     scale_count: int,
     selected_masks: torch.Tensor,
-) -> None:
-    """Publish deterministic estimator masks into the counted carrier."""
+) -> tuple[torch.Tensor] | None:
+    """Publish deterministic estimator masks into the counted carrier.
+
+    Eager: writes the live rows of the caller-provided ``selected_masks``
+    carrier in place and returns ``None``.
+
+    Under ``torch.compiler.is_compiling()`` the kernel instead writes a
+    fresh zero-filled ``(row_capacity,)`` mask tensor (the exact geometry
+    the kernel addresses; only rows below the logical count are written)
+    and returns it as a one-tuple ``(selected_masks,)``.  Callers must
+    consume the returned tensor under compile instead of reading the
+    carrier they passed in, which stays untouched on that path.
+    """
 
     row_capacity = locations.shape[0]
     row_programs = min(triton.cdiv(row_capacity, 128), 128)
+    compiling = torch.compiler.is_compiling()
+    if compiling:
+        # Compile-visible path: never hand Inductor a mutated arena slice;
+        # the kernel writes only live rows, so zeros keep the tail defined.
+        selected_masks = torch.zeros(
+            row_capacity,
+            dtype=selected_masks.dtype,
+            device=selected_masks.device,
+        )
     _forward_kernel[(row_programs,)](
         locations,
         precisions,
@@ -151,6 +171,9 @@ def fill_counted_epsilon_ztc_argmax_masks(
         ROW_PROGRAMS=row_programs,
         BLOCK=128,
     )
+    if compiling:
+        return (selected_masks,)
+    return None
 
 
 __all__ = [

@@ -179,7 +179,29 @@ def prepare_sparse_normalization_metadata_tensors(
     document_row_offsets = workspace.document_row_offsets[
         : document_count + 1
     ]
-    physical_values = workspace.physical_values[:document_count]
+    if torch.compiler.is_compiling():
+        # Compile-visible ABI: the kernel writes the first ``document_count``
+        # rows of the descriptor arena in place, and Inductor materializes a
+        # mutated arena slice as a compact buffer that it then clones through
+        # as_strided over the arena's full storage (reading past the buffer).
+        # Allocate a fresh compact tensor of exactly the geometry the kernel
+        # addresses instead; it is what this function returns, so callers must
+        # consume the returned ``physical_values`` rather than re-reading the
+        # arena.  Every descriptor slot of every row is stored when the arena
+        # width equals ``descriptor_width``; a wider arena keeps its unwritten
+        # tail defined with zeros.
+        arena = workspace.physical_values
+        allocate = (
+            torch.empty if arena.shape[1] == descriptor_width else torch.zeros
+        )
+        physical_values = allocate(
+            document_count,
+            arena.shape[1],
+            dtype=arena.dtype,
+            device=arena.device,
+        )
+    else:
+        physical_values = workspace.physical_values[:document_count]
     row_programs = max(1, min(_METADATA_MAX_PROGRAMS, document_count))
     _sparse_normalization_metadata_kernel[(row_programs,)](
         document_scale_input_scales,
@@ -327,7 +349,28 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
         fractional_bits,
     ):
         documents = descriptors.shape[0]
-        output = workspace.output[:documents, :scale_count]
+        compiling = torch.compiler.is_compiling()
+        if compiling:
+            # Compile-visible ABI: the decode writes only the live scales of
+            # each document, so a fresh zero tensor of the addressed geometry
+            # replaces the arena slice (Inductor materializes a mutated arena
+            # slice and clones it through as_strided over the arena's full
+            # storage, reading past the compact buffer).  The fresh tensor is
+            # what is returned and saved for backward; only the arena
+            # gradient's dtype/device is recorded so the backward can allocate
+            # its own fresh buffer without holding the workspace on ctx.
+            output = torch.zeros(
+                documents,
+                scale_count,
+                dtype=workspace.output.dtype,
+                device=workspace.output.device,
+            )
+            ctx.descriptor_gradient_dtype = workspace.descriptor_gradient.dtype
+            ctx.descriptor_gradient_device = (
+                workspace.descriptor_gradient.device
+            )
+        else:
+            output = workspace.output[:documents, :scale_count]
         scales = scale_count
         _decode_scale_program_kernel[(documents,)](
             descriptors,
@@ -348,7 +391,9 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
         ctx.documents = documents
         ctx.descriptor_width = descriptors.shape[1]
         ctx.fractional_bits = fractional_bits
-        ctx.descriptor_gradient = workspace.descriptor_gradient
+        ctx.descriptor_gradient = (
+            None if compiling else workspace.descriptor_gradient
+        )
         return output
 
     @staticmethod
@@ -356,7 +401,19 @@ class _SparseScaleProgramDecode(torch.autograd.Function):
         document_scale_counts, output = ctx.saved_tensors
         documents = ctx.documents
         descriptor_width = ctx.descriptor_width
-        gradient = ctx.descriptor_gradient[:documents]
+        if torch.compiler.is_compiling():
+            # Compile-visible ABI: the backward kernel stores every descriptor
+            # slot of every document row, so a fresh buffer of exactly that
+            # geometry replaces the arena slice (no arena tensor is held on
+            # ctx under compile).
+            gradient = torch.empty(
+                documents,
+                descriptor_width,
+                dtype=ctx.descriptor_gradient_dtype,
+                device=ctx.descriptor_gradient_device,
+            )
+        else:
+            gradient = ctx.descriptor_gradient[:documents]
         _decode_scale_program_backward_kernel[(documents,)](
             output,
             output_gradient,
