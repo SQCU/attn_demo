@@ -114,7 +114,7 @@ def _evaluate_configured_moments(
     square0 = tl.zeros(top.shape, tl.float32)
     square1 = tl.zeros(top.shape, tl.float32)
     square2 = tl.zeros(top.shape, tl.float32)
-    for index in range(len(MOMENT_FUNCTIONS)):
+    for index in tl.static_range(0, len(MOMENT_FUNCTIONS)):
         functional = MOMENT_FUNCTIONS[index]
         selected = active & (producer == index)
         values = functional(
