@@ -6,6 +6,67 @@ function boundaries, not about preserving whichever kernel happens to be
 current.  The current tree traversal remains a numerical reference only until
 the direct producer matches it; it is not the desired production algorithm.
 
+## The three executable boundaries
+
+The production call graph now names the three transformations directly:
+
+```text
+synthesize_image_patterns(compiled_shader, source_operands, output_arenas)
+  -> (compiled_pattern_stream, pattern_continuation)
+
+stream_sparse_haar_ground_truth_ztc(pattern_or_frame_stream, haar_arena)
+  -> (counted_ground_truth_coefficients, haar_continuation)
+
+reject_sparse_coefficients(
+    counted_ground_truth_coefficients,
+    predicate(measure, operands),
+    rejection_arena,
+)
+  -> (counted_selected_coefficients, rejection_continuation)
+```
+
+The tuples contain tensor views and device scalar state over caller-owned
+arenas.  They do not contain copied coefficient lists, padded validity masks,
+source dictionaries, or a source-specific continuation callback.  The source
+updates the stable operands of its compiled pattern or raster stream; another
+call to the Haar/ZTC function publishes the next counted span into the same
+arena.  Rejection can consume either span without a host retirement or a
+different coefficient representation.
+
+The rejection boundary is literally higher order.  A
+`CompiledCoefficientRejection` contains a compiled measure with its operands
+and a compiled predicate with its operands.  The sole public function evaluates
+`predicate(measure(coefficients, measure_operands), predicate_operands)`.
+Consequently a weighting program with one operand or 120 operands changes the
+operand relation and compiled leaf, not the upstream Haar transform, source
+renderer, or sampler control flow.
+
+Image pattern authorship is similarly construction-time composition.  The
+configured shader is compiled to one straight-line callable; source kind and
+artifact identity remain device tensor data.  Its output is only a packed
+pattern program and stable continuation slots.  Haar, Morton addressing, ZTC,
+epsilon selection, embedding, and viewing are not available at that boundary.
+
+The former `sparse_document_renderer`, `sparse_document_scene`,
+`sparse_document_synthesizer`, and compatibility alias were deleted after all
+production callers migrated.  They are not retained as a second authority.
+
+The exact workstation receipt for analytic sample identities 256--383 at four
+scales remains 16,168 live rows, matching the pre-decomposition relation.
+After warm-up, public stage latency was 0.80--0.90 ms and public transform plus
+retirement was 4.57--14.96 ms as source complexity varied.  A six-call wall
+receipt over the same public data-module API sustained approximately 12.5k
+documents/s.
+
+The same receipt rejects the current decoded-PNG frame source as the acceptance
+implementation: it spends about 577 ms per 128 documents in CPU PNG
+decode/packing and 107--117 ms in full-raster coefficient discovery, for about
+183 documents/s and roughly 264k rows before rejection.  The shared
+Haar/ZTC/rejection boundary is no longer the cause.  Frame corpora must enter as
+a retained accelerator media stream or as persisted outputs of the same
+ground-truth Haar/ZTC function; repeatedly decoding PNG and rediscovering an
+unchanged field during training cannot be presented as the sparse data engine.
+
 ## The useful strategy
 
 The transcript already supplied the constructive algorithm:
