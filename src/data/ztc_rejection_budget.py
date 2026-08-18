@@ -67,7 +67,13 @@ def apply_counted_rejection_budget(
     inclusive = flat_selected_i64.cumsum(0)
     previous_groups = torch.roll(parent_groups, 1)
     boundaries = parent_groups.ne(previous_groups)
-    boundaries[0] = True
+    boundaries.bitwise_or_(
+        torch.arange(
+            parent_groups.shape[0],
+            dtype=torch.int64,
+            device=parent_groups.device,
+        ).eq(0)
+    )
     prefix_before = inclusive - flat_selected_i64
     segment_bases = torch.where(
         boundaries,
