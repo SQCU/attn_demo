@@ -165,6 +165,7 @@ class DeferredCompile:
         self.dynamic_leading = dynamic_leading
         self.carriers = None
         self.growths = 0
+        self.carrier_warmed = False
         self.growth_log: list[str] = []
         self.diagnose = False
         model.forward = self
@@ -258,10 +259,18 @@ class DeferredCompile:
             if self.diagnose:
                 self._bind(args, kwargs)
             return self.original_forward(*args, **kwargs)
+        bound_args, bound_kwargs = self._bind(args, kwargs)
         if self.compiled is None:
+            if not self.carrier_warmed:
+                # One eager pass at carrier (capacity) extents: proves the
+                # counted ABI under capacity shapes and registers every
+                # shape-derived context (e.g. route sampler handles) so the
+                # trace only performs lookups.
+                self.carrier_warmed = True
+                print(f"[deferred compile] carrier-extent eager pass at call {self.calls}", flush=True)
+                return self.original_forward(*bound_args, **bound_kwargs)
             print(f"[deferred compile] compiling forward at call {self.calls} with {self.arguments}", flush=True)
             self.compiled = torch.compile(self.original_forward, **self.arguments)
-        bound_args, bound_kwargs = self._bind(args, kwargs)
         return self.compiled(*bound_args, **bound_kwargs)
 
 
