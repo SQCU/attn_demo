@@ -39,21 +39,6 @@ def _find_segment(offsets, segment_count, index, active):
     return low
 
 
-@triton.jit
-def _find_inclusive_prefix(prefix, segment_count, index, active):
-    low = tl.zeros(index.shape, tl.int64)
-    high = segment_count.to(tl.int64) + tl.zeros(index.shape, tl.int64)
-    searching = active & (low < high)
-    while tl.sum(searching.to(tl.int32), axis=0) > 0:
-        middle = (low + high) // 2
-        stop = tl.load(prefix + middle, mask=searching, other=0)
-        before_stop = index < stop
-        low = tl.where(searching & ~before_stop, middle + 1, low)
-        high = tl.where(searching & before_stop, middle, high)
-        searching = active & (low < high)
-    return low
-
-
 @triton.jit(do_not_specialize=["documents"])
 def _count_document_glyphs_kernel(
     document_kind_ids,
@@ -166,7 +151,7 @@ def _emit_sparse_text_samples_kernel(
     leader = tl.program_id(0) == 0
     tl.atomic_max(required_capacity, sample_total, mask=leader)
     tl.atomic_or(status, 8, mask=leader & (sample_total > glyph_capacity))
-    glyph = _find_inclusive_prefix(
+    glyph = _find_segment(
         glyph_sample_prefix,
         available_glyphs,
         sample,
