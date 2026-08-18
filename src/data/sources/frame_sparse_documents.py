@@ -39,7 +39,7 @@ from src.data.sparse_haar_ztc_stream import (
     SparseHaarZTCInputStream,
     stream_sparse_haar_ground_truth_ztc,
 )
-from src.data.ztc_publication import (
+from src.data.sparse_coefficient_rejection_kernels import (
     RejectionFamilyConfiguration,
     allocate_sampled_epsilon_publication_arena,
     compact_sampled_epsilon_publication,

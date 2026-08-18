@@ -45,7 +45,7 @@ from .sources.sparse_ztc_chain import (
     StagedSparseZTCChainBatch,
     open_source as open_sparse_ztc_chain_source,
 )
-from .ztc_publication import (
+from .ztc_rejection import (
     RejectionFamilyConfiguration,
     parse_rejection_family,
 )

@@ -1,9 +1,9 @@
-"""Ground-truth sampled-epsilon sparse support publication.
+"""Device kernels and caller-owned arenas for coefficient rejection.
 
 The measured critical field is subtree-monotone, so publication is an O(rows)
 scatter/gather operation with no dense logical-domain mask, sort, or per-scale
-host loop. Rejection policy operations remain available from this module for
-source compatibility, but their implementations live in their own headers.
+host loop.  The public higher-order composition is owned by
+``sparse_coefficient_rejection``; this file contains its device leaf only.
 """
 
 from typing import NamedTuple

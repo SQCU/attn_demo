@@ -67,7 +67,7 @@ from src.data.tinystories_sparse_page_program import (
 from src.data.triton_function_composition import (
     compose_analytic_moment_functionals,
 )
-from src.data.ztc_publication import (
+from src.data.sparse_coefficient_rejection_kernels import (
     RejectionFamilyConfiguration,
     allocate_sampled_epsilon_publication_arena,
     compact_sampled_epsilon_publication,

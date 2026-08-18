@@ -6,7 +6,7 @@ import torch
 
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.sparse_ztc_example import sparse_ztc_chain_image
-from src.data.ztc_publication import (
+from src.data.sparse_coefficient_rejection_kernels import (
     RejectionFamilyConfiguration,
     draw_rejection_operands,
 )

@@ -8,7 +8,7 @@ import torch
 import triton
 import triton.language as tl
 
-from src.data.ztc_publication import (
+from src.data.ztc_rejection import (
     rejection_mask_from_logits,
     rejection_valid_child_mask,
 )

@@ -14,7 +14,7 @@ from typing import NamedTuple
 import torch
 
 from .analytic_sparse_haar import PackedSparseHaarCoefficients
-from .ztc_publication import (
+from .sparse_coefficient_rejection_kernels import (
     SampledEpsilonPublicationArena,
     publish_sampled_epsilon_support,
 )
