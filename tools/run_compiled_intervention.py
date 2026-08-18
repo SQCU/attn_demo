@@ -167,11 +167,13 @@ class DeferredCompile:
         model.forward = self
 
     def _carrier(self, tensor: torch.Tensor) -> torch.Tensor:
+        # Zero-filled: the tail beyond the bound extent must be sane data (zero
+        # is a valid index / count / value) rather than allocator garbage.
         if tensor.ndim == 0:
-            return torch.empty_like(tensor)
+            return torch.zeros_like(tensor)
         leading = int(math.ceil(tensor.shape[0] * self.headroom / 256.0) * 256) if self.headroom > 1.0 else int(tensor.shape[0])
         leading = max(leading, int(tensor.shape[0]))
-        return torch.empty((leading, *tensor.shape[1:]), dtype=tensor.dtype, device=tensor.device)
+        return torch.zeros((leading, *tensor.shape[1:]), dtype=tensor.dtype, device=tensor.device)
 
     def _bind_tree(self, static, value, destinations, sources):
         """Return the bound tree: carriers for tensors, current values otherwise."""
