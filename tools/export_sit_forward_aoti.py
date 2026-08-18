@@ -173,14 +173,116 @@ def tensor_leaves(tree) -> list[torch.Tensor]:
     return [leaf for leaf in pytree.tree_leaves(tree) if isinstance(leaf, torch.Tensor)]
 
 
-class ForwardWrapper(torch.nn.Module):
-    """Positional, tensor-only wrapper around the codec forward for export."""
+def _tree_tensors_with_paths(tree, path=()):
+    if isinstance(tree, torch.Tensor):
+        yield path, tree
+    elif isinstance(tree, (tuple, list)):
+        for index, item in enumerate(tree):
+            yield from _tree_tensors_with_paths(item, (*path, index))
+    elif isinstance(tree, dict):
+        for key, item in tree.items():
+            yield from _tree_tensors_with_paths(item, (*path, key))
+    elif type(tree) in pytree.SUPPORTED_NODES and not isinstance(tree, PRIMITIVE_LEAVES):
+        children, _context = pytree.SUPPORTED_NODES[type(tree)].flatten_fn(tree)
+        for index, item in enumerate(children):
+            yield from _tree_tensors_with_paths(item, (*path, index))
 
-    def __init__(self, model: torch.nn.Module) -> None:
+
+def slab_rows(tensor: torch.Tensor) -> int:
+    """Leading-extent capacity of the arena a counted view narrows."""
+    if tensor.ndim == 0 or tensor.numel() == 0:
+        return int(tensor.shape[0]) if tensor.ndim else 0
+    row_stride = tensor.stride(0)
+    if row_stride <= 0:
+        return int(tensor.shape[0])
+    capacity = tensor.untyped_storage().nbytes() // tensor.element_size() // row_stride
+    return max(int(capacity), int(tensor.shape[0]))
+
+
+class CarrierSet:
+    """Capacity-extent zero-filled carriers for one operand tree.
+
+    Every leading extent is the slab capacity, so the exported graph sees
+    only capacity constants; per-batch data is copied into the carriers and
+    the counted prefix governs what the kernels read.
+    """
+
+    def __init__(self, template) -> None:
+        def leaf(value):
+            if not isinstance(value, torch.Tensor):
+                return value
+            if value.ndim == 0:
+                return torch.zeros_like(value)
+            return torch.zeros((slab_rows(value), *value.shape[1:]), dtype=value.dtype, device=value.device)
+
+        self.carriers = pytree.tree_map(leaf, template)
+        self.bind(template)
+
+    def bind(self, tree) -> None:
+        destinations, sources = [], []
+        carrier_leaves = dict(_tree_tensors_with_paths(self.carriers))
+        for path, value in _tree_tensors_with_paths(tree):
+            carrier = carrier_leaves[path]
+            if value.shape[0:1] != carrier.shape[0:1] and value.ndim:
+                if value.shape[0] > carrier.shape[0]:
+                    raise ValueError(f"capacity epoch changed at {path}: {tuple(value.shape)} > {tuple(carrier.shape)}")
+                carrier = carrier.narrow(0, 0, value.shape[0])
+            destinations.append(carrier)
+            sources.append(value)
+        if destinations:
+            torch._foreach_copy_(destinations, sources)
+
+
+class DealiasedForward(torch.nn.Module):
+    """Export wrapper: unique storage slabs in, views rebuilt in-graph.
+
+    The execution workspace reaches the model as hundreds of overlapping
+    views of a few arenas; AOTAutograd refuses mutation through aliased
+    *inputs*, but aliasing constructed inside the graph over unique bases is
+    the supported shape of the same program.
+    """
+
+    def __init__(self, model: torch.nn.Module, prepared, sparsity_operands, workspace) -> None:
         super().__init__()
         self.model = model
+        trees = (prepared, sparsity_operands, workspace)
+        self.template = trees
+        storages: dict[tuple[str, int], int] = {}
+        self.slabs: list[torch.Tensor] = []
+        self.recipes = []  # (path, slab index, size, stride, storage offset)
+        for path, tensor in _tree_tensors_with_paths(trees):
+            key = (str(tensor.device), tensor.untyped_storage().data_ptr())
+            index = storages.get(key)
+            if index is None:
+                index = len(self.slabs)
+                storages[key] = index
+                self.slabs.append(tensor)
+            self.recipes.append((path, index, tuple(tensor.shape), tuple(tensor.stride()), int(tensor.storage_offset())))
 
-    def forward(self, prepared, sparsity_operands, workspace):
+    def rebuild(self, slabs):
+        leaves = {path: slabs[index].as_strided(size, stride, offset) for path, index, size, stride, offset in self.recipes}
+
+        def rebuild_tree(tree, path=()):
+            if isinstance(tree, torch.Tensor):
+                return leaves[path]
+            if isinstance(tree, tuple):
+                items = [rebuild_tree(item, (*path, index)) for index, item in enumerate(tree)]
+                return type(tree)(*items) if hasattr(tree, "_fields") else tuple(items)
+            if isinstance(tree, list):
+                return [rebuild_tree(item, (*path, index)) for index, item in enumerate(tree)]
+            if isinstance(tree, dict):
+                return {key: rebuild_tree(item, (*path, key)) for key, item in tree.items()}
+            if type(tree) in pytree.SUPPORTED_NODES and not isinstance(tree, PRIMITIVE_LEAVES):
+                node = pytree.SUPPORTED_NODES[type(tree)]
+                children, context = node.flatten_fn(tree)
+                rebuilt = [rebuild_tree(item, (*path, index)) for index, item in enumerate(children)]
+                return node.unflatten_fn(rebuilt, context)
+            return tree
+
+        return rebuild_tree(self.template)
+
+    def forward(self, slabs: list[torch.Tensor]):
+        prepared, sparsity_operands, workspace = self.rebuild(slabs)
         result = self.model(prepared, workspace=workspace, sparsity_operands=sparsity_operands)
         return tensor_leaves(result)
 
@@ -325,23 +427,27 @@ def main() -> None:
         for call in range(arguments.warmup_calls):
             _, milliseconds = timed(model, prepared, workspace=workspaces["eager"], sparsity_operands=operands)
             print(f"[export] warmup {call}: {milliseconds:.1f} ms", flush=True)
-        # The AOT workspace needs the same eager preflight (reservations live in the model, not the workspace,
-        # but the workspace arenas are filled by the forward; a fresh one is fine to run into).
-        wrapper = ForwardWrapper(model)
+        # Capacity carriers: every input leading extent becomes the slab
+        # capacity, so the exported graph is fully static within a capacity
+        # epoch.  Two carrier sets so eager and AOT replays cannot alias.
+        carrier_sets = {name: CarrierSet((prepared, operands)) for name in ("eager", "aot")}
+        wrappers = {
+            name: DealiasedForward(model, *carrier_sets[name].carriers, workspaces[name])
+            for name in ("eager", "aot")
+        }
+        report["slabs"] = len(wrappers["aot"].slabs)
+        report["view_leaves"] = len(wrappers["aot"].recipes)
+        print(f"[export] de-aliased {report['view_leaves']} tensor views onto {report['slabs']} unique slabs", flush=True)
+        # One eager pass through each wrapper proves the rebuilt trees are the program.
+        for name in ("eager", "aot"):
+            _, milliseconds = timed(wrappers[name], wrappers[name].slabs)
+            print(f"[export] wrapper[{name}] eager pass: {milliseconds:.1f} ms", flush=True)
+        wrapper = wrappers["aot"]
         if not arguments.load_only:
-            dim = None if arguments.static else torch.export.Dim.AUTO
-            # The spec mirrors every input structurally (a bare None for a whole NamedTuple is rejected);
-            # the workspace mirror is all-None: its arenas are static capacities the model writes into.
-            dynamic_shapes = (
-                leading_dynamic_spec(prepared, dim),
-                leading_dynamic_spec(operands, dim),
-                leading_dynamic_spec(workspaces["aot"], None),
-            )
             started = time.perf_counter()
             exported = torch.export.export(
                 wrapper,
-                (prepared, operands, workspaces["aot"]),
-                dynamic_shapes=dynamic_shapes,
+                (wrapper.slabs,),
                 strict=arguments.strict,
             )
             export_seconds = time.perf_counter() - started
@@ -374,13 +480,14 @@ def main() -> None:
             if index > 0:
                 source.release(staged)
                 staged, coefficients, prepared = source.next()
-                stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=index)
-                operands = arena.operands
             rows = int(coefficients.values.shape[0])
             # Same operand rng state for both replays: the sampler mutates it, so re-stage before each.
-            eager_out, eager_ms = timed(wrapper, prepared, operands, workspaces["eager"])
             stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=index)
-            aot_out, aot_ms = timed(loaded, prepared, arena.operands, workspaces["aot"])
+            carrier_sets["eager"].bind((prepared, arena.operands))
+            eager_out, eager_ms = timed(wrappers["eager"], wrappers["eager"].slabs)
+            stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=index)
+            carrier_sets["aot"].bind((prepared, arena.operands))
+            aot_out, aot_ms = timed(loaded, wrappers["aot"].slabs)
             diffs = [max_abs_diff(a, b) for a, b in zip(eager_out, aot_out)]
             worst = max(diffs) if diffs else 0.0
             mismatched = sum(1 for d in diffs if d > 0)
