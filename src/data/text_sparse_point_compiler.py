@@ -472,11 +472,10 @@ def _compact_text_sample_candidates_kernel(
     point_columns,
     point_densities,
     point_count,
-    required_row_capacity,
+    required_work_capacity,
     status,
     candidate_capacity,
     point_capacity,
-    coefficient_scale_count,
     BLOCK: tl.constexpr,
 ):
     candidate = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
@@ -514,11 +513,11 @@ def _compact_text_sample_candidates_kernel(
     logical_count = tl.load(candidate_prefix + candidate_capacity - 1)
     tl.store(point_count, tl.minimum(logical_count, point_capacity), mask=leader)
     tl.atomic_max(
-        required_row_capacity,
-        logical_count * coefficient_scale_count,
+        required_work_capacity,
+        logical_count * 8,
         mask=leader,
     )
-    tl.atomic_or(status, 16, mask=leader & (logical_count > point_capacity))
+    tl.atomic_or(status, 8, mask=leader & (logical_count > point_capacity))
 
 
 @triton.jit(
@@ -639,7 +638,7 @@ def compile_sparse_text_points(
 
     documents = image_sizes.shape[0]
     candidate_capacity = candidate_documents.shape[0]
-    point_capacity = min(point_documents.shape[0], output_point_capacity)
+    point_capacity = point_documents.shape[0]
     sentinel = 0x7FFFFFFFFFFFFFFF
     document_glyph_offsets[0].zero_()
     _count_document_glyphs_kernel[(triton.cdiv(documents, 128),)](
@@ -702,10 +701,10 @@ def compile_sparse_text_points(
         BLOCK=256,
     )
     torch.cumsum(candidate_counts, dim=0, out=candidate_prefix)
-    point_documents[:point_capacity].fill_(sentinel)
-    point_rows[:point_capacity].fill_(sentinel)
-    point_columns[:point_capacity].fill_(sentinel)
-    point_densities[:point_capacity].zero_()
+    point_documents.fill_(sentinel)
+    point_rows.fill_(sentinel)
+    point_columns.fill_(sentinel)
+    point_densities.zero_()
     point_count.zero_()
     _compact_text_sample_candidates_kernel[
         (triton.cdiv(candidate_capacity, 256),)
@@ -720,18 +719,17 @@ def compile_sparse_text_points(
         point_columns,
         point_densities,
         point_count,
-        required_row_capacity,
+        required_work_capacity,
         status,
         candidate_capacity,
         point_capacity,
-        coefficient_scale_count,
         BLOCK=256,
     )
     sparse_keyed_segmented_reduce(
-        point_documents[:point_capacity],
-        point_rows[:point_capacity],
-        point_columns[:point_capacity],
-        point_densities[:point_capacity],
+        point_documents,
+        point_rows,
+        point_columns,
+        point_densities,
         candidate_documents[:point_capacity],
         candidate_rows[:point_capacity],
         candidate_columns[:point_capacity],
@@ -739,7 +737,7 @@ def compile_sparse_text_points(
         point_count,
         radix_workspace,
     )
-    _evaluate_text_points_kernel[(triton.cdiv(point_capacity, 128),)](
+    _evaluate_text_points_kernel[(triton.cdiv(output_point_capacity, 128),)](
         document_artifact_ids,
         document_float_values,
         document_float_offsets,
@@ -757,17 +755,17 @@ def compile_sparse_text_points(
         point_count,
         required_row_capacity,
         status,
-        point_capacity,
+        output_point_capacity,
         coefficient_scale_count,
         documents,
         maximum_morton_bit_count,
         BLOCK=128,
     )
     return (
-        candidate_documents[:point_capacity],
-        candidate_rows[:point_capacity],
-        candidate_columns[:point_capacity],
-        candidate_densities[:point_capacity],
+        candidate_documents[:output_point_capacity],
+        candidate_rows[:output_point_capacity],
+        candidate_columns[:output_point_capacity],
+        candidate_densities[:output_point_capacity],
         point_count,
     )
 
