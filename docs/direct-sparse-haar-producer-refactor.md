@@ -58,6 +58,59 @@ retirement was 4.57--14.96 ms as source complexity varied.  A six-call wall
 receipt over the same public data-module API sustained approximately 12.5k
 documents/s.
 
+### 100,096-document data-plane receipt
+
+The larger steady-state receipt establishes a concrete repository state in
+which the analytic data plane is fast enough to supply ordinary autoencoder
+training and evaluation.  It is not an enqueue-only microbenchmark and calls
+no private renderer or publication method.  Every measured batch executes the
+public composition
+
+```text
+acquire_coefficient_program(128)
+  -> stage_coefficient_program(staged, 4)
+  -> retire_coefficient_program(staged)
+  -> release_coefficient_program(staged, consumer_stream)
+```
+
+over the equal-weight Dragon/text source configuration.  Text samples retain
+the configured solid, checkerboard, and Dragon-SDF background distribution.
+The configured rejection budget is 128 coefficient blocks per document.
+Twelve construction, compilation, and capacity-growth batches were excluded;
+the receipt then processed 100,096 documents in 782 batches on one RTX 5090.
+
+```text
+documents                                  100,096
+elapsed                                       6.21094 s
+document throughput                      16,116.08 /s
+published-row throughput              2,058,444.73 /s
+mean published rows/document                127.726
+mean batch latency                            7.938 ms
+p50 / p95 / p99 batch latency       7.937 / 8.519 / 8.776 ms
+batch-latency coefficient of variation        5.67%
+median host issue latency                      0.677 ms
+median synchronized retirement wait            7.254 ms
+```
+
+The exact software and hardware envelope was:
+
+```text
+attn-demo             baa6809059ac5cde32ee7be2822bc65db5bf9430
+de-fault-transformer  0e0cd11100360d4d58a1709e37569b2b5238a09a
+dc-attention          2be80f69287a116c57d54ddd1c78557682d4a1ef
+PyTorch               2.13.0+cu130
+CUDA runtime          13.0
+NVIDIA driver         595.84
+accelerator           NVIDIA GeForce RTX 5090 (SM120)
+```
+
+This receipt proves the composed analytic
+pattern-synthesis -> Haar/ground-truth-ZTC -> rejection/publication path at
+that version boundary.  It does not certify the decoded-PNG frame source
+discussed below and does not include token preparation or a neural forward or
+backward pass.  Those are separate measured boundaries; neither may be folded
+into this number after a later change.
+
 The same receipt rejects the current decoded-PNG frame source as the acceptance
 implementation: it spends about 577 ms per 128 documents in CPU PNG
 decode/packing and 107--117 ms in full-raster coefficient discovery, for about
