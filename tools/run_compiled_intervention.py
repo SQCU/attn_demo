@@ -164,6 +164,7 @@ class DeferredCompile:
         self.headroom = headroom
         self.carriers = None
         self.growths = 0
+        self.growth_log: list[str] = []
         model.forward = self
 
     def _carrier(self, tensor: torch.Tensor) -> torch.Tensor:
@@ -175,7 +176,7 @@ class DeferredCompile:
         leading = max(leading, int(tensor.shape[0]))
         return torch.zeros((leading, *tensor.shape[1:]), dtype=tensor.dtype, device=tensor.device)
 
-    def _bind_tree(self, static, value, destinations, sources):
+    def _bind_tree(self, static, value, destinations, sources, path="operands"):
         """Return the bound tree: carriers for tensors, current values otherwise."""
         if isinstance(value, torch.Tensor):
             if (
@@ -189,20 +190,25 @@ class DeferredCompile:
             else:
                 carrier = self._carrier(value)
                 self.growths += 1
+                self.growth_log.append(
+                    f"{path}: {tuple(static.shape) if isinstance(static, torch.Tensor) else None}"
+                    f"/{static.dtype if isinstance(static, torch.Tensor) else None} -> {tuple(value.shape)}/{value.dtype}"
+                )
             destination = carrier if value.ndim == 0 or value.shape[0] == carrier.shape[0] else carrier.narrow(0, 0, value.shape[0])
             destinations.append(destination)
             sources.append(value)
             return carrier
         if isinstance(value, tuple):
             static_items = static if isinstance(static, tuple) and len(static) == len(value) else (None,) * len(value)
-            bound = tuple(self._bind_tree(s_, v_, destinations, sources) for s_, v_ in zip(static_items, value))
+            names = value._fields if hasattr(value, "_fields") else [str(i) for i in range(len(value))]
+            bound = tuple(self._bind_tree(s_, v_, destinations, sources, f"{path}.{n}") for s_, v_, n in zip(static_items, value, names))
             return type(value)(*bound) if hasattr(value, "_fields") else bound
         if isinstance(value, list):
             static_items = static if isinstance(static, list) and len(static) == len(value) else [None] * len(value)
-            return [self._bind_tree(s_, v_, destinations, sources) for s_, v_ in zip(static_items, value)]
+            return [self._bind_tree(s_, v_, destinations, sources, f"{path}[{i}]") for i, (s_, v_) in enumerate(zip(static_items, value))]
         if isinstance(value, dict):
             static_items = static if isinstance(static, dict) else {}
-            return {k: self._bind_tree(static_items.get(k), v_, destinations, sources) for k, v_ in value.items()}
+            return {k: self._bind_tree(static_items.get(k), v_, destinations, sources, f"{path}.{k}") for k, v_ in value.items()}
         return value
 
     def _bind(self, args, kwargs):
@@ -218,6 +224,8 @@ class DeferredCompile:
         self.carriers = (bound_args, {key: bound_kwargs[key] for key in self.BOUND_KEYWORDS if key in bound_kwargs})
         if self.growths != before:
             print(f"[deferred compile] carriers grown ({self.growths - before} leaves) at call {self.calls}", flush=True)
+            for line in self.growth_log[-min(self.growths - before, 40):]:
+                print(f"[deferred compile]   {line}", flush=True)
         if destinations:
             torch._foreach_copy_(destinations, sources)
         return bound_args, bound_kwargs
