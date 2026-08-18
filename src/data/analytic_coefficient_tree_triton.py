@@ -14,20 +14,13 @@ import triton.language as tl
 
 from .analytic_field_triton import (
     CHANNELS_TL,
-    DRAGON_KIND,
     DRAGON_KIND_TL,
-    TEXT_CHECKERBOARD_RENDERER,
-    TEXT_DRAGON_RENDERER,
     TEXT_DRAGON_RENDERER_TL,
-    TEXT_KIND,
-    TEXT_KIND_TL,
-    TEXT_SOLID_RENDERER,
     TEXT_SOLID_RENDERER_TL,
     analytic_background_channel_sums,
     analytic_background_phase_moments,
-    analytic_dragon_field_node_moments,
+    analytic_field_node_moments,
     analytic_morton_coordinates,
-    analytic_text_field_node_moments,
 )
 from .sparse_haar_addressing import (
     compact_rectangular_morton_rank,
@@ -138,7 +131,6 @@ def _expand_analytic_tree_wave_kernel(
     documents,
     wave,
     maximum_morton_bit_count,
-    SOURCE_KIND: tl.constexpr,
     CELLS_PER_BRICK: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -173,48 +165,24 @@ def _expand_analytic_tree_wave_kernel(
             DRAGON_KIND_TL,
             TEXT_SOLID_RENDERER_TL + (artifact_id & 3),
         )
-        if SOURCE_KIND == DRAGON_KIND_TL:
-            source_live = live & (kind == DRAGON_KIND_TL)
-        else:
-            source_live = (
-                live
-                & (kind == TEXT_KIND_TL)
-                & (renderer_kind == SOURCE_KIND)
-            )
-        if SOURCE_KIND == DRAGON_KIND_TL:
-            moments = analytic_dragon_field_node_moments(
-                artifact_id,
-                parameter,
-                integer_parameter,
-                artifact_float_values,
-                artifact_integer_values,
-                descriptors,
-                top,
-                left,
-                size,
-                height,
-                width,
-                source_live,
-                maximum_morton_bit_count,
-            )
-        else:
-            moments = analytic_text_field_node_moments(
-                artifact_id,
-                parameter,
-                integer_parameter,
-                artifact_float_values,
-                artifact_integer_values,
-                descriptors,
-                top,
-                left,
-                size,
-                height,
-                width,
-                source_live,
-                maximum_morton_bit_count,
-                RENDERER_KIND=SOURCE_KIND,
-            )
-        budget = tl.load(rejection_budget + document, mask=source_live, other=-1)
+        moments = analytic_field_node_moments(
+            renderer_kind,
+            artifact_id,
+            parameter,
+            integer_parameter,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            top,
+            left,
+            size,
+            height,
+            width,
+            live,
+            maximum_morton_bit_count,
+            INCLUDE_TEXT=True,
+        )
+        budget = tl.load(rejection_budget + document, mask=live, other=-1)
         residual = (budget < 0) & (
             (renderer_kind == DRAGON_KIND_TL)
             | (renderer_kind == TEXT_DRAGON_RENDERER_TL)
@@ -243,8 +211,8 @@ def _expand_analytic_tree_wave_kernel(
         square2 = tl.where(
             residual, moments[7] - background_square2, moments[7]
         )
-        terminal = source_live & moments[0]
-        requested_split = source_live & ~moments[0] & (size > 1)
+        terminal = live & moments[0]
+        requested_split = live & ~moments[0] & (size > 1)
         node_limit = tl.maximum(budget * CELLS_PER_BRICK, 1)
         reservation = tl.atomic_add(
             document_node_counts + document,
@@ -258,39 +226,23 @@ def _expand_analytic_tree_wave_kernel(
 
         center_top = top + (size >> 1)
         center_left = left + (size >> 1)
-        if SOURCE_KIND == DRAGON_KIND_TL:
-            estimate = analytic_dragon_field_node_moments(
-                artifact_id,
-                parameter,
-                integer_parameter,
-                artifact_float_values,
-                artifact_integer_values,
-                descriptors,
-                center_top,
-                center_left,
-                tl.full(size.shape, 1, tl.int64),
-                height,
-                width,
-                budget_terminal,
-                maximum_morton_bit_count,
-            )
-        else:
-            estimate = analytic_text_field_node_moments(
-                artifact_id,
-                parameter,
-                integer_parameter,
-                artifact_float_values,
-                artifact_integer_values,
-                descriptors,
-                center_top,
-                center_left,
-                tl.full(size.shape, 1, tl.int64),
-                height,
-                width,
-                budget_terminal,
-                maximum_morton_bit_count,
-                RENDERER_KIND=SOURCE_KIND,
-            )
+        estimate = analytic_field_node_moments(
+            renderer_kind,
+            artifact_id,
+            parameter,
+            integer_parameter,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            center_top,
+            center_left,
+            tl.full(size.shape, 1, tl.int64),
+            height,
+            width,
+            budget_terminal,
+            maximum_morton_bit_count,
+            INCLUDE_TEXT=True,
+        )
         bounded_height = tl.maximum(tl.minimum(top + size, height) - top, 0)
         bounded_width = tl.maximum(tl.minimum(left + size, width) - left, 0)
         node_area = (bounded_height * bounded_width).to(tl.float32)
@@ -739,45 +691,38 @@ def execute_analytic_coefficient_tree(
         triton.cdiv(node_capacity, block),
     )
     for wave in range(scale_capacity):
-        for source_kind in (
-            DRAGON_KIND,
-            TEXT_SOLID_RENDERER,
-            TEXT_CHECKERBOARD_RENDERER,
-            TEXT_DRAGON_RENDERER,
-        ):
-            _expand_analytic_tree_wave_kernel[(programs,)](
-                document_kind_ids,
-                document_artifact_ids,
-                document_float_values,
-                document_float_offsets,
-                document_integer_values,
-                document_integer_offsets,
-                artifact_float_values,
-                artifact_integer_values,
-                descriptors,
-                image_sizes,
-                node_documents,
-                node_tops,
-                node_lefts,
-                node_sizes,
-                node_sums,
-                node_first_children,
-                node_count,
-                document_node_counts,
-                wave_offsets,
-                rejection_budget,
-                document_energy,
-                required_work_capacity,
-                status,
-                node_capacity,
-                documents,
-                wave,
-                maximum_morton_bit_count,
-                SOURCE_KIND=source_kind,
-                CELLS_PER_BRICK=cells_per_brick,
-                BLOCK=block,
-                num_warps=4,
-            )
+        _expand_analytic_tree_wave_kernel[(programs,)](
+            document_kind_ids,
+            document_artifact_ids,
+            document_float_values,
+            document_float_offsets,
+            document_integer_values,
+            document_integer_offsets,
+            artifact_float_values,
+            artifact_integer_values,
+            descriptors,
+            image_sizes,
+            node_documents,
+            node_tops,
+            node_lefts,
+            node_sizes,
+            node_sums,
+            node_first_children,
+            node_count,
+            document_node_counts,
+            wave_offsets,
+            rejection_budget,
+            document_energy,
+            required_work_capacity,
+            status,
+            node_capacity,
+            documents,
+            wave,
+            maximum_morton_bit_count,
+            CELLS_PER_BRICK=cells_per_brick,
+            BLOCK=block,
+            num_warps=4,
+        )
         _close_analytic_tree_wave_kernel[(1,)](
             node_count,
             wave_offsets,
