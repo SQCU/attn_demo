@@ -248,7 +248,8 @@ def main() -> None:
         "(the sparse model's capacities are monotone high-water marks, so shapes settle)",
     )
     parser.add_argument("--cache-size-limit", type=int, default=64)
-    parser.add_argument("--carrier-headroom", type=float, default=1.25, help="leading-extent headroom for input carriers (rounded to 256 rows)")
+    parser.add_argument("--carrier-headroom", type=float, default=1.0, help="leading-extent headroom for input carriers (rounded to 256 rows); 1.0 = exact high-water like graph capture")
+    parser.add_argument("--triton-layout", default="flexible_layout", help="torch._inductor.config.triton_kernel_default_layout_constraint (empty to keep default)")
     parser.add_argument(
         "--legacy-shims",
         action="store_true",
@@ -263,6 +264,12 @@ def main() -> None:
 
     if arguments.static:
         torch._dynamo.config.automatic_dynamic_shapes = False
+    if arguments.triton_layout:
+        # Inductor's default "needs_fixed_stride_order" constraint re-derives
+        # user-Triton-kernel operands through as_strided over the placeholder;
+        # for sliced arena operands that read past the placeholder (illegal
+        # address); the flexible constraint passes operands as they are.
+        torch._inductor.config.triton_kernel_default_layout_constraint = arguments.triton_layout
     torch._dynamo.config.cache_size_limit = arguments.cache_size_limit
     torch._dynamo.config.accumulated_cache_size_limit = max(
         torch._dynamo.config.accumulated_cache_size_limit, 8 * arguments.cache_size_limit
