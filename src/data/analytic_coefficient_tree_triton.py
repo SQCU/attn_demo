@@ -114,8 +114,11 @@ def _evaluate_analytic_tree_wave_kernel(
     node_sizes,
     node_sums,
     node_first_children,
+    node_count,
     wave_offsets,
     document_energy,
+    required_capacity,
+    status,
     node_capacity,
     documents,
     wave,
@@ -192,50 +195,11 @@ def _evaluate_analytic_tree_wave_kernel(
             mask=resolved,
         )
         tl.store(node_first_children + node, -1, mask=resolved)
-        tl.store(node_first_children + node, -3, mask=split)
         tl.atomic_add(
             document_energy + document,
             square0 + square1 + square2,
             mask=resolved,
         )
-
-        node += stride
-        active = node < stop
-
-
-@triton.jit(
-    do_not_specialize=["node_capacity", "wave"],
-    do_not_specialize_on_alignment=["node_capacity"],
-)
-def _scatter_analytic_tree_children_kernel(
-    node_documents,
-    node_tops,
-    node_lefts,
-    node_sizes,
-    node_sums,
-    node_first_children,
-    node_count,
-    wave_offsets,
-    required_capacity,
-    status,
-    node_capacity,
-    wave,
-    BLOCK: tl.constexpr,
-):
-    lane = tl.arange(0, BLOCK)
-    start = tl.load(wave_offsets + wave)
-    stop = tl.minimum(tl.load(wave_offsets + wave + 1), node_capacity)
-    node = start + tl.program_id(0) * BLOCK + lane
-    stride = tl.num_programs(0) * BLOCK
-    active = node < stop
-    while tl.sum(active.to(tl.int32), axis=0) > 0:
-        split = active & (
-            tl.load(node_first_children + node, mask=active, other=-2) == -3
-        )
-        document = tl.load(node_documents + node, mask=split, other=0)
-        top = tl.load(node_tops + node, mask=split, other=0)
-        left = tl.load(node_lefts + node, mask=split, other=0)
-        size = tl.load(node_sizes + node, mask=split, other=0)
         prefix = tl.cumsum(split.to(tl.int64), axis=0) - split.to(tl.int64)
         split_count = tl.sum(split.to(tl.int64), axis=0)
         child_base = tl.atomic_add(
@@ -628,29 +592,16 @@ def execute_analytic_coefficient_tree(
             node_sizes,
             node_sums,
             node_first_children,
+            node_count,
             wave_offsets,
             document_energy,
+            required_work_capacity,
+            status,
             node_capacity,
             documents,
             wave,
             maximum_morton_bit_count,
             MOMENT_FUNCTION=moment_functional,
-            BLOCK=block,
-            num_warps=4,
-        )
-        _scatter_analytic_tree_children_kernel[(programs,)](
-            node_documents,
-            node_tops,
-            node_lefts,
-            node_sizes,
-            node_sums,
-            node_first_children,
-            node_count,
-            wave_offsets,
-            required_work_capacity,
-            status,
-            node_capacity,
-            wave,
             BLOCK=block,
             num_warps=4,
         )
