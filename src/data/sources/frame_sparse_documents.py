@@ -352,9 +352,15 @@ def _reserve_workspace(
     wait_for_reuse: bool,
 ) -> None:
     current = slot.workspace
-    rows = max(row_capacity, current.row_capacity)
-    work = max(work_capacity, current.work_capacity)
-    scales = max(scale_capacity, current.maximum_scale_count)
+    rows = current.row_capacity
+    work = current.work_capacity
+    scales = current.maximum_scale_count
+    if row_capacity > rows:
+        rows = max(row_capacity, 2 * rows)
+    if work_capacity > work:
+        work = max(work_capacity, 2 * work)
+    if scale_capacity > scales:
+        scales = max(scale_capacity, 2 * scales)
     if (
         rows == current.row_capacity
         and work == current.work_capacity
