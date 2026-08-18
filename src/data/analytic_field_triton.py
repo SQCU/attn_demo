@@ -1283,13 +1283,15 @@ def _stack_write(values, stack_pointer, stack_slots, update, active):
 
 
 @triton.jit
-def _evaluate_field_node(
+def _evaluate_field_node_from_text(
     artifact_id,
     parameter,
     integer_parameter,
     artifact_float_values,
     artifact_integer_values,
     descriptors,
+    text_present,
+    text_alpha,
     top,
     left,
     size,
@@ -1297,7 +1299,6 @@ def _evaluate_field_node(
     width,
     active,
     KIND: tl.constexpr,
-    INCLUDE_TEXT: tl.constexpr,
     max_bits,
 ):
     outside = (top >= height) | (left >= width)
@@ -1321,24 +1322,6 @@ def _evaluate_field_node(
             active,
         )
     else:
-        if INCLUDE_TEXT:
-            text_descriptor = (
-                descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
-            )
-            text_present, text_alpha = _text_region_alpha(
-                integer_parameter,
-                artifact_integer_values,
-                text_descriptor,
-                top,
-                left,
-                size,
-                height,
-                width,
-                active,
-            )
-        else:
-            text_present = tl.zeros(top.shape, tl.int1)
-            text_alpha = tl.zeros(top.shape, tl.int64)
         if KIND == TEXT_SOLID_RENDERER_TL:
             classification = tl.full(top.shape, 1, tl.int32)
         elif KIND == TEXT_CHECKERBOARD_RENDERER_TL:
@@ -1568,6 +1551,62 @@ def _evaluate_field_node(
 
 
 @triton.jit
+def _evaluate_field_node(
+    artifact_id,
+    parameter,
+    integer_parameter,
+    artifact_float_values,
+    artifact_integer_values,
+    descriptors,
+    top,
+    left,
+    size,
+    height,
+    width,
+    active,
+    KIND: tl.constexpr,
+    INCLUDE_TEXT: tl.constexpr,
+    max_bits,
+):
+    """Evaluate one background from one shared spatial text relation."""
+
+    if KIND != DRAGON_KIND_TL and INCLUDE_TEXT:
+        text_descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
+        text_present, text_alpha = _text_region_alpha(
+            integer_parameter,
+            artifact_integer_values,
+            text_descriptor,
+            top,
+            left,
+            size,
+            height,
+            width,
+            active,
+        )
+    else:
+        text_present = tl.zeros(top.shape, tl.int1)
+        text_alpha = tl.zeros(top.shape, tl.int64)
+    return _evaluate_field_node_from_text(
+        artifact_id,
+        parameter,
+        integer_parameter,
+        artifact_float_values,
+        artifact_integer_values,
+        descriptors,
+        text_present,
+        text_alpha,
+        top,
+        left,
+        size,
+        height,
+        width,
+        active,
+        KIND=KIND,
+        max_bits=max_bits,
+    )
+
+
+@triton.jit
 def _select_mixed_renderer_value(
     renderer_kind,
     dragon_value,
@@ -1612,13 +1651,33 @@ def _evaluate_mixed_field_node(
 ):
     """Evaluate every renderer kind in one mixed-document launch."""
 
-    dragon = _evaluate_field_node(
+    text_active = active & (renderer_kind != DRAGON_KIND_TL)
+    text_descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
+    if INCLUDE_TEXT:
+        text_present, text_alpha = _text_region_alpha(
+            integer_parameter,
+            artifact_integer_values,
+            text_descriptor,
+            top,
+            left,
+            size,
+            height,
+            width,
+            text_active,
+        )
+    else:
+        text_present = tl.zeros(top.shape, tl.int1)
+        text_alpha = tl.zeros(top.shape, tl.int64)
+
+    dragon = _evaluate_field_node_from_text(
         artifact_id,
         parameter,
         integer_parameter,
         artifact_float_values,
         artifact_integer_values,
         descriptors,
+        text_present,
+        text_alpha,
         top,
         left,
         size,
@@ -1626,16 +1685,17 @@ def _evaluate_mixed_field_node(
         width,
         active & (renderer_kind == DRAGON_KIND_TL),
         KIND=DRAGON_KIND_TL,
-        INCLUDE_TEXT=False,
         max_bits=max_bits,
     )
-    solid = _evaluate_field_node(
+    solid = _evaluate_field_node_from_text(
         artifact_id,
         parameter,
         integer_parameter,
         artifact_float_values,
         artifact_integer_values,
         descriptors,
+        text_present,
+        text_alpha,
         top,
         left,
         size,
@@ -1643,16 +1703,17 @@ def _evaluate_mixed_field_node(
         width,
         active & (renderer_kind == TEXT_SOLID_RENDERER_TL),
         KIND=TEXT_SOLID_RENDERER_TL,
-        INCLUDE_TEXT=INCLUDE_TEXT,
         max_bits=max_bits,
     )
-    checker = _evaluate_field_node(
+    checker = _evaluate_field_node_from_text(
         artifact_id,
         parameter,
         integer_parameter,
         artifact_float_values,
         artifact_integer_values,
         descriptors,
+        text_present,
+        text_alpha,
         top,
         left,
         size,
@@ -1660,16 +1721,17 @@ def _evaluate_mixed_field_node(
         width,
         active & (renderer_kind == TEXT_CHECKERBOARD_RENDERER_TL),
         KIND=TEXT_CHECKERBOARD_RENDERER_TL,
-        INCLUDE_TEXT=INCLUDE_TEXT,
         max_bits=max_bits,
     )
-    text_dragon = _evaluate_field_node(
+    text_dragon = _evaluate_field_node_from_text(
         artifact_id,
         parameter,
         integer_parameter,
         artifact_float_values,
         artifact_integer_values,
         descriptors,
+        text_present,
+        text_alpha,
         top,
         left,
         size,
@@ -1677,7 +1739,6 @@ def _evaluate_mixed_field_node(
         width,
         active & (renderer_kind == TEXT_DRAGON_RENDERER_TL),
         KIND=TEXT_DRAGON_RENDERER_TL,
-        INCLUDE_TEXT=INCLUDE_TEXT,
         max_bits=max_bits,
     )
     return (
