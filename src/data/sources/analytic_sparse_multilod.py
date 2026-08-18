@@ -895,7 +895,6 @@ def _launch_production(
         synthesize_sparse_document_coefficients(
             request,
             workspace,
-            staged.coefficients.rejection_budget,
         )
         staged.coefficients = publish_sampled_epsilon_support(
             staged.coefficients,

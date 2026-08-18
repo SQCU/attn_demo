@@ -143,6 +143,203 @@ def _scatter_sparse_point_haar_kernel(
         )
 
 
+@triton.jit
+def _scatter_sparse_region_haar_block(
+    region_document_ids,
+    region_rows,
+    region_columns,
+    region_sizes,
+    region_sums,
+    image_sizes,
+    levels,
+    output_document_ids,
+    output_scale_ids,
+    output_ordinals,
+    output_values,
+    output_count,
+    required_capacity,
+    status,
+    contribution,
+    contribution_count,
+    scale_capacity,
+    output_capacity,
+    maximum_morton_bit_count,
+    CELLS_PER_BRICK: tl.constexpr,
+    CHANNELS: tl.constexpr,
+    ROW_WIDTH: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    physical = contribution < contribution_count
+    region = contribution // scale_capacity
+    scale = contribution - region * scale_capacity
+    region_live = physical
+    document = tl.load(region_document_ids + region, mask=region_live, other=0)
+    level = tl.load(levels + document, mask=region_live, other=-1)
+    top = tl.load(region_rows + region, mask=region_live, other=0)
+    left = tl.load(region_columns + region, mask=region_live, other=0)
+    region_size = tl.load(region_sizes + region, mask=region_live, other=1)
+    exponent = tl.where(scale <= 1, level, level - scale + 1)
+    span = 1 << tl.maximum(exponent, 0)
+    live = (
+        physical
+        & region_live
+        & (scale <= level)
+        & (
+            ((scale == 0) & (region_size <= span))
+            | ((scale != 0) & (region_size <= (span >> 1)))
+        )
+    )
+    height = tl.load(image_sizes + document * 2, mask=live, other=1)
+    width = tl.load(image_sizes + document * 2 + 1, mask=live, other=1)
+    shape_height = (height + span - 1) // span
+    shape_width = (width + span - 1) // span
+    cell_row = top // span
+    cell_column = left // span
+    cell_rank = compact_rectangular_morton_rank(
+        cell_row,
+        cell_column,
+        shape_height,
+        shape_width,
+        maximum_morton_bit_count,
+    )
+    brick = cell_rank // CELLS_PER_BRICK
+    cell = cell_rank - brick * CELLS_PER_BRICK
+    output, stored, created = find_or_insert_sparse_coefficient_key(
+        output_document_ids,
+        output_scale_ids,
+        output_ordinals,
+        document,
+        scale,
+        brick,
+        live,
+        output_capacity,
+    )
+    inverse_span = 1.0 / span.to(tl.float32)
+    half = span >> 1
+    column_sign = tl.where((left % span) < half, 1.0, -1.0)
+    row_sign = tl.where((top % span) < half, 1.0, -1.0)
+    for channel in range(CHANNELS):
+        source = tl.load(
+            region_sums + region * CHANNELS + channel,
+            mask=live,
+            other=0.0,
+        ).to(tl.float32) * inverse_span
+        approximation_column = channel * CELLS_PER_BRICK + cell
+        tl.atomic_add(
+            output_values + output * ROW_WIDTH + approximation_column,
+            source,
+            mask=stored & (scale == 0) & (source != 0.0),
+        )
+        for orientation in range(3):
+            detail_column = (
+                orientation * CHANNELS * CELLS_PER_BRICK
+                + channel * CELLS_PER_BRICK
+                + cell
+            )
+            sign = tl.where(
+                orientation == 0,
+                column_sign,
+                tl.where(
+                    orientation == 1,
+                    row_sign,
+                    row_sign * column_sign,
+                ),
+            )
+            detail = source * sign
+            tl.atomic_add(
+                output_values + output * ROW_WIDTH + detail_column,
+                detail,
+                mask=stored & (scale != 0) & (detail != 0.0),
+            )
+    created_count = tl.sum(created.to(tl.int32), axis=0)
+    logical_base = tl.atomic_add(
+        output_count, created_count, mask=created_count != 0
+    )
+    tl.atomic_max(
+        required_capacity,
+        logical_base + created_count,
+        mask=created_count != 0,
+    )
+    failed = live & ~stored
+    tl.atomic_max(
+        required_capacity,
+        output_capacity * 2,
+        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+    )
+    tl.atomic_or(
+        status,
+        16,
+        mask=tl.sum(failed.to(tl.int32), axis=0) != 0,
+    )
+
+
+@triton.jit(
+    do_not_specialize=[
+        "region_capacity",
+        "scale_capacity",
+        "output_capacity",
+        "maximum_morton_bit_count",
+    ],
+    do_not_specialize_on_alignment=["region_capacity", "output_capacity"],
+)
+def _scatter_sparse_region_haar_kernel(
+    region_document_ids,
+    region_rows,
+    region_columns,
+    region_sizes,
+    region_sums,
+    region_count,
+    image_sizes,
+    levels,
+    output_document_ids,
+    output_scale_ids,
+    output_ordinals,
+    output_values,
+    output_count,
+    required_capacity,
+    status,
+    region_capacity,
+    scale_capacity,
+    output_capacity,
+    maximum_morton_bit_count,
+    CELLS_PER_BRICK: tl.constexpr,
+    CHANNELS: tl.constexpr,
+    ROW_WIDTH: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    region_limit = tl.minimum(tl.load(region_count), region_capacity)
+    contribution_count = region_limit * scale_capacity
+    contribution = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    stride = tl.num_programs(0) * BLOCK
+    active = contribution < contribution_count
+    while tl.sum(active.to(tl.int32), axis=0) > 0:
+        _scatter_sparse_region_haar_block(
+            region_document_ids,
+            region_rows,
+            region_columns,
+            region_sizes,
+            region_sums,
+            image_sizes,
+            levels,
+            output_document_ids,
+            output_scale_ids,
+            output_ordinals,
+            output_values,
+            output_count,
+            required_capacity,
+            status,
+            contribution,
+            contribution_count,
+            scale_capacity,
+            output_capacity,
+            maximum_morton_bit_count,
+            CELLS_PER_BRICK=CELLS_PER_BRICK,
+            CHANNELS=CHANNELS,
+            ROW_WIDTH=ROW_WIDTH,
+            BLOCK=BLOCK,
+        )
+        contribution += stride
+        active = contribution < contribution_count
 
 
 @triton.jit(
@@ -645,6 +842,60 @@ def initialize_sparse_keyed_rows(
     )
 
 
+def scatter_sparse_region_haar_contributions(
+    region_document_ids: torch.Tensor,
+    region_rows: torch.Tensor,
+    region_columns: torch.Tensor,
+    region_sizes: torch.Tensor,
+    region_sums: torch.Tensor,
+    region_count: torch.Tensor,
+    image_sizes: torch.Tensor,
+    levels: torch.Tensor,
+    output_document_ids: torch.Tensor,
+    output_scale_ids: torch.Tensor,
+    output_ordinals: torch.Tensor,
+    output_values: torch.Tensor,
+    output_count: torch.Tensor,
+    required_capacity: torch.Tensor,
+    status: torch.Tensor,
+    *,
+    scale_capacity: int,
+    cells_per_brick: int,
+    maximum_morton_bit_count: int,
+) -> None:
+    """Scatter an epsilon-flat source partition into all ancestor bands."""
+
+    combinations = region_document_ids.shape[0] * scale_capacity
+    # Each contribution is independent until the keyed reduction.  A 256-CTA
+    # cap left only a few warps resident per SM and made every CTA serially
+    # consume a long grid-stride tail.  Publish enough tiles to fill the
+    # device and let the subsequent radix reduction combine equal keys.
+    programs = min(2048, triton.cdiv(combinations, 128))
+    _scatter_sparse_region_haar_kernel[(programs,)](
+        region_document_ids,
+        region_rows,
+        region_columns,
+        region_sizes,
+        region_sums,
+        region_count,
+        image_sizes,
+        levels,
+        output_document_ids,
+        output_scale_ids,
+        output_ordinals,
+        output_values,
+        output_count,
+        required_capacity,
+        status,
+        region_document_ids.shape[0],
+        scale_capacity,
+        output_document_ids.shape[0],
+        maximum_morton_bit_count,
+        CELLS_PER_BRICK=cells_per_brick,
+        CHANNELS=region_sums.shape[1],
+        ROW_WIDTH=output_values.shape[1],
+        BLOCK=128,
+    )
 
 
 def stable_reduce_sparse_keyed_sums(
@@ -920,6 +1171,7 @@ __all__ = [
     "initialize_sparse_keyed_rows",
     "pack_reduced_ztc_masks",
     "scatter_sparse_point_haar_contributions",
+    "scatter_sparse_region_haar_contributions",
     "scatter_sparse_ztc_closure",
     "sparse_parseval_rms",
     "sparse_keyed_segmented_reduction_workspace",
