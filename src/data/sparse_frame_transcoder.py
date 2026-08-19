@@ -18,7 +18,12 @@ from .sparse_frame_ingress_cute import (
 )
 from .sparse_haar_moment_publication_cute import (
     gather_moment_haar_bricks_out,
-    transform_and_publish_child_moments,
+    publish_moment_haar_bricks_out,
+)
+from .sparse_haar_moment_relation import (
+    HaarCoefficientMomentContinuation,
+    HaarCoefficientMomentRelation,
+    haar_coefficient_relation_from_child_moments,
 )
 from .sparse_haar_functional import (
     initialize_sparse_keyed_rows,
@@ -27,10 +32,24 @@ from .sparse_haar_functional import (
 )
 
 
-class RasterSparseHaarTransformOperands(NamedTuple):
-    """One ragged raster stream expressed entirely as tensor operands."""
+class RasterSparseHaarSourceOperands(NamedTuple):
+    """Raster surfaces and the retained arena populated from them."""
 
     raster_pointers: torch.Tensor
+    image_sizes: torch.Tensor
+    levels: torch.Tensor
+    document_count: torch.Tensor
+    active_scale_count: torch.Tensor
+    work_group_ids: torch.Tensor
+    work_local_units: torch.Tensor
+    moments: RasterChildMomentWorkspace
+    input_scale: float
+    channels: int
+
+
+class RasterSparseHaarTransformOperands(NamedTuple):
+    """Lazy Haar relation plus the tensor operands for counted publication."""
+
     image_sizes: torch.Tensor
     levels: torch.Tensor
     document_count: torch.Tensor
@@ -39,11 +58,8 @@ class RasterSparseHaarTransformOperands(NamedTuple):
     work_group_ids: torch.Tensor
     work_local_units: torch.Tensor
     work_group_offsets: torch.Tensor
-    moments: RasterChildMomentWorkspace
-    input_scale: float
+    coefficient_relation: HaarCoefficientMomentRelation
     maximum_scale_count: int
-    channels: int
-    cells_per_brick: int
 
 
 class PackedSparseHaarTransformOperands(NamedTuple):
@@ -63,9 +79,9 @@ class PackedSparseHaarTransformOperands(NamedTuple):
 
 
 def prepare_raster_sparse_haar_source(
-    operands: RasterSparseHaarTransformOperands,
-) -> None:
-    """Read source surfaces once into the reusable moment continuation."""
+    operands: RasterSparseHaarSourceOperands,
+) -> tuple[HaarCoefficientMomentRelation, HaarCoefficientMomentContinuation]:
+    """Return a lazy Haar relation and its zero-copy append continuation."""
 
     moments = operands.moments
     raster_document_rms_from_surfaces_out(
@@ -90,6 +106,7 @@ def prepare_raster_sparse_haar_source(
         operands.input_scale,
         operands.channels,
     )
+    return haar_coefficient_relation_from_child_moments(moments)
 
 
 def produce_raster_sparse_haar_candidates(
@@ -106,16 +123,16 @@ def produce_raster_sparse_haar_candidates(
     work_group_ids = operands.work_group_ids
     work_local_units = operands.work_local_units
     work_group_offsets = operands.work_group_offsets
-    moments = operands.moments
+    coefficient_relation = operands.coefficient_relation
     maximum_scale_count = operands.maximum_scale_count
-    channels = operands.channels
-    cells_per_brick = operands.cells_per_brick
 
     workspace.status.zero_()
     workspace.required_row_capacity.zero_()
     workspace.required_work_capacity.zero_()
-    workspace.document_square_sums.copy_(moments.document_square_sums)
-    workspace.document_rms.copy_(moments.document_rms)
+    workspace.document_square_sums.copy_(
+        coefficient_relation.document_square_sums
+    )
+    workspace.document_rms.copy_(coefficient_relation.document_rms)
     initialize_sparse_keyed_rows(
         workspace.contribution_document_ids,
         workspace.contribution_scale_ids,
@@ -123,8 +140,8 @@ def produce_raster_sparse_haar_candidates(
         workspace.contribution_values,
         workspace.contribution_count,
     )
-    transform_and_publish_child_moments(
-        moments,
+    publish_moment_haar_bricks_out(
+        coefficient_relation,
         image_sizes=image_sizes,
         levels=levels,
         analysis_relative_epsilon=analysis_relative_epsilon,
@@ -198,17 +215,14 @@ def produce_raster_sparse_haar_candidates(
     workspace.candidate_values.zero_()
     workspace.candidate_count.copy_(workspace.logical_row_count)
     gather_moment_haar_bricks_out(
-        workspace.candidate_scale_ids,
-        workspace.candidate_document_ids,
-        workspace.candidate_ordinals,
-        workspace.candidate_count,
-        work_group_offsets,
-        moments.child_sums,
-        moments.normalization_spans,
-        workspace.candidate_values,
-        image_sizes.shape[0],
-        cells_per_brick,
-        channels,
+        coefficient_relation,
+        scale_ids=workspace.candidate_scale_ids,
+        document_ids=workspace.candidate_document_ids,
+        ordinals=workspace.candidate_ordinals,
+        logical_count=workspace.candidate_count,
+        group_offsets=work_group_offsets,
+        output_values=workspace.candidate_values,
+        document_capacity=image_sizes.shape[0],
     )
 
 
@@ -286,6 +300,7 @@ def produce_packed_sparse_haar_candidates(
     )
 __all__ = [
     "PackedSparseHaarTransformOperands",
+    "RasterSparseHaarSourceOperands",
     "RasterSparseHaarTransformOperands",
     "prepare_raster_sparse_haar_source",
     "produce_packed_sparse_haar_candidates",

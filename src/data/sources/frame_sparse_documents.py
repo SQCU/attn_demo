@@ -25,6 +25,7 @@ from src.data.sparse_coefficient_rejection import (
     reject_sparse_coefficients,
 )
 from src.data.sparse_frame_transcoder import (
+    RasterSparseHaarSourceOperands,
     RasterSparseHaarTransformOperands,
     prepare_raster_sparse_haar_source,
     produce_raster_sparse_haar_candidates,
@@ -36,6 +37,10 @@ from src.data.sparse_haar_ztc_stream import (
     CompiledSparseHaarTransform,
     SparseHaarZTCInputStream,
     stream_sparse_haar_ground_truth_ztc,
+)
+from src.data.sparse_haar_moment_relation import (
+    HaarCoefficientMomentContinuation,
+    HaarCoefficientMomentRelation,
 )
 from src.data.video_device_transport import (
     decode_device_video_batch,
@@ -72,6 +77,8 @@ class StagedFrameSparseBatch:
         self.document_count = document_count
         self.maximum_scale_count = 0
         self.haar_stream: SparseHaarZTCInputStream | None = None
+        self.haar_relation: HaarCoefficientMomentRelation | None = None
+        self.haar_continuation: HaarCoefficientMomentContinuation | None = None
         self.coefficients: PackedSparseHaarCoefficients | None = None
         self.reusing_slot = False
         self.decode_future = None
@@ -284,6 +291,8 @@ def acquire_batch(
     staged.document_count = document_count
     staged.maximum_scale_count = 0
     staged.haar_stream = None
+    staged.haar_relation = None
+    staged.haar_continuation = None
     staged.coefficients = None
     staged.reusing_slot = reusing
     staged.decode_future = None
@@ -417,13 +426,31 @@ def _select_work_relation(
     source.stream.wait_stream(torch.cuda.current_stream(source.device))
 
 
+def _raster_source_operands(
+    source: FrameSparseDocumentsSource,
+    slot: _FrameSlot,
+) -> RasterSparseHaarSourceOperands:
+    return RasterSparseHaarSourceOperands(
+        raster_pointers=slot.raster_pointers,
+        image_sizes=slot.image_sizes,
+        levels=slot.levels,
+        document_count=slot.active_document_count,
+        active_scale_count=slot.active_scale_count,
+        work_group_ids=slot.work_group_ids,
+        work_local_units=slot.work_local_units,
+        moments=slot.moments,
+        input_scale=source.input_scale,
+        channels=source.channels,
+    )
+
+
 def _raster_transform_operands(
     source: FrameSparseDocumentsSource,
     staged: StagedFrameSparseBatch,
     slot: _FrameSlot,
+    coefficient_relation: HaarCoefficientMomentRelation,
 ) -> RasterSparseHaarTransformOperands:
     return RasterSparseHaarTransformOperands(
-        raster_pointers=slot.raster_pointers,
         image_sizes=slot.image_sizes,
         levels=slot.levels,
         document_count=slot.active_document_count,
@@ -432,11 +459,8 @@ def _raster_transform_operands(
         work_group_ids=slot.work_group_ids,
         work_local_units=slot.work_local_units,
         work_group_offsets=slot.work_group_offsets,
-        moments=slot.moments,
-        input_scale=source.input_scale,
+        coefficient_relation=coefficient_relation,
         maximum_scale_count=staged.maximum_scale_count,
-        channels=source.channels,
-        cells_per_brick=source.cells_per_brick,
     )
 
 
@@ -444,6 +468,7 @@ def _bind_and_launch(
     source: FrameSparseDocumentsSource,
     staged: StagedFrameSparseBatch,
     slot: _FrameSlot,
+    coefficient_relation: HaarCoefficientMomentRelation,
 ) -> None:
     count = staged.document_count
     scales = staged.maximum_scale_count
@@ -526,7 +551,9 @@ def _bind_and_launch(
         input_stream = SparseHaarZTCInputStream(
             transform=CompiledSparseHaarTransform(
                 function=produce_raster_sparse_haar_candidates,
-                operands=_raster_transform_operands(source, staged, slot),
+                operands=_raster_transform_operands(
+                    source, staged, slot, coefficient_relation
+                ),
             ),
             geometry=geometry,
             output=staged.coefficients,
@@ -595,10 +622,12 @@ def _decode_and_launch(
     _decode_batch(source, staged, slot)
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
         slot.active_scale_count.fill_(staged.maximum_scale_count)
-        prepare_raster_sparse_haar_source(
-            _raster_transform_operands(source, staged, slot)
+        staged.haar_relation, staged.haar_continuation = (
+            prepare_raster_sparse_haar_source(
+                _raster_source_operands(source, slot)
+            )
         )
-    _bind_and_launch(source, staged, slot)
+    _bind_and_launch(source, staged, slot, staged.haar_relation)
 
 
 def retire_batch(
@@ -629,7 +658,7 @@ def retire_batch(
             scale_capacity=staged.maximum_scale_count,
             wait_for_reuse=False,
         )
-        _bind_and_launch(source, staged, slot)
+        _bind_and_launch(source, staged, slot, staged.haar_relation)
     row_count = int(slot.host_logical_row_count)
     release_device_video_batch(
         source.video_transport,

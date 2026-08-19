@@ -14,36 +14,13 @@ from quack.compile_utils import make_fake_tensor as fake_tensor
 from quack.cute_dsl_utils import torch2cute_dtype_map
 from quack.dsl import cute_op
 
-from .raster_child_moments_cute import RasterChildMomentWorkspace
+from .sparse_haar_moment_relation import (
+    HaarCoefficientMomentRelation,
+    haar_coefficient_from_child_moments,
+)
 
 
 _THREADS = 256
-
-
-@cute.jit
-def _haar_value_from_child_moments(
-    child_sums: cute.Tensor,
-    normalization_spans: cute.Tensor,
-    work: Int64,
-    cell: Int32,
-    scale: Int64,
-    orientation: Int32,
-    channel: Int32,
-):
-    inverse_span = Float32(1.0) / Float32(normalization_spans[work, cell])
-    ul = Float32(child_sums[work, cell, 0, channel])
-    ur = Float32(child_sums[work, cell, 1, channel])
-    ll = Float32(child_sums[work, cell, 2, channel])
-    lr = Float32(child_sums[work, cell, 3, channel])
-    value = ul + ur + ll + lr
-    if scale != 0:
-        if orientation == 0:
-            value = ul - ur + ll - lr
-        elif orientation == 1:
-            value = ul + ur - ll - lr
-        else:
-            value = ul - ur - ll + lr
-    return value * inverse_span
 
 
 class PublishChildMomentHaarBricks:
@@ -166,7 +143,7 @@ class PublishChildMomentHaarBricks:
             if scale == 0:
                 channel = thread // Int32(self.cells_per_brick)
                 cell = thread - channel * Int32(self.cells_per_brick)
-                value = _haar_value_from_child_moments(
+                value = haar_coefficient_from_child_moments(
                     child_sums,
                     normalization_spans,
                     work,
@@ -181,7 +158,7 @@ class PublishChildMomentHaarBricks:
                 residual = thread - orientation * orientation_span
                 channel = residual // Int32(self.cells_per_brick)
                 cell = residual - channel * Int32(self.cells_per_brick)
-                value = _haar_value_from_child_moments(
+                value = haar_coefficient_from_child_moments(
                     child_sums,
                     normalization_spans,
                     work,
@@ -347,7 +324,7 @@ class GatherChildMomentHaarBricks:
             if scale == 0:
                 channel = thread // Int32(self.cells_per_brick)
                 cell = thread - channel * Int32(self.cells_per_brick)
-                value = _haar_value_from_child_moments(
+                value = haar_coefficient_from_child_moments(
                     child_sums,
                     normalization_spans,
                     work,
@@ -362,7 +339,7 @@ class GatherChildMomentHaarBricks:
                 residual = thread - orientation * orientation_span
                 channel = residual // Int32(self.cells_per_brick)
                 cell = residual - channel * Int32(self.cells_per_brick)
-                value = _haar_value_from_child_moments(
+                value = haar_coefficient_from_child_moments(
                     child_sums,
                     normalization_spans,
                     work,
@@ -487,7 +464,7 @@ def _compile_child_moment_gather(
     ),
     device_types="cuda",
 )
-def publish_moment_haar_bricks_out(
+def _publish_moment_haar_bricks_out(
     image_sizes: Tensor,
     levels: Tensor,
     analysis_relative_epsilon: Tensor,
@@ -543,8 +520,8 @@ def publish_moment_haar_bricks_out(
     )
 
 
-def transform_and_publish_child_moments(
-    moments: RasterChildMomentWorkspace,
+def publish_moment_haar_bricks_out(
+    coefficient_relation: HaarCoefficientMomentRelation,
     *,
     image_sizes: Tensor,
     levels: Tensor,
@@ -562,7 +539,7 @@ def transform_and_publish_child_moments(
     required_capacity: Tensor,
     status: Tensor,
 ) -> None:
-    publish_moment_haar_bricks_out(
+    _publish_moment_haar_bricks_out(
         image_sizes,
         levels,
         analysis_relative_epsilon,
@@ -571,8 +548,8 @@ def transform_and_publish_child_moments(
         active_scale_count,
         work_group_ids,
         work_local_units,
-        moments.child_sums,
-        moments.normalization_spans,
+        coefficient_relation.child_sums,
+        coefficient_relation.normalization_spans,
         output_scale_ids,
         output_document_ids,
         output_ordinals,
@@ -580,8 +557,8 @@ def transform_and_publish_child_moments(
         output_count,
         required_capacity,
         status,
-        moments.cells_per_brick,
-        moments.channels,
+        coefficient_relation.cells_per_brick,
+        coefficient_relation.channels,
     )
 
 
@@ -590,7 +567,7 @@ def transform_and_publish_child_moments(
     mutates_args=("output_values",),
     device_types="cuda",
 )
-def gather_moment_haar_bricks_out(
+def _gather_moment_haar_bricks_out(
     scale_ids: Tensor,
     document_ids: Tensor,
     ordinals: Tensor,
@@ -624,8 +601,35 @@ def gather_moment_haar_bricks_out(
     )
 
 
+def gather_moment_haar_bricks_out(
+    coefficient_relation: HaarCoefficientMomentRelation,
+    *,
+    scale_ids: Tensor,
+    document_ids: Tensor,
+    ordinals: Tensor,
+    logical_count: Tensor,
+    group_offsets: Tensor,
+    output_values: Tensor,
+    document_capacity: int,
+) -> None:
+    """Gather through the same lazy relation without materializing coefficients."""
+
+    _gather_moment_haar_bricks_out(
+        scale_ids,
+        document_ids,
+        ordinals,
+        logical_count,
+        group_offsets,
+        coefficient_relation.child_sums,
+        coefficient_relation.normalization_spans,
+        output_values,
+        document_capacity,
+        coefficient_relation.cells_per_brick,
+        coefficient_relation.channels,
+    )
+
+
 __all__ = [
     "gather_moment_haar_bricks_out",
     "publish_moment_haar_bricks_out",
-    "transform_and_publish_child_moments",
 ]
