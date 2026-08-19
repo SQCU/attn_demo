@@ -57,8 +57,6 @@ class AvcProgramDeviceRelation(NamedTuple):
 class AvcEntropyDeviceWorkspace(NamedTuple):
     slice_ids: torch.Tensor
     slice_count: torch.Tensor
-    bucket_lanes: torch.Tensor
-    bucket_counts: torch.Tensor
     context_arena: torch.Tensor
     state_arena: torch.Tensor
     lane_status: torch.Tensor
@@ -122,9 +120,6 @@ def allocate_avc_serial_decode_workspace(
     context_bytes = int(
         torch.ops.attn_demo_video_cuda.avc_cabac_context_bytes()
     )
-    bucket_count = int(
-        torch.ops.attn_demo_video_cuda.avc_entropy_bucket_count()
-    )
     nal = AvcNALDeviceRelation(
         byte_offsets=torch.empty(nal_capacity, dtype=torch.int64, device=device),
         byte_sizes=torch.empty(nal_capacity, dtype=torch.int64, device=device),
@@ -156,15 +151,6 @@ def allocate_avc_serial_decode_workspace(
                 entropy_lane_capacity, dtype=torch.int64, device=device
             ),
             slice_count=torch.empty((), dtype=torch.int64, device=device),
-            bucket_lanes=torch.empty(
-                bucket_count,
-                entropy_lane_capacity,
-                dtype=torch.int64,
-                device=device,
-            ),
-            bucket_counts=torch.empty(
-                bucket_count, dtype=torch.int64, device=device
-            ),
             context_arena=torch.empty(
                 entropy_lane_capacity,
                 context_bytes,
@@ -257,8 +243,6 @@ def lower_avc_serial_program_out(
         picture_values,
         entropy.slice_ids,
         entropy.slice_count.reshape(1),
-        entropy.bucket_lanes,
-        entropy.bucket_counts,
         entropy.context_arena,
         entropy.state_arena,
         entropy.maximum_macroblock_width,
