@@ -413,7 +413,7 @@ class RasterFinestChildMoments:
                     )
 
 
-class RasterCoarseChildMoments:
+class RasterHierarchicalChildMoments:
     """Reduce the finest raster moments into every coarser scale in parallel."""
 
     def __init__(
@@ -689,7 +689,7 @@ def _compile_raster_finest_child_moments(
 
 
 @jit_cache
-def _compile_raster_coarse_child_moments(
+def _compile_raster_hierarchical_child_moments(
     document_capacity: int,
     group_capacity: int,
     brick_capacity: int,
@@ -706,7 +706,7 @@ def _compile_raster_coarse_child_moments(
     )
     spans = fake_tensor(Float32, (brick_capacity, cells_per_brick))
     return cute.compile(
-        RasterCoarseChildMoments(
+        RasterHierarchicalChildMoments(
             brick_capacity,
             document_capacity,
             cells_per_brick,
@@ -803,7 +803,7 @@ def raster_child_moments_out(
         pixel_square_sums,
         input_scale,
     )
-    _compile_raster_coarse_child_moments(
+    _compile_raster_hierarchical_child_moments(
         image_sizes.shape[0],
         work_group_offsets.shape[0] - 1,
         work_group_ids.shape[0],
