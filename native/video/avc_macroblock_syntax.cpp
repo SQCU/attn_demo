@@ -226,9 +226,13 @@ std::int32_t decode_delta_quantization(
     return 0;
   }
   std::uint32_t code = 1;
-  while (decoder->decode_bin(
-      &(*contexts)[kDeltaQuantizationContext + 2]) != 0) {
+  if (decoder->decode_bin(
+          &(*contexts)[kDeltaQuantizationContext + 2]) != 0) {
     ++code;
+    while (decoder->decode_bin(
+        &(*contexts)[kDeltaQuantizationContext + 3]) != 0) {
+      ++code;
+    }
   }
   const std::int32_t magnitude = static_cast<std::int32_t>((code + 1) >> 1);
   return (code & 1) != 0 ? magnitude : -magnitude;
@@ -427,9 +431,8 @@ AvcIntraSliceBlockProgram decode_avc_intra_cabac_slice(
       picture[pps_num_slice_groups] != 1) {
     throw std::runtime_error("native AVC block decoder admits progressive 4:2:0 pictures");
   }
-  std::vector<std::uint8_t> rbsp = remove_emulation_prevention(
+  const std::vector<std::uint8_t> rbsp = remove_emulation_prevention(
       nal + 1, nal_size - 1);
-  rbsp.resize(rbsp.size() + 16, 0);
   AvcCabacDecoder decoder(
       rbsp.data(), rbsp.size(),
       static_cast<std::size_t>(slice[slice_data_bit_offset]));
