@@ -1,0 +1,76 @@
+{
+  "entries": [
+    "timm.models.efficientvit_mit:MBConv.forward"
+  ],
+  "bodies": {
+    "timm.models.efficientvit_mit:MBConv.forward": {
+      "constructs": {
+        "call": 3
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.efficientvit_mit:ConvNormAct.forward": {
+      "constructs": {
+        "leaf_call": 4
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.efficientvit_mit:MBConv.forward",
+      "vine": "m_timm_models_efficientvit_mit::f_MBConv_forward",
+      "params": [
+        [
+          "p_self",
+          "T_MBConv"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.models.efficientvit_mit:ConvNormAct.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+      "line": 237
+    },
+    {
+      "key": "timm.models.efficientvit_mit:ConvNormAct.forward",
+      "vine": "m_timm_models_efficientvit_mit::f_ConvNormAct_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvNormAct"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+      "line": 81
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_ConvNormAct": "opaque: class timm.models.efficientvit_mit:ConvNormAct",
+    "T_MBConv": "opaque: class timm.models.efficientvit_mit:MBConv",
+    "T_Tensor": "opaque: emitter fallback"
+  },
+  "class_decisions": {
+    "timm.models.efficientvit_mit:ConvNormAct": "opaque struct T_ConvNormAct",
+    "timm.models.efficientvit_mit:MBConv": "opaque struct T_MBConv"
+  },
+  "unmapped_annotations": {}
+}
