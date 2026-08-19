@@ -18,7 +18,10 @@ from src.data.video_packet_transport import (
 )
 from src.data.video_serial_cuda import load_video_decode_cuda_artifact
 from src.data.video_serial_pipeline import stage_access_unit_demand
-from src.data.video_serial_ring import allocate_avc_serial_program_ring
+from src.data.video_serial_ring import (
+    allocate_avc_serial_program_ring,
+    release_avc_serial_program,
+)
 from src.data.video_serial_schedule import (
     VideoAccessUnitDemand,
     compile_serial_media_relation,
@@ -108,6 +111,9 @@ def main() -> None:
                 ring, descriptors, media, demand, ordinal
             )
             torch.cuda.current_stream().wait_event(staged.ready)
+            release_avc_serial_program(
+                ring, staged, torch.cuda.current_stream()
+            )
         torch.cuda.synchronize()
         start = torch.cuda.Event(enable_timing=True)
         end = torch.cuda.Event(enable_timing=True)
@@ -122,6 +128,9 @@ def main() -> None:
             )
             for item in staged:
                 torch.cuda.current_stream().wait_event(item.ready)
+                release_avc_serial_program(
+                    ring, item, torch.cuda.current_stream()
+                )
             end.record()
             end.synchronize()
             elapsed.append(start.elapsed_time(end))
