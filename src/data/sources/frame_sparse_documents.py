@@ -122,7 +122,7 @@ def _empty_slot(
     document_capacity: int | None = None,
 ) -> _FrameSlot:
     device = source.device
-    stream = torch.cuda.Stream(device=device)
+    stream = source.transform_stream
     documents = document_capacity or source.initial_document_capacity
     scales = source.initial_scale_capacity
     row_width = 3 * source.channels * source.cells_per_brick
@@ -281,6 +281,7 @@ def open_source(
     )
     source = FrameSparseDocumentsSource(
         device=device,
+        transform_stream=torch.cuda.Stream(device=device),
         slots=(),
         stages=(),
         video_transport=open_device_video_transport(
