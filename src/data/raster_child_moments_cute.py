@@ -206,7 +206,7 @@ class RasterDocumentRMSFromMoments:
             )
 
 
-class RasterFinestPyramidMoments:
+class RasterSubwarpFinestPyramidMoments:
     """Read each requested brick and publish its four RGB child moments."""
 
     def __init__(
@@ -311,14 +311,33 @@ class RasterFinestPyramidMoments:
             + Int64(cell)
         )
         cell_live = document_live and local_cell < plane_cells
-        coefficient_row = Int64(0)
-        coefficient_column = Int64(0)
-        if cell_live:
-            coefficient_row, coefficient_column = (
-                inverse_compact_rectangular_morton(
-                    local_cell, plane_height, plane_width
+        smem = cutlass.utils.SmemAllocator()
+        coordinates = smem.allocate_tensor(
+            Int64,
+            cute.make_layout((self.cells_per_brick * 2,)),
+            byte_alignment=16,
+        )
+        partial = smem.allocate_tensor(
+            Float32,
+            cute.make_layout((self.cells_per_brick * (_MOMENTS + 1) * _SUBWARP,)),
+            byte_alignment=16,
+        )
+        if lane == 0:
+            coordinate_row = Int64(0)
+            coordinate_column = Int64(0)
+            if cell_live:
+                coordinate_row, coordinate_column = (
+                    inverse_compact_rectangular_morton(
+                        local_cell, plane_height, plane_width
+                    )
                 )
-            )
+            coordinates[cell * Int32(2)] = coordinate_row
+            coordinates[cell * Int32(2) + Int32(1)] = coordinate_column
+        cute.arch.sync_threads()
+        coefficient_row = Int64(coordinates[cell * Int32(2)])
+        coefficient_column = Int64(
+            coordinates[cell * Int32(2) + Int32(1)]
+        )
         half = span >> Int64(1)
         top = coefficient_row * span
         left = coefficient_column * span
@@ -376,12 +395,6 @@ class RasterFinestPyramidMoments:
             else:
                 p30, p31, p32 = p30 + red, p31 + green, p32 + blue
             pixel = pixel + Int64(_SUBWARP)
-        smem = cutlass.utils.SmemAllocator()
-        partial = smem.allocate_tensor(
-            Float32,
-            cute.make_layout((self.cells_per_brick * (_MOMENTS + 1) * _SUBWARP,)),
-            byte_alignment=16,
-        )
         component_base = Int32(
             cell * Int32(_MOMENTS + 1) * Int32(_SUBWARP)
         )
@@ -455,7 +468,7 @@ class RasterFinestPyramidMoments:
                     )
 
 
-class RasterAffineHierarchyMoments:
+class RasterSubwarpAffineHierarchyMoments:
     """Reduce the finest raster moments into every coarser scale in parallel."""
 
     def __init__(
@@ -549,14 +562,33 @@ class RasterAffineHierarchyMoments:
             + Int64(cell)
         )
         cell_live = document_live and local_cell < plane_cells
-        coefficient_row = Int64(0)
-        coefficient_column = Int64(0)
-        if cell_live:
-            coefficient_row, coefficient_column = (
-                inverse_compact_rectangular_morton(
-                    local_cell, plane_height, plane_width
+        smem = cutlass.utils.SmemAllocator()
+        coordinates = smem.allocate_tensor(
+            Int64,
+            cute.make_layout((self.cells_per_brick * 2,)),
+            byte_alignment=16,
+        )
+        partial = smem.allocate_tensor(
+            Float32,
+            cute.make_layout((self.cells_per_brick * _MOMENTS * _SUBWARP,)),
+            byte_alignment=16,
+        )
+        if lane == 0:
+            coordinate_row = Int64(0)
+            coordinate_column = Int64(0)
+            if cell_live:
+                coordinate_row, coordinate_column = (
+                    inverse_compact_rectangular_morton(
+                        local_cell, plane_height, plane_width
+                    )
                 )
-            )
+            coordinates[cell * Int32(2)] = coordinate_row
+            coordinates[cell * Int32(2) + Int32(1)] = coordinate_column
+        cute.arch.sync_threads()
+        coefficient_row = Int64(coordinates[cell * Int32(2)])
+        coefficient_column = Int64(
+            coordinates[cell * Int32(2) + Int32(1)]
+        )
 
         fine_exponent = (
             level
@@ -613,12 +645,6 @@ class RasterAffineHierarchyMoments:
                             sums[candidate] = sums[candidate] + total
             descendant = descendant + Int64(_SUBWARP)
 
-        smem = cutlass.utils.SmemAllocator()
-        partial = smem.allocate_tensor(
-            Float32,
-            cute.make_layout((self.cells_per_brick * _MOMENTS * _SUBWARP,)),
-            byte_alignment=16,
-        )
         component_base = Int32(
             cell * Int32(_MOMENTS) * Int32(_SUBWARP)
         )
@@ -692,7 +718,7 @@ def _compile_raster_document_rms_from_moments(
 
 
 @jit_cache
-def _compile_raster_finest_pyramid_moments(
+def _compile_raster_subwarp_finest_pyramid_moments(
     document_capacity: int,
     group_capacity: int,
     brick_capacity: int,
@@ -712,7 +738,7 @@ def _compile_raster_finest_pyramid_moments(
     )
     square_sums = fake_tensor(Float32, (brick_capacity, cells_per_brick))
     return cute.compile(
-        RasterFinestPyramidMoments(
+        RasterSubwarpFinestPyramidMoments(
             brick_capacity,
             document_capacity,
             cells_per_brick,
@@ -737,7 +763,7 @@ def _compile_raster_finest_pyramid_moments(
 
 
 @jit_cache
-def _compile_raster_affine_hierarchy_moments(
+def _compile_raster_subwarp_affine_hierarchy_moments(
     document_capacity: int,
     group_capacity: int,
     brick_capacity: int,
@@ -757,7 +783,7 @@ def _compile_raster_affine_hierarchy_moments(
     )
     spans = fake_tensor(Float32, (brick_capacity, cells_per_brick))
     return cute.compile(
-        RasterAffineHierarchyMoments(
+        RasterSubwarpAffineHierarchyMoments(
             brick_capacity,
             document_capacity,
             cells_per_brick,
@@ -839,7 +865,7 @@ def raster_child_moments_out(
     input_scale: float,
     channels: int,
 ) -> None:
-    _compile_raster_finest_pyramid_moments(
+    _compile_raster_subwarp_finest_pyramid_moments(
         image_sizes.shape[0],
         work_group_offsets.shape[0] - 1,
         work_group_ids.shape[0],
@@ -860,7 +886,7 @@ def raster_child_moments_out(
         pixel_square_sums,
         input_scale,
     )
-    _compile_raster_affine_hierarchy_moments(
+    _compile_raster_subwarp_affine_hierarchy_moments(
         image_sizes.shape[0],
         work_group_offsets.shape[0] - 1,
         work_group_ids.shape[0],
