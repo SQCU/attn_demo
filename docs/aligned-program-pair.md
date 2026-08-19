@@ -358,3 +358,77 @@ certificates (normalization-absorbing wires vs accumulation-sensitive
 ones) — the same move Liquid Types makes for bounds, applied to numerics.
 Performance guarantee measured; the correctness certificate is the
 research object.
+
+## A tile-level lowerer over the pair: v1 contract
+
+What "a simple cutile-level lowerer and compiler" takes, given what
+already exists (typed dataflow DAG; region selection via the pipeline
+analysis; a fragment DB with measured kernels; an a-posteriori validator
+stack):
+
+* **Input**: one typed region from the partition — nodes classified
+  {gemm, norm, pointwise}, wire types carrying shape, dtype refinement,
+  linearity, and cut membership (the region boundary).
+* **Lowering rules (v1 scope)**: GEMM node → tile mma loop; attached
+  single-consumer epilogue/prologue chains → in-register/SMEM epilogue;
+  boundary wires → TMA/global loads and stores, one per cut edge. Tile
+  shape selection is a small constraint problem: SMEM/register capacity
+  bounds the bytes of live interior wires (the liveness types are the
+  constraint coefficients); double-buffer depth comes from linearity
+  (linear wire → stages=2; forked wire → materialize).
+* **Backend**: emit an existing tile DSL rather than PTX — Triton for the
+  fastest path, CuTe DSL where layout/mma control matters, cuTile as it
+  stabilizes. The lowerer's value is *which* kernel to make and *what is
+  legal to fuse into it* — decisions the type system supplies — not
+  re-deriving copy/mma microcode the DSLs already own.
+* **Composition duty**: the same lowerer is the glue synthesizer of the
+  retrieval-composition strategy — when a region matches a DB fragment
+  (congruence or WL class), it emits only the boundary adaptation (the
+  interface graph K); it authors a fresh kernel only for unmatched
+  residue. Kernel families that already exist as measured fragments
+  (grouped block-scaled GEMMs among them) are spliced, not rewritten.
+* **Validation**: unchanged — counted-prefix parity from a clean state,
+  then benchmark row, then A/B; every emitted kernel is a candidate until
+  the ledger says otherwise.
+
+## The numerics ladder as refinement types with scale witnesses
+
+Measured so far on the frozen matmul-bound trio: fp32→TF32 = ×1.65–2.02
+with the whole Inductor mode stack worth ×1.005–1.11. The hardware ladder
+continues roughly ×2 per rung (TF32 → BF16 → FP8 → block-scaled NVFP4 on
+sm_120-class parts), so the numerics dimension holds another ~4–8× of
+GEMM throughput beyond TF32 — by far the largest unexploited direction in
+the lattice. The typing story per rung:
+
+* **TF32/BF16**: a per-wire mantissa-tolerance refinement; certificates
+  from dataflow context (normalization-absorbing wires — anything whose
+  only consumers rescale, softmax/LayerNorm — accept aggressive rounding;
+  accumulation-sensitive wires — loss reductions, long unnormalized
+  residual chains — keep width; mma accumulators stay fp32 in hardware).
+* **FP8 / block-scaled NVFP4**: the value is a *pair* (codes, scale
+  witness) — per-16-element scales turn a statically unknown dynamic
+  range into a locally computed witness. The type system's job is exactly
+  linear-logic bookkeeping: the scale travels with the tile as a
+  capability; dropped or doubled scales are type errors, consumers must
+  eliminate the pair coherently. Weight wires get static range witnesses
+  (known tensors); activation wires get block witnesses computed in the
+  producer's epilogue. Automatic inference = solving for the lowest rung
+  per wire such that every certificate discharges — a refinement
+  inference problem with the same shape as Liquid Types' predicate
+  inference.
+
+## Linearity-typed tile pipelining vs pattern-fusion granularity
+
+Inductor's fusion legality is a fixed op-category pattern set inside one
+captured region, with buffer materialization at every "unfusable" seam.
+Linearity typing replaces the pattern set with a proof obligation on the
+seam itself: any boundary whose wires are linear and per-tile independent
+admits producer–consumer tile handoff through SMEM with no
+materialization and no sync — including GEMM→softmax→GEMM (the
+flash-attention shape, derived rather than hand-recognized) and
+GEMM→GEMM chains. Both bounds improve: the *ceiling* rises because
+fusions outside the pattern vocabulary become reachable (typed
+megakernels over whole linear chains), and the *floor* rises because
+legality is proven per seam instead of asserted per pattern, so the
+lowerer never has to decline a fusion merely because the pattern library
+lacks the case.
