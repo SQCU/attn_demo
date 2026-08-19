@@ -118,7 +118,15 @@ def run_stage(command: list[str], log_path: Path, timeout: int) -> dict:
     return {"ok": ok, "seconds": round(time.perf_counter() - started, 1), "log": str(log_path)}
 
 
-def pipeline(entry: str, suite: str, out_dir: Path) -> dict:
+def pipeline(entry: str, suite: str, out_dir: Path, extra_entries: list[str] | None = None) -> dict:
+    """Run emit -> lower -> pair -> roster -> bundle for one program.
+
+    ``extra_entries`` supports instance-grounded emission: architectures
+    whose structure lives in module trees (config-built containers) list
+    the concrete classes of the instantiated model as additional entries,
+    so the callgraph covers the compute the instance actually runs.
+    """
+
     slug = entry.replace(":", "__").replace(".", "_")[:80]
     directory = out_dir / suite / slug
     directory.mkdir(parents=True, exist_ok=True)
@@ -126,11 +134,12 @@ def pipeline(entry: str, suite: str, out_dir: Path) -> dict:
     record: dict[str, object] = {"suite": suite, "entry": entry, "dir": str(directory)}
     source_root = str(site_packages() / (entry.split(".")[0]))
     stages = record["stages"] = {}
-    stages["emit"] = run_stage(
-        [PYTHON, "tools/emit_encoder_callgraph_vine.py", "--entry", entry,
-         "--source-root", source_root, "--out-dir", str(directory), "--name", name],
-        directory / "emit.log", 900,
-    )
+    emit_command = [PYTHON, "tools/emit_encoder_callgraph_vine.py", "--entry", entry,
+                    "--source-root", source_root, "--out-dir", str(directory), "--name", name]
+    for extra in (extra_entries or []):
+        if extra != entry:
+            emit_command += ["--entry", extra]
+    stages["emit"] = run_stage(emit_command, directory / "emit.log", 900)
     if stages["emit"]["ok"]:
         stages["lower"] = run_stage(
             [DUMP, str(directory / f"{name}.vi"), "--out", str(directory / f"{name}.lowering.json")],
