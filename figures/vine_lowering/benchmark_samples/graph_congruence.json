@@ -1,0 +1,151 @@
+{
+ "gvn": {
+  "total_nodes": 19122,
+  "value_classes": 10669,
+  "classes_shared_across_programs": 1435,
+  "largest_shared_cones": [
+   {
+    "cone_size": 53,
+    "programs": 2,
+    "occurrences": 2,
+    "operator": "kind:return",
+    "example_text": "return causal_mask"
+   },
+   {
+    "cone_size": 52,
+    "programs": 2,
+    "occurrences": 2,
+    "operator": "kind:assign",
+    "example_text": "causal_mask = mask_interface(batch_size=batch_size, q_length=q_length, kv_length=kv_length"
+   },
+   {
+    "cone_size": 51,
+    "programs": 2,
+    "occurrences": 2,
+    "operator": "kind:leaf",
+    "example_text": "mask_interface(batch_size=batch_size, q_length=q_length, kv_length=kv_length, q_offset=q_o"
+   },
+   {
+    "cone_size": 33,
+    "programs": 2,
+    "occurrences": 2,
+    "operator": "kind:assign",
+    "example_text": "mask_factory_function = or_masks(mask_factory_function, blockwise_overlay(block_sequence_i"
+   },
+   {
+    "cone_size": 32,
+    "programs": 2,
+    "occurrences": 2,
+    "operator": "kind:call",
+    "example_text": "or_masks(mask_factory_function, blockwise_overlay(block_sequence_ids))"
+   },
+   {
+    "cone_size": 28,
+    "programs": 2,
+    "occurrences": 2,
+    "operator": "kind:return",
+    "example_text": "return attention_mask"
+   },
+   {
+    "cone_size": 27,
+    "programs": 2,
+    "occurrences": 2,
+    "operator": "kind:assign",
+    "example_text": "attention_mask = mask_interface(batch_size=batch_size, q_length=q_length, kv_length=kv_len"
+   },
+   {
+    "cone_size": 26,
+    "programs": 2,
+    "occurrences": 2,
+    "operator": "kind:leaf",
+    "example_text": "mask_interface(batch_size=batch_size, q_length=q_length, kv_length=kv_length, q_offset=q_o"
+   },
+   {
+    "cone_size": 25,
+    "programs": 2,
+    "occurrences": 2,
+    "operator": "kind:expr",
+    "example_text": "setattr(config_to_return, new_key, value)"
+   },
+   {
+    "cone_size": 24,
+    "programs": 2,
+    "occurrences": 2,
+    "operator": "kind:leaf",
+    "example_text": "setattr(config_to_return, new_key, value)"
+   }
+  ]
+ },
+ "wl": {
+  "bodies": 566,
+  "invariant_classes": 500,
+  "classes_cross_program": 38,
+  "classes_cross_program_exact": 18,
+  "examples": [
+   {
+    "nodes": 89,
+    "exact_isomorphism": false,
+    "bodies": [
+     "create_causal_mask"
+    ],
+    "programs": 2
+   },
+   {
+    "nodes": 87,
+    "exact_isomorphism": false,
+    "bodies": [
+     "PreTrainedConfig.get_text_config"
+    ],
+    "programs": 2
+   },
+   {
+    "nodes": 73,
+    "exact_isomorphism": false,
+    "bodies": [
+     "_preprocess_mask_arguments"
+    ],
+    "programs": 2
+   },
+   {
+    "nodes": 70,
+    "exact_isomorphism": false,
+    "bodies": [
+     "get_layer_types_and_kwargs"
+    ],
+    "programs": 2
+   },
+   {
+    "nodes": 64,
+    "exact_isomorphism": false,
+    "bodies": [
+     "DynamicCache.__init__"
+    ],
+    "programs": 2
+   },
+   {
+    "nodes": 64,
+    "exact_isomorphism": false,
+    "bodies": [
+     "create_bidirectional_mask"
+    ],
+    "programs": 2
+   },
+   {
+    "nodes": 40,
+    "exact_isomorphism": false,
+    "bodies": [
+     "Cache.get_seq_length"
+    ],
+    "programs": 2
+   },
+   {
+    "nodes": 40,
+    "exact_isomorphism": false,
+    "bodies": [
+     "Cache.get_mask_sizes"
+    ],
+    "programs": 2
+   }
+  ]
+ }
+}

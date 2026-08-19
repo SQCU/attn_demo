@@ -252,3 +252,34 @@ across every sampled aligned pair:
 * **Pair-edge metrics per family**: typed fraction varies by family
   (0.0 for fake-tensor plumbing to 1.0 for mask combinators), so the
   information-gain ranking is family-structured, not program-structured.
+
+### Correction: the algorithmic layer (heuristics demoted)
+
+The token-hash and cosine-cluster census above is a *heuristic prefilter*,
+not the comparison theory. The principled layer
+(``tools/graph_congruence.py``) computes, over the population's dataflow
+DAGs with identifier-blind operator labels and TIR-type seeds:
+
+* **Global value numbering** (Alpern–Wegman–Zadeck / congruence closure)
+  on the union DAG of all programs: 19,122 nodes → 10,669 value classes,
+  **1,435 shared across programs**, largest shared cones 50+ nodes
+  (whole causal-mask construction expressions congruent bottom-up).
+  Stated caveat: emitter dataflow edges lack operand position, so
+  congruence is modulo argument order until the emitter records
+  positions. These classes are exactly the initial e-classes of a
+  population e-graph: adding rewrite rules and saturating (equality
+  saturation) is the continuation that finds compositions beyond
+  syntactic congruence.
+* **1-WL refinement** (directed, typed seeds, 4 rounds) per body:
+  566 bodies → 500 invariant classes, 38 cross-program, **18 exact
+  isomorphisms** (refinement individualized all nodes, making the
+  invariant decisive) — the classic filter-verify pipeline with the
+  verify step free for half the candidates.
+
+Remaining theory instruments, in order: record operand positions in the
+emitter (removes the GVN caveat); **Paige–Tarjan bisimulation refinement
+over the alignment relation R** so alignment quality is the computed
+coarsest-bisimulation residue rather than a conflict count; **DPO
+rewriting** as the formal semantics of composition (the fragment boundary
+cut is the interface graph K; the gluing condition is well-formedness of
+a proposed splice); equality saturation over the population e-graph.
