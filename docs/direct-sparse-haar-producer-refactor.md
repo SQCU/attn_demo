@@ -687,3 +687,28 @@ are relations in the program.  The moment consumer evaluates only their
 caller-queried dependency closure.  This keeps the direct serial decoder
 compatible with the same budget operand that controls generated text,
 procedural geometry, and ordinary image sources.
+
+The direct CUDA tranche subsequently measured the complete packed-slice
+front end through CABAC I/P/B macroblock syntax, prediction partitions, and
+signed transform-coefficient publication on one RTX 5090.  Its program rows
+are aligned 32-byte native relations with 64-bit stable identities; four
+counted 64-row page families replace globally contended per-row allocation.
+Per-CTA residual and macroblock scratch is on chip (80 bytes of local stack
+and 904 bytes of shared storage reported by ptxas), and no raster frame or
+dense coefficient plane is produced.
+
+The same AOT kernel and media horizon measured:
+
+| access units | median latency | access units/s |
+|---:|---:|---:|
+| 1,000 | 248.56 ms | 4,023.16 |
+| 4,000 | 473.66 ms | 8,444.93 |
+| 6,000 | 503.71 ms | 11,911.50 |
+
+All three runs used one device lowering call and returned the same counted
+program schema without publication overflow.  The scaling curve is the
+operational reason the presentation-order sampler compiles a future decode
+horizon: independent serial entropy machines must be numerous enough to fill
+resident warp capacity.  It is not permission to size intermediate storage by
+the entire horizon.  The program is consumed through a bounded page ring; the
+future byte schedule and resident program capacity remain independent.
