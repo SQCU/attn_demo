@@ -17,10 +17,12 @@ def _reconstruction_forward_kernel(
     base_field,
     logical_row_count,
     reconstructed,
-    public,
+    public_rows,
     ROW_CAPACITY: tl.constexpr,
     BLOCK_ROWS: tl.constexpr,
 ):
+    # ``public_rows``: AOT-Inductor emits Triton parameter names as C++
+    # identifiers, so no parameter may be a C++ keyword (``public``).
     terminal = tl.minimum(
         tl.maximum(tl.load(logical_row_count).to(tl.int64), 0),
         ROW_CAPACITY,
@@ -42,7 +44,7 @@ def _reconstruction_forward_kernel(
             mask=live[:, None],
         )
         tl.store(
-            public + rows[:, None] * 8 + coordinates[None, :],
+            public_rows + rows[:, None] * 8 + coordinates[None, :],
             value,
             mask=live[:, None],
         )
