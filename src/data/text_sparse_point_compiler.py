@@ -268,7 +268,7 @@ def _count_text_sample_candidates_kernel(
     tl.store(candidate_counts + glyph, tl.where(live, count, 0), mask=physical)
     leader = tl.program_id(0) == 0
     tl.atomic_max(required_capacity, glyph_total, mask=leader)
-    tl.atomic_or(status, 8, mask=leader & (glyph_total > glyph_capacity))
+    tl.atomic_or(status, 64, mask=leader & (glyph_total > glyph_capacity))
 
 
 @triton.jit(
@@ -652,14 +652,14 @@ def compile_sparse_text_points(
         descriptors,
         image_sizes,
         document_glyph_offsets,
-        candidate_counts,
-        required_candidate_capacity,
+        point_rows,
+        required_text_point_capacity,
         status,
         documents,
-        candidate_capacity,
+        point_capacity,
         BLOCK=128,
     )
-    torch.cumsum(candidate_counts, dim=0, out=candidate_prefix)
+    torch.cumsum(point_rows, dim=0, out=point_columns)
     _emit_text_sample_candidates_kernel[
         (triton.cdiv(candidate_capacity, 128),)
     ](
@@ -669,7 +669,7 @@ def compile_sparse_text_points(
         descriptors,
         image_sizes,
         document_glyph_offsets,
-        candidate_prefix,
+        point_columns,
         candidate_documents,
         candidate_rows,
         candidate_columns,
