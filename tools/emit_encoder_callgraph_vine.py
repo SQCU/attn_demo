@@ -123,6 +123,10 @@ class TypeContext:
         self.decisions: dict[str, str] = {}
         # vine struct name -> ordered (field, vine type) for NamedTuple structs
         self.fields: dict[str, list[tuple[str, str]]] = {}
+        # The emitter falls back to the literal name "T_Any" at many sites;
+        # register its opaque struct unconditionally so every program that
+        # mentions it also declares it.
+        self.opaque("Any", "emitter fallback")
 
     # -- naming ---------------------------------------------------------
 
