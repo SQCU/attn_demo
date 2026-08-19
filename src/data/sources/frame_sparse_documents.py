@@ -214,9 +214,7 @@ def open_source(
             population_stride=int(values["population_stride"]),
             decode_span=int(values["decode_span"]),
             decoder_cache_size=int(values["decoder_cache_size"]),
-            decoded_frame_cache_capacity=int(
-                values["decoded_frame_cache_capacity"]
-            ),
+            decode_worker_count=int(values["decode_worker_count"]),
             sampling_seed=int(values["video_sampling_seed"]),
         ),
         target_coarsest_dimension=int(depth["target_coarsest_dimension"]),

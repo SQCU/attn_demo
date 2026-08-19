@@ -1,12 +1,11 @@
-"""Batched hardware video decoding into device-resident DLPack surfaces."""
+"""Planned concurrent video decoding into device-resident DLPack surfaces."""
 
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
-from collections import OrderedDict
+from concurrent.futures import Future, ThreadPoolExecutor
 import importlib
-from threading import Lock
 from types import SimpleNamespace
+from typing import NamedTuple
 
 import torch
 
@@ -17,12 +16,18 @@ from .video_sampling_schedule import (
     compile_video_media_catalog,
     compile_video_sampling_schedule,
     select_scheduled_video_batch,
-    scheduled_span_positions,
 )
 
 
 DeviceVideoTransport = SimpleNamespace
-DeviceVideoSlot = SimpleNamespace
+DeviceVideoWorker = SimpleNamespace
+
+
+class DecodedVideoBatch(NamedTuple):
+    sample_ids: torch.Tensor
+    frames: tuple[torch.Tensor, ...]
+    artifact_ids: tuple[int, ...]
+    ready: torch.cuda.Event
 
 
 def open_device_video_transport(
@@ -33,12 +38,19 @@ def open_device_video_transport(
     population_stride: int,
     decode_span: int,
     decoder_cache_size: int,
-    decoded_frame_cache_capacity: int,
+    decode_worker_count: int,
     sampling_seed: int,
 ) -> DeviceVideoTransport:
-    """Construct two independent decoder slots for double-buffered staging."""
+    """Construct a bounded decoder ring independent of source publication."""
 
     pynv = importlib.import_module("PyNvVideoCodec")
+    workers = tuple(
+        DeviceVideoWorker(
+            stream=torch.cuda.Stream(device=device),
+            decoders={},
+        )
+        for _ in range(decode_worker_count)
+    )
     return DeviceVideoTransport(
         pynv=pynv,
         device=device,
@@ -48,90 +60,34 @@ def open_device_video_transport(
         population_stride=population_stride,
         decode_span=decode_span,
         decoder_cache_size=decoder_cache_size,
-        decoded_frame_cache_capacity=decoded_frame_cache_capacity,
         sampling_seed=sampling_seed,
         executor=ThreadPoolExecutor(
             max_workers=2,
+            thread_name_prefix="device-video-stage",
+        ),
+        decode_executor=ThreadPoolExecutor(
+            max_workers=decode_worker_count,
             thread_name_prefix="device-video-decode",
         ),
+        workers=workers,
         schedule=None,
-        decoded_frames=OrderedDict(),
-        decoded_frames_lock=Lock(),
-        slots=(DeviceVideoSlot(decoders={}), DeviceVideoSlot(decoders={})),
+        futures=[None] * decode_worker_count,
+        future_ordinals=[-1] * decode_worker_count,
     )
-
-
-def plan_device_video_transport(
-    transport: DeviceVideoTransport,
-    sample_ids: torch.Tensor,
-) -> None:
-    """Author the deterministic future demand relation once per horizon."""
-
-    transport.schedule = compile_video_sampling_schedule(
-        sample_ids,
-        transport.catalog,
-        population_stride=transport.population_stride,
-        decode_span=transport.decode_span,
-        sampling_seed=transport.sampling_seed,
-    )
-
-
-def _take_decoded_frame(
-    transport: DeviceVideoTransport, media_index: int, frame_index: int
-) -> torch.Tensor | None:
-    key = (media_index, frame_index)
-    with transport.decoded_frames_lock:
-        frame = transport.decoded_frames.pop(key, None)
-    return frame
-
-
-def _retain_decoded_frame(
-    transport: DeviceVideoTransport,
-    media_index: int,
-    frame_index: int,
-    frame: torch.Tensor,
-) -> None:
-    key = (media_index, frame_index)
-    with transport.decoded_frames_lock:
-        transport.decoded_frames[key] = frame
-        transport.decoded_frames.move_to_end(key)
-        while (
-            len(transport.decoded_frames)
-            > transport.decoded_frame_cache_capacity
-        ):
-            transport.decoded_frames.popitem(last=False)
-
-
-def _scheduled_batch(
-    transport: DeviceVideoTransport, sample_ids: torch.Tensor
-) -> ScheduledVideoBatch:
-    schedule: VideoSamplingSchedule | None = transport.schedule
-    if schedule is None:
-        plan_device_video_transport(transport, sample_ids.reshape(1, -1))
-        schedule = transport.schedule
-    positions = torch.searchsorted(schedule.sample_ids, sample_ids)
-    matched = (
-        positions[-1] < schedule.sample_ids.shape[0]
-        and torch.equal(schedule.sample_ids[positions], sample_ids)
-    )
-    if not matched:
-        plan_device_video_transport(transport, sample_ids.reshape(1, -1))
-        schedule = transport.schedule
-    return select_scheduled_video_batch(schedule, sample_ids)
 
 
 def _decoder(
     transport: DeviceVideoTransport,
-    slot: DeviceVideoSlot,
+    worker: DeviceVideoWorker,
     media_index: int,
 ):
-    decoder = slot.decoders.get(media_index)
+    decoder = worker.decoders.get(media_index)
     if decoder is None:
         decoder = transport.pynv.CreateSimpleDecoder(
             transport.catalog.records[media_index].path,
             transport.device.index or 0,
             0,
-            transport.stream.cuda_stream,
+            worker.stream.cuda_stream,
             True,
             0,
             0,
@@ -141,35 +97,31 @@ def _decoder(
             True,
             False,
         )
-        slot.decoders[media_index] = decoder
+        worker.decoders[media_index] = decoder
     return decoder
 
 
-def decode_device_video_batch(
-    transport: DeviceVideoTransport,
-    slot_index: int,
-    sample_ids: torch.Tensor,
-) -> tuple[tuple[torch.Tensor, ...], tuple[int, ...]]:
-    """Decode one deterministic request relation without host image storage."""
+def _scheduled_batch_by_ordinal(
+    schedule: VideoSamplingSchedule,
+    ordinal: int,
+) -> tuple[torch.Tensor, ScheduledVideoBatch]:
+    begin = int(schedule.batch_offsets[ordinal])
+    end = int(schedule.batch_offsets[ordinal + 1])
+    identities = schedule.sample_ids[begin:end]
+    return identities, select_scheduled_video_batch(schedule, identities)
 
-    batch = _scheduled_batch(transport, sample_ids)
+
+def _decode_scheduled_batch(
+    transport: DeviceVideoTransport,
+    worker_index: int,
+    ordinal: int,
+) -> DecodedVideoBatch:
+    schedule: VideoSamplingSchedule = transport.schedule
+    sample_ids, batch = _scheduled_batch_by_ordinal(schedule, ordinal)
     count = sample_ids.shape[0]
     output: list[torch.Tensor | None] = [None] * count
     artifact_ids = [0] * count
-    slot = transport.slots[slot_index]
-    cached = torch.zeros(count, dtype=torch.bool)
-    for row in range(count):
-        frame = _take_decoded_frame(
-            transport,
-            int(batch.media_indices[row]),
-            int(batch.frame_indices[row]),
-        )
-        if frame is not None:
-            presentation = int(batch.presentation_indices[row])
-            media = transport.catalog.records[int(batch.media_indices[row])]
-            output[presentation] = frame
-            artifact_ids[presentation] = media.artifact_id
-            cached[row] = True
+    worker = transport.workers[worker_index]
     group_keys = batch.media_indices * (1 << 48) + batch.span_starts
     group_starts = torch.cat(
         (
@@ -178,56 +130,118 @@ def decode_device_video_batch(
             torch.tensor((count,), dtype=torch.int64),
         )
     ).tolist()
-    retained_per_group = max(
-        1,
-        transport.decoded_frame_cache_capacity
-        // max(len(group_starts) - 1, 1),
+    with torch.cuda.device(transport.device), torch.cuda.stream(worker.stream):
+        for group_begin, group_end in zip(
+            group_starts[:-1], group_starts[1:], strict=True
+        ):
+            media_index = int(batch.media_indices[group_begin])
+            frame_indices = batch.frame_indices[group_begin:group_end]
+            first = int(frame_indices[0])
+            offsets = frame_indices - first
+            decoder = _decoder(transport, worker, media_index)
+            decoder.seek_to_index(first)
+            decoded = decoder.get_batch_frames(int(offsets[-1]) + 1)
+            frames = tuple(torch.from_dlpack(frame) for frame in decoded)
+            media = transport.catalog.records[media_index]
+            for row, offset in zip(
+                range(group_begin, group_end), offsets.tolist(), strict=True
+            ):
+                presentation = int(batch.presentation_indices[row])
+                output[presentation] = frames[offset]
+                artifact_ids[presentation] = media.artifact_id
+        ready = torch.cuda.Event(blocking=False)
+        ready.record(worker.stream)
+    return DecodedVideoBatch(
+        sample_ids=sample_ids,
+        frames=tuple(output),
+        artifact_ids=tuple(artifact_ids),
+        ready=ready,
     )
-    for group_begin, group_end in zip(group_starts[:-1], group_starts[1:]):
-        if bool(torch.all(cached[group_begin:group_end])):
-            continue
-        media_index = int(batch.media_indices[group_begin])
-        first = int(batch.span_starts[group_begin])
-        decoder = _decoder(transport, slot, media_index)
-        decoder.seek_to_index(first)
-        schedule = transport.schedule
-        future_positions = scheduled_span_positions(
-            schedule, media_index, first
-        )
-        future_positions = torch.sort(future_positions).values
-        retained_positions = future_positions[:retained_per_group]
-        future_offsets = torch.cat(
-            (
-                schedule.span_offsets[retained_positions],
-                batch.span_offsets[group_begin:group_end],
-            )
-        )
-        maximum_offset = int(future_offsets.max())
-        frames = decoder.get_batch_frames(maximum_offset + 1)
-        requested_offsets = torch.unique(future_offsets, sorted=False).tolist()
-        tensors = {
-            offset: torch.from_dlpack(frames[offset])
-            for offset in requested_offsets
-        }
-        media = transport.catalog.records[media_index]
-        for position in retained_positions.tolist():
-            offset = int(schedule.span_offsets[position])
-            _retain_decoded_frame(
-                transport,
-                media_index,
-                int(schedule.frame_indices[position]),
-                tensors[offset],
-            )
-        for row in range(group_begin, group_end):
-            if cached[row]:
-                continue
-            presentation = int(batch.presentation_indices[row])
-            output[presentation] = tensors[int(batch.span_offsets[row])]
-            artifact_ids[presentation] = media.artifact_id
-    return tuple(output), tuple(artifact_ids)
+
+
+def _submit_scheduled_batch(
+    transport: DeviceVideoTransport,
+    ordinal: int,
+) -> None:
+    schedule: VideoSamplingSchedule = transport.schedule
+    batch_count = schedule.batch_offsets.shape[0] - 1
+    if ordinal >= batch_count:
+        return
+    worker_index = ordinal % len(transport.workers)
+    transport.future_ordinals[worker_index] = ordinal
+    transport.futures[worker_index] = transport.decode_executor.submit(
+        _decode_scheduled_batch,
+        transport,
+        worker_index,
+        ordinal,
+    )
+
+
+def plan_device_video_transport(
+    transport: DeviceVideoTransport,
+    sample_ids: torch.Tensor,
+) -> None:
+    """Compile a horizon and immediately fill the bounded decoder ring."""
+
+    for future in transport.futures:
+        if future is not None:
+            future.result()
+    transport.schedule = compile_video_sampling_schedule(
+        sample_ids,
+        transport.catalog,
+        population_stride=transport.population_stride,
+        decode_span=transport.decode_span,
+        sampling_seed=transport.sampling_seed,
+    )
+    transport.futures[:] = [None] * len(transport.workers)
+    transport.future_ordinals[:] = [-1] * len(transport.workers)
+    batch_count = transport.schedule.batch_offsets.shape[0] - 1
+    for ordinal in range(min(len(transport.workers), batch_count)):
+        _submit_scheduled_batch(transport, ordinal)
+
+
+def _scheduled_batch_ordinal(
+    transport: DeviceVideoTransport,
+    sample_ids: torch.Tensor,
+) -> int:
+    schedule: VideoSamplingSchedule | None = transport.schedule
+    if schedule is None:
+        plan_device_video_transport(transport, sample_ids.reshape(1, -1))
+        return 0
+    positions = torch.searchsorted(schedule.sample_ids, sample_ids)
+    matched = (
+        positions[-1] < schedule.sample_ids.shape[0]
+        and torch.equal(schedule.sample_ids[positions], sample_ids)
+    )
+    if not matched:
+        plan_device_video_transport(transport, sample_ids.reshape(1, -1))
+        return 0
+    batch_width = int(schedule.batch_offsets[1] - schedule.batch_offsets[0])
+    return int(positions[0]) // batch_width
+
+
+def decode_device_video_batch(
+    transport: DeviceVideoTransport,
+    slot_index: int,
+    sample_ids: torch.Tensor,
+) -> tuple[tuple[torch.Tensor, ...], tuple[int, ...]]:
+    """Consume one planned decode while keeping all decoder workers ahead."""
+
+    del slot_index
+    ordinal = _scheduled_batch_ordinal(transport, sample_ids)
+    worker_index = ordinal % len(transport.workers)
+    future: Future[DecodedVideoBatch] = transport.futures[worker_index]
+    if transport.future_ordinals[worker_index] != ordinal:
+        raise RuntimeError("video decode horizon was consumed out of order")
+    decoded = future.result()
+    with torch.cuda.device(transport.device):
+        transport.stream.wait_event(decoded.ready)
+    _submit_scheduled_batch(transport, ordinal + len(transport.workers))
+    return decoded.frames, decoded.artifact_ids
 
 
 __all__ = [
+    "DecodedVideoBatch",
     "DeviceVideoTransport",
     "decode_device_video_batch",
     "open_device_video_transport",
