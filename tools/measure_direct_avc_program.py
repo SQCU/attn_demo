@@ -6,6 +6,7 @@ import statistics
 
 import torch
 
+from src.terminal_host import terminal_host_array
 from src.data.video_bitstream_aot import (
     index_matroska_video,
     load_video_bitstream_artifact,
@@ -89,6 +90,16 @@ def main() -> None:
         statuses[:active], return_counts=True
     )
     print("lane_status", dict(zip(unique.tolist(), counts.tolist())))
+    failed = statuses[:active] != 0
+    print(
+        "lane_failures",
+        terminal_host_array(torch.stack((
+            workspace.entropy.slice_ids[:active][failed],
+            statuses[:active][failed].to(torch.int64),
+            workspace.entropy.lane_error_addresses[:active][failed],
+            workspace.entropy.lane_error_bits[:active][failed],
+        ), dim=1)),
+    )
 
     start = torch.cuda.Event(enable_timing=True)
     end = torch.cuda.Event(enable_timing=True)
