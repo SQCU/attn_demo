@@ -123,10 +123,11 @@ class TypeContext:
         self.decisions: dict[str, str] = {}
         # vine struct name -> ordered (field, vine type) for NamedTuple structs
         self.fields: dict[str, list[tuple[str, str]]] = {}
-        # The emitter falls back to the literal name "T_Any" at many sites;
-        # register its opaque struct unconditionally so every program that
-        # mentions it also declares it.
+        # The emitter falls back to the literal names "T_Any"/"T_Tensor" at
+        # several sites; register their opaque structs unconditionally so
+        # every program that mentions them also declares them.
         self.opaque("Any", "emitter fallback")
+        self.opaque("Tensor", "emitter fallback")
 
     # -- naming ---------------------------------------------------------
 
@@ -1064,6 +1065,21 @@ class FlowEmitter:
                 op = type(node.op).__name__.lower()
                 v, ty = self.leaf_call(node, f"k_op_i{op}", [node.target, node.value], indent, node_id)
                 self.bind_target(node.target, v, ty, indent, node_id)
+                return
+            if (
+                isinstance(node, ast.Assign)
+                and isinstance(node.value, ast.Tuple)
+                and len(node.targets) == 1
+                and isinstance(node.targets[0], (ast.Tuple, ast.List))
+                and len(node.targets[0].elts) == len(node.value.elts)
+                and not any(isinstance(e, ast.Starred) for e in node.targets[0].elts)
+            ):
+                # ``a, b = x, y``: bind element-wise instead of materializing
+                # a composite and projecting -- a composite literal mixing
+                # places and values is rejected by Vine's form system.
+                pairs = [self.value(element, indent, node_id) for element in node.value.elts]
+                for target_element, (v, ty) in zip(node.targets[0].elts, pairs):
+                    self.bind_target(target_element, v, ty, indent, node_id)
                 return
             v, ty = self.value(node.value, indent, node_id)
             if isinstance(node, ast.AnnAssign):
