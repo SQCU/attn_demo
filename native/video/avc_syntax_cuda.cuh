@@ -544,6 +544,7 @@ __device__ inline void avc_decode_inter_motion(
     const AvcNeighborDeviceState& neighbor,
     std::int64_t macroblock_identity,
     int slice_type,
+    bool force_reference_zero,
     int reference_count_l0,
     int reference_count_l1,
     AvcInterPartitionDevice* parts,
@@ -561,11 +562,13 @@ __device__ inline void avc_decode_inter_motion(
           group_reference[list][item.group] >= 0) {
         continue;
       }
-      const int reference = avc_decode_reference_index(
-          decoder, contexts, *current, neighbor, list,
-          item.x, item.y,
-          list == 0 ? reference_count_l0 : reference_count_l1,
-          slice_type == 1);
+      const int reference = force_reference_zero && list == 0
+          ? 0
+          : avc_decode_reference_index(
+              decoder, contexts, *current, neighbor, list,
+              item.x, item.y,
+              list == 0 ? reference_count_l0 : reference_count_l1,
+              slice_type == 1);
       group_reference[list][item.group] = reference;
       AvcInterPartitionDevice group_item = item;
       for (int other = part + 1; other < part_count; ++other) {

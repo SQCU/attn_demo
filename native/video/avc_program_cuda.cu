@@ -450,7 +450,9 @@ __global__ void decode_avc_program_kernel(
             scratch.partitions,&no_small_subpart);
         avc_decode_inter_motion(
             &decoder,contexts,&writer,current,neighbor,identity,
-            normalized_slice_type,slice[slice_reference_count_l0],
+            normalized_slice_type,
+            normalized_slice_type == 0 && macroblock_type == 4,
+            slice[slice_reference_count_l0],
             slice[slice_reference_count_l1],scratch.partitions,part_count);
         current->coded_block_pattern = avc_decode_coded_block_pattern(
             &decoder,contexts,neighbor,true);
