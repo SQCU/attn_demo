@@ -197,7 +197,6 @@ def allocate_sparse_haar_workspace(
     text_candidates = allocate_text_sample_candidate_workspace(
         reference,
         text_candidate_capacity,
-        text_point_capacity,
     )
     return PackedSparseHaarWorkspace(
         row_capacity=row_capacity,

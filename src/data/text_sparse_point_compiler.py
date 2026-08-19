@@ -11,7 +11,6 @@ import torch
 import triton
 import triton.language as tl
 from dc_attention.sparse_keyed_segmented_reduce import (
-    inclusive_prefix_scan_out,
     sparse_keyed_segmented_reduce,
 )
 from triton.language.extra.cuda import libdevice
@@ -605,8 +604,6 @@ def compile_sparse_text_points(
     document_glyph_offsets: torch.Tensor,
     candidate_counts: torch.Tensor,
     candidate_prefix: torch.Tensor,
-    glyph_scan_workspace: torch.Tensor,
-    candidate_scan_workspace: torch.Tensor,
     candidate_documents: torch.Tensor,
     candidate_rows: torch.Tensor,
     candidate_columns: torch.Tensor,
@@ -662,11 +659,7 @@ def compile_sparse_text_points(
         point_capacity,
         BLOCK=128,
     )
-    inclusive_prefix_scan_out(
-        point_rows,
-        point_columns,
-        glyph_scan_workspace,
-    )
+    torch.cumsum(point_rows, dim=0, out=point_columns)
     _emit_text_sample_candidates_kernel[
         (triton.cdiv(candidate_capacity, 128),)
     ](
@@ -689,11 +682,7 @@ def compile_sparse_text_points(
         candidate_capacity,
         BLOCK=128,
     )
-    inclusive_prefix_scan_out(
-        candidate_counts,
-        candidate_prefix,
-        candidate_scan_workspace,
-    )
+    torch.cumsum(candidate_counts, dim=0, out=candidate_prefix)
     point_documents.fill_(sentinel)
     point_rows.fill_(sentinel)
     point_columns.fill_(sentinel)
