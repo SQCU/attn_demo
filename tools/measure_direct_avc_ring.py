@@ -232,6 +232,9 @@ def main() -> None:
                 (
                     int(workspace.relation.contribution_count),
                     int(workspace.relation.unique_count),
+                    int(torch.count_nonzero(
+                        workspace.relation.unique_program_rows >= 0
+                    )),
                     int(workspace.relation.status),
                 )
                 for workspace in query_operands[0]
