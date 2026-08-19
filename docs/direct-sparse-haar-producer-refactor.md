@@ -668,3 +668,22 @@ training source.  No decoded-frame archive or coefficient archive is part of
 the execution model: future sample identities determine keyframe-rooted byte
 spans, live packet transport reads those spans, and the block program is
 consumed before its bounded staging slot is retired.
+
+The first serial receipt was taken on ws-1 from the 1912-by-802 AVC stream in
+the third *Animatrix* segment.  One 1,016-byte IDR access unit lowered to the
+exact coded 120-by-51 macroblock domain, four nonzero transform blocks, and
+seven signed quantized coefficients.  The reference C++ syntax decoder
+sustained 3,185 such access units per second after warm-up.  This is a syntax
+correctness receipt, not the final throughput result: the accepted
+accelerator implementation batches the independent slice lanes from the
+preplanned sampling horizon and publishes into counted caller-owned arenas.
+
+The receipt also exposed why a codec block program must preserve codec-level
+sparsity rather than expand a video into macroblock-shaped frame storage.  A
+fully inherited inter frame is one frame reference plus no exception blocks;
+it is not thousands of materialized `skip` rows.  Intra/inter mode runs,
+prediction references, motion residuals, and transform-coefficient exceptions
+are relations in the program.  The moment consumer evaluates only their
+caller-queried dependency closure.  This keeps the direct serial decoder
+compatible with the same budget operand that controls generated text,
+procedural geometry, and ordinary image sources.
