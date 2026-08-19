@@ -1,0 +1,158 @@
+[
+ {
+  "model": "vit_huge_patch14_clip_336",
+  "batch": 8,
+  "eager_ms": 196.935,
+  "eager_decomposition": {
+   "gemm_us_per_iter": 188331.3,
+   "other_us_per_iter": 5541.7,
+   "gemm_fraction": 0.971
+  },
+  "compiled_decomposition": {
+   "gemm_us_per_iter": 173057.6,
+   "other_us_per_iter": 4220.6,
+   "gemm_fraction": 0.976
+  },
+  "default": {
+   "compile_first_call_s": 1.61,
+   "ms": 177.491,
+   "speedup": 1.11,
+   "graph_breaks": 0
+  },
+  "reduce-overhead": {
+   "compile_first_call_s": 6.05,
+   "ms": 177.579,
+   "speedup": 1.109,
+   "graph_breaks": 0
+  },
+  "max-autotune-no-cudagraphs": {
+   "compile_first_call_s": 61.34,
+   "ms": 177.463,
+   "speedup": 1.11,
+   "graph_breaks": 0
+  },
+  "max-autotune": {
+   "compile_first_call_s": 11.66,
+   "ms": 178.068,
+   "speedup": 1.106,
+   "graph_breaks": 0
+  }
+ },
+ {
+  "model": "vit_pe_core_large_patch14_336",
+  "batch": 8,
+  "eager_ms": 83.699,
+  "eager_decomposition": {
+   "gemm_us_per_iter": 75919.4,
+   "other_us_per_iter": 7720.9,
+   "gemm_fraction": 0.908
+  },
+  "compiled_decomposition": {
+   "gemm_us_per_iter": 76536.8,
+   "other_us_per_iter": 2497.9,
+   "gemm_fraction": 0.968
+  },
+  "default": {
+   "compile_first_call_s": 1.65,
+   "ms": 79.309,
+   "speedup": 1.055,
+   "graph_breaks": 0
+  },
+  "reduce-overhead": {
+   "compile_first_call_s": 6.55,
+   "ms": 79.38,
+   "speedup": 1.054,
+   "graph_breaks": 0
+  },
+  "max-autotune-no-cudagraphs": {
+   "compile_first_call_s": 74.75,
+   "ms": 79.294,
+   "speedup": 1.056,
+   "graph_breaks": 0
+  },
+  "max-autotune": {
+   "compile_first_call_s": 11.91,
+   "ms": 79.425,
+   "speedup": 1.054,
+   "graph_breaks": 0
+  }
+ },
+ {
+  "model": "vit_so400m_patch14_reg1_tipsv2",
+  "batch": 8,
+  "eager_ms": 230.801,
+  "eager_decomposition": {
+   "gemm_us_per_iter": 221664.1,
+   "other_us_per_iter": 9414.9,
+   "gemm_fraction": 0.959
+  },
+  "compiled_decomposition": {
+   "gemm_us_per_iter": 221372.7,
+   "other_us_per_iter": 7454.5,
+   "gemm_fraction": 0.967
+  },
+  "default": {
+   "compile_first_call_s": 1.19,
+   "ms": 229.148,
+   "speedup": 1.007,
+   "graph_breaks": 0
+  },
+  "reduce-overhead": {
+   "compile_first_call_s": 5.25,
+   "ms": 229.593,
+   "speedup": 1.005,
+   "graph_breaks": 0
+  },
+  "max-autotune-no-cudagraphs": {
+   "compile_first_call_s": 59.06,
+   "ms": 229.409,
+   "speedup": 1.006,
+   "graph_breaks": 0
+  },
+  "max-autotune": {
+   "compile_first_call_s": 9.77,
+   "ms": 229.272,
+   "speedup": 1.007,
+   "graph_breaks": 0
+  }
+ },
+ {
+  "model": "hgnetv2_b1",
+  "batch": 8,
+  "eager_ms": 1.697,
+  "eager_decomposition": {
+   "gemm_us_per_iter": 332.1,
+   "other_us_per_iter": 446.7,
+   "gemm_fraction": 0.426
+  },
+  "compiled_decomposition": {
+   "gemm_us_per_iter": 236.6,
+   "other_us_per_iter": 222.1,
+   "gemm_fraction": 0.516
+  },
+  "default": {
+   "compile_first_call_s": 1.61,
+   "ms": 0.862,
+   "speedup": 1.969,
+   "graph_breaks": 0
+  },
+  "reduce-overhead": {
+   "compile_first_call_s": 2.16,
+   "ms": 0.627,
+   "speedup": 2.707,
+   "graph_breaks": 0
+  },
+  "max-autotune-no-cudagraphs": {
+   "compile_first_call_s": 143.79,
+   "ms": 0.712,
+   "speedup": 2.383,
+   "graph_breaks": 0
+  },
+  "max-autotune": {
+   "compile_first_call_s": 10.65,
+   "ms": 0.727,
+   "speedup": 2.334,
+   "graph_breaks": 0
+  }
+ }
+]
