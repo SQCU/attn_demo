@@ -312,7 +312,7 @@ def _empty_slot(
         source,
         row_capacity=source.initial_row_capacity,
         work_capacity=source.initial_work_capacity,
-        text_candidate_capacity=source.initial_work_capacity,
+        text_candidate_capacity=source.initial_row_capacity,
         text_point_capacity=max(
             source.initial_row_capacity * source.initial_scale_capacity,
             1,
