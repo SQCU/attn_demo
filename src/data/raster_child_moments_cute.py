@@ -37,8 +37,6 @@ class RasterChildMomentWorkspace(NamedTuple):
     channels: int
     child_sums: torch.Tensor
     normalization_spans: torch.Tensor
-    approximation: torch.Tensor
-    details: torch.Tensor
     document_square_sums: torch.Tensor
     document_rms: torch.Tensor
 
@@ -68,21 +66,6 @@ def allocate_raster_child_moment_workspace(
             brick_capacity,
             cells_per_brick,
             dtype=torch.float32,
-            device=device,
-        ),
-        approximation=torch.empty(
-            brick_capacity,
-            cells_per_brick,
-            channels,
-            dtype=reference.dtype,
-            device=device,
-        ),
-        details=torch.empty(
-            brick_capacity,
-            cells_per_brick,
-            3,
-            channels,
-            dtype=reference.dtype,
             device=device,
         ),
         document_square_sums=torch.empty(

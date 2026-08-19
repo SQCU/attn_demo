@@ -15,10 +15,35 @@ from quack.cute_dsl_utils import torch2cute_dtype_map
 from quack.dsl import cute_op
 
 from .raster_child_moments_cute import RasterChildMomentWorkspace
-from .sparse_haar_functional import haar_coefficients_from_child_moments
 
 
 _THREADS = 256
+
+
+@cute.jit
+def _haar_value_from_child_moments(
+    child_sums: cute.Tensor,
+    normalization_spans: cute.Tensor,
+    work: Int64,
+    cell: Int32,
+    scale: Int64,
+    orientation: Int32,
+    channel: Int32,
+):
+    inverse_span = Float32(1.0) / Float32(normalization_spans[work, cell])
+    ul = Float32(child_sums[work, cell, 0, channel])
+    ur = Float32(child_sums[work, cell, 1, channel])
+    ll = Float32(child_sums[work, cell, 2, channel])
+    lr = Float32(child_sums[work, cell, 3, channel])
+    value = ul + ur + ll + lr
+    if scale != 0:
+        if orientation == 0:
+            value = ul - ur + ll - lr
+        elif orientation == 1:
+            value = ul + ur - ll - lr
+        else:
+            value = ul - ur - ll + lr
+    return value * inverse_span
 
 
 class PublishMomentHaarBricks:
@@ -47,8 +72,8 @@ class PublishMomentHaarBricks:
         active_scale_count: cute.Tensor,
         work_group_ids: cute.Tensor,
         work_local_units: cute.Tensor,
-        approximation: cute.Tensor,
-        details: cute.Tensor,
+        child_sums: cute.Tensor,
+        normalization_spans: cute.Tensor,
         output_scale_ids: cute.Tensor,
         output_document_ids: cute.Tensor,
         output_ordinals: cute.Tensor,
@@ -67,8 +92,8 @@ class PublishMomentHaarBricks:
             active_scale_count,
             work_group_ids,
             work_local_units,
-            approximation,
-            details,
+            child_sums,
+            normalization_spans,
             output_scale_ids,
             output_document_ids,
             output_ordinals,
@@ -93,8 +118,8 @@ class PublishMomentHaarBricks:
         active_scale_count: cute.Tensor,
         work_group_ids: cute.Tensor,
         work_local_units: cute.Tensor,
-        approximation: cute.Tensor,
-        details: cute.Tensor,
+        child_sums: cute.Tensor,
+        normalization_spans: cute.Tensor,
         output_scale_ids: cute.Tensor,
         output_document_ids: cute.Tensor,
         output_ordinals: cute.Tensor,
@@ -141,14 +166,30 @@ class PublishMomentHaarBricks:
             if scale == 0:
                 channel = thread // Int32(self.cells_per_brick)
                 cell = thread - channel * Int32(self.cells_per_brick)
-                value = Float32(approximation[work, cell, channel])
+                value = _haar_value_from_child_moments(
+                    child_sums,
+                    normalization_spans,
+                    work,
+                    cell,
+                    scale,
+                    Int32(0),
+                    channel,
+                )
             else:
                 orientation_span = Int32(self.channels * self.cells_per_brick)
                 orientation = thread // orientation_span
                 residual = thread - orientation * orientation_span
                 channel = residual // Int32(self.cells_per_brick)
                 cell = residual - channel * Int32(self.cells_per_brick)
-                value = Float32(details[work, cell, orientation, channel])
+                value = _haar_value_from_child_moments(
+                    child_sums,
+                    normalization_spans,
+                    work,
+                    cell,
+                    scale,
+                    orientation,
+                    channel,
+                )
         threshold = Float32(0.0)
         if document_live:
             threshold = (
@@ -247,8 +288,8 @@ class GatherMomentHaarBricks:
         ordinals: cute.Tensor,
         logical_count: cute.Tensor,
         group_offsets: cute.Tensor,
-        approximation: cute.Tensor,
-        details: cute.Tensor,
+        child_sums: cute.Tensor,
+        normalization_spans: cute.Tensor,
         output_values: cute.Tensor,
         stream: cuda.CUstream,
     ):
@@ -258,8 +299,8 @@ class GatherMomentHaarBricks:
             ordinals,
             logical_count,
             group_offsets,
-            approximation,
-            details,
+            child_sums,
+            normalization_spans,
             output_values,
         ).launch(
             grid=[self.row_capacity, 1, 1],
@@ -275,8 +316,8 @@ class GatherMomentHaarBricks:
         ordinals: cute.Tensor,
         logical_count: cute.Tensor,
         group_offsets: cute.Tensor,
-        approximation: cute.Tensor,
-        details: cute.Tensor,
+        child_sums: cute.Tensor,
+        normalization_spans: cute.Tensor,
         output_values: cute.Tensor,
     ):
         thread, _, _ = cute.arch.thread_idx()
@@ -306,14 +347,30 @@ class GatherMomentHaarBricks:
             if scale == 0:
                 channel = thread // Int32(self.cells_per_brick)
                 cell = thread - channel * Int32(self.cells_per_brick)
-                value = Float32(approximation[work, cell, channel])
+                value = _haar_value_from_child_moments(
+                    child_sums,
+                    normalization_spans,
+                    work,
+                    cell,
+                    scale,
+                    Int32(0),
+                    channel,
+                )
             else:
                 orientation_span = Int32(self.channels * self.cells_per_brick)
                 orientation = thread // orientation_span
                 residual = thread - orientation * orientation_span
                 channel = residual // Int32(self.cells_per_brick)
                 cell = residual - channel * Int32(self.cells_per_brick)
-                value = Float32(details[work, cell, orientation, channel])
+                value = _haar_value_from_child_moments(
+                    child_sums,
+                    normalization_spans,
+                    work,
+                    cell,
+                    scale,
+                    orientation,
+                    channel,
+                )
             output_values[row, thread] = value
 
 
@@ -331,8 +388,12 @@ def _compile_publish(
     documents_f32 = fake_tensor(Float32, (document_capacity,))
     scalar_i64 = fake_tensor(Int64, (1,))
     relation = fake_tensor(Int64, (work_capacity,))
-    approximation = fake_tensor(output_dtype, (work_capacity, cells_per_brick, channels))
-    details = fake_tensor(output_dtype, (work_capacity, cells_per_brick, 3, channels))
+    child_sums = fake_tensor(
+        Float32, (work_capacity, cells_per_brick, 4, channels)
+    )
+    normalization_spans = fake_tensor(
+        Float32, (work_capacity, cells_per_brick)
+    )
     rows_i64 = fake_tensor(Int64, (row_capacity,))
     values = fake_tensor(output_dtype, (row_capacity, 3 * channels * cells_per_brick))
     scalar_i32 = fake_tensor(Int32, (1,))
@@ -348,8 +409,8 @@ def _compile_publish(
         scalar_i64,
         relation,
         relation,
-        approximation,
-        details,
+        child_sums,
+        normalization_spans,
         rows_i64,
         rows_i64,
         rows_i64,
@@ -389,8 +450,12 @@ def _compile_gather(
     rows_i64 = fake_tensor(Int64, (row_capacity,))
     scalar_i64 = fake_tensor(Int64, (1,))
     offsets = fake_tensor(Int64, (group_count + 1,))
-    approximation = fake_tensor(output_dtype, (work_capacity, cells_per_brick, channels))
-    details = fake_tensor(output_dtype, (work_capacity, cells_per_brick, 3, channels))
+    child_sums = fake_tensor(
+        Float32, (work_capacity, cells_per_brick, 4, channels)
+    )
+    normalization_spans = fake_tensor(
+        Float32, (work_capacity, cells_per_brick)
+    )
     values = fake_tensor(output_dtype, (row_capacity, 3 * channels * cells_per_brick))
     return cute.compile(
         GatherMomentHaarBricks(
@@ -401,8 +466,8 @@ def _compile_gather(
         rows_i64,
         scalar_i64,
         offsets,
-        approximation,
-        details,
+        child_sums,
+        normalization_spans,
         values,
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
         options="--enable-tvm-ffi",
@@ -431,8 +496,8 @@ def publish_moment_haar_bricks_out(
     active_scale_count: Tensor,
     work_group_ids: Tensor,
     work_local_units: Tensor,
-    approximation: Tensor,
-    details: Tensor,
+    child_sums: Tensor,
+    normalization_spans: Tensor,
     output_scale_ids: Tensor,
     output_document_ids: Tensor,
     output_ordinals: Tensor,
@@ -461,8 +526,8 @@ def publish_moment_haar_bricks_out(
         active_scale_count.reshape(1),
         work_group_ids,
         work_local_units,
-        approximation,
-        details,
+        child_sums,
+        normalization_spans,
         output_scale_ids,
         output_document_ids,
         output_ordinals,
@@ -497,13 +562,6 @@ def transform_and_publish_child_moments(
     required_capacity: Tensor,
     status: Tensor,
 ) -> None:
-    cell_count = moments.brick_capacity * moments.cells_per_brick
-    haar_coefficients_from_child_moments(
-        moments.child_sums.reshape(cell_count, 4, moments.channels),
-        moments.normalization_spans.reshape(cell_count),
-        moments.approximation.reshape(cell_count, moments.channels),
-        moments.details.reshape(cell_count, 3, moments.channels),
-    )
     publish_moment_haar_bricks_out(
         image_sizes,
         levels,
@@ -513,8 +571,8 @@ def transform_and_publish_child_moments(
         active_scale_count,
         work_group_ids,
         work_local_units,
-        moments.approximation,
-        moments.details,
+        moments.child_sums,
+        moments.normalization_spans,
         output_scale_ids,
         output_document_ids,
         output_ordinals,
@@ -538,8 +596,8 @@ def gather_moment_haar_bricks_out(
     ordinals: Tensor,
     logical_count: Tensor,
     group_offsets: Tensor,
-    approximation: Tensor,
-    details: Tensor,
+    child_sums: Tensor,
+    normalization_spans: Tensor,
     output_values: Tensor,
     document_capacity: int,
     cells_per_brick: int,
@@ -549,7 +607,7 @@ def gather_moment_haar_bricks_out(
     _compile_gather(
         torch2cute_dtype_map[output_values.dtype],
         output_values.shape[0],
-        approximation.shape[0],
+        child_sums.shape[0],
         document_capacity,
         group_offsets.shape[0] - 1,
         cells_per_brick,
@@ -560,8 +618,8 @@ def gather_moment_haar_bricks_out(
         ordinals,
         logical_count.reshape(1),
         group_offsets,
-        approximation,
-        details,
+        child_sums,
+        normalization_spans,
         output_values,
     )
 
