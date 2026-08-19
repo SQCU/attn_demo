@@ -4826,6 +4826,82 @@
      "gemm_sites": 0
     }
    ]
+  },
+  {
+   "seed": 945521748,
+   "kind": "instance-grounded-static+plan+typed-fp8",
+   "samples": [
+    {
+     "suite": "timm-dynamic2",
+     "entry": "nfnet_f0"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "samvit_large_patch16"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_base_patch16_clip_384"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "mambaout_small_rw"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "coatnet_rmlp_2_rw_384"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "cs3sedarknet_xdw"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "twins_svt_small"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_base_patch32_clip_256"
+    }
+   ]
+  },
+  {
+   "seed": 945521748,
+   "kind": "instance-grounded-static+plan+typed-fp8",
+   "samples": [
+    {
+     "suite": "timm-dynamic2",
+     "entry": "nfnet_f0"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "samvit_large_patch16"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_base_patch16_clip_384"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "mambaout_small_rw"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "coatnet_rmlp_2_rw_384"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "cs3sedarknet_xdw"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "twins_svt_small"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_base_patch32_clip_256"
+    }
+   ]
   }
  ]
 }

@@ -1,6 +1,7 @@
 {
   "entries": [
     "timm.models.nfnet:NormFreeNet.forward",
+    "timm.layers.activations:GELU.forward",
     "timm.layers.activations:Sigmoid.forward",
     "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
     "timm.layers.classifier:ClassifierHead.forward",
@@ -10,12 +11,20 @@
     "timm.models.nfnet:NormFreeBlock.forward"
   ],
   "bodies": {
+    "timm.layers.activations:GELU.forward": {
+      "constructs": {
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
     "timm.layers.activations:Sigmoid.forward": {
       "constructs": {
         "if_expression": 1,
         "leaf_call": 3
       },
-      "holes_at_type_conflicts": 0,
+      "holes_at_type_conflicts": 1,
       "static_edges": 0,
       "python_locals": 0
     },
@@ -29,8 +38,9 @@
     },
     "timm.layers.classifier:ClassifierHead.forward": {
       "constructs": {
+        "call": 1,
         "if": 1,
-        "leaf_call": 5,
+        "leaf_call": 4,
         "return": 1
       },
       "holes_at_type_conflicts": 1,
@@ -39,10 +49,11 @@
     },
     "timm.layers.squeeze_excite:SEModule.forward": {
       "constructs": {
+        "call": 1,
         "if": 1,
-        "leaf_call": 12
+        "leaf_call": 11
       },
-      "holes_at_type_conflicts": 1,
+      "holes_at_type_conflicts": 3,
       "static_edges": 0,
       "python_locals": 1
     },
@@ -56,19 +67,20 @@
     },
     "timm.models.nfnet:DownsampleAvg.forward": {
       "constructs": {
-        "leaf_call": 2
+        "call": 1,
+        "leaf_call": 1
       },
-      "holes_at_type_conflicts": 1,
+      "holes_at_type_conflicts": 3,
       "static_edges": 0,
       "python_locals": 0
     },
     "timm.models.nfnet:NormFreeBlock.forward": {
       "constructs": {
-        "call": 2,
+        "call": 11,
         "if": 5,
-        "leaf_call": 31
+        "leaf_call": 22
       },
-      "holes_at_type_conflicts": 7,
+      "holes_at_type_conflicts": 20,
       "static_edges": 2,
       "python_locals": 2
     },
@@ -91,12 +103,12 @@
     },
     "timm.models.nfnet:NormFreeNet.forward_features": {
       "constructs": {
-        "call": 1,
+        "call": 4,
         "if": 1,
-        "leaf_call": 8,
+        "leaf_call": 5,
         "short_circuit": 1
       },
-      "holes_at_type_conflicts": 8,
+      "holes_at_type_conflicts": 10,
       "static_edges": 1,
       "python_locals": 0
     },
@@ -105,7 +117,7 @@
         "call": 2,
         "if_expression": 1
       },
-      "holes_at_type_conflicts": 7,
+      "holes_at_type_conflicts": 6,
       "static_edges": 1,
       "python_locals": 0
     },
@@ -116,7 +128,7 @@
         "return": 1,
         "short_circuit": 2
       },
-      "holes_at_type_conflicts": 3,
+      "holes_at_type_conflicts": 2,
       "static_edges": 0,
       "python_locals": 3
     },
@@ -129,7 +141,7 @@
         "nested_definition_skipped": 1,
         "return": 1
       },
-      "holes_at_type_conflicts": 2,
+      "holes_at_type_conflicts": 4,
       "static_edges": 1,
       "python_locals": 3
     },
@@ -141,6 +153,25 @@
     }
   },
   "functions": [
+    {
+      "key": "timm.layers.activations:GELU.forward",
+      "vine": "m_timm_layers_activations::f_GELU_forward",
+      "params": [
+        [
+          "p_self",
+          "T_GELU"
+        ],
+        [
+          "p_input",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/activations.py",
+      "line": 144
+    },
     {
       "key": "timm.layers.activations:Sigmoid.forward",
       "vine": "m_timm_layers_activations::f_Sigmoid_forward",
@@ -450,6 +481,7 @@
     "T_ClassifierHead": "opaque: class timm.layers.classifier:ClassifierHead",
     "T_DownsampleAvg": "opaque: class timm.models.nfnet:DownsampleAvg",
     "T_DropPath": "opaque: class timm.layers.drop:DropPath",
+    "T_GELU": "opaque: class timm.layers.activations:GELU",
     "T_NormFreeBlock": "opaque: class timm.models.nfnet:NormFreeBlock",
     "T_NormFreeNet": "opaque: class timm.models.nfnet:NormFreeNet",
     "T_Parameter": "opaque: class attribute external:Parameter",
@@ -461,6 +493,7 @@
     "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
   },
   "class_decisions": {
+    "timm.layers.activations:GELU": "opaque struct T_GELU",
     "timm.layers.activations:Sigmoid": "opaque struct T_Sigmoid",
     "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d": "opaque struct T_SelectAdaptivePool2d",
     "timm.layers.classifier:ClassifierHead": "opaque struct T_ClassifierHead",

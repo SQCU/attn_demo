@@ -1,0 +1,52 @@
+{
+ "sample": "timm_models_vision_transformer_sam__VisionTransformerSAM_forward",
+ "gemm_sites": 6,
+ "rungs": {
+  "bf16": 2,
+  "bf16_unknown": 4
+ },
+ "plan": [
+  {
+   "site": "timm.models.vision_transformer_sam:Attention.forward@196",
+   "statement": "x = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 271"
+  },
+  {
+   "site": "timm.models.vision_transformer_sam:Attention.forward@196",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 271"
+  },
+  {
+   "site": "timm.models.vision_transformer_sam:get_decomposed_rel_pos_bias@114",
+   "statement": "torch.einsum('bhwc,hkc->bhwk', r_q, Rh)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.vision_transformer_sam:get_decomposed_rel_pos_bias@114",
+   "statement": "torch.einsum('bhwc,hkc->bhwk', r_q, Rh)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.vision_transformer_sam:get_decomposed_rel_pos_bias@115",
+   "statement": "torch.einsum('bhwc,wkc->bhwk', r_q, Rw)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.vision_transformer_sam:get_decomposed_rel_pos_bias@115",
+   "statement": "torch.einsum('bhwc,wkc->bhwk', r_q, Rw)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  }
+ ]
+}

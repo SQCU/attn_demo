@@ -1,23 +1,30 @@
 {
  "sample": "timm_models_maxxvit__MaxxVit_forward",
- "gemm_sites": 2,
+ "gemm_sites": 3,
  "rungs": {
-  "bf16_unknown": 2
+  "bf16": 3
  },
  "plan": [
   {
-   "site": "timm.models.maxxvit:AttentionCl.forward@330",
-   "statement": "x = attn @ v",
-   "rung": "bf16_unknown",
+   "site": "timm.models.maxxvit:Attention2d.forward@246",
+   "statement": "x = (v @ attn.transpose(-2, -1)).view(B, -1, H, W)",
+   "rung": "bf16",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 327"
   },
   {
-   "site": "timm.models.maxxvit:AttentionCl.forward@330",
-   "statement": "attn @ v",
-   "rung": "bf16_unknown",
+   "site": "timm.models.maxxvit:Attention2d.forward@246",
+   "statement": "(v @ attn.transpose(-2, -1)).view(B, -1, H, W)",
+   "rung": "bf16",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 327"
+  },
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@246",
+   "statement": "(v @ attn.transpose(-2, -1)).view(B, -1, H, W)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 327"
   }
  ]
 }
