@@ -99,3 +99,46 @@ composite payoff was measured end-to-end (one-graph training; a 124.8 MB
 `.pt2` that loads in 0.05 s and runs the full NFE at ~22.8 ms). The static
 roster now predicts 10/11 of the dynamically discovered sites, with the
 11th (implicit broadcast shape equation) noted as its own class.
+
+## Retrieval-composition: the relation as a matching engine, not a proof gate
+
+(Operator reframing, 2026-08-19.) The TVSS relation's scope is wider than
+"detect simple pure compilation rules with a cheap equivalence checker."
+Because validation is **a posteriori** — a candidate composition is checked
+by counted-prefix parity, then benchmark, then A/B — the relation can be
+used as a *matching engine* over ambiguous territory:
+
+* **Cross-SDK lowering**: kernels from different backend families (Triton,
+  cute/cuasm, aten, hsand native) with no formal translation relationship
+  land in one annotated representation; whether two of them "do the same
+  thing" becomes a retrieval score plus a cheap test, not a theorem.
+* **Kernel smashing**: given k fast fragments with good local/benchmark
+  properties, propose a translated partial program equivalent *in the
+  relation* needing only j lines of glue, and let the validator stack
+  decide. The glue estimate is the fragment's dataflow boundary cut.
+
+This is the superoptimization posture (STOKE: generate candidates, test
+cheaply, verify late), crossed with sketch synthesis (glue lines = holes)
+and autotuned fragment libraries (FFTW/PetaBricks: choice among measured
+implementations). The compilation strategy is open and well-behaved
+precisely because nothing upstream must be proven: richer detectable IR
+properties just widen the candidate net — better lookup tabling, better
+indexing, vector representations of large fragment databases, better
+compositions.
+
+First instrument: ``tools/index_kernel_fragments.py`` over the bundle —
+1060 windows/loop-body fragments, each with leaf sequence, TIR-type
+signature, boundary-surface mix, discipline-defect profile, dataflow cut
+(glue cost), and measured perf where the capture harness has it. Index
+forms: exact lookup tables (81 repeated leaf sequences, 57 across distinct
+functions; 122 repeated TIR signatures) and 256-dim hashed feature vectors
+for cosine retrieval. Early signal: similarity clusters the counted-verb
+pattern family (``is_compiling -> zeros -> saved_tensors``) across
+different modules at ~0.78 — cross-module composition candidates no
+syntax-level matcher would pair.
+
+Growth directions: densify the perf column (capture harness over more
+sites), add cross-repo fragments (DFT/dca kernels through the same
+emitter), replace hashed vectors with learned embeddings if hand-ranking
+saturates, and wire the validator stack (parity + benchmark) so a
+``--compose`` hit can be promoted to an A/B candidate mechanically.
