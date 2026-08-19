@@ -8,9 +8,9 @@ from dc_attention.sparse_keyed_segmented_reduce import (
     sparse_keyed_segmented_reduction_workspace,
 )
 
-from .text_sample_candidate_workspace import (
-    TextSampleCandidateWorkspace,
-    allocate_text_sample_candidate_workspace,
+from .text_point_reduction_workspace import (
+    TextPointReductionWorkspace,
+    allocate_text_point_reduction_workspace,
 )
 
 
@@ -86,7 +86,7 @@ class PackedSparseHaarWorkspace(NamedTuple):
 
     row_capacity: int
     work_capacity: int
-    text_candidate_capacity: int
+    text_tile_capacity: int
     text_point_capacity: int
     document_capacity: int
     maximum_scale_count: int
@@ -119,7 +119,8 @@ class PackedSparseHaarWorkspace(NamedTuple):
     ground_truth_scale_valid_counts: torch.Tensor
     ground_truth_scale_nonzero_counts: torch.Tensor
     required_work_capacity: torch.Tensor
-    text_candidates: TextSampleCandidateWorkspace
+    text_reduction: TextPointReductionWorkspace
+    required_text_tile_capacity: torch.Tensor
     required_text_point_capacity: torch.Tensor
     status: torch.Tensor
     region_document_ids: torch.Tensor
@@ -155,7 +156,7 @@ def allocate_sparse_haar_workspace(
     *,
     row_capacity: int,
     work_capacity: int,
-    text_candidate_capacity: int,
+    text_tile_capacity: int,
     text_point_capacity: int,
     document_capacity: int,
     maximum_scale_count: int,
@@ -194,14 +195,15 @@ def allocate_sparse_haar_workspace(
         text_point_document_ids,
         text_point_values,
     )
-    text_candidates = allocate_text_sample_candidate_workspace(
+    text_reduction = allocate_text_point_reduction_workspace(
         reference,
-        text_candidate_capacity,
+        point_capacity=text_point_capacity,
+        tile_capacity=text_tile_capacity,
     )
     return PackedSparseHaarWorkspace(
         row_capacity=row_capacity,
         work_capacity=work_capacity,
-        text_candidate_capacity=text_candidates.capacity,
+        text_tile_capacity=text_reduction.tile_capacity,
         text_point_capacity=text_point_capacity,
         document_capacity=document_capacity,
         maximum_scale_count=maximum_scale_count,
@@ -272,7 +274,10 @@ def allocate_sparse_haar_workspace(
         required_work_capacity=torch.zeros(
             (), dtype=torch.int64, device=device
         ),
-        text_candidates=text_candidates,
+        text_reduction=text_reduction,
+        required_text_tile_capacity=torch.zeros(
+            (), dtype=torch.int64, device=device
+        ),
         required_text_point_capacity=torch.zeros(
             (), dtype=torch.int64, device=device
         ),
