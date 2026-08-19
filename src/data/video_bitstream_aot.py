@@ -47,6 +47,14 @@ class AvcSliceHeaderRelation(NamedTuple):
     values: torch.Tensor
 
 
+class AvcBlockProgramRelation(NamedTuple):
+    macroblock_values: torch.Tensor
+    transform_values: torch.Tensor
+    transform_coefficient_offsets: torch.Tensor
+    coefficient_scan_positions: torch.Tensor
+    coefficient_values: torch.Tensor
+
+
 def artifact_key() -> str:
     torch_abi = int(torch._C._GLIBCXX_USE_CXX11_ABI)
     cuda = "cpu" if torch.version.cuda is None else f"cu{torch.version.cuda}"
@@ -179,12 +187,36 @@ def parse_avc_slice_headers(
     )
 
 
+def decode_avc_intra_block_program(
+    packet_bytes: torch.Tensor,
+    nals: VideoNALRelation,
+    slices: AvcSliceHeaderRelation,
+    parameter_sets: AvcParameterSetRelation,
+) -> AvcBlockProgramRelation:
+    operation = (
+        torch.ops.attn_demo_video_bitstream
+        .decode_avc_intra_block_program_relation
+    )
+    return AvcBlockProgramRelation(
+        *operation(
+            packet_bytes,
+            nals.byte_offsets,
+            nals.byte_sizes,
+            slices.values,
+            parameter_sets.sequence_values,
+            parameter_sets.picture_values,
+        )
+    )
+
+
 __all__ = [
+    "AvcBlockProgramRelation",
     "AvcParameterSetRelation",
     "AvcSliceHeaderRelation",
     "MatroskaVideoIndex",
     "VideoNALRelation",
     "artifact_key",
+    "decode_avc_intra_block_program",
     "index_length_prefixed_nals",
     "index_matroska_video",
     "load_video_bitstream_artifact",

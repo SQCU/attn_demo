@@ -1,0 +1,31 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 23
+ },
+ "counts": {
+  "inplace_mutation_on_borrowed": 1
+ },
+ "annotations": [
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "mul_",
+   "function": "timm.models.swiftformer:LayerScale2d.forward",
+   "py": ".venv/lib/python3.12/site-packages/timm/models/swiftformer.py:39",
+   "statement": "x.mul_(self.gamma)",
+   "evidence_path": [
+    34
+   ],
+   "vine_tir": {
+    "34": [
+     "T_Tensor"
+    ]
+   },
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,899 @@
+{
+  "entries": [
+    "transformers.models.esm.modeling_esmfold:EsmFoldTriangularSelfAttentionBlock.forward"
+  ],
+  "bodies": {
+    "transformers.models.esm.modeling_esmfold:EsmFoldTriangularSelfAttentionBlock.forward": {
+      "constructs": {
+        "call": 13,
+        "if": 7,
+        "if_expression": 1,
+        "leaf_call": 68,
+        "raise": 7,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 20,
+      "static_edges": 7,
+      "python_locals": 8
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldDropout.forward": {
+      "constructs": {
+        "for": 1,
+        "if": 1,
+        "leaf_call": 9
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldPairToSequence.forward": {
+      "constructs": {
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldResidueMLP.forward": {
+      "constructs": {
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldSelfAttention.forward": {
+      "constructs": {
+        "if": 3,
+        "leaf_call": 36
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldSequenceToPair.forward": {
+      "constructs": {
+        "leaf_call": 15
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldTriangleAttention.forward": {
+      "constructs": {
+        "call": 3,
+        "if": 4,
+        "leaf_call": 27
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 3,
+      "python_locals": 3
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldTriangleMultiplicativeUpdate.forward": {
+      "constructs": {
+        "call": 5,
+        "if": 3,
+        "if_expression": 1,
+        "leaf_call": 30,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 20,
+      "static_edges": 4,
+      "python_locals": 5
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldAttention.forward": {
+      "constructs": {
+        "call": 4,
+        "for": 1,
+        "if": 4,
+        "leaf_call": 16,
+        "raise": 3,
+        "short_circuit": 3
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 4,
+      "python_locals": 6
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldTriangleAttention._chunk": {
+      "constructs": {
+        "call": 1,
+        "if_expression": 1,
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldTriangleMultiplicativeUpdate._combine_projections": {
+      "constructs": {
+        "call": 5,
+        "for": 1,
+        "if": 2,
+        "leaf_call": 14
+      },
+      "holes_at_type_conflicts": 12,
+      "static_edges": 1,
+      "python_locals": 4
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldTriangleMultiplicativeUpdate._inference_forward": {
+      "constructs": {
+        "call": 1,
+        "comprehension_loop": 2,
+        "for": 1,
+        "if": 7,
+        "if_expression": 1,
+        "leaf_call": 89,
+        "nested_definition_skipped": 5,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 10,
+      "static_edges": 1,
+      "python_locals": 32
+    },
+    "transformers.models.esm.modeling_esmfold:is_fp16_enabled": {
+      "constructs": {
+        "leaf_call": 3,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "transformers.models.esm.modeling_esmfold:permute_final_dims": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "leaf_call": 11
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "transformers.utils.generic:maybe_autocast": {
+      "constructs": {
+        "if": 3,
+        "leaf_call": 7,
+        "raise": 1,
+        "return": 3,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldAttention._prep_qkv": {
+      "constructs": {
+        "leaf_call": 36
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "transformers.models.esm.modeling_esmfold:EsmFoldAttention._wrap_up": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 13
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "transformers.models.esm.modeling_esmfold:softmax_no_cast": {
+      "constructs": {
+        "call": 2,
+        "if": 1,
+        "leaf_call": 5,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 2,
+      "python_locals": 2
+    },
+    "transformers.models.esm.openfold_utils.chunk_utils:chunk_layer": {
+      "constructs": {
+        "call": 1,
+        "comprehension_loop": 2,
+        "for": 3,
+        "if": 9,
+        "leaf_call": 50,
+        "nested_definition_skipped": 3,
+        "raise": 2
+      },
+      "holes_at_type_conflicts": 12,
+      "static_edges": 1,
+      "python_locals": 17
+    },
+    "transformers.models.esm.modeling_esmfold:flatten_final_dims": {
+      "constructs": {
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.models.esm.modeling_esmfold:is_deepspeed_initialized": {
+      "constructs": {
+        "call": 1,
+        "except": 1,
+        "if": 1,
+        "leaf_call": 1,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "transformers.models.esm.openfold_utils.chunk_utils:_fetch_dims": {
+      "constructs": {
+        "call": 2,
+        "for": 2,
+        "if": 3,
+        "leaf_call": 9,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "transformers.integrations.deepspeed:is_deepspeed_available": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 3,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 2
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldTriangularSelfAttentionBlock.forward",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldTriangularSelfAttentionBlock_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldTriangularSelfAttentionBlock"
+        ],
+        [
+          "p_sequence_state",
+          "T_Any"
+        ],
+        [
+          "p_pairwise_state",
+          "T_Any"
+        ],
+        [
+          "p_mask",
+          "T_Any"
+        ],
+        [
+          "p_chunk_size",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.esm.modeling_esmfold:EsmFoldDropout.forward",
+        "transformers.models.esm.modeling_esmfold:EsmFoldPairToSequence.forward",
+        "transformers.models.esm.modeling_esmfold:EsmFoldResidueMLP.forward",
+        "transformers.models.esm.modeling_esmfold:EsmFoldSelfAttention.forward",
+        "transformers.models.esm.modeling_esmfold:EsmFoldSequenceToPair.forward",
+        "transformers.models.esm.modeling_esmfold:EsmFoldTriangleAttention.forward",
+        "transformers.models.esm.modeling_esmfold:EsmFoldTriangleMultiplicativeUpdate.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 1133
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldDropout.forward",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldDropout_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldDropout"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 1015
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldPairToSequence.forward",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldPairToSequence_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldPairToSequence"
+        ],
+        [
+          "p_pairwise_state",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 1068
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldResidueMLP.forward",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldResidueMLP_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldResidueMLP"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 1094
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldSelfAttention.forward",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldSelfAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldSelfAttention"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_mask",
+          "T_Any"
+        ],
+        [
+          "p_bias",
+          "T_Any"
+        ],
+        [
+          "p_indices",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 960
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldSequenceToPair.forward",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldSequenceToPair_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldSequenceToPair"
+        ],
+        [
+          "p_sequence_state",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 1034
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldTriangleAttention.forward",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldTriangleAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldTriangleAttention"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_chunk_size",
+          "Option[N32]"
+        ],
+        [
+          "p_use_memory_efficient_kernel",
+          "Bool"
+        ],
+        [
+          "p_use_lma",
+          "Bool"
+        ],
+        [
+          "p_inplace_safe",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.esm.modeling_esmfold:EsmFoldAttention.forward",
+        "transformers.models.esm.modeling_esmfold:EsmFoldTriangleAttention._chunk",
+        "transformers.models.esm.modeling_esmfold:permute_final_dims"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 489
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldTriangleMultiplicativeUpdate.forward",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldTriangleMultiplicativeUpdate_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldTriangleMultiplicativeUpdate"
+        ],
+        [
+          "p_z",
+          "T_Tensor"
+        ],
+        [
+          "p_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_inplace_safe",
+          "Bool"
+        ],
+        [
+          "p__add_with_inplace",
+          "Bool"
+        ],
+        [
+          "p__inplace_chunk_size",
+          "Option[N32]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.esm.modeling_esmfold:EsmFoldTriangleMultiplicativeUpdate._combine_projections",
+        "transformers.models.esm.modeling_esmfold:EsmFoldTriangleMultiplicativeUpdate._inference_forward",
+        "transformers.models.esm.modeling_esmfold:is_fp16_enabled",
+        "transformers.utils.generic:maybe_autocast"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 824
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldAttention.forward",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldAttention"
+        ],
+        [
+          "p_q_x",
+          "T_Tensor"
+        ],
+        [
+          "p_kv_x",
+          "T_Tensor"
+        ],
+        [
+          "p_biases",
+          "Option[List[T_Tensor]]"
+        ],
+        [
+          "p_use_memory_efficient_kernel",
+          "Bool"
+        ],
+        [
+          "p_use_lma",
+          "Bool"
+        ],
+        [
+          "p_lma_q_chunk_size",
+          "N32"
+        ],
+        [
+          "p_lma_kv_chunk_size",
+          "N32"
+        ],
+        [
+          "p_use_flash",
+          "Bool"
+        ],
+        [
+          "p_flash_mask",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.esm.modeling_esmfold:EsmFoldAttention._prep_qkv",
+        "transformers.models.esm.modeling_esmfold:EsmFoldAttention._wrap_up",
+        "transformers.models.esm.modeling_esmfold:permute_final_dims",
+        "transformers.models.esm.modeling_esmfold:softmax_no_cast"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 375
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldTriangleAttention._chunk",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldTriangleAttention__chunk",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldTriangleAttention"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_biases",
+          "List[T_Tensor]"
+        ],
+        [
+          "p_chunk_size",
+          "N32"
+        ],
+        [
+          "p_use_memory_efficient_kernel",
+          "Bool"
+        ],
+        [
+          "p_use_lma",
+          "Bool"
+        ],
+        [
+          "p_inplace_safe",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.esm.openfold_utils.chunk_utils:chunk_layer"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 465
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldTriangleMultiplicativeUpdate._combine_projections",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldTriangleMultiplicativeUpdate__combine_projections",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldTriangleMultiplicativeUpdate"
+        ],
+        [
+          "p_a",
+          "T_Tensor"
+        ],
+        [
+          "p_b",
+          "T_Tensor"
+        ],
+        [
+          "p__inplace_chunk_size",
+          "Option[N32]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.esm.modeling_esmfold:permute_final_dims"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 571
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldTriangleMultiplicativeUpdate._inference_forward",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldTriangleMultiplicativeUpdate__inference_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldTriangleMultiplicativeUpdate"
+        ],
+        [
+          "p_z",
+          "T_Tensor"
+        ],
+        [
+          "p_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_inplace_chunk_size",
+          "Option[N32]"
+        ],
+        [
+          "p_with_add",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.esm.modeling_esmfold:permute_final_dims"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 597
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:is_fp16_enabled",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_is_fp16_enabled",
+      "params": [
+        [
+          "p_device_type",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 137
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:permute_final_dims",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_permute_final_dims",
+      "params": [
+        [
+          "p_tensor",
+          "T_Tensor"
+        ],
+        [
+          "p_inds",
+          "List[N32]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 186
+    },
+    {
+      "key": "transformers.utils.generic:maybe_autocast",
+      "vine": "m_transformers_utils_generic::f_maybe_autocast",
+      "params": [
+        [
+          "p_device_type",
+          "String"
+        ],
+        [
+          "p_dtype",
+          "Option[T_dtype]"
+        ],
+        [
+          "p_enabled",
+          "Bool"
+        ],
+        [
+          "p_cache_enabled",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+      "line": 227
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldAttention._prep_qkv",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldAttention__prep_qkv",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldAttention"
+        ],
+        [
+          "p_q_x",
+          "T_Tensor"
+        ],
+        [
+          "p_kv_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor, T_Tensor)",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 339
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:EsmFoldAttention._wrap_up",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_EsmFoldAttention__wrap_up",
+      "params": [
+        [
+          "p_self",
+          "T_EsmFoldAttention"
+        ],
+        [
+          "p_o",
+          "T_Tensor"
+        ],
+        [
+          "p_q_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.esm.modeling_esmfold:flatten_final_dims"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 359
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:softmax_no_cast",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_softmax_no_cast",
+      "params": [
+        [
+          "p_t",
+          "T_Tensor"
+        ],
+        [
+          "p_dim",
+          "N32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.esm.modeling_esmfold:is_deepspeed_initialized",
+        "transformers.utils.generic:maybe_autocast"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 273
+    },
+    {
+      "key": "transformers.models.esm.openfold_utils.chunk_utils:chunk_layer",
+      "vine": "m_transformers_models_esm_openfold_utils_chunk_utils::f_chunk_layer",
+      "params": [
+        [
+          "p_layer",
+          "T_Callable"
+        ],
+        [
+          "p_inputs",
+          "List[(String, T_Any)]"
+        ],
+        [
+          "p_chunk_size",
+          "N32"
+        ],
+        [
+          "p_no_batch_dims",
+          "N32"
+        ],
+        [
+          "p_low_mem",
+          "Bool"
+        ],
+        [
+          "p__out",
+          "T_Any"
+        ],
+        [
+          "p__add_into_out",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.esm.openfold_utils.chunk_utils:_fetch_dims"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/openfold_utils/chunk_utils.py",
+      "line": 195
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:flatten_final_dims",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_flatten_final_dims",
+      "params": [
+        [
+          "p_t",
+          "T_Tensor"
+        ],
+        [
+          "p_no_dims",
+          "N32"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 182
+    },
+    {
+      "key": "transformers.models.esm.modeling_esmfold:is_deepspeed_initialized",
+      "vine": "m_transformers_models_esm_modeling_esmfold::f_is_deepspeed_initialized",
+      "params": [],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.integrations.deepspeed:is_deepspeed_available"
+      ],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py",
+      "line": 146
+    },
+    {
+      "key": "transformers.models.esm.openfold_utils.chunk_utils:_fetch_dims",
+      "vine": "m_transformers_models_esm_openfold_utils_chunk_utils::f__fetch_dims",
+      "params": [
+        [
+          "p_tree",
+          "T_dict"
+        ]
+      ],
+      "ret": "List[List[N32]]",
+      "callees": [
+        "transformers.models.esm.openfold_utils.chunk_utils:_fetch_dims"
+      ],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/openfold_utils/chunk_utils.py",
+      "line": 25
+    },
+    {
+      "key": "transformers.integrations.deepspeed:is_deepspeed_available",
+      "vine": "m_transformers_integrations_deepspeed::f_is_deepspeed_available",
+      "params": [],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/integrations/deepspeed.py",
+      "line": 36
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation; typing.Any",
+    "T_Callable": "opaque: external collections.abc.Callable",
+    "T_EsmFoldAttention": "opaque: class transformers.models.esm.modeling_esmfold:EsmFoldAttention",
+    "T_EsmFoldDropout": "opaque: class transformers.models.esm.modeling_esmfold:EsmFoldDropout",
+    "T_EsmFoldPairToSequence": "opaque: class transformers.models.esm.modeling_esmfold:EsmFoldPairToSequence",
+    "T_EsmFoldResidueMLP": "opaque: class transformers.models.esm.modeling_esmfold:EsmFoldResidueMLP",
+    "T_EsmFoldSelfAttention": "opaque: class transformers.models.esm.modeling_esmfold:EsmFoldSelfAttention",
+    "T_EsmFoldSequenceToPair": "opaque: class transformers.models.esm.modeling_esmfold:EsmFoldSequenceToPair",
+    "T_EsmFoldTriangleAttention": "opaque: class transformers.models.esm.modeling_esmfold:EsmFoldTriangleAttention",
+    "T_EsmFoldTriangleMultiplicativeUpdate": "opaque: class transformers.models.esm.modeling_esmfold:EsmFoldTriangleMultiplicativeUpdate",
+    "T_EsmFoldTriangularSelfAttentionBlock": "opaque: class transformers.models.esm.modeling_esmfold:EsmFoldTriangularSelfAttentionBlock",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor",
+    "T_dict": "opaque: unresolved name dict",
+    "T_dtype": "opaque: external torch.dtype"
+  },
+  "class_decisions": {
+    "transformers.models.esm.modeling_esmfold:EsmFoldAttention": "opaque struct T_EsmFoldAttention",
+    "transformers.models.esm.modeling_esmfold:EsmFoldDropout": "opaque struct T_EsmFoldDropout",
+    "transformers.models.esm.modeling_esmfold:EsmFoldPairToSequence": "opaque struct T_EsmFoldPairToSequence",
+    "transformers.models.esm.modeling_esmfold:EsmFoldResidueMLP": "opaque struct T_EsmFoldResidueMLP",
+    "transformers.models.esm.modeling_esmfold:EsmFoldSelfAttention": "opaque struct T_EsmFoldSelfAttention",
+    "transformers.models.esm.modeling_esmfold:EsmFoldSequenceToPair": "opaque struct T_EsmFoldSequenceToPair",
+    "transformers.models.esm.modeling_esmfold:EsmFoldTriangleAttention": "opaque struct T_EsmFoldTriangleAttention",
+    "transformers.models.esm.modeling_esmfold:EsmFoldTriangleMultiplicativeUpdate": "opaque struct T_EsmFoldTriangleMultiplicativeUpdate",
+    "transformers.models.esm.modeling_esmfold:EsmFoldTriangularSelfAttentionBlock": "opaque struct T_EsmFoldTriangularSelfAttentionBlock",
+    "transformers.models.esm.openfold_utils.chunk_utils: dict | list | tuple | torch.Tensor": "first alternative T_dict"
+  },
+  "unmapped_annotations": {}
+}

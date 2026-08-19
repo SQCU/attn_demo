@@ -1,0 +1,52 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 48,
+  "torch_functional": 2
+ },
+ "counts": {
+  "host_sync_in_network": 2
+ },
+ "annotations": [
+  {
+   "defect": "host_sync_in_network",
+   "consumer": "tolist",
+   "function": "transformers.models.qwen3_5_moe.modeling_qwen3_5_moe:Qwen3_5MoeVisionAttention.forward",
+   "py": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5_moe/modeling_qwen3_5_moe.py:1038",
+   "statement": "torch.split(tensor, lengths.tolist(), dim=2)",
+   "evidence_path": [
+    79
+   ],
+   "vine_tir": {
+    "79": [
+     "T_Tensor",
+     "T_Any",
+     "N32"
+    ]
+   },
+   "transforms": [
+    "carry the count as a device tensor (counted terminal); sync only at the program boundary",
+    "restructure the retry loop around a device predicate (capacity-growth replay)"
+   ]
+  },
+  {
+   "defect": "host_sync_in_network",
+   "consumer": "item",
+   "function": "transformers.utils.generic:get_max_seqlen",
+   "py": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py:330",
+   "statement": "(cu_seqlens[1:] - cu_seqlens[:-1]).max().item()",
+   "evidence_path": [
+    177
+   ],
+   "vine_tir": {
+    "177": [
+     "T_Tensor"
+    ]
+   },
+   "transforms": [
+    "carry the count as a device tensor (counted terminal); sync only at the program boundary",
+    "restructure the retry loop around a device predicate (capacity-growth replay)"
+   ]
+  }
+ ]
+}

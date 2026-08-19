@@ -1,0 +1,785 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 95,
+    "col": 8,
+    "end_line": 95,
+    "end_col": 28
+   },
+   "text": "B, C, H, W = x.shape",
+   "vine_lines": [
+    30,
+    32,
+    34,
+    36
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 95,
+    "col": 21,
+    "end_line": 95,
+    "end_col": 28
+   },
+   "text": "x.shape",
+   "vine_lines": [
+    28
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 95,
+    "col": 8,
+    "end_line": 95,
+    "end_col": 9
+   },
+   "text": "B",
+   "vine_lines": [
+    29
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 95,
+    "col": 11,
+    "end_line": 95,
+    "end_col": 12
+   },
+   "text": "C",
+   "vine_lines": [
+    31
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 95,
+    "col": 14,
+    "end_line": 95,
+    "end_col": 15
+   },
+   "text": "H",
+   "vine_lines": [
+    33
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 95,
+    "col": 17,
+    "end_line": 95,
+    "end_col": 18
+   },
+   "text": "W",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "assign",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 96,
+    "col": 8,
+    "end_line": 96,
+    "end_col": 70
+   },
+   "text": "pad_r = (self.stride[1] - W % self.stride[1]) % self.stride[1]",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 96,
+    "col": 16,
+    "end_line": 96,
+    "end_col": 70
+   },
+   "text": "(self.stride[1] - W % self.stride[1]) % self.stride[1]",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 96,
+    "col": 17,
+    "end_line": 96,
+    "end_col": 52
+   },
+   "text": "self.stride[1] - W % self.stride[1]",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 96,
+    "col": 17,
+    "end_line": 96,
+    "end_col": 31
+   },
+   "text": "self.stride[1]",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 96,
+    "col": 17,
+    "end_line": 96,
+    "end_col": 28
+   },
+   "text": "self.stride",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 96,
+    "col": 34,
+    "end_line": 96,
+    "end_col": 52
+   },
+   "text": "W % self.stride[1]",
+   "vine_lines": [
+    41
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 96,
+    "col": 38,
+    "end_line": 96,
+    "end_col": 52
+   },
+   "text": "self.stride[1]",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 96,
+    "col": 38,
+    "end_line": 96,
+    "end_col": 49
+   },
+   "text": "self.stride",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 96,
+    "col": 56,
+    "end_line": 96,
+    "end_col": 70
+   },
+   "text": "self.stride[1]",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 96,
+    "col": 56,
+    "end_line": 96,
+    "end_col": 67
+   },
+   "text": "self.stride",
+   "vine_lines": [
+    43
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "assign",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 97,
+    "col": 8,
+    "end_line": 97,
+    "end_col": 70
+   },
+   "text": "pad_b = (self.stride[0] - H % self.stride[0]) % self.stride[0]",
+   "vine_lines": [
+    56
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 97,
+    "col": 16,
+    "end_line": 97,
+    "end_col": 70
+   },
+   "text": "(self.stride[0] - H % self.stride[0]) % self.stride[0]",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 97,
+    "col": 17,
+    "end_line": 97,
+    "end_col": 52
+   },
+   "text": "self.stride[0] - H % self.stride[0]",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 97,
+    "col": 17,
+    "end_line": 97,
+    "end_col": 31
+   },
+   "text": "self.stride[0]",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 97,
+    "col": 17,
+    "end_line": 97,
+    "end_col": 28
+   },
+   "text": "self.stride",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 97,
+    "col": 34,
+    "end_line": 97,
+    "end_col": 52
+   },
+   "text": "H % self.stride[0]",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 97,
+    "col": 38,
+    "end_line": 97,
+    "end_col": 52
+   },
+   "text": "self.stride[0]",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 97,
+    "col": 38,
+    "end_line": 97,
+    "end_col": 49
+   },
+   "text": "self.stride",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 97,
+    "col": 56,
+    "end_line": 97,
+    "end_col": 70
+   },
+   "text": "self.stride[0]",
+   "vine_lines": [
+    54
+   ]
+  },
+  {
+   "id": 25,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 97,
+    "col": 56,
+    "end_line": 97,
+    "end_col": 67
+   },
+   "text": "self.stride",
+   "vine_lines": [
+    53
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "assign",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 98,
+    "col": 8,
+    "end_line": 98,
+    "end_col": 42
+   },
+   "text": "x = F.pad(x, (0, pad_r, 0, pad_b))",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "call",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 98,
+    "col": 12,
+    "end_line": 98,
+    "end_col": 42
+   },
+   "text": "F.pad(x, (0, pad_r, 0, pad_b))",
+   "vine_lines": []
+  },
+  {
+   "id": 28,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 98,
+    "col": 12,
+    "end_line": 98,
+    "end_col": 42
+   },
+   "text": "F.pad(x, (0, pad_r, 0, pad_b))",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "assign",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 99,
+    "col": 8,
+    "end_line": 99,
+    "end_col": 24
+   },
+   "text": "x = self.conv(x)",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "call",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 99,
+    "col": 12,
+    "end_line": 99,
+    "end_col": 24
+   },
+   "text": "self.conv(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 99,
+    "col": 12,
+    "end_line": 99,
+    "end_col": 24
+   },
+   "text": "self.conv(x)",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "assign",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 100,
+    "col": 8,
+    "end_line": 100,
+    "end_col": 24
+   },
+   "text": "x = self.norm(x)",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "call",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 100,
+    "col": 12,
+    "end_line": 100,
+    "end_col": 24
+   },
+   "text": "self.norm(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 34,
+   "kind": "leaf",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 100,
+    "col": 12,
+    "end_line": 100,
+    "end_col": 24
+   },
+   "text": "self.norm(x)",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "return",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 101,
+    "col": 8,
+    "end_line": 101,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "function",
+   "function": "timm.models.davit:Stem.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 94,
+    "col": 4,
+    "end_line": 101,
+    "end_col": 16
+   },
+   "text": "def forward(self, x: Tensor):\n    B, C, H, W = x.shape\n    pad_r = (self.stride[1] - W % self.stride[1]) % self.stride[1",
+   "vine_lines": [
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 0,
+   "value": "t_2"
+  },
+  {
+   "from": 4,
+   "to": 0,
+   "value": "t_3"
+  },
+  {
+   "from": 5,
+   "to": 0,
+   "value": "t_4"
+  },
+  {
+   "from": 10,
+   "to": 9,
+   "value": "t_5"
+  },
+  {
+   "from": 9,
+   "to": 8,
+   "value": "t_6"
+  },
+  {
+   "from": 0,
+   "to": 11,
+   "value": "W"
+  },
+  {
+   "from": 13,
+   "to": 12,
+   "value": "t_7"
+  },
+  {
+   "from": 12,
+   "to": 11,
+   "value": "t_8"
+  },
+  {
+   "from": 11,
+   "to": 8,
+   "value": "t_9"
+  },
+  {
+   "from": 8,
+   "to": 7,
+   "value": "t_10"
+  },
+  {
+   "from": 15,
+   "to": 14,
+   "value": "t_11"
+  },
+  {
+   "from": 14,
+   "to": 7,
+   "value": "t_12"
+  },
+  {
+   "from": 7,
+   "to": 6,
+   "value": "t_13"
+  },
+  {
+   "from": 20,
+   "to": 19,
+   "value": "t_14"
+  },
+  {
+   "from": 19,
+   "to": 18,
+   "value": "t_15"
+  },
+  {
+   "from": 0,
+   "to": 21,
+   "value": "H"
+  },
+  {
+   "from": 23,
+   "to": 22,
+   "value": "t_16"
+  },
+  {
+   "from": 22,
+   "to": 21,
+   "value": "t_17"
+  },
+  {
+   "from": 21,
+   "to": 18,
+   "value": "t_18"
+  },
+  {
+   "from": 18,
+   "to": 17,
+   "value": "t_19"
+  },
+  {
+   "from": 25,
+   "to": 24,
+   "value": "t_20"
+  },
+  {
+   "from": 24,
+   "to": 17,
+   "value": "t_21"
+  },
+  {
+   "from": 17,
+   "to": 16,
+   "value": "t_22"
+  },
+  {
+   "from": 6,
+   "to": 28,
+   "value": "pad_r"
+  },
+  {
+   "from": 16,
+   "to": 28,
+   "value": "pad_b"
+  },
+  {
+   "from": 28,
+   "to": 26,
+   "value": "t_23"
+  },
+  {
+   "from": 26,
+   "to": 30,
+   "value": "x"
+  },
+  {
+   "from": 31,
+   "to": 29,
+   "value": "t_24"
+  },
+  {
+   "from": 29,
+   "to": 33,
+   "value": "x"
+  },
+  {
+   "from": 34,
+   "to": 32,
+   "value": "t_25"
+  },
+  {
+   "from": 32,
+   "to": 35,
+   "value": "x"
+  }
+ ],
+ "control_edges": [],
+ "leaves": [
+  "k_F_pad/2",
+  "k_getattr_shape/1",
+  "k_getattr_stride/1",
+  "k_m_conv/2",
+  "k_m_norm/2",
+  "k_op_getitem/2",
+  "k_op_mod/2",
+  "k_op_sub/2",
+  "k_op_unpack/2"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/davit.py:101",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  }
+ ]
+}

@@ -36,10 +36,12 @@ class VideoCoefficientBlockProgram(NamedTuple):
     block_log2_sizes: torch.Tensor
     block_plane_ids: torch.Tensor
     prediction_kinds: torch.Tensor
+    prediction_modes: torch.Tensor
     prediction_reference_offsets: torch.Tensor
     prediction_reference_ids: torch.Tensor
     prediction_motion_vectors: torch.Tensor
     transform_offsets: torch.Tensor
+    transform_kinds: torch.Tensor
     transform_scan_ids: torch.Tensor
     transform_quantization: torch.Tensor
     transform_coefficients: torch.Tensor

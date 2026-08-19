@@ -1,0 +1,94 @@
+{
+  "entries": [
+    "transformers.models.granite_swa.modeling_granite_swa:GraniteSWARotaryEmbedding.forward"
+  ],
+  "bodies": {
+    "transformers.models.granite_swa.modeling_granite_swa:GraniteSWARotaryEmbedding.forward": {
+      "constructs": {
+        "call": 1,
+        "if_expression": 1,
+        "leaf_call": 32,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 7
+    },
+    "transformers.utils.generic:maybe_autocast": {
+      "constructs": {
+        "if": 3,
+        "leaf_call": 7,
+        "raise": 1,
+        "return": 3,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.granite_swa.modeling_granite_swa:GraniteSWARotaryEmbedding.forward",
+      "vine": "m_transformers_models_granite_swa_modeling_granite_swa::f_GraniteSWARotaryEmbedding_forward",
+      "params": [
+        [
+          "p_self",
+          "T_GraniteSWARotaryEmbedding"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_position_ids",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.utils.generic:maybe_autocast"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/granite_swa/modeling_granite_swa.py",
+      "line": 366
+    },
+    {
+      "key": "transformers.utils.generic:maybe_autocast",
+      "vine": "m_transformers_utils_generic::f_maybe_autocast",
+      "params": [
+        [
+          "p_device_type",
+          "String"
+        ],
+        [
+          "p_dtype",
+          "Option[T_dtype]"
+        ],
+        [
+          "p_enabled",
+          "Bool"
+        ],
+        [
+          "p_cache_enabled",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+      "line": 227
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_GraniteSWARotaryEmbedding": "opaque: class transformers.models.granite_swa.modeling_granite_swa:GraniteSWARotaryEmbedding",
+    "T_Tensor": "opaque: emitter fallback",
+    "T_dtype": "opaque: external torch.dtype"
+  },
+  "class_decisions": {
+    "transformers.models.granite_swa.modeling_granite_swa:GraniteSWARotaryEmbedding": "opaque struct T_GraniteSWARotaryEmbedding"
+  },
+  "unmapped_annotations": {}
+}

@@ -1,0 +1,181 @@
+{
+  "entries": [
+    "transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoTwoWayAttentionBlock.forward"
+  ],
+  "bodies": {
+    "transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoTwoWayAttentionBlock.forward": {
+      "constructs": {
+        "call": 5,
+        "if": 1,
+        "leaf_call": 14
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 2,
+      "python_locals": 5
+    },
+    "transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoAttention.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 36,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 6
+    },
+    "transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoFeedForward.forward": {
+      "constructs": {
+        "for": 1,
+        "if": 1,
+        "leaf_call": 8
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.utils.generic:is_flash_attention_requested": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "if": 5,
+        "leaf_call": 14,
+        "raise": 1,
+        "return": 2,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 0,
+      "python_locals": 2
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoTwoWayAttentionBlock.forward",
+      "vine": "m_transformers_models_edgetam_video_modeling_edgetam_video::f_EdgeTamVideoTwoWayAttentionBlock_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EdgeTamVideoTwoWayAttentionBlock"
+        ],
+        [
+          "p_queries",
+          "T_Tensor"
+        ],
+        [
+          "p_keys",
+          "T_Tensor"
+        ],
+        [
+          "p_query_point_embedding",
+          "T_Tensor"
+        ],
+        [
+          "p_key_point_embedding",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_similarity",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoAttention.forward",
+        "transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoFeedForward.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/edgetam_video/modeling_edgetam_video.py",
+      "line": 563
+    },
+    {
+      "key": "transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoAttention.forward",
+      "vine": "m_transformers_models_edgetam_video_modeling_edgetam_video::f_EdgeTamVideoAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EdgeTamVideoAttention"
+        ],
+        [
+          "p_query",
+          "T_Tensor"
+        ],
+        [
+          "p_key",
+          "T_Tensor"
+        ],
+        [
+          "p_value",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_similarity",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor)",
+      "callees": [
+        "transformers.utils.generic:is_flash_attention_requested"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/edgetam_video/modeling_edgetam_video.py",
+      "line": 223
+    },
+    {
+      "key": "transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoFeedForward.forward",
+      "vine": "m_transformers_models_edgetam_video_modeling_edgetam_video::f_EdgeTamVideoFeedForward_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EdgeTamVideoFeedForward"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/edgetam_video/modeling_edgetam_video.py",
+      "line": 798
+    },
+    {
+      "key": "transformers.utils.generic:is_flash_attention_requested",
+      "vine": "m_transformers_utils_generic::f_is_flash_attention_requested",
+      "params": [
+        [
+          "p_config",
+          "T_Any"
+        ],
+        [
+          "p_requested_attention_implementation",
+          "Option[String]"
+        ],
+        [
+          "p_version",
+          "Option[N32]"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+      "line": 269
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_Callable": "opaque: external collections.abc.Callable",
+    "T_EdgeTamVideoAttention": "opaque: class transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoAttention",
+    "T_EdgeTamVideoFeedForward": "opaque: class transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoFeedForward",
+    "T_EdgeTamVideoTwoWayAttentionBlock": "opaque: class transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoTwoWayAttentionBlock",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoAttention": "opaque struct T_EdgeTamVideoAttention",
+    "transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoFeedForward": "opaque struct T_EdgeTamVideoFeedForward",
+    "transformers.models.edgetam_video.modeling_edgetam_video:EdgeTamVideoTwoWayAttentionBlock": "opaque struct T_EdgeTamVideoTwoWayAttentionBlock",
+    "transformers.utils.generic: int | list[int] | None": "first alternative N32"
+  },
+  "unmapped_annotations": {}
+}

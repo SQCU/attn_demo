@@ -1,0 +1,33 @@
+paired 141 fragments; 807 py-node attachments
+loops: 14 (Counter({'for': 9, 'comprehension': 5}))
+loops with kernel calls: 13
+loops whose iterations are independent (no reassigned local live across the loop): 9
+  INDEP for           transformers/models/esm/modeling_esmfold.py:583 depth 2 kernels 7 carried=[] borrowed=[] compute=['k_op_add_a2', 'k_op_add_a2', 'k_torch_matmul_a2', 'k_op_add_a2', 'k_op_setitem_a3']
+  INDEP comprehension transformers/models/esm/modeling_esmfold.py:758 depth 2 kernels 3 carried=[] borrowed=['p_z'] compute=['k_op_sub_a2']
+  INDEP for           transformers/models/esm/openfold_utils/chunk_utils.py:295 depth 4 kernels 2 carried=[] borrowed=['l_i', 'l_out', 'l_output_chunk'] compute=[]
+  INDEP for           transformers/models/esm/openfold_utils/chunk_utils.py:28 depth 2 kernels 2 carried=[] borrowed=[] compute=['f__fetch_dims', 'k_m_extend_a2']
+  INDEP for           transformers/models/esm/openfold_utils/chunk_utils.py:31 depth 3 kernels 2 carried=[] borrowed=[] compute=['f__fetch_dims', 'k_m_extend_a2']
+  INDEP for           transformers/models/esm/modeling_esmfold.py:1018 depth 2 kernels 1 carried=[] borrowed=[] compute=['k_op_setitem_a3']
+  INDEP comprehension transformers/models/esm/modeling_esmfold.py:189 depth 1 kernels 1 carried=[] borrowed=[] compute=['k_op_add_a2']
+  INDEP comprehension transformers/models/esm/openfold_utils/chunk_utils.py:231 depth 1 kernels 1 carried=[] borrowed=[] compute=[]
+  INDEP comprehension transformers/models/esm/openfold_utils/chunk_utils.py:232 depth 1 kernels 1 carried=[] borrowed=[] compute=['k_max_a1']
+  CARRY for           transformers/models/esm/modeling_esmfold.py:762 depth 3 kernels 25 carried=['l_i'] borrowed=['l_b_chunk_dim', 'l_col_dim', 'l_half_n'] compute=['k_op_not_a1', 'k_op_gte_a2', 'k_op_add_a2', 'k_slice_tensor_a4', 'k_op_add_a2']
+  CARRY for           transformers/models/esm/openfold_utils/chunk_utils.py:259 depth 1 kernels 6 carried=['l_i'] borrowed=['l_flat_batch_dim', 'l_orig_batch_dims', 'l_out'] compute=['k_op_not_a1', 'k_tensor_tree_map_a2', 'k_layer_a1', 'k_op_is_a2', 'k_isinstance_a2']
+  CARRY for           transformers/models/esm/modeling_esmfold.py:427 depth 1 kernels 1 carried=['l_output'] borrowed=['p_biases'] compute=['k_op_iadd_a2']
+  CARRY for           transformers/models/esm/openfold_utils/chunk_utils.py:249 depth 1 kernels 1 carried=['l_flat_batch_dim'] borrowed=[] compute=['k_op_imult_a2']
+repeated loop kernel sequences: 1
+   ['f__fetch_dims', 'k_m_extend_a2'] ['.venv/lib/python3.12/site-packages/transformers/models/esm/openfold_utils/chunk_utils.py:28', '.venv/lib/python3.12/site-packages/transformers/models/esm/openfold_utils/chunk_utils.py:31']
+repeated 3-kernel windows across distinct sites: 29
+   11x k_getattr_shape_a1 -> k_op_usub_a1 -> k_op_getitem_a2
+    7x k_op_usub_a1 -> k_op_usub_a1 -> k_m_transpose_a3
+    4x k_op_usub_a1 -> k_op_getitem_a2 -> k_getattr_no_heads_a1
+    4x k_op_getitem_a2 -> k_getattr_no_heads_a1 -> k_op_usub_a1
+    4x k_getattr_no_heads_a1 -> k_op_usub_a1 -> k_op_add_a2
+    4x k_op_usub_a1 -> k_op_add_a2 -> k_m_view_a2
+    3x k_op_usub_a1 -> k_m_transpose_a3 -> k_op_usub_a1
+    3x k_m_transpose_a3 -> k_op_usub_a1 -> k_op_usub_a1
+    3x k_op_usub_a1 -> k_op_getitem_a2 -> k_m_new_ones_a2
+    3x k_getattr_shape_a1 -> k_len_a1 -> k_op_noteq_a2
+python locals: 190; forked (read >1): 97; dropped unread: 22
+type conflicts recorded: 294
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_esm_modeling_esmfold__EsmFoldTriangularSelfAttentionBlock_fo/callgraph.paired.json

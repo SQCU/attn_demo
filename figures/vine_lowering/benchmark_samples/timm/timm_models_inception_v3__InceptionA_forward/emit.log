@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_v3__InceptionA_forward/callgraph.vi (2 fns, 9 leaf kernels, 33 py nodes, 20 dataflow edges, 3 structs); 0 holes at type conflicts, 0 unification conflicts
+constructs: call=1, leaf_call=9
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_v3__InceptionA_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_v3__InceptionA_forward/callgraph.pygraph.json

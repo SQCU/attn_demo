@@ -1,0 +1,309 @@
+{
+  "entries": [
+    "timm.models.efficientformer_v2:EfficientFormerV2Block.forward"
+  ],
+  "bodies": {
+    "timm.models.efficientformer_v2:EfficientFormerV2Block.forward": {
+      "constructs": {
+        "call": 6,
+        "if": 1,
+        "leaf_call": 4
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 4,
+      "python_locals": 0
+    },
+    "timm.layers.drop:DropPath.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.layer_scale:LayerScale2d.forward": {
+      "constructs": {
+        "if_expression": 1,
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.models.efficientformer_v2:Attention2d.forward": {
+      "constructs": {
+        "call": 7,
+        "if": 2,
+        "leaf_call": 44
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 2,
+      "python_locals": 9
+    },
+    "timm.models.efficientformer_v2:ConvMlpWithNorm.forward": {
+      "constructs": {
+        "call": 3,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.layers.conv_bn_act:ConvNormAct.forward": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.layers.drop:drop_path": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 14,
+        "return": 1,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "timm.models.efficientformer_v2:Attention2d.get_attention_biases": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 15,
+        "return": 2,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.models.efficientformer_v2:ConvNorm.forward": {
+      "constructs": {
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.efficientformer_v2:EfficientFormerV2Block.forward",
+      "vine": "m_timm_models_efficientformer_v2::f_EfficientFormerV2Block_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EfficientFormerV2Block"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:DropPath.forward",
+        "timm.layers.layer_scale:LayerScale2d.forward",
+        "timm.models.efficientformer_v2:Attention2d.forward",
+        "timm.models.efficientformer_v2:ConvMlpWithNorm.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/efficientformer_v2.py",
+      "line": 526
+    },
+    {
+      "key": "timm.layers.drop:DropPath.forward",
+      "vine": "m_timm_layers_drop::f_DropPath_forward",
+      "params": [
+        [
+          "p_self",
+          "T_DropPath"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:drop_path"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 186
+    },
+    {
+      "key": "timm.layers.layer_scale:LayerScale2d.forward",
+      "vine": "m_timm_layers_layer_scale::f_LayerScale2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LayerScale2d"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/layer_scale.py",
+      "line": 51
+    },
+    {
+      "key": "timm.models.efficientformer_v2:Attention2d.forward",
+      "vine": "m_timm_models_efficientformer_v2::f_Attention2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Attention2d"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.models.efficientformer_v2:Attention2d.get_attention_biases",
+        "timm.models.efficientformer_v2:ConvNorm.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/efficientformer_v2.py",
+      "line": 206
+    },
+    {
+      "key": "timm.models.efficientformer_v2:ConvMlpWithNorm.forward",
+      "vine": "m_timm_models_efficientformer_v2::f_ConvMlpWithNorm_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvMlpWithNorm"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.conv_bn_act:ConvNormAct.forward",
+        "timm.models.efficientformer_v2:ConvNorm.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/efficientformer_v2.py",
+      "line": 469
+    },
+    {
+      "key": "timm.layers.conv_bn_act:ConvNormAct.forward",
+      "vine": "m_timm_layers_conv_bn_act::f_ConvNormAct_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvNormAct"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+      "line": 92
+    },
+    {
+      "key": "timm.layers.drop:drop_path",
+      "vine": "m_timm_layers_drop::f_drop_path",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_drop_prob",
+          "F32"
+        ],
+        [
+          "p_training",
+          "Bool"
+        ],
+        [
+          "p_scale_by_keep",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 158
+    },
+    {
+      "key": "timm.models.efficientformer_v2:Attention2d.get_attention_biases",
+      "vine": "m_timm_models_efficientformer_v2::f_Attention2d_get_attention_biases",
+      "params": [
+        [
+          "p_self",
+          "T_Attention2d"
+        ],
+        [
+          "p_device",
+          "T_device"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/efficientformer_v2.py",
+      "line": 197
+    },
+    {
+      "key": "timm.models.efficientformer_v2:ConvNorm.forward",
+      "vine": "m_timm_models_efficientformer_v2::f_ConvNorm_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvNorm"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/efficientformer_v2.py",
+      "line": 101
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_Attention2d": "opaque: class timm.models.efficientformer_v2:Attention2d",
+    "T_ConvMlpWithNorm": "opaque: class timm.models.efficientformer_v2:ConvMlpWithNorm",
+    "T_ConvNorm": "opaque: class timm.models.efficientformer_v2:ConvNorm",
+    "T_ConvNormAct": "opaque: class timm.layers.conv_bn_act:ConvNormAct",
+    "T_DropPath": "opaque: class timm.layers.drop:DropPath",
+    "T_EfficientFormerV2Block": "opaque: class timm.models.efficientformer_v2:EfficientFormerV2Block",
+    "T_LayerScale2d": "opaque: class timm.layers.layer_scale:LayerScale2d",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor",
+    "T_device": "opaque: external torch.device"
+  },
+  "class_decisions": {
+    "timm.layers.conv_bn_act:ConvNormAct": "opaque struct T_ConvNormAct",
+    "timm.layers.drop:DropPath": "opaque struct T_DropPath",
+    "timm.layers.layer_scale:LayerScale2d": "opaque struct T_LayerScale2d",
+    "timm.models.efficientformer_v2:Attention2d": "opaque struct T_Attention2d",
+    "timm.models.efficientformer_v2:ConvMlpWithNorm": "opaque struct T_ConvMlpWithNorm",
+    "timm.models.efficientformer_v2:ConvNorm": "opaque struct T_ConvNorm",
+    "timm.models.efficientformer_v2:EfficientFormerV2Block": "opaque struct T_EfficientFormerV2Block"
+  },
+  "unmapped_annotations": {}
+}

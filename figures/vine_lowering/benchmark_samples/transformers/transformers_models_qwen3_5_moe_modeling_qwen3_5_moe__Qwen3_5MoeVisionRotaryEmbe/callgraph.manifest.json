@@ -1,0 +1,45 @@
+{
+  "entries": [
+    "transformers.models.qwen3_5_moe.modeling_qwen3_5_moe:Qwen3_5MoeVisionRotaryEmbedding.forward"
+  ],
+  "bodies": {
+    "transformers.models.qwen3_5_moe.modeling_qwen3_5_moe:Qwen3_5MoeVisionRotaryEmbedding.forward": {
+      "constructs": {
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.qwen3_5_moe.modeling_qwen3_5_moe:Qwen3_5MoeVisionRotaryEmbedding.forward",
+      "vine": "m_transformers_models_qwen3_5_moe_modeling_qwen3_5_moe::f_Qwen3_5MoeVisionRotaryEmbedding_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Qwen3_5MoeVisionRotaryEmbedding"
+        ],
+        [
+          "p_position_ids",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5_moe/modeling_qwen3_5_moe.py",
+      "line": 81
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback",
+    "T_Qwen3_5MoeVisionRotaryEmbedding": "opaque: class transformers.models.qwen3_5_moe.modeling_qwen3_5_moe:Qwen3_5MoeVisionRotaryEmbedding",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "transformers.models.qwen3_5_moe.modeling_qwen3_5_moe:Qwen3_5MoeVisionRotaryEmbedding": "opaque struct T_Qwen3_5MoeVisionRotaryEmbedding"
+  },
+  "unmapped_annotations": {}
+}

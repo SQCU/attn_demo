@@ -1,0 +1,450 @@
+{
+  "entries": [
+    "timm.models.gemma4_vit:Gemma4VitEncoder.forward"
+  ],
+  "bodies": {
+    "timm.models.gemma4_vit:Gemma4VitEncoder.forward": {
+      "constructs": {
+        "call": 4,
+        "if": 4,
+        "if_expression": 1,
+        "leaf_call": 23
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 4,
+      "python_locals": 3
+    },
+    "timm.models.gemma4_vit:Gemma4PatchEmbed.forward": {
+      "constructs": {
+        "call": 3,
+        "if": 8,
+        "leaf_call": 64,
+        "raise": 2
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 3,
+      "python_locals": 12
+    },
+    "timm.models.gemma4_vit:Gemma4VisionPooler.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "timm.models.gemma4_vit:Gemma4VitEncoder._assert_raw_img_conformant": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 20,
+        "raise": 1,
+        "return": 1,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 7
+    },
+    "timm.models.gemma4_vit:Gemma4VitEncoder._encode": {
+      "constructs": {
+        "call": 2,
+        "for": 1,
+        "if": 4,
+        "leaf_call": 25,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 2,
+      "python_locals": 8
+    },
+    "timm.models._manipulate:checkpoint": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.gemma4_vit:Gemma4PatchEmbed._default_patch_coord": {
+      "constructs": {
+        "leaf_call": 15
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "timm.models.gemma4_vit:Gemma4PatchEmbed._position_embeddings": {
+      "constructs": {
+        "leaf_call": 12
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "timm.models.gemma4_vit:Gemma4RotaryEmbedding2D.forward": {
+      "constructs": {
+        "for": 1,
+        "leaf_call": 32
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 10
+    },
+    "timm.models.gemma4_vit:Gemma4VisionPooler._avg_pool_by_positions": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 32,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 10
+    },
+    "timm.models.naflexvit:batch_patchify": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 31,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 0,
+      "python_locals": 12
+    },
+    "timm.layers.config:use_reentrant_ckpt": {
+      "constructs": {},
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.gemma4_vit:Gemma4VitEncoder.forward",
+      "vine": "m_timm_models_gemma4_vit::f_Gemma4VitEncoder_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma4VitEncoder"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_patch_coord",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_patch_valid",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.gemma4_vit:Gemma4PatchEmbed.forward",
+        "timm.models.gemma4_vit:Gemma4VisionPooler.forward",
+        "timm.models.gemma4_vit:Gemma4VitEncoder._assert_raw_img_conformant",
+        "timm.models.gemma4_vit:Gemma4VitEncoder._encode"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+      "line": 869
+    },
+    {
+      "key": "timm.models.gemma4_vit:Gemma4PatchEmbed.forward",
+      "vine": "m_timm_models_gemma4_vit::f_Gemma4PatchEmbed_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma4PatchEmbed"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_patch_coord",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_patch_valid",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor, T_Tensor)",
+      "callees": [
+        "timm.models.gemma4_vit:Gemma4PatchEmbed._default_patch_coord",
+        "timm.models.gemma4_vit:Gemma4PatchEmbed._position_embeddings",
+        "timm.models.naflexvit:batch_patchify"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+      "line": 281
+    },
+    {
+      "key": "timm.models.gemma4_vit:Gemma4VisionPooler.forward",
+      "vine": "m_timm_models_gemma4_vit::f_Gemma4VisionPooler_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma4VisionPooler"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ],
+        [
+          "p_position_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_padding_positions",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor)",
+      "callees": [
+        "timm.models.gemma4_vit:Gemma4VisionPooler._avg_pool_by_positions"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+      "line": 595
+    },
+    {
+      "key": "timm.models.gemma4_vit:Gemma4VitEncoder._assert_raw_img_conformant",
+      "vine": "m_timm_models_gemma4_vit::f_Gemma4VitEncoder__assert_raw_img_conformant",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma4VitEncoder"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+      "line": 804
+    },
+    {
+      "key": "timm.models.gemma4_vit:Gemma4VitEncoder._encode",
+      "vine": "m_timm_models_gemma4_vit::f_Gemma4VitEncoder__encode",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma4VitEncoder"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_position_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_padding_positions",
+          "T_Tensor"
+        ],
+        [
+          "p_block_callback",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_max_block_index",
+          "Option[N32]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models._manipulate:checkpoint",
+        "timm.models.gemma4_vit:Gemma4RotaryEmbedding2D.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+      "line": 822
+    },
+    {
+      "key": "timm.models._manipulate:checkpoint",
+      "vine": "m_timm_models__manipulate::f_checkpoint",
+      "params": [
+        [
+          "p_function",
+          "T_Any"
+        ],
+        [
+          "p_use_reentrant",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.config:use_reentrant_ckpt"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+      "line": 191
+    },
+    {
+      "key": "timm.models.gemma4_vit:Gemma4PatchEmbed._default_patch_coord",
+      "vine": "m_timm_models_gemma4_vit::f_Gemma4PatchEmbed__default_patch_coord",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma4PatchEmbed"
+        ],
+        [
+          "p_batch_size",
+          "N32"
+        ],
+        [
+          "p_pH",
+          "N32"
+        ],
+        [
+          "p_pW",
+          "N32"
+        ],
+        [
+          "p_device",
+          "T_device"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor)",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+      "line": 245
+    },
+    {
+      "key": "timm.models.gemma4_vit:Gemma4PatchEmbed._position_embeddings",
+      "vine": "m_timm_models_gemma4_vit::f_Gemma4PatchEmbed__position_embeddings",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma4PatchEmbed"
+        ],
+        [
+          "p_position_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_padding_positions",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+      "line": 261
+    },
+    {
+      "key": "timm.models.gemma4_vit:Gemma4RotaryEmbedding2D.forward",
+      "vine": "m_timm_models_gemma4_vit::f_Gemma4RotaryEmbedding2D_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma4RotaryEmbedding2D"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_position_ids",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor)",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+      "line": 167
+    },
+    {
+      "key": "timm.models.gemma4_vit:Gemma4VisionPooler._avg_pool_by_positions",
+      "vine": "m_timm_models_gemma4_vit::f_Gemma4VisionPooler__avg_pool_by_positions",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma4VisionPooler"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ],
+        [
+          "p_position_ids",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor)",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+      "line": 564
+    },
+    {
+      "key": "timm.models.naflexvit:batch_patchify",
+      "vine": "m_timm_models_naflexvit::f_batch_patchify",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_patch_size",
+          "(N32, N32)"
+        ],
+        [
+          "p_pad",
+          "Bool"
+        ],
+        [
+          "p_channels_last",
+          "Bool"
+        ]
+      ],
+      "ret": "(T_Tensor, (N32, N32))",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/naflexvit.py",
+      "line": 162
+    },
+    {
+      "key": "timm.layers.config:use_reentrant_ckpt",
+      "vine": "m_timm_layers_config::f_use_reentrant_ckpt",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+      "line": 159
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_Callable": "opaque: callable annotation",
+    "T_Gemma4PatchEmbed": "opaque: class timm.models.gemma4_vit:Gemma4PatchEmbed",
+    "T_Gemma4RotaryEmbedding2D": "opaque: class timm.models.gemma4_vit:Gemma4RotaryEmbedding2D",
+    "T_Gemma4VisionPooler": "opaque: class timm.models.gemma4_vit:Gemma4VisionPooler",
+    "T_Gemma4VitEncoder": "opaque: class timm.models.gemma4_vit:Gemma4VitEncoder",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor",
+    "T_device": "opaque: external torch.device"
+  },
+  "class_decisions": {
+    "timm.models.gemma4_vit: torch.Tensor | Dict[str, torch.Tensor]": "first alternative T_Tensor",
+    "timm.models.gemma4_vit:Gemma4PatchEmbed": "opaque struct T_Gemma4PatchEmbed",
+    "timm.models.gemma4_vit:Gemma4RotaryEmbedding2D": "opaque struct T_Gemma4RotaryEmbedding2D",
+    "timm.models.gemma4_vit:Gemma4VisionPooler": "opaque struct T_Gemma4VisionPooler",
+    "timm.models.gemma4_vit:Gemma4VitEncoder": "opaque struct T_Gemma4VitEncoder"
+  },
+  "unmapped_annotations": {}
+}

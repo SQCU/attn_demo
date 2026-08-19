@@ -1,0 +1,939 @@
+{
+  "entries": [
+    "transformers.models.vilt.modeling_vilt:ViltForImageAndTextRetrieval.forward"
+  ],
+  "bodies": {
+    "transformers.models.vilt.modeling_vilt:ViltForImageAndTextRetrieval.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 2,
+        "if_expression": 3,
+        "leaf_call": 16,
+        "raise": 1,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 5
+    },
+    "transformers.models.vilt.modeling_vilt:ViltModel.forward": {
+      "constructs": {
+        "call": 5,
+        "if": 9,
+        "if_expression": 6,
+        "leaf_call": 58,
+        "raise": 5,
+        "return": 1,
+        "short_circuit": 3
+      },
+      "holes_at_type_conflicts": 29,
+      "static_edges": 5,
+      "python_locals": 9
+    },
+    "transformers.masking_utils:create_bidirectional_mask": {
+      "constructs": {
+        "call": 3,
+        "if": 6,
+        "if_expression": 1,
+        "leaf_call": 26,
+        "raise": 2,
+        "return": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 3,
+      "python_locals": 14
+    },
+    "transformers.modeling_utils:PreTrainedModel.warn_if_padding_and_no_attention_mask": {
+      "constructs": {
+        "call": 1,
+        "if": 4,
+        "leaf_call": 39,
+        "return": 2,
+        "short_circuit": 5
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 1,
+      "python_locals": 2
+    },
+    "transformers.models.vilt.modeling_vilt:ViltEmbeddings.forward": {
+      "constructs": {
+        "call": 2,
+        "if": 2,
+        "leaf_call": 18
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 2,
+      "python_locals": 5
+    },
+    "transformers.models.vilt.modeling_vilt:ViltEncoder.forward": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "for": 1,
+        "if": 4,
+        "if_expression": 2,
+        "leaf_call": 14,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 11,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "transformers.models.vilt.modeling_vilt:ViltPooler.forward": {
+      "constructs": {
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "transformers.masking_utils:_preprocess_mask_arguments": {
+      "constructs": {
+        "call": 3,
+        "if": 7,
+        "if_expression": 2,
+        "leaf_call": 34,
+        "return": 2,
+        "short_circuit": 3
+      },
+      "holes_at_type_conflicts": 17,
+      "static_edges": 3,
+      "python_locals": 6
+    },
+    "transformers.masking_utils:and_masks": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "nested_definition_skipped": 1,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.masking_utils:or_masks": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "nested_definition_skipped": 1,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.models.vilt.modeling_vilt:TextEmbeddings.forward": {
+      "constructs": {
+        "if": 5,
+        "leaf_call": 26
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 0,
+      "python_locals": 7
+    },
+    "transformers.models.vilt.modeling_vilt:ViltEmbeddings.visual_embed": {
+      "constructs": {
+        "call": 1,
+        "comprehension_loop": 6,
+        "for": 1,
+        "if": 2,
+        "leaf_call": 157,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 1,
+      "python_locals": 35
+    },
+    "transformers.utils.import_utils:is_tracing": {
+      "constructs": {
+        "call": 6,
+        "if": 1,
+        "leaf_call": 4,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 6,
+      "python_locals": 1
+    },
+    "transformers.cache_utils:Cache.get_mask_sizes": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "except": 1,
+        "if": 3,
+        "leaf_call": 19,
+        "raise": 2,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.cache_utils:Cache.get_query_offset": {
+      "constructs": {
+        "call": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "transformers.masking_utils:find_packed_sequence_indices": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 12,
+        "return": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "transformers.models.vilt.modeling_vilt:ViltPatchEmbeddings.forward": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 13,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "transformers.utils.import_utils:is_cuda_stream_capturing": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 1,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_fake_tensor": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 3,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_jax_jitting": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 6,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_jit_tracing": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 1,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_torch_fx_proxy": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 1,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_torchdynamo_compiling": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 2,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.cache_utils:Cache.get_seq_length": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "except": 1,
+        "if": 3,
+        "leaf_call": 19,
+        "raise": 2,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 0,
+      "python_locals": 1
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.vilt.modeling_vilt:ViltForImageAndTextRetrieval.forward",
+      "vine": "m_transformers_models_vilt_modeling_vilt::f_ViltForImageAndTextRetrieval_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ViltForImageAndTextRetrieval"
+        ],
+        [
+          "p_input_ids",
+          "Option[T_LongTensor]"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_token_type_ids",
+          "Option[T_LongTensor]"
+        ],
+        [
+          "p_pixel_values",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_pixel_mask",
+          "Option[T_LongTensor]"
+        ],
+        [
+          "p_inputs_embeds",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_image_embeds",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_labels",
+          "Option[T_LongTensor]"
+        ],
+        [
+          "p_output_attentions",
+          "Option[Bool]"
+        ],
+        [
+          "p_output_hidden_states",
+          "Option[Bool]"
+        ],
+        [
+          "p_return_dict",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_SequenceClassifierOutput",
+      "callees": [
+        "transformers.models.vilt.modeling_vilt:ViltModel.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/vilt/modeling_vilt.py",
+      "line": 970
+    },
+    {
+      "key": "transformers.models.vilt.modeling_vilt:ViltModel.forward",
+      "vine": "m_transformers_models_vilt_modeling_vilt::f_ViltModel_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ViltModel"
+        ],
+        [
+          "p_input_ids",
+          "Option[T_LongTensor]"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_token_type_ids",
+          "Option[T_LongTensor]"
+        ],
+        [
+          "p_pixel_values",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_pixel_mask",
+          "Option[T_LongTensor]"
+        ],
+        [
+          "p_inputs_embeds",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_image_embeds",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_image_token_type_idx",
+          "Option[N32]"
+        ],
+        [
+          "p_output_attentions",
+          "Option[Bool]"
+        ],
+        [
+          "p_output_hidden_states",
+          "Option[Bool]"
+        ],
+        [
+          "p_return_dict",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_BaseModelOutputWithPooling",
+      "callees": [
+        "transformers.masking_utils:create_bidirectional_mask",
+        "transformers.modeling_utils:PreTrainedModel.warn_if_padding_and_no_attention_mask",
+        "transformers.models.vilt.modeling_vilt:ViltEmbeddings.forward",
+        "transformers.models.vilt.modeling_vilt:ViltEncoder.forward",
+        "transformers.models.vilt.modeling_vilt:ViltPooler.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/vilt/modeling_vilt.py",
+      "line": 536
+    },
+    {
+      "key": "transformers.masking_utils:create_bidirectional_mask",
+      "vine": "m_transformers_masking_utils::f_create_bidirectional_mask",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_or_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_and_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_allow_is_bidirectional_skip",
+          "Bool"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "transformers.masking_utils:_preprocess_mask_arguments",
+        "transformers.masking_utils:and_masks",
+        "transformers.masking_utils:or_masks"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 999
+    },
+    {
+      "key": "transformers.modeling_utils:PreTrainedModel.warn_if_padding_and_no_attention_mask",
+      "vine": "m_transformers_modeling_utils::f_PreTrainedModel_warn_if_padding_and_no_attention_mask",
+      "params": [
+        [
+          "p_self",
+          "T_PreTrainedModel"
+        ],
+        [
+          "p_input_ids",
+          "T_Any"
+        ],
+        [
+          "p_attention_mask",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.utils.import_utils:is_tracing"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/modeling_utils.py",
+      "line": 4580
+    },
+    {
+      "key": "transformers.models.vilt.modeling_vilt:ViltEmbeddings.forward",
+      "vine": "m_transformers_models_vilt_modeling_vilt::f_ViltEmbeddings_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ViltEmbeddings"
+        ],
+        [
+          "p_input_ids",
+          "T_Any"
+        ],
+        [
+          "p_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_token_type_ids",
+          "T_Any"
+        ],
+        [
+          "p_pixel_values",
+          "T_Any"
+        ],
+        [
+          "p_pixel_mask",
+          "T_Any"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Any"
+        ],
+        [
+          "p_image_embeds",
+          "T_Any"
+        ],
+        [
+          "p_image_token_type_idx",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.vilt.modeling_vilt:TextEmbeddings.forward",
+        "transformers.models.vilt.modeling_vilt:ViltEmbeddings.visual_embed"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/vilt/modeling_vilt.py",
+      "line": 180
+    },
+    {
+      "key": "transformers.models.vilt.modeling_vilt:ViltEncoder.forward",
+      "vine": "m_transformers_models_vilt_modeling_vilt::f_ViltEncoder_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ViltEncoder"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ],
+        [
+          "p_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_output_attentions",
+          "T_Any"
+        ],
+        [
+          "p_output_hidden_states",
+          "T_Any"
+        ],
+        [
+          "p_return_dict",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/vilt/modeling_vilt.py",
+      "line": 461
+    },
+    {
+      "key": "transformers.models.vilt.modeling_vilt:ViltPooler.forward",
+      "vine": "m_transformers_models_vilt_modeling_vilt::f_ViltPooler_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ViltPooler"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/vilt/modeling_vilt.py",
+      "line": 657
+    },
+    {
+      "key": "transformers.masking_utils:_preprocess_mask_arguments",
+      "vine": "m_transformers_masking_utils::f__preprocess_mask_arguments",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_position_ids",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_layer_idx",
+          "Option[N32]"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "(Bool, Option[T_Tensor], N32, N32)",
+      "callees": [
+        "transformers.cache_utils:Cache.get_mask_sizes",
+        "transformers.cache_utils:Cache.get_query_offset",
+        "transformers.masking_utils:find_packed_sequence_indices"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 760
+    },
+    {
+      "key": "transformers.masking_utils:and_masks",
+      "vine": "m_transformers_masking_utils::f_and_masks",
+      "params": [],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 48
+    },
+    {
+      "key": "transformers.masking_utils:or_masks",
+      "vine": "m_transformers_masking_utils::f_or_masks",
+      "params": [],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 62
+    },
+    {
+      "key": "transformers.models.vilt.modeling_vilt:TextEmbeddings.forward",
+      "vine": "m_transformers_models_vilt_modeling_vilt::f_TextEmbeddings_forward",
+      "params": [
+        [
+          "p_self",
+          "T_TextEmbeddings"
+        ],
+        [
+          "p_input_ids",
+          "T_Any"
+        ],
+        [
+          "p_token_type_ids",
+          "T_Any"
+        ],
+        [
+          "p_position_ids",
+          "T_Any"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/vilt/modeling_vilt.py",
+      "line": 237
+    },
+    {
+      "key": "transformers.models.vilt.modeling_vilt:ViltEmbeddings.visual_embed",
+      "vine": "m_transformers_models_vilt_modeling_vilt::f_ViltEmbeddings_visual_embed",
+      "params": [
+        [
+          "p_self",
+          "T_ViltEmbeddings"
+        ],
+        [
+          "p_pixel_values",
+          "T_Any"
+        ],
+        [
+          "p_pixel_mask",
+          "T_Any"
+        ],
+        [
+          "p_max_image_length",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.vilt.modeling_vilt:ViltPatchEmbeddings.forward"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/vilt/modeling_vilt.py",
+      "line": 92
+    },
+    {
+      "key": "transformers.utils.import_utils:is_tracing",
+      "vine": "m_transformers_utils_import_utils::f_is_tracing",
+      "params": [
+        [
+          "p_tensor",
+          "T_Any"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [
+        "transformers.utils.import_utils:is_cuda_stream_capturing",
+        "transformers.utils.import_utils:is_fake_tensor",
+        "transformers.utils.import_utils:is_jax_jitting",
+        "transformers.utils.import_utils:is_jit_tracing",
+        "transformers.utils.import_utils:is_torch_fx_proxy",
+        "transformers.utils.import_utils:is_torchdynamo_compiling"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1789
+    },
+    {
+      "key": "transformers.cache_utils:Cache.get_mask_sizes",
+      "vine": "m_transformers_cache_utils::f_Cache_get_mask_sizes",
+      "params": [
+        [
+          "p_self",
+          "T_Cache"
+        ],
+        [
+          "p_query_length",
+          "N32"
+        ],
+        [
+          "p_layer_idx",
+          "N32"
+        ]
+      ],
+      "ret": "(N32, N32)",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1555
+    },
+    {
+      "key": "transformers.cache_utils:Cache.get_query_offset",
+      "vine": "m_transformers_cache_utils::f_Cache_get_query_offset",
+      "params": [
+        [
+          "p_self",
+          "T_Cache"
+        ],
+        [
+          "p_layer_idx",
+          "N32"
+        ]
+      ],
+      "ret": "N32",
+      "callees": [
+        "transformers.cache_utils:Cache.get_seq_length"
+      ],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1585
+    },
+    {
+      "key": "transformers.masking_utils:find_packed_sequence_indices",
+      "vine": "m_transformers_masking_utils::f_find_packed_sequence_indices",
+      "params": [
+        [
+          "p_position_ids",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "transformers.utils.import_utils:is_tracing"
+      ],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 728
+    },
+    {
+      "key": "transformers.models.vilt.modeling_vilt:ViltPatchEmbeddings.forward",
+      "vine": "m_transformers_models_vilt_modeling_vilt::f_ViltPatchEmbeddings_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ViltPatchEmbeddings"
+        ],
+        [
+          "p_pixel_values",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/vilt/modeling_vilt.py",
+      "line": 292
+    },
+    {
+      "key": "transformers.utils.import_utils:is_cuda_stream_capturing",
+      "vine": "m_transformers_utils_import_utils::f_is_cuda_stream_capturing",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1780
+    },
+    {
+      "key": "transformers.utils.import_utils:is_fake_tensor",
+      "vine": "m_transformers_utils_import_utils::f_is_fake_tensor",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1732
+    },
+    {
+      "key": "transformers.utils.import_utils:is_jax_jitting",
+      "vine": "m_transformers_utils_import_utils::f_is_jax_jitting",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1741
+    },
+    {
+      "key": "transformers.utils.import_utils:is_jit_tracing",
+      "vine": "m_transformers_utils_import_utils::f_is_jit_tracing",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1769
+    },
+    {
+      "key": "transformers.utils.import_utils:is_torch_fx_proxy",
+      "vine": "m_transformers_utils_import_utils::f_is_torch_fx_proxy",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1723
+    },
+    {
+      "key": "transformers.utils.import_utils:is_torchdynamo_compiling",
+      "vine": "m_transformers_utils_import_utils::f_is_torchdynamo_compiling",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1699
+    },
+    {
+      "key": "transformers.cache_utils:Cache.get_seq_length",
+      "vine": "m_transformers_cache_utils::f_Cache_get_seq_length",
+      "params": [
+        [
+          "p_self",
+          "T_Cache"
+        ],
+        [
+          "p_layer_idx",
+          "N32"
+        ]
+      ],
+      "ret": "N32",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1485
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_BaseModelOutputWithPooling": "opaque: class transformers.modeling_outputs:BaseModelOutputWithPooling",
+    "T_Cache": "opaque: class transformers.cache_utils:Cache",
+    "T_Callable": "opaque: external collections.abc.Callable",
+    "T_FloatTensor": "opaque: external torch.FloatTensor",
+    "T_LongTensor": "opaque: external torch.LongTensor",
+    "T_PreTrainedConfig": "opaque: class transformers.configuration_utils:PreTrainedConfig",
+    "T_PreTrainedModel": "opaque: class transformers.modeling_utils:PreTrainedModel",
+    "T_SequenceClassifierOutput": "opaque: class transformers.modeling_outputs:SequenceClassifierOutput",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor",
+    "T_TextEmbeddings": "opaque: class transformers.models.vilt.modeling_vilt:TextEmbeddings",
+    "T_ViltEmbeddings": "opaque: class transformers.models.vilt.modeling_vilt:ViltEmbeddings",
+    "T_ViltEncoder": "opaque: class transformers.models.vilt.modeling_vilt:ViltEncoder",
+    "T_ViltForImageAndTextRetrieval": "opaque: class transformers.models.vilt.modeling_vilt:ViltForImageAndTextRetrieval",
+    "T_ViltModel": "opaque: class transformers.models.vilt.modeling_vilt:ViltModel",
+    "T_ViltPatchEmbeddings": "opaque: class transformers.models.vilt.modeling_vilt:ViltPatchEmbeddings",
+    "T_ViltPooler": "opaque: class transformers.models.vilt.modeling_vilt:ViltPooler"
+  },
+  "class_decisions": {
+    "transformers.cache_utils:Cache": "opaque struct T_Cache",
+    "transformers.configuration_utils:PreTrainedConfig": "opaque struct T_PreTrainedConfig",
+    "transformers.masking_utils: torch.Tensor | BlockMask | None": "first alternative T_Tensor",
+    "transformers.modeling_outputs:BaseModelOutputWithPooling": "opaque struct T_BaseModelOutputWithPooling",
+    "transformers.modeling_outputs:SequenceClassifierOutput": "opaque struct T_SequenceClassifierOutput",
+    "transformers.modeling_utils:PreTrainedModel": "opaque struct T_PreTrainedModel",
+    "transformers.models.vilt.modeling_vilt: BaseModelOutputWithPooling | tuple[torch.FloatTensor]": "first alternative T_BaseModelOutputWithPooling",
+    "transformers.models.vilt.modeling_vilt: SequenceClassifierOutput | tuple[torch.FloatTensor]": "first alternative T_SequenceClassifierOutput",
+    "transformers.models.vilt.modeling_vilt:TextEmbeddings": "opaque struct T_TextEmbeddings",
+    "transformers.models.vilt.modeling_vilt:ViltEmbeddings": "opaque struct T_ViltEmbeddings",
+    "transformers.models.vilt.modeling_vilt:ViltEncoder": "opaque struct T_ViltEncoder",
+    "transformers.models.vilt.modeling_vilt:ViltForImageAndTextRetrieval": "opaque struct T_ViltForImageAndTextRetrieval",
+    "transformers.models.vilt.modeling_vilt:ViltModel": "opaque struct T_ViltModel",
+    "transformers.models.vilt.modeling_vilt:ViltPatchEmbeddings": "opaque struct T_ViltPatchEmbeddings",
+    "transformers.models.vilt.modeling_vilt:ViltPooler": "opaque struct T_ViltPooler"
+  },
+  "unmapped_annotations": {}
+}

@@ -1,0 +1,3 @@
+leaf surfaces: {'python_plumbing': 113, 'torch_functional': 15}
+roster counts: {'scalar_structure_leak': 3}
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_vilt_modeling_vilt__ViltForImageAndTextRetrieval_forward/callgraph.transform_roster.json

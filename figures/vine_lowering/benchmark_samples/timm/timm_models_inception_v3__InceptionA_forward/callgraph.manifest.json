@@ -1,0 +1,75 @@
+{
+  "entries": [
+    "timm.models.inception_v3:InceptionA.forward"
+  ],
+  "bodies": {
+    "timm.models.inception_v3:InceptionA.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "timm.models.inception_v3:InceptionA._forward": {
+      "constructs": {
+        "leaf_call": 8
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 5
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.inception_v3:InceptionA.forward",
+      "vine": "m_timm_models_inception_v3::f_InceptionA_forward",
+      "params": [
+        [
+          "p_self",
+          "T_InceptionA"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.models.inception_v3:InceptionA._forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/inception_v3.py",
+      "line": 63
+    },
+    {
+      "key": "timm.models.inception_v3:InceptionA._forward",
+      "vine": "m_timm_models_inception_v3::f_InceptionA__forward",
+      "params": [
+        [
+          "p_self",
+          "T_InceptionA"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/inception_v3.py",
+      "line": 47
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_InceptionA": "opaque: class timm.models.inception_v3:InceptionA",
+    "T_Tensor": "opaque: emitter fallback"
+  },
+  "class_decisions": {
+    "timm.models.inception_v3:InceptionA": "opaque struct T_InceptionA"
+  },
+  "unmapped_annotations": {}
+}

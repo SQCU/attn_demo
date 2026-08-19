@@ -1,0 +1,79 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 110,
+  "torch_functional": 7
+ },
+ "counts": {
+  "inplace_mutation_on_borrowed": 1,
+  "scalar_structure_leak": 2
+ },
+ "annotations": [
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "transformers.models.esm.modeling_esmfold:permute_final_dims",
+   "py": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py:188",
+   "statement": "first_inds = list(range(len(tensor.shape[:zero_index])))",
+   "evidence_path": [
+    707
+   ],
+   "vine_tir": {
+    "707": [
+     "()",
+     "N32"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "transformers.models.esm.openfold_utils.chunk_utils:chunk_layer",
+   "py": ".venv/lib/python3.12/site-packages/transformers/models/esm/openfold_utils/chunk_utils.py:231",
+   "statement": "initial_dims = [shape[:no_batch_dims] for shape in _fetch_dims(inputs)]",
+   "evidence_path": [
+    856
+   ],
+   "vine_tir": {
+    "856": [
+     "()",
+     "Bool"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "copy_",
+   "function": "transformers.models.esm.modeling_esmfold:EsmFoldTriangleMultiplicativeUpdate._inference_forward",
+   "py": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esmfold.py:751",
+   "statement": "z_cache.copy_(z[z_cache_slicer])",
+   "evidence_path": [
+    547
+   ],
+   "vine_tir": {
+    "547": [
+     "N32",
+     "T_Tensor",
+     "Bool"
+    ]
+   },
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  }
+ ]
+}

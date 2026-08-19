@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_edgetam_video_modeling_edgetam_video__EdgeTamVideoTwoWayAtte/callgraph.vi (4 fns, 43 leaf kernels, 169 py nodes, 128 dataflow edges, 6 structs); 19 holes at type conflicts, 35 unification conflicts
+constructs: call=6, comprehension_loop=1, for=1, if=8, leaf_call=72, raise=1, return=2, short_circuit=2
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_edgetam_video_modeling_edgetam_video__EdgeTamVideoTwoWayAtte/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_edgetam_video_modeling_edgetam_video__EdgeTamVideoTwoWayAtte/callgraph.pygraph.json

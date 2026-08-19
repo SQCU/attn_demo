@@ -1,0 +1,3 @@
+leaf surfaces: {'python_plumbing': 57, 'torch_functional': 4}
+roster counts: {}
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_seed_oss_modeling_seed_oss__SeedOssDecoderLayer_forward/callgraph.transform_roster.json

@@ -1,0 +1,44 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 70,
+  "torch_functional": 4
+ },
+ "counts": {
+  "scalar_structure_leak": 1
+ },
+ "annotations": [
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock.get_attn_mask",
+   "py": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py:374",
+   "statement": "torch.zeros((1, x.shape[1], x.shape[2], 1), device=x.device, dtype=x.dtype)",
+   "origin": "x.shape[1]",
+   "origin_py": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py:374",
+   "evidence_path": [
+    191,
+    190
+   ],
+   "vine_tir": {
+    "191": [
+     "T_Tensor",
+     "T_Any",
+     "N32"
+    ],
+    "190": [
+     "T_Any",
+     "(N32, T_Tensor, N32, N32)",
+     "N32",
+     "T_Tensor"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  }
+ ]
+}

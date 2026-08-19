@@ -1,0 +1,3055 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "if",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 305,
+    "col": 8,
+    "end_line": 325,
+    "end_col": 75
+   },
+   "text": "if self.use_conv:\n    B, C, H, W = x.shape\n    q, k, v = self.qkv(x).view(B, self.num_heads, -1, H * W).split([self.key_",
+   "vine_lines": [
+    36,
+    81,
+    124
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 305,
+    "col": 11,
+    "end_line": 305,
+    "end_col": 24
+   },
+   "text": "self.use_conv",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 306,
+    "col": 12,
+    "end_line": 306,
+    "end_col": 32
+   },
+   "text": "B, C, H, W = x.shape",
+   "vine_lines": [
+    39,
+    41,
+    43,
+    45
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 306,
+    "col": 25,
+    "end_line": 306,
+    "end_col": 32
+   },
+   "text": "x.shape",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 306,
+    "col": 12,
+    "end_line": 306,
+    "end_col": 13
+   },
+   "text": "B",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 306,
+    "col": 15,
+    "end_line": 306,
+    "end_col": 16
+   },
+   "text": "C",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 306,
+    "col": 18,
+    "end_line": 306,
+    "end_col": 19
+   },
+   "text": "H",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 306,
+    "col": 21,
+    "end_line": 306,
+    "end_col": 22
+   },
+   "text": "W",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 307,
+    "col": 12,
+    "end_line": 308,
+    "end_col": 102
+   },
+   "text": "q, k, v = self.qkv(x).view(B, self.num_heads, -1, H * W).split([self.key_dim, self.key_dim, self.val_dim], dim=2)",
+   "vine_lines": [
+    56,
+    58,
+    60
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 307,
+    "col": 22,
+    "end_line": 308,
+    "end_col": 102
+   },
+   "text": "self.qkv(x).view(B, self.num_heads, -1, H * W).split([self.key_dim, self.key_dim, self.val_dim], dim=2)",
+   "vine_lines": []
+  },
+  {
+   "id": 10,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 307,
+    "col": 22,
+    "end_line": 308,
+    "end_col": 45
+   },
+   "text": "self.qkv(x).view(B, self.num_heads, -1, H * W)",
+   "vine_lines": []
+  },
+  {
+   "id": 11,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 307,
+    "col": 22,
+    "end_line": 307,
+    "end_col": 33
+   },
+   "text": "self.qkv(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 12,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 307,
+    "col": 22,
+    "end_line": 307,
+    "end_col": 33
+   },
+   "text": "self.qkv(x)",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 308,
+    "col": 19,
+    "end_line": 308,
+    "end_col": 33
+   },
+   "text": "self.num_heads",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 308,
+    "col": 35,
+    "end_line": 308,
+    "end_col": 37
+   },
+   "text": "-1",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 308,
+    "col": 39,
+    "end_line": 308,
+    "end_col": 44
+   },
+   "text": "H * W",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 307,
+    "col": 22,
+    "end_line": 308,
+    "end_col": 45
+   },
+   "text": "self.qkv(x).view(B, self.num_heads, -1, H * W)",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 308,
+    "col": 53,
+    "end_line": 308,
+    "end_col": 65
+   },
+   "text": "self.key_dim",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 308,
+    "col": 67,
+    "end_line": 308,
+    "end_col": 79
+   },
+   "text": "self.key_dim",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 308,
+    "col": 81,
+    "end_line": 308,
+    "end_col": 93
+   },
+   "text": "self.val_dim",
+   "vine_lines": [
+    53
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 307,
+    "col": 22,
+    "end_line": 308,
+    "end_col": 102
+   },
+   "text": "self.qkv(x).view(B, self.num_heads, -1, H * W).split([self.key_dim, self.key_dim, self.val_dim], dim=2)",
+   "vine_lines": [
+    54
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 307,
+    "col": 12,
+    "end_line": 307,
+    "end_col": 13
+   },
+   "text": "q",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 307,
+    "col": 15,
+    "end_line": 307,
+    "end_col": 16
+   },
+   "text": "k",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 307,
+    "col": 18,
+    "end_line": 307,
+    "end_col": 19
+   },
+   "text": "v",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 310,
+    "col": 12,
+    "end_line": 310,
+    "end_col": 95
+   },
+   "text": "attn = q.transpose(-2, -1) @ k * self.scale + self.get_attention_biases(x.device)",
+   "vine_lines": [
+    70
+   ]
+  },
+  {
+   "id": 25,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 310,
+    "col": 19,
+    "end_line": 310,
+    "end_col": 95
+   },
+   "text": "q.transpose(-2, -1) @ k * self.scale + self.get_attention_biases(x.device)",
+   "vine_lines": [
+    69
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 310,
+    "col": 19,
+    "end_line": 310,
+    "end_col": 57
+   },
+   "text": "q.transpose(-2, -1) @ k * self.scale",
+   "vine_lines": [
+    66
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 310,
+    "col": 20,
+    "end_line": 310,
+    "end_col": 43
+   },
+   "text": "q.transpose(-2, -1) @ k",
+   "vine_lines": [
+    64
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 310,
+    "col": 20,
+    "end_line": 310,
+    "end_col": 39
+   },
+   "text": "q.transpose(-2, -1)",
+   "vine_lines": []
+  },
+  {
+   "id": 29,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 310,
+    "col": 32,
+    "end_line": 310,
+    "end_col": 34
+   },
+   "text": "-2",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 310,
+    "col": 36,
+    "end_line": 310,
+    "end_col": 38
+   },
+   "text": "-1",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 310,
+    "col": 20,
+    "end_line": 310,
+    "end_col": 39
+   },
+   "text": "q.transpose(-2, -1)",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 310,
+    "col": 47,
+    "end_line": 310,
+    "end_col": 57
+   },
+   "text": "self.scale",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 310,
+    "col": 60,
+    "end_line": 310,
+    "end_col": 95
+   },
+   "text": "self.get_attention_biases(x.device)",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 310,
+    "col": 86,
+    "end_line": 310,
+    "end_col": 94
+   },
+   "text": "x.device",
+   "vine_lines": [
+    67
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 311,
+    "col": 12,
+    "end_line": 311,
+    "end_col": 39
+   },
+   "text": "attn = attn.softmax(dim=-1)",
+   "vine_lines": [
+    73
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 311,
+    "col": 19,
+    "end_line": 311,
+    "end_col": 39
+   },
+   "text": "attn.softmax(dim=-1)",
+   "vine_lines": []
+  },
+  {
+   "id": 37,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 311,
+    "col": 36,
+    "end_line": 311,
+    "end_col": 38
+   },
+   "text": "-1",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 38,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 311,
+    "col": 19,
+    "end_line": 311,
+    "end_col": 39
+   },
+   "text": "attn.softmax(dim=-1)",
+   "vine_lines": [
+    72
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 313,
+    "col": 12,
+    "end_line": 313,
+    "end_col": 62
+   },
+   "text": "x = (v @ attn.transpose(-2, -1)).view(B, -1, H, W)",
+   "vine_lines": [
+    80
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 313,
+    "col": 16,
+    "end_line": 313,
+    "end_col": 62
+   },
+   "text": "(v @ attn.transpose(-2, -1)).view(B, -1, H, W)",
+   "vine_lines": []
+  },
+  {
+   "id": 41,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 313,
+    "col": 17,
+    "end_line": 313,
+    "end_col": 43
+   },
+   "text": "v @ attn.transpose(-2, -1)",
+   "vine_lines": [
+    77
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 313,
+    "col": 21,
+    "end_line": 313,
+    "end_col": 43
+   },
+   "text": "attn.transpose(-2, -1)",
+   "vine_lines": []
+  },
+  {
+   "id": 43,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 313,
+    "col": 36,
+    "end_line": 313,
+    "end_col": 38
+   },
+   "text": "-2",
+   "vine_lines": [
+    74
+   ]
+  },
+  {
+   "id": 44,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 313,
+    "col": 40,
+    "end_line": 313,
+    "end_col": 42
+   },
+   "text": "-1",
+   "vine_lines": [
+    75
+   ]
+  },
+  {
+   "id": 45,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 313,
+    "col": 21,
+    "end_line": 313,
+    "end_col": 43
+   },
+   "text": "attn.transpose(-2, -1)",
+   "vine_lines": [
+    76
+   ]
+  },
+  {
+   "id": 46,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 313,
+    "col": 53,
+    "end_line": 313,
+    "end_col": 55
+   },
+   "text": "-1",
+   "vine_lines": [
+    78
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 313,
+    "col": 16,
+    "end_line": 313,
+    "end_col": 62
+   },
+   "text": "(v @ attn.transpose(-2, -1)).view(B, -1, H, W)",
+   "vine_lines": [
+    79
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 315,
+    "col": 12,
+    "end_line": 315,
+    "end_col": 29
+   },
+   "text": "B, N, C = x.shape",
+   "vine_lines": [
+    84,
+    86,
+    88
+   ]
+  },
+  {
+   "id": 49,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 315,
+    "col": 22,
+    "end_line": 315,
+    "end_col": 29
+   },
+   "text": "x.shape",
+   "vine_lines": [
+    82
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 315,
+    "col": 12,
+    "end_line": 315,
+    "end_col": 13
+   },
+   "text": "B",
+   "vine_lines": [
+    83
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 315,
+    "col": 15,
+    "end_line": 315,
+    "end_col": 16
+   },
+   "text": "N",
+   "vine_lines": [
+    85
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 315,
+    "col": 18,
+    "end_line": 315,
+    "end_col": 19
+   },
+   "text": "C",
+   "vine_lines": [
+    87
+   ]
+  },
+  {
+   "id": 53,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 316,
+    "col": 12,
+    "end_line": 317,
+    "end_col": 98
+   },
+   "text": "q, k, v = self.qkv(x).view(B, N, self.num_heads, -1).split([self.key_dim, self.key_dim, self.val_dim], dim=3)",
+   "vine_lines": [
+    98,
+    100,
+    102
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 316,
+    "col": 22,
+    "end_line": 317,
+    "end_col": 98
+   },
+   "text": "self.qkv(x).view(B, N, self.num_heads, -1).split([self.key_dim, self.key_dim, self.val_dim], dim=3)",
+   "vine_lines": []
+  },
+  {
+   "id": 55,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 316,
+    "col": 22,
+    "end_line": 317,
+    "end_col": 41
+   },
+   "text": "self.qkv(x).view(B, N, self.num_heads, -1)",
+   "vine_lines": []
+  },
+  {
+   "id": 56,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 316,
+    "col": 22,
+    "end_line": 316,
+    "end_col": 33
+   },
+   "text": "self.qkv(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 57,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 316,
+    "col": 22,
+    "end_line": 316,
+    "end_col": 33
+   },
+   "text": "self.qkv(x)",
+   "vine_lines": [
+    89
+   ]
+  },
+  {
+   "id": 58,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 317,
+    "col": 22,
+    "end_line": 317,
+    "end_col": 36
+   },
+   "text": "self.num_heads",
+   "vine_lines": [
+    90
+   ]
+  },
+  {
+   "id": 59,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 317,
+    "col": 38,
+    "end_line": 317,
+    "end_col": 40
+   },
+   "text": "-1",
+   "vine_lines": [
+    91
+   ]
+  },
+  {
+   "id": 60,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 316,
+    "col": 22,
+    "end_line": 317,
+    "end_col": 41
+   },
+   "text": "self.qkv(x).view(B, N, self.num_heads, -1)",
+   "vine_lines": [
+    92
+   ]
+  },
+  {
+   "id": 61,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 317,
+    "col": 49,
+    "end_line": 317,
+    "end_col": 61
+   },
+   "text": "self.key_dim",
+   "vine_lines": [
+    93
+   ]
+  },
+  {
+   "id": 62,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 317,
+    "col": 63,
+    "end_line": 317,
+    "end_col": 75
+   },
+   "text": "self.key_dim",
+   "vine_lines": [
+    94
+   ]
+  },
+  {
+   "id": 63,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 317,
+    "col": 77,
+    "end_line": 317,
+    "end_col": 89
+   },
+   "text": "self.val_dim",
+   "vine_lines": [
+    95
+   ]
+  },
+  {
+   "id": 64,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 316,
+    "col": 22,
+    "end_line": 317,
+    "end_col": 98
+   },
+   "text": "self.qkv(x).view(B, N, self.num_heads, -1).split([self.key_dim, self.key_dim, self.val_dim], dim=3)",
+   "vine_lines": [
+    96
+   ]
+  },
+  {
+   "id": 65,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 316,
+    "col": 12,
+    "end_line": 316,
+    "end_col": 13
+   },
+   "text": "q",
+   "vine_lines": [
+    97
+   ]
+  },
+  {
+   "id": 66,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 316,
+    "col": 15,
+    "end_line": 316,
+    "end_col": 16
+   },
+   "text": "k",
+   "vine_lines": [
+    99
+   ]
+  },
+  {
+   "id": 67,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 316,
+    "col": 18,
+    "end_line": 316,
+    "end_col": 19
+   },
+   "text": "v",
+   "vine_lines": [
+    101
+   ]
+  },
+  {
+   "id": 68,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 318,
+    "col": 12,
+    "end_line": 318,
+    "end_col": 37
+   },
+   "text": "q = q.permute(0, 2, 1, 3)",
+   "vine_lines": [
+    104
+   ]
+  },
+  {
+   "id": 69,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 318,
+    "col": 16,
+    "end_line": 318,
+    "end_col": 37
+   },
+   "text": "q.permute(0, 2, 1, 3)",
+   "vine_lines": []
+  },
+  {
+   "id": 70,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 318,
+    "col": 16,
+    "end_line": 318,
+    "end_col": 37
+   },
+   "text": "q.permute(0, 2, 1, 3)",
+   "vine_lines": [
+    103
+   ]
+  },
+  {
+   "id": 71,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 319,
+    "col": 12,
+    "end_line": 319,
+    "end_col": 37
+   },
+   "text": "k = k.permute(0, 2, 3, 1)",
+   "vine_lines": [
+    106
+   ]
+  },
+  {
+   "id": 72,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 319,
+    "col": 16,
+    "end_line": 319,
+    "end_col": 37
+   },
+   "text": "k.permute(0, 2, 3, 1)",
+   "vine_lines": []
+  },
+  {
+   "id": 73,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 319,
+    "col": 16,
+    "end_line": 319,
+    "end_col": 37
+   },
+   "text": "k.permute(0, 2, 3, 1)",
+   "vine_lines": [
+    105
+   ]
+  },
+  {
+   "id": 74,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 320,
+    "col": 12,
+    "end_line": 320,
+    "end_col": 37
+   },
+   "text": "v = v.permute(0, 2, 1, 3)",
+   "vine_lines": [
+    108
+   ]
+  },
+  {
+   "id": 75,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 320,
+    "col": 16,
+    "end_line": 320,
+    "end_col": 37
+   },
+   "text": "v.permute(0, 2, 1, 3)",
+   "vine_lines": []
+  },
+  {
+   "id": 76,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 320,
+    "col": 16,
+    "end_line": 320,
+    "end_col": 37
+   },
+   "text": "v.permute(0, 2, 1, 3)",
+   "vine_lines": [
+    107
+   ]
+  },
+  {
+   "id": 77,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 322,
+    "col": 12,
+    "end_line": 322,
+    "end_col": 75
+   },
+   "text": "attn = q @ k * self.scale + self.get_attention_biases(x.device)",
+   "vine_lines": [
+    115
+   ]
+  },
+  {
+   "id": 78,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 322,
+    "col": 19,
+    "end_line": 322,
+    "end_col": 75
+   },
+   "text": "q @ k * self.scale + self.get_attention_biases(x.device)",
+   "vine_lines": [
+    114
+   ]
+  },
+  {
+   "id": 79,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 322,
+    "col": 19,
+    "end_line": 322,
+    "end_col": 37
+   },
+   "text": "q @ k * self.scale",
+   "vine_lines": [
+    111
+   ]
+  },
+  {
+   "id": 80,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 322,
+    "col": 19,
+    "end_line": 322,
+    "end_col": 24
+   },
+   "text": "q @ k",
+   "vine_lines": [
+    109
+   ]
+  },
+  {
+   "id": 81,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 322,
+    "col": 27,
+    "end_line": 322,
+    "end_col": 37
+   },
+   "text": "self.scale",
+   "vine_lines": [
+    110
+   ]
+  },
+  {
+   "id": 82,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 322,
+    "col": 40,
+    "end_line": 322,
+    "end_col": 75
+   },
+   "text": "self.get_attention_biases(x.device)",
+   "vine_lines": [
+    113
+   ]
+  },
+  {
+   "id": 83,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 322,
+    "col": 66,
+    "end_line": 322,
+    "end_col": 74
+   },
+   "text": "x.device",
+   "vine_lines": [
+    112
+   ]
+  },
+  {
+   "id": 84,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 323,
+    "col": 12,
+    "end_line": 323,
+    "end_col": 39
+   },
+   "text": "attn = attn.softmax(dim=-1)",
+   "vine_lines": [
+    118
+   ]
+  },
+  {
+   "id": 85,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 323,
+    "col": 19,
+    "end_line": 323,
+    "end_col": 39
+   },
+   "text": "attn.softmax(dim=-1)",
+   "vine_lines": []
+  },
+  {
+   "id": 86,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 323,
+    "col": 36,
+    "end_line": 323,
+    "end_col": 38
+   },
+   "text": "-1",
+   "vine_lines": [
+    116
+   ]
+  },
+  {
+   "id": 87,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 323,
+    "col": 19,
+    "end_line": 323,
+    "end_col": 39
+   },
+   "text": "attn.softmax(dim=-1)",
+   "vine_lines": [
+    117
+   ]
+  },
+  {
+   "id": 88,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 325,
+    "col": 12,
+    "end_line": 325,
+    "end_col": 75
+   },
+   "text": "x = (attn @ v).transpose(1, 2).reshape(B, N, self.val_attn_dim)",
+   "vine_lines": [
+    123
+   ]
+  },
+  {
+   "id": 89,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 325,
+    "col": 16,
+    "end_line": 325,
+    "end_col": 75
+   },
+   "text": "(attn @ v).transpose(1, 2).reshape(B, N, self.val_attn_dim)",
+   "vine_lines": []
+  },
+  {
+   "id": 90,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 325,
+    "col": 16,
+    "end_line": 325,
+    "end_col": 42
+   },
+   "text": "(attn @ v).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 91,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 325,
+    "col": 17,
+    "end_line": 325,
+    "end_col": 25
+   },
+   "text": "attn @ v",
+   "vine_lines": [
+    119
+   ]
+  },
+  {
+   "id": 92,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 325,
+    "col": 16,
+    "end_line": 325,
+    "end_col": 42
+   },
+   "text": "(attn @ v).transpose(1, 2)",
+   "vine_lines": [
+    120
+   ]
+  },
+  {
+   "id": 93,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 325,
+    "col": 57,
+    "end_line": 325,
+    "end_col": 74
+   },
+   "text": "self.val_attn_dim",
+   "vine_lines": [
+    121
+   ]
+  },
+  {
+   "id": 94,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 325,
+    "col": 16,
+    "end_line": 325,
+    "end_col": 75
+   },
+   "text": "(attn @ v).transpose(1, 2).reshape(B, N, self.val_attn_dim)",
+   "vine_lines": [
+    122
+   ]
+  },
+  {
+   "id": 95,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 326,
+    "col": 8,
+    "end_line": 326,
+    "end_col": 24
+   },
+   "text": "x = self.proj(x)",
+   "vine_lines": [
+    126
+   ]
+  },
+  {
+   "id": 96,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 326,
+    "col": 12,
+    "end_line": 326,
+    "end_col": 24
+   },
+   "text": "self.proj(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 97,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 326,
+    "col": 12,
+    "end_line": 326,
+    "end_col": 24
+   },
+   "text": "self.proj(x)",
+   "vine_lines": [
+    125
+   ]
+  },
+  {
+   "id": 98,
+   "kind": "return",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 327,
+    "col": 8,
+    "end_line": 327,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    127
+   ]
+  },
+  {
+   "id": 99,
+   "kind": "function",
+   "function": "timm.models.levit:Attention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 304,
+    "col": 4,
+    "end_line": 327,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    if self.use_conv:\n        B, C, H, W = x.shape\n        q, k, v = self.qkv(x).view(B, self.num_",
+   "vine_lines": [
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34
+   ]
+  },
+  {
+   "id": 100,
+   "kind": "if",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 296,
+    "col": 8,
+    "end_line": 302,
+    "end_col": 56
+   },
+   "text": "if torch.jit.is_tracing() or self.training:\n    return self.attention_biases[:, self.attention_bias_idxs]\nelse:\n    devi",
+   "vine_lines": [
+    139,
+    144,
+    159
+   ]
+  },
+  {
+   "id": 101,
+   "kind": "short_circuit",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 296,
+    "col": 11,
+    "end_line": 296,
+    "end_col": 50
+   },
+   "text": "torch.jit.is_tracing() or self.training",
+   "vine_lines": [
+    134,
+    135,
+    137,
+    138
+   ]
+  },
+  {
+   "id": 102,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 296,
+    "col": 11,
+    "end_line": 296,
+    "end_col": 33
+   },
+   "text": "torch.jit.is_tracing()",
+   "vine_lines": []
+  },
+  {
+   "id": 103,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 296,
+    "col": 11,
+    "end_line": 296,
+    "end_col": 33
+   },
+   "text": "torch.jit.is_tracing()",
+   "vine_lines": [
+    133
+   ]
+  },
+  {
+   "id": 104,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 296,
+    "col": 37,
+    "end_line": 296,
+    "end_col": 50
+   },
+   "text": "self.training",
+   "vine_lines": [
+    136
+   ]
+  },
+  {
+   "id": 105,
+   "kind": "return",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 297,
+    "col": 12,
+    "end_line": 297,
+    "end_col": 69
+   },
+   "text": "return self.attention_biases[:, self.attention_bias_idxs]",
+   "vine_lines": [
+    143
+   ]
+  },
+  {
+   "id": 106,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 297,
+    "col": 19,
+    "end_line": 297,
+    "end_col": 69
+   },
+   "text": "self.attention_biases[:, self.attention_bias_idxs]",
+   "vine_lines": [
+    142
+   ]
+  },
+  {
+   "id": 107,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 297,
+    "col": 19,
+    "end_line": 297,
+    "end_col": 40
+   },
+   "text": "self.attention_biases",
+   "vine_lines": [
+    140
+   ]
+  },
+  {
+   "id": 108,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 297,
+    "col": 44,
+    "end_line": 297,
+    "end_col": 68
+   },
+   "text": "self.attention_bias_idxs",
+   "vine_lines": [
+    141
+   ]
+  },
+  {
+   "id": 109,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 299,
+    "col": 12,
+    "end_line": 299,
+    "end_col": 36
+   },
+   "text": "device_key = str(device)",
+   "vine_lines": [
+    146
+   ]
+  },
+  {
+   "id": 110,
+   "kind": "call",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 299,
+    "col": 25,
+    "end_line": 299,
+    "end_col": 36
+   },
+   "text": "str(device)",
+   "vine_lines": []
+  },
+  {
+   "id": 111,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 299,
+    "col": 25,
+    "end_line": 299,
+    "end_col": 36
+   },
+   "text": "str(device)",
+   "vine_lines": [
+    145
+   ]
+  },
+  {
+   "id": 112,
+   "kind": "if",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 300,
+    "col": 12,
+    "end_line": 301,
+    "end_col": 106
+   },
+   "text": "if device_key not in self.attention_bias_cache:\n    self.attention_bias_cache[device_key] = self.attention_biases[:, sel",
+   "vine_lines": [
+    149,
+    155
+   ]
+  },
+  {
+   "id": 113,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 300,
+    "col": 15,
+    "end_line": 300,
+    "end_col": 58
+   },
+   "text": "device_key not in self.attention_bias_cache",
+   "vine_lines": [
+    148
+   ]
+  },
+  {
+   "id": 114,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 300,
+    "col": 33,
+    "end_line": 300,
+    "end_col": 58
+   },
+   "text": "self.attention_bias_cache",
+   "vine_lines": [
+    147
+   ]
+  },
+  {
+   "id": 115,
+   "kind": "assign",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 301,
+    "col": 16,
+    "end_line": 301,
+    "end_col": 106
+   },
+   "text": "self.attention_bias_cache[device_key] = self.attention_biases[:, self.attention_bias_idxs]",
+   "vine_lines": []
+  },
+  {
+   "id": 116,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 301,
+    "col": 56,
+    "end_line": 301,
+    "end_col": 106
+   },
+   "text": "self.attention_biases[:, self.attention_bias_idxs]",
+   "vine_lines": [
+    152
+   ]
+  },
+  {
+   "id": 117,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 301,
+    "col": 56,
+    "end_line": 301,
+    "end_col": 77
+   },
+   "text": "self.attention_biases",
+   "vine_lines": [
+    150
+   ]
+  },
+  {
+   "id": 118,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 301,
+    "col": 81,
+    "end_line": 301,
+    "end_col": 105
+   },
+   "text": "self.attention_bias_idxs",
+   "vine_lines": [
+    151
+   ]
+  },
+  {
+   "id": 119,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 301,
+    "col": 16,
+    "end_line": 301,
+    "end_col": 41
+   },
+   "text": "self.attention_bias_cache",
+   "vine_lines": [
+    153
+   ]
+  },
+  {
+   "id": 120,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 301,
+    "col": 16,
+    "end_line": 301,
+    "end_col": 53
+   },
+   "text": "self.attention_bias_cache[device_key]",
+   "vine_lines": [
+    154
+   ]
+  },
+  {
+   "id": 121,
+   "kind": "return",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 302,
+    "col": 12,
+    "end_line": 302,
+    "end_col": 56
+   },
+   "text": "return self.attention_bias_cache[device_key]",
+   "vine_lines": [
+    158
+   ]
+  },
+  {
+   "id": 122,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 302,
+    "col": 19,
+    "end_line": 302,
+    "end_col": 56
+   },
+   "text": "self.attention_bias_cache[device_key]",
+   "vine_lines": [
+    157
+   ]
+  },
+  {
+   "id": 123,
+   "kind": "leaf",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 302,
+    "col": 19,
+    "end_line": 302,
+    "end_col": 44
+   },
+   "text": "self.attention_bias_cache",
+   "vine_lines": [
+    156
+   ]
+  },
+  {
+   "id": 124,
+   "kind": "function",
+   "function": "timm.models.levit:Attention.get_attention_biases",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 295,
+    "col": 4,
+    "end_line": 302,
+    "end_col": 56
+   },
+   "text": "def get_attention_biases(self, device: torch.device) -> torch.Tensor:\n    if torch.jit.is_tracing() or self.training:\n  ",
+   "vine_lines": [
+    131,
+    132
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 3,
+   "to": 2,
+   "value": "t_1"
+  },
+  {
+   "from": 4,
+   "to": 2,
+   "value": "t_2"
+  },
+  {
+   "from": 5,
+   "to": 2,
+   "value": "t_3"
+  },
+  {
+   "from": 6,
+   "to": 2,
+   "value": "t_4"
+  },
+  {
+   "from": 7,
+   "to": 2,
+   "value": "t_5"
+  },
+  {
+   "from": 12,
+   "to": 10,
+   "value": "t_6"
+  },
+  {
+   "from": 2,
+   "to": 10,
+   "value": "B"
+  },
+  {
+   "from": 13,
+   "to": 10,
+   "value": "t_7"
+  },
+  {
+   "from": 14,
+   "to": 10,
+   "value": "t_8"
+  },
+  {
+   "from": 2,
+   "to": 15,
+   "value": "H"
+  },
+  {
+   "from": 2,
+   "to": 15,
+   "value": "W"
+  },
+  {
+   "from": 15,
+   "to": 10,
+   "value": "t_9"
+  },
+  {
+   "from": 16,
+   "to": 9,
+   "value": "t_10"
+  },
+  {
+   "from": 17,
+   "to": 9,
+   "value": "t_11"
+  },
+  {
+   "from": 18,
+   "to": 9,
+   "value": "t_12"
+  },
+  {
+   "from": 19,
+   "to": 9,
+   "value": "t_13"
+  },
+  {
+   "from": 20,
+   "to": 8,
+   "value": "t_14"
+  },
+  {
+   "from": 21,
+   "to": 8,
+   "value": "t_15"
+  },
+  {
+   "from": 22,
+   "to": 8,
+   "value": "t_16"
+  },
+  {
+   "from": 23,
+   "to": 8,
+   "value": "t_17"
+  },
+  {
+   "from": 8,
+   "to": 28,
+   "value": "q"
+  },
+  {
+   "from": 29,
+   "to": 28,
+   "value": "t_18"
+  },
+  {
+   "from": 30,
+   "to": 28,
+   "value": "t_19"
+  },
+  {
+   "from": 31,
+   "to": 27,
+   "value": "t_20"
+  },
+  {
+   "from": 8,
+   "to": 27,
+   "value": "k"
+  },
+  {
+   "from": 27,
+   "to": 26,
+   "value": "t_21"
+  },
+  {
+   "from": 32,
+   "to": 26,
+   "value": "t_22"
+  },
+  {
+   "from": 26,
+   "to": 25,
+   "value": "t_23"
+  },
+  {
+   "from": 34,
+   "to": 33,
+   "value": "t_24"
+  },
+  {
+   "from": 33,
+   "to": 25,
+   "value": "t_25"
+  },
+  {
+   "from": 25,
+   "to": 24,
+   "value": "t_26"
+  },
+  {
+   "from": 24,
+   "to": 36,
+   "value": "attn"
+  },
+  {
+   "from": 37,
+   "to": 36,
+   "value": "t_27"
+  },
+  {
+   "from": 38,
+   "to": 35,
+   "value": "t_28"
+  },
+  {
+   "from": 8,
+   "to": 41,
+   "value": "v"
+  },
+  {
+   "from": 35,
+   "to": 42,
+   "value": "attn"
+  },
+  {
+   "from": 43,
+   "to": 42,
+   "value": "t_29"
+  },
+  {
+   "from": 44,
+   "to": 42,
+   "value": "t_30"
+  },
+  {
+   "from": 45,
+   "to": 41,
+   "value": "t_31"
+  },
+  {
+   "from": 41,
+   "to": 40,
+   "value": "t_32"
+  },
+  {
+   "from": 2,
+   "to": 40,
+   "value": "B"
+  },
+  {
+   "from": 46,
+   "to": 40,
+   "value": "t_33"
+  },
+  {
+   "from": 2,
+   "to": 40,
+   "value": "H"
+  },
+  {
+   "from": 2,
+   "to": 40,
+   "value": "W"
+  },
+  {
+   "from": 47,
+   "to": 39,
+   "value": "t_34"
+  },
+  {
+   "from": 39,
+   "to": 48,
+   "value": "x"
+  },
+  {
+   "from": 49,
+   "to": 48,
+   "value": "t_35"
+  },
+  {
+   "from": 50,
+   "to": 48,
+   "value": "t_36"
+  },
+  {
+   "from": 51,
+   "to": 48,
+   "value": "t_37"
+  },
+  {
+   "from": 52,
+   "to": 48,
+   "value": "t_38"
+  },
+  {
+   "from": 39,
+   "to": 56,
+   "value": "x"
+  },
+  {
+   "from": 57,
+   "to": 55,
+   "value": "t_39"
+  },
+  {
+   "from": 48,
+   "to": 55,
+   "value": "B"
+  },
+  {
+   "from": 48,
+   "to": 55,
+   "value": "N"
+  },
+  {
+   "from": 58,
+   "to": 55,
+   "value": "t_40"
+  },
+  {
+   "from": 59,
+   "to": 55,
+   "value": "t_41"
+  },
+  {
+   "from": 60,
+   "to": 54,
+   "value": "t_42"
+  },
+  {
+   "from": 61,
+   "to": 54,
+   "value": "t_43"
+  },
+  {
+   "from": 62,
+   "to": 54,
+   "value": "t_44"
+  },
+  {
+   "from": 63,
+   "to": 54,
+   "value": "t_45"
+  },
+  {
+   "from": 64,
+   "to": 53,
+   "value": "t_46"
+  },
+  {
+   "from": 65,
+   "to": 53,
+   "value": "t_47"
+  },
+  {
+   "from": 66,
+   "to": 53,
+   "value": "t_48"
+  },
+  {
+   "from": 67,
+   "to": 53,
+   "value": "t_49"
+  },
+  {
+   "from": 53,
+   "to": 69,
+   "value": "q"
+  },
+  {
+   "from": 70,
+   "to": 68,
+   "value": "t_50"
+  },
+  {
+   "from": 53,
+   "to": 72,
+   "value": "k"
+  },
+  {
+   "from": 73,
+   "to": 71,
+   "value": "t_51"
+  },
+  {
+   "from": 53,
+   "to": 75,
+   "value": "v"
+  },
+  {
+   "from": 76,
+   "to": 74,
+   "value": "t_52"
+  },
+  {
+   "from": 68,
+   "to": 80,
+   "value": "q"
+  },
+  {
+   "from": 71,
+   "to": 80,
+   "value": "k"
+  },
+  {
+   "from": 80,
+   "to": 79,
+   "value": "t_53"
+  },
+  {
+   "from": 81,
+   "to": 79,
+   "value": "t_54"
+  },
+  {
+   "from": 79,
+   "to": 78,
+   "value": "t_55"
+  },
+  {
+   "from": 39,
+   "to": 82,
+   "value": "x"
+  },
+  {
+   "from": 83,
+   "to": 82,
+   "value": "t_56"
+  },
+  {
+   "from": 82,
+   "to": 78,
+   "value": "t_57"
+  },
+  {
+   "from": 78,
+   "to": 77,
+   "value": "t_58"
+  },
+  {
+   "from": 77,
+   "to": 85,
+   "value": "attn"
+  },
+  {
+   "from": 86,
+   "to": 85,
+   "value": "t_59"
+  },
+  {
+   "from": 87,
+   "to": 84,
+   "value": "t_60"
+  },
+  {
+   "from": 84,
+   "to": 91,
+   "value": "attn"
+  },
+  {
+   "from": 74,
+   "to": 91,
+   "value": "v"
+  },
+  {
+   "from": 91,
+   "to": 90,
+   "value": "t_61"
+  },
+  {
+   "from": 92,
+   "to": 89,
+   "value": "t_62"
+  },
+  {
+   "from": 48,
+   "to": 89,
+   "value": "B"
+  },
+  {
+   "from": 48,
+   "to": 89,
+   "value": "N"
+  },
+  {
+   "from": 93,
+   "to": 89,
+   "value": "t_63"
+  },
+  {
+   "from": 94,
+   "to": 88,
+   "value": "t_64"
+  },
+  {
+   "from": 88,
+   "to": 96,
+   "value": "x"
+  },
+  {
+   "from": 97,
+   "to": 95,
+   "value": "t_65"
+  },
+  {
+   "from": 95,
+   "to": 98,
+   "value": "x"
+  },
+  {
+   "from": 103,
+   "to": 101,
+   "value": "t_0"
+  },
+  {
+   "from": 104,
+   "to": 101,
+   "value": "t_2"
+  },
+  {
+   "from": 107,
+   "to": 106,
+   "value": "t_3"
+  },
+  {
+   "from": 108,
+   "to": 106,
+   "value": "t_4"
+  },
+  {
+   "from": 106,
+   "to": 105,
+   "value": "t_5"
+  },
+  {
+   "from": 111,
+   "to": 109,
+   "value": "t_6"
+  },
+  {
+   "from": 109,
+   "to": 113,
+   "value": "device_key"
+  },
+  {
+   "from": 114,
+   "to": 113,
+   "value": "t_7"
+  },
+  {
+   "from": 113,
+   "to": 112,
+   "value": "t_8"
+  },
+  {
+   "from": 117,
+   "to": 116,
+   "value": "t_9"
+  },
+  {
+   "from": 118,
+   "to": 116,
+   "value": "t_10"
+  },
+  {
+   "from": 116,
+   "to": 115,
+   "value": "t_11"
+  },
+  {
+   "from": 119,
+   "to": 115,
+   "value": "t_12"
+  },
+  {
+   "from": 109,
+   "to": 115,
+   "value": "device_key"
+  },
+  {
+   "from": 120,
+   "to": 115,
+   "value": "t_13"
+  },
+  {
+   "from": 123,
+   "to": 122,
+   "value": "t_14"
+  },
+  {
+   "from": 109,
+   "to": 122,
+   "value": "device_key"
+  },
+  {
+   "from": 122,
+   "to": 121,
+   "value": "t_15"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 0,
+   "child": 0
+  },
+  {
+   "parent": 0,
+   "child": 3
+  },
+  {
+   "parent": 0,
+   "child": 4
+  },
+  {
+   "parent": 0,
+   "child": 2
+  },
+  {
+   "parent": 0,
+   "child": 5
+  },
+  {
+   "parent": 0,
+   "child": 2
+  },
+  {
+   "parent": 0,
+   "child": 6
+  },
+  {
+   "parent": 0,
+   "child": 2
+  },
+  {
+   "parent": 0,
+   "child": 7
+  },
+  {
+   "parent": 0,
+   "child": 2
+  },
+  {
+   "parent": 0,
+   "child": 12
+  },
+  {
+   "parent": 0,
+   "child": 13
+  },
+  {
+   "parent": 0,
+   "child": 14
+  },
+  {
+   "parent": 0,
+   "child": 15
+  },
+  {
+   "parent": 0,
+   "child": 16
+  },
+  {
+   "parent": 0,
+   "child": 17
+  },
+  {
+   "parent": 0,
+   "child": 18
+  },
+  {
+   "parent": 0,
+   "child": 19
+  },
+  {
+   "parent": 0,
+   "child": 20
+  },
+  {
+   "parent": 0,
+   "child": 21
+  },
+  {
+   "parent": 0,
+   "child": 8
+  },
+  {
+   "parent": 0,
+   "child": 22
+  },
+  {
+   "parent": 0,
+   "child": 8
+  },
+  {
+   "parent": 0,
+   "child": 23
+  },
+  {
+   "parent": 0,
+   "child": 8
+  },
+  {
+   "parent": 0,
+   "child": 29
+  },
+  {
+   "parent": 0,
+   "child": 30
+  },
+  {
+   "parent": 0,
+   "child": 31
+  },
+  {
+   "parent": 0,
+   "child": 27
+  },
+  {
+   "parent": 0,
+   "child": 32
+  },
+  {
+   "parent": 0,
+   "child": 26
+  },
+  {
+   "parent": 0,
+   "child": 34
+  },
+  {
+   "parent": 0,
+   "child": 33
+  },
+  {
+   "parent": 0,
+   "child": 25
+  },
+  {
+   "parent": 0,
+   "child": 24
+  },
+  {
+   "parent": 0,
+   "child": 37
+  },
+  {
+   "parent": 0,
+   "child": 38
+  },
+  {
+   "parent": 0,
+   "child": 35
+  },
+  {
+   "parent": 0,
+   "child": 43
+  },
+  {
+   "parent": 0,
+   "child": 44
+  },
+  {
+   "parent": 0,
+   "child": 45
+  },
+  {
+   "parent": 0,
+   "child": 41
+  },
+  {
+   "parent": 0,
+   "child": 46
+  },
+  {
+   "parent": 0,
+   "child": 47
+  },
+  {
+   "parent": 0,
+   "child": 39
+  },
+  {
+   "parent": 0,
+   "child": 0
+  },
+  {
+   "parent": 0,
+   "child": 49
+  },
+  {
+   "parent": 0,
+   "child": 50
+  },
+  {
+   "parent": 0,
+   "child": 48
+  },
+  {
+   "parent": 0,
+   "child": 51
+  },
+  {
+   "parent": 0,
+   "child": 48
+  },
+  {
+   "parent": 0,
+   "child": 52
+  },
+  {
+   "parent": 0,
+   "child": 48
+  },
+  {
+   "parent": 0,
+   "child": 57
+  },
+  {
+   "parent": 0,
+   "child": 58
+  },
+  {
+   "parent": 0,
+   "child": 59
+  },
+  {
+   "parent": 0,
+   "child": 60
+  },
+  {
+   "parent": 0,
+   "child": 61
+  },
+  {
+   "parent": 0,
+   "child": 62
+  },
+  {
+   "parent": 0,
+   "child": 63
+  },
+  {
+   "parent": 0,
+   "child": 64
+  },
+  {
+   "parent": 0,
+   "child": 65
+  },
+  {
+   "parent": 0,
+   "child": 53
+  },
+  {
+   "parent": 0,
+   "child": 66
+  },
+  {
+   "parent": 0,
+   "child": 53
+  },
+  {
+   "parent": 0,
+   "child": 67
+  },
+  {
+   "parent": 0,
+   "child": 53
+  },
+  {
+   "parent": 0,
+   "child": 70
+  },
+  {
+   "parent": 0,
+   "child": 68
+  },
+  {
+   "parent": 0,
+   "child": 73
+  },
+  {
+   "parent": 0,
+   "child": 71
+  },
+  {
+   "parent": 0,
+   "child": 76
+  },
+  {
+   "parent": 0,
+   "child": 74
+  },
+  {
+   "parent": 0,
+   "child": 80
+  },
+  {
+   "parent": 0,
+   "child": 81
+  },
+  {
+   "parent": 0,
+   "child": 79
+  },
+  {
+   "parent": 0,
+   "child": 83
+  },
+  {
+   "parent": 0,
+   "child": 82
+  },
+  {
+   "parent": 0,
+   "child": 78
+  },
+  {
+   "parent": 0,
+   "child": 77
+  },
+  {
+   "parent": 0,
+   "child": 86
+  },
+  {
+   "parent": 0,
+   "child": 87
+  },
+  {
+   "parent": 0,
+   "child": 84
+  },
+  {
+   "parent": 0,
+   "child": 91
+  },
+  {
+   "parent": 0,
+   "child": 92
+  },
+  {
+   "parent": 0,
+   "child": 93
+  },
+  {
+   "parent": 0,
+   "child": 94
+  },
+  {
+   "parent": 0,
+   "child": 88
+  },
+  {
+   "parent": 0,
+   "child": 0
+  },
+  {
+   "parent": 101,
+   "child": 101
+  },
+  {
+   "parent": 101,
+   "child": 104
+  },
+  {
+   "parent": 101,
+   "child": 101
+  },
+  {
+   "parent": 101,
+   "child": 101
+  },
+  {
+   "parent": 100,
+   "child": 100
+  },
+  {
+   "parent": 100,
+   "child": 107
+  },
+  {
+   "parent": 100,
+   "child": 108
+  },
+  {
+   "parent": 100,
+   "child": 106
+  },
+  {
+   "parent": 100,
+   "child": 105
+  },
+  {
+   "parent": 100,
+   "child": 100
+  },
+  {
+   "parent": 100,
+   "child": 111
+  },
+  {
+   "parent": 100,
+   "child": 109
+  },
+  {
+   "parent": 100,
+   "child": 114
+  },
+  {
+   "parent": 100,
+   "child": 113
+  },
+  {
+   "parent": 112,
+   "child": 112
+  },
+  {
+   "parent": 112,
+   "child": 117
+  },
+  {
+   "parent": 112,
+   "child": 118
+  },
+  {
+   "parent": 112,
+   "child": 116
+  },
+  {
+   "parent": 112,
+   "child": 119
+  },
+  {
+   "parent": 112,
+   "child": 120
+  },
+  {
+   "parent": 112,
+   "child": 112
+  },
+  {
+   "parent": 100,
+   "child": 123
+  },
+  {
+   "parent": 100,
+   "child": 122
+  },
+  {
+   "parent": 100,
+   "child": 121
+  },
+  {
+   "parent": 100,
+   "child": 100
+  }
+ ],
+ "leaves": [
+  "k_getattr_attention_bias_cache/1",
+  "k_getattr_attention_bias_idxs/1",
+  "k_getattr_attention_biases/1",
+  "k_getattr_device/1",
+  "k_getattr_key_dim/1",
+  "k_getattr_num_heads/1",
+  "k_getattr_scale/1",
+  "k_getattr_shape/1",
+  "k_getattr_training/1",
+  "k_getattr_use_conv/1",
+  "k_getattr_val_attn_dim/1",
+  "k_getattr_val_dim/1",
+  "k_m_permute/5",
+  "k_m_proj/2",
+  "k_m_qkv/2",
+  "k_m_reshape/4",
+  "k_m_softmax/2",
+  "k_m_split/3",
+  "k_m_transpose/3",
+  "k_m_view/5",
+  "k_op_add/2",
+  "k_op_getitem/2",
+  "k_op_matmult/2",
+  "k_op_mult/2",
+  "k_op_notin/2",
+  "k_op_setitem/3",
+  "k_op_unpack/2",
+  "k_op_usub/1",
+  "k_str/1",
+  "k_torch_jit_is_tracing/0"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/levit.py:300",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/levit.py:300",
+   "a": "N32",
+   "b": "Bool"
+  }
+ ]
+}

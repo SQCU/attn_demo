@@ -1,4 +1,5 @@
 #include "matroska_index.h"
+#include "avc_block_program.h"
 #include "avc_parameter_sets.h"
 #include "avc_slice_headers.h"
 
@@ -37,6 +38,19 @@ torch::Tensor vector_u8(const std::vector<std::uint8_t>& values) {
       at::TensorOptions().dtype(at::kByte).device(at::kCPU));
   if (!values.empty()) {
     std::memcpy(output.data_ptr<std::uint8_t>(), values.data(), values.size());
+  }
+  return output;
+}
+
+torch::Tensor vector_i32(const std::vector<std::int32_t>& values) {
+  torch::Tensor output = at::empty(
+      {static_cast<std::int64_t>(values.size())},
+      at::TensorOptions().dtype(at::kInt).device(at::kCPU));
+  if (!values.empty()) {
+    std::memcpy(
+        output.data_ptr<std::int32_t>(),
+        values.data(),
+        values.size() * sizeof(std::int32_t));
   }
   return output;
 }
@@ -137,6 +151,70 @@ torch::Tensor parse_avc_slice_header_relation(
   return matrix_i64(slices);
 }
 
+std::tuple<
+    torch::Tensor,
+    torch::Tensor,
+    torch::Tensor,
+    torch::Tensor,
+    torch::Tensor>
+decode_avc_intra_block_program_relation(
+    const torch::Tensor& packet_bytes,
+    const torch::Tensor& nal_offsets,
+    const torch::Tensor& nal_sizes,
+    const torch::Tensor& slice_values,
+    const torch::Tensor& sequence_values,
+    const torch::Tensor& picture_values) {
+  TORCH_CHECK(packet_bytes.device().is_cpu(), "AVC packets must reside on CPU");
+  TORCH_CHECK(packet_bytes.scalar_type() == torch::kUInt8, "AVC packets must be uint8");
+  TORCH_CHECK(nal_offsets.scalar_type() == torch::kInt64, "NAL offsets must be int64");
+  TORCH_CHECK(nal_sizes.scalar_type() == torch::kInt64, "NAL sizes must be int64");
+  TORCH_CHECK(slice_values.scalar_type() == torch::kInt64, "AVC slices must be int64");
+  TORCH_CHECK(sequence_values.scalar_type() == torch::kInt64, "AVC SPS must be int64");
+  TORCH_CHECK(picture_values.scalar_type() == torch::kInt64, "AVC PPS must be int64");
+  TORCH_CHECK(packet_bytes.is_contiguous(), "AVC packets must be contiguous");
+  TORCH_CHECK(nal_offsets.is_contiguous(), "NAL offsets must be contiguous");
+  TORCH_CHECK(nal_sizes.is_contiguous(), "NAL sizes must be contiguous");
+  TORCH_CHECK(slice_values.size(1) == kAvcSliceHeaderWidth, "AVC slice width disagrees");
+  TORCH_CHECK(sequence_values.size(1) == kAvcSequenceParameterWidth, "AVC SPS width disagrees");
+  TORCH_CHECK(picture_values.size(1) == kAvcPictureParameterWidth, "AVC PPS width disagrees");
+  std::vector<AvcSliceValues> slices(slice_values.size(0));
+  std::vector<AvcSequenceValues> sequences(sequence_values.size(0));
+  std::vector<AvcPictureValues> pictures(picture_values.size(0));
+  if (!slices.empty()) {
+    std::memcpy(
+        slices.data(),
+        slice_values.data_ptr<std::int64_t>(),
+        slices.size() * kAvcSliceHeaderWidth * sizeof(std::int64_t));
+  }
+  if (!sequences.empty()) {
+    std::memcpy(
+        sequences.data(),
+        sequence_values.data_ptr<std::int64_t>(),
+        sequences.size() * kAvcSequenceParameterWidth * sizeof(std::int64_t));
+  }
+  if (!pictures.empty()) {
+    std::memcpy(
+        pictures.data(),
+        picture_values.data_ptr<std::int64_t>(),
+        pictures.size() * kAvcPictureParameterWidth * sizeof(std::int64_t));
+  }
+  const AvcBlockProgramRelation program = decode_avc_intra_block_program(
+      packet_bytes.data_ptr<std::uint8_t>(),
+      nal_offsets.data_ptr<std::int64_t>(),
+      nal_sizes.data_ptr<std::int64_t>(),
+      nal_offsets.numel(),
+      slices,
+      sequences,
+      pictures);
+  return {
+      matrix_i64(program.macroblocks),
+      matrix_i64(program.transform_blocks),
+      vector_i64(program.transform_coefficient_offsets),
+      vector_u8(program.coefficient_scan_positions),
+      vector_i32(program.coefficient_values),
+  };
+}
+
 void read_packet_bytes_out(
     const std::string& path,
     const torch::Tensor& packet_file_offsets,
@@ -201,16 +279,24 @@ TORCH_LIBRARY(attn_demo_video_bitstream, library) {
   library.def(
       "parse_avc_slice_header_relation(Tensor packet_bytes, Tensor nal_offsets, Tensor nal_sizes, Tensor nal_packet_ids, Tensor sequence_values, Tensor picture_values) -> Tensor");
   library.def(
+      "decode_avc_intra_block_program_relation(Tensor packet_bytes, Tensor nal_offsets, Tensor nal_sizes, Tensor slice_values, Tensor sequence_values, Tensor picture_values) -> (Tensor, Tensor, Tensor, Tensor, Tensor)");
+  library.def(
       "read_packet_bytes_out(str path, Tensor packet_file_offsets, Tensor packet_sizes, Tensor output_offsets, Tensor(a!) output_bytes) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CPU, library) {
-  library.impl("index_matroska", attn_demo::video::index_matroska);
   library.impl(
       "parse_avc_parameter_sets",
       attn_demo::video::parse_avc_parameter_sets);
   library.impl(
       "parse_avc_slice_header_relation",
       attn_demo::video::parse_avc_slice_header_relation);
+  library.impl(
+      "decode_avc_intra_block_program_relation",
+      attn_demo::video::decode_avc_intra_block_program_relation);
   library.impl("read_packet_bytes_out", attn_demo::video::read_packet_bytes_out);
+}
+
+TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CompositeExplicitAutograd, library) {
+  library.impl("index_matroska", attn_demo::video::index_matroska);
 }

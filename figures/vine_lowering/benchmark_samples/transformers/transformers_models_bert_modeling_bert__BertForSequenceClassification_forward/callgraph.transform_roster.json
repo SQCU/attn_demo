@@ -1,0 +1,33 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 117,
+  "torch_functional": 7,
+  "triton_launch": 1
+ },
+ "counts": {
+  "host_sync_in_network": 1
+ },
+ "annotations": [
+  {
+   "defect": "host_sync_in_network",
+   "consumer": "item",
+   "function": "transformers.cache_utils:DynamicCache.__init__",
+   "py": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1800",
+   "statement": "sliding_window_tensor[0].item()",
+   "evidence_path": [
+    179
+   ],
+   "vine_tir": {
+    "179": [
+     "N32",
+     "Option[T_PreTrainedConfig]"
+    ]
+   },
+   "transforms": [
+    "carry the count as a device tensor (counted terminal); sync only at the program boundary",
+    "restructure the retry loop around a device predicate (capacity-growth replay)"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1493 @@
+{
+  "entries": [
+    "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextModel.forward"
+  ],
+  "bodies": {
+    "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextModel.forward": {
+      "constructs": {
+        "call": 9,
+        "for": 4,
+        "if": 5,
+        "if_expression": 1,
+        "leaf_call": 92,
+        "raise": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 13,
+      "static_edges": 10,
+      "python_locals": 19
+    },
+    "transformers.cache_utils:Cache.get_seq_length": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "except": 1,
+        "if": 3,
+        "leaf_call": 19,
+        "raise": 2,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.cache_utils:DynamicCache.__init__": {
+      "constructs": {
+        "call": 3,
+        "comprehension_loop": 1,
+        "for": 1,
+        "if": 5,
+        "if_expression": 1,
+        "leaf_call": 28
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 3,
+      "python_locals": 10
+    },
+    "transformers.masking_utils:create_causal_mask": {
+      "constructs": {
+        "call": 9,
+        "if": 10,
+        "leaf_call": 33,
+        "raise": 2,
+        "return": 2,
+        "short_circuit": 3
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 7,
+      "python_locals": 13
+    },
+    "transformers.masking_utils:create_sliding_window_causal_mask": {
+      "constructs": {
+        "call": 10,
+        "if": 11,
+        "leaf_call": 36,
+        "raise": 3,
+        "return": 2,
+        "short_circuit": 3
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 8,
+      "python_locals": 14
+    },
+    "transformers.models.gemma3n.modeling_gemma3n:Gemma3nRMSNorm.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "transformers.models.gemma3n.modeling_gemma3n:Gemma3nRotaryEmbedding.forward": {
+      "constructs": {
+        "call": 1,
+        "if_expression": 1,
+        "leaf_call": 31,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 1,
+      "python_locals": 9
+    },
+    "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextModel.get_per_layer_inputs": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextModel.project_per_layer_inputs": {
+      "constructs": {
+        "call": 1,
+        "if": 2,
+        "leaf_call": 26,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextScaledWordEmbedding.forward": {
+      "constructs": {
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.output_capturing:capture_outputs": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 2,
+        "nested_definition_skipped": 1,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "transformers.cache_utils:DynamicSlidingWindowLayer.__init__": {
+      "constructs": {
+        "leaf_call": 8
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.cache_utils:get_layer_types_and_kwargs": {
+      "constructs": {
+        "comprehension_loop": 4,
+        "if": 8,
+        "leaf_call": 32,
+        "short_circuit": 3
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 0,
+      "python_locals": 5
+    },
+    "transformers.configuration_utils:PreTrainedConfig.get_text_config": {
+      "constructs": {
+        "for": 2,
+        "if": 11,
+        "if_expression": 1,
+        "leaf_call": 34,
+        "raise": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 13,
+      "static_edges": 0,
+      "python_locals": 12
+    },
+    "transformers.masking_utils:_preprocess_mask_arguments": {
+      "constructs": {
+        "call": 3,
+        "if": 7,
+        "if_expression": 2,
+        "leaf_call": 34,
+        "return": 2,
+        "short_circuit": 3
+      },
+      "holes_at_type_conflicts": 12,
+      "static_edges": 3,
+      "python_locals": 6
+    },
+    "transformers.masking_utils:and_masks": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "nested_definition_skipped": 1,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.masking_utils:blockwise_overlay": {
+      "constructs": {
+        "nested_definition_skipped": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.masking_utils:create_bidirectional_mask": {
+      "constructs": {
+        "call": 3,
+        "if": 6,
+        "if_expression": 1,
+        "leaf_call": 26,
+        "raise": 2,
+        "return": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 3,
+      "python_locals": 14
+    },
+    "transformers.masking_utils:create_bidirectional_sliding_window_mask": {
+      "constructs": {
+        "call": 4,
+        "if": 7,
+        "if_expression": 1,
+        "leaf_call": 29,
+        "raise": 3,
+        "return": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 4,
+      "python_locals": 15
+    },
+    "transformers.masking_utils:maybe_pad_block_sequence_ids": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 8
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.masking_utils:or_masks": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "nested_definition_skipped": 1,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.masking_utils:packed_sequence_mask_function": {
+      "constructs": {
+        "nested_definition_skipped": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.masking_utils:sliding_window_causal_mask_function": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "transformers.models.gemma3n.modeling_gemma3n:Gemma3nRMSNorm._norm": {
+      "constructs": {
+        "leaf_call": 8
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.utils.generic:maybe_autocast": {
+      "constructs": {
+        "if": 3,
+        "leaf_call": 7,
+        "raise": 1,
+        "return": 3,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.output_capturing:maybe_install_capturing_hooks": {
+      "constructs": {
+        "call": 1,
+        "if": 2,
+        "leaf_call": 2,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "transformers.cache_utils:Cache.get_mask_sizes": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "except": 1,
+        "if": 3,
+        "leaf_call": 19,
+        "raise": 2,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.cache_utils:Cache.get_query_offset": {
+      "constructs": {
+        "call": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "transformers.masking_utils:find_packed_sequence_indices": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 12,
+        "return": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "transformers.masking_utils:sliding_window_bidirectional_mask_function": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "transformers.masking_utils:sliding_window_overlay": {
+      "constructs": {
+        "nested_definition_skipped": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.output_capturing:install_all_output_capturing_hooks": {
+      "constructs": {
+        "call": 1,
+        "for": 2,
+        "if": 2,
+        "if_expression": 4,
+        "leaf_call": 19,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 1,
+      "python_locals": 8
+    },
+    "transformers.masking_utils:sliding_window_bidirectional_overlay": {
+      "constructs": {
+        "nested_definition_skipped": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_tracing": {
+      "constructs": {
+        "call": 6,
+        "if": 1,
+        "leaf_call": 4,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 6,
+      "python_locals": 1
+    },
+    "transformers.utils.output_capturing:recursively_install_hooks": {
+      "constructs": {
+        "call": 3,
+        "continue": 1,
+        "for": 2,
+        "if": 4,
+        "leaf_call": 26,
+        "short_circuit": 3
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 3,
+      "python_locals": 8
+    },
+    "transformers.utils.import_utils:is_cuda_stream_capturing": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 1,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_fake_tensor": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 3,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_jax_jitting": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 6,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_jit_tracing": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 1,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_torch_fx_proxy": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 1,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_torchdynamo_compiling": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 2,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.output_capturing:install_output_capuring_hook": {
+      "constructs": {
+        "leaf_call": 1,
+        "nested_definition_skipped": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextModel.forward",
+      "vine": "m_transformers_models_gemma3n_modeling_gemma3n::f_Gemma3nTextModel_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma3nTextModel"
+        ],
+        [
+          "p_input_ids",
+          "Option[T_LongTensor]"
+        ],
+        [
+          "p_per_layer_inputs",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_position_ids",
+          "Option[T_LongTensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_inputs_embeds",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_use_cache",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_BaseModelOutputWithPast",
+      "callees": [
+        "transformers.cache_utils:Cache.get_seq_length",
+        "transformers.cache_utils:DynamicCache.__init__",
+        "transformers.masking_utils:create_causal_mask",
+        "transformers.masking_utils:create_sliding_window_causal_mask",
+        "transformers.models.gemma3n.modeling_gemma3n:Gemma3nRMSNorm.forward",
+        "transformers.models.gemma3n.modeling_gemma3n:Gemma3nRotaryEmbedding.forward",
+        "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextModel.get_per_layer_inputs",
+        "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextModel.project_per_layer_inputs",
+        "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextScaledWordEmbedding.forward",
+        "transformers.utils.output_capturing:capture_outputs"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/gemma3n/modeling_gemma3n.py",
+      "line": 1666
+    },
+    {
+      "key": "transformers.cache_utils:Cache.get_seq_length",
+      "vine": "m_transformers_cache_utils::f_Cache_get_seq_length",
+      "params": [
+        [
+          "p_self",
+          "T_Cache"
+        ],
+        [
+          "p_layer_idx",
+          "N32"
+        ]
+      ],
+      "ret": "N32",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1485
+    },
+    {
+      "key": "transformers.cache_utils:DynamicCache.__init__",
+      "vine": "m_transformers_cache_utils::f_DynamicCache___init__",
+      "params": [
+        [
+          "p_self",
+          "T_DynamicCache"
+        ],
+        [
+          "p_ddp_cache_data",
+          "Option[List[List[Option[T_Tensor]]]]"
+        ],
+        [
+          "p_config",
+          "Option[T_PreTrainedConfig]"
+        ],
+        [
+          "p_offloading",
+          "Bool"
+        ],
+        [
+          "p_offload_only_non_sliding",
+          "Bool"
+        ]
+      ],
+      "ret": "()",
+      "callees": [
+        "transformers.cache_utils:DynamicSlidingWindowLayer.__init__",
+        "transformers.cache_utils:get_layer_types_and_kwargs",
+        "transformers.configuration_utils:PreTrainedConfig.get_text_config"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1773
+    },
+    {
+      "key": "transformers.masking_utils:create_causal_mask",
+      "vine": "m_transformers_masking_utils::f_create_causal_mask",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_position_ids",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_or_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_and_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_block_sequence_ids",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_layer_idx",
+          "Option[N32]"
+        ],
+        [
+          "p_allow_is_causal_skip",
+          "Bool"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "transformers.masking_utils:_preprocess_mask_arguments",
+        "transformers.masking_utils:and_masks",
+        "transformers.masking_utils:blockwise_overlay",
+        "transformers.masking_utils:create_bidirectional_mask",
+        "transformers.masking_utils:maybe_pad_block_sequence_ids",
+        "transformers.masking_utils:or_masks",
+        "transformers.masking_utils:packed_sequence_mask_function"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 864
+    },
+    {
+      "key": "transformers.masking_utils:create_sliding_window_causal_mask",
+      "vine": "m_transformers_masking_utils::f_create_sliding_window_causal_mask",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_position_ids",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_or_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_and_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_block_sequence_ids",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_layer_idx",
+          "Option[N32]"
+        ],
+        [
+          "p_allow_is_causal_skip",
+          "Bool"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "transformers.masking_utils:_preprocess_mask_arguments",
+        "transformers.masking_utils:and_masks",
+        "transformers.masking_utils:blockwise_overlay",
+        "transformers.masking_utils:create_bidirectional_sliding_window_mask",
+        "transformers.masking_utils:maybe_pad_block_sequence_ids",
+        "transformers.masking_utils:or_masks",
+        "transformers.masking_utils:packed_sequence_mask_function",
+        "transformers.masking_utils:sliding_window_causal_mask_function"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 1102
+    },
+    {
+      "key": "transformers.models.gemma3n.modeling_gemma3n:Gemma3nRMSNorm.forward",
+      "vine": "m_transformers_models_gemma3n_modeling_gemma3n::f_Gemma3nRMSNorm_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma3nRMSNorm"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.gemma3n.modeling_gemma3n:Gemma3nRMSNorm._norm"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/gemma3n/modeling_gemma3n.py",
+      "line": 145
+    },
+    {
+      "key": "transformers.models.gemma3n.modeling_gemma3n:Gemma3nRotaryEmbedding.forward",
+      "vine": "m_transformers_models_gemma3n_modeling_gemma3n::f_Gemma3nRotaryEmbedding_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma3nRotaryEmbedding"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_position_ids",
+          "T_Any"
+        ],
+        [
+          "p_layer_type",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.utils.generic:maybe_autocast"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/gemma3n/modeling_gemma3n.py",
+      "line": 1581
+    },
+    {
+      "key": "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextModel.get_per_layer_inputs",
+      "vine": "m_transformers_models_gemma3n_modeling_gemma3n::f_Gemma3nTextModel_get_per_layer_inputs",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma3nTextModel"
+        ],
+        [
+          "p_input_ids",
+          "T_LongTensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextScaledWordEmbedding.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/gemma3n/modeling_gemma3n.py",
+      "line": 1777
+    },
+    {
+      "key": "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextModel.project_per_layer_inputs",
+      "vine": "m_transformers_models_gemma3n_modeling_gemma3n::f_Gemma3nTextModel_project_per_layer_inputs",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma3nTextModel"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_per_layer_inputs",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.gemma3n.modeling_gemma3n:Gemma3nRMSNorm.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/gemma3n/modeling_gemma3n.py",
+      "line": 1784
+    },
+    {
+      "key": "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextScaledWordEmbedding.forward",
+      "vine": "m_transformers_models_gemma3n_modeling_gemma3n::f_Gemma3nTextScaledWordEmbedding_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma3nTextScaledWordEmbedding"
+        ],
+        [
+          "p_input_ids",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/gemma3n/modeling_gemma3n.py",
+      "line": 929
+    },
+    {
+      "key": "transformers.utils.output_capturing:capture_outputs",
+      "vine": "m_transformers_utils_output_capturing::f_capture_outputs",
+      "params": [
+        [
+          "p_func",
+          "T_Any"
+        ],
+        [
+          "p_tie_last_hidden_states",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.utils.output_capturing:maybe_install_capturing_hooks"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/output_capturing.py",
+      "line": 215
+    },
+    {
+      "key": "transformers.cache_utils:DynamicSlidingWindowLayer.__init__",
+      "vine": "m_transformers_cache_utils::f_DynamicSlidingWindowLayer___init__",
+      "params": [
+        [
+          "p_self",
+          "T_DynamicSlidingWindowLayer"
+        ],
+        [
+          "p_sliding_window",
+          "N32"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 211
+    },
+    {
+      "key": "transformers.cache_utils:get_layer_types_and_kwargs",
+      "vine": "m_transformers_cache_utils::f_get_layer_types_and_kwargs",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ]
+      ],
+      "ret": "(List[String], T_dict)",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1694
+    },
+    {
+      "key": "transformers.configuration_utils:PreTrainedConfig.get_text_config",
+      "vine": "m_transformers_configuration_utils::f_PreTrainedConfig_get_text_config",
+      "params": [
+        [
+          "p_self",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_decoder",
+          "T_Any"
+        ],
+        [
+          "p_encoder",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_PreTrainedConfig",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/configuration_utils.py",
+      "line": 1302
+    },
+    {
+      "key": "transformers.masking_utils:_preprocess_mask_arguments",
+      "vine": "m_transformers_masking_utils::f__preprocess_mask_arguments",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_position_ids",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_layer_idx",
+          "Option[N32]"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "(Bool, Option[T_Tensor], N32, N32)",
+      "callees": [
+        "transformers.cache_utils:Cache.get_mask_sizes",
+        "transformers.cache_utils:Cache.get_query_offset",
+        "transformers.masking_utils:find_packed_sequence_indices"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 760
+    },
+    {
+      "key": "transformers.masking_utils:and_masks",
+      "vine": "m_transformers_masking_utils::f_and_masks",
+      "params": [],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 48
+    },
+    {
+      "key": "transformers.masking_utils:blockwise_overlay",
+      "vine": "m_transformers_masking_utils::f_blockwise_overlay",
+      "params": [
+        [
+          "p_block_sequence_ids",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 116
+    },
+    {
+      "key": "transformers.masking_utils:create_bidirectional_mask",
+      "vine": "m_transformers_masking_utils::f_create_bidirectional_mask",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_or_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_and_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_allow_is_bidirectional_skip",
+          "Bool"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "transformers.masking_utils:_preprocess_mask_arguments",
+        "transformers.masking_utils:and_masks",
+        "transformers.masking_utils:or_masks"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 999
+    },
+    {
+      "key": "transformers.masking_utils:create_bidirectional_sliding_window_mask",
+      "vine": "m_transformers_masking_utils::f_create_bidirectional_sliding_window_mask",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_or_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_and_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_allow_is_bidirectional_skip",
+          "Bool"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "transformers.masking_utils:_preprocess_mask_arguments",
+        "transformers.masking_utils:and_masks",
+        "transformers.masking_utils:or_masks",
+        "transformers.masking_utils:sliding_window_bidirectional_mask_function"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 1242
+    },
+    {
+      "key": "transformers.masking_utils:maybe_pad_block_sequence_ids",
+      "vine": "m_transformers_masking_utils::f_maybe_pad_block_sequence_ids",
+      "params": [
+        [
+          "p_block_sequence_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_kv_length",
+          "N32"
+        ],
+        [
+          "p_kv_offset",
+          "N32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 217
+    },
+    {
+      "key": "transformers.masking_utils:or_masks",
+      "vine": "m_transformers_masking_utils::f_or_masks",
+      "params": [],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 62
+    },
+    {
+      "key": "transformers.masking_utils:packed_sequence_mask_function",
+      "vine": "m_transformers_masking_utils::f_packed_sequence_mask_function",
+      "params": [
+        [
+          "p_packed_sequence_mask",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 182
+    },
+    {
+      "key": "transformers.masking_utils:sliding_window_causal_mask_function",
+      "vine": "m_transformers_masking_utils::f_sliding_window_causal_mask_function",
+      "params": [
+        [
+          "p_sliding_window",
+          "N32"
+        ]
+      ],
+      "ret": "T_Callable",
+      "callees": [
+        "transformers.masking_utils:and_masks",
+        "transformers.masking_utils:sliding_window_overlay"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 134
+    },
+    {
+      "key": "transformers.models.gemma3n.modeling_gemma3n:Gemma3nRMSNorm._norm",
+      "vine": "m_transformers_models_gemma3n_modeling_gemma3n::f_Gemma3nRMSNorm__norm",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma3nRMSNorm"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/gemma3n/modeling_gemma3n.py",
+      "line": 140
+    },
+    {
+      "key": "transformers.utils.generic:maybe_autocast",
+      "vine": "m_transformers_utils_generic::f_maybe_autocast",
+      "params": [
+        [
+          "p_device_type",
+          "String"
+        ],
+        [
+          "p_dtype",
+          "Option[T_dtype]"
+        ],
+        [
+          "p_enabled",
+          "Bool"
+        ],
+        [
+          "p_cache_enabled",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+      "line": 227
+    },
+    {
+      "key": "transformers.utils.output_capturing:maybe_install_capturing_hooks",
+      "vine": "m_transformers_utils_output_capturing::f_maybe_install_capturing_hooks",
+      "params": [
+        [
+          "p_model",
+          "T_PreTrainedModel"
+        ]
+      ],
+      "ret": "()",
+      "callees": [
+        "transformers.utils.output_capturing:install_all_output_capturing_hooks"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/output_capturing.py",
+      "line": 196
+    },
+    {
+      "key": "transformers.cache_utils:Cache.get_mask_sizes",
+      "vine": "m_transformers_cache_utils::f_Cache_get_mask_sizes",
+      "params": [
+        [
+          "p_self",
+          "T_Cache"
+        ],
+        [
+          "p_query_length",
+          "N32"
+        ],
+        [
+          "p_layer_idx",
+          "N32"
+        ]
+      ],
+      "ret": "(N32, N32)",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1555
+    },
+    {
+      "key": "transformers.cache_utils:Cache.get_query_offset",
+      "vine": "m_transformers_cache_utils::f_Cache_get_query_offset",
+      "params": [
+        [
+          "p_self",
+          "T_Cache"
+        ],
+        [
+          "p_layer_idx",
+          "N32"
+        ]
+      ],
+      "ret": "N32",
+      "callees": [
+        "transformers.cache_utils:Cache.get_seq_length"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1585
+    },
+    {
+      "key": "transformers.masking_utils:find_packed_sequence_indices",
+      "vine": "m_transformers_masking_utils::f_find_packed_sequence_indices",
+      "params": [
+        [
+          "p_position_ids",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "transformers.utils.import_utils:is_tracing"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 728
+    },
+    {
+      "key": "transformers.masking_utils:sliding_window_bidirectional_mask_function",
+      "vine": "m_transformers_masking_utils::f_sliding_window_bidirectional_mask_function",
+      "params": [
+        [
+          "p_sliding_window",
+          "N32"
+        ]
+      ],
+      "ret": "T_Callable",
+      "callees": [
+        "transformers.masking_utils:and_masks",
+        "transformers.masking_utils:sliding_window_bidirectional_overlay"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 154
+    },
+    {
+      "key": "transformers.masking_utils:sliding_window_overlay",
+      "vine": "m_transformers_masking_utils::f_sliding_window_overlay",
+      "params": [
+        [
+          "p_sliding_window",
+          "N32"
+        ]
+      ],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 92
+    },
+    {
+      "key": "transformers.utils.output_capturing:install_all_output_capturing_hooks",
+      "vine": "m_transformers_utils_output_capturing::f_install_all_output_capturing_hooks",
+      "params": [
+        [
+          "p_model",
+          "T_PreTrainedModel"
+        ],
+        [
+          "p_prefix",
+          "Option[String]"
+        ]
+      ],
+      "ret": "()",
+      "callees": [
+        "transformers.utils.output_capturing:recursively_install_hooks"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/output_capturing.py",
+      "line": 164
+    },
+    {
+      "key": "transformers.masking_utils:sliding_window_bidirectional_overlay",
+      "vine": "m_transformers_masking_utils::f_sliding_window_bidirectional_overlay",
+      "params": [
+        [
+          "p_sliding_window",
+          "N32"
+        ]
+      ],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 141
+    },
+    {
+      "key": "transformers.utils.import_utils:is_tracing",
+      "vine": "m_transformers_utils_import_utils::f_is_tracing",
+      "params": [
+        [
+          "p_tensor",
+          "T_Any"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [
+        "transformers.utils.import_utils:is_cuda_stream_capturing",
+        "transformers.utils.import_utils:is_fake_tensor",
+        "transformers.utils.import_utils:is_jax_jitting",
+        "transformers.utils.import_utils:is_jit_tracing",
+        "transformers.utils.import_utils:is_torch_fx_proxy",
+        "transformers.utils.import_utils:is_torchdynamo_compiling"
+      ],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1789
+    },
+    {
+      "key": "transformers.utils.output_capturing:recursively_install_hooks",
+      "vine": "m_transformers_utils_output_capturing::f_recursively_install_hooks",
+      "params": [
+        [
+          "p_parent_module",
+          "T_Module"
+        ],
+        [
+          "p_module_name",
+          "String"
+        ],
+        [
+          "p_capture_tasks",
+          "List[(String, T_OutputRecorder)]"
+        ]
+      ],
+      "ret": "()",
+      "callees": [
+        "transformers.utils.output_capturing:install_all_output_capturing_hooks",
+        "transformers.utils.output_capturing:install_output_capuring_hook",
+        "transformers.utils.output_capturing:recursively_install_hooks"
+      ],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/output_capturing.py",
+      "line": 122
+    },
+    {
+      "key": "transformers.utils.import_utils:is_cuda_stream_capturing",
+      "vine": "m_transformers_utils_import_utils::f_is_cuda_stream_capturing",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1780
+    },
+    {
+      "key": "transformers.utils.import_utils:is_fake_tensor",
+      "vine": "m_transformers_utils_import_utils::f_is_fake_tensor",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1732
+    },
+    {
+      "key": "transformers.utils.import_utils:is_jax_jitting",
+      "vine": "m_transformers_utils_import_utils::f_is_jax_jitting",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1741
+    },
+    {
+      "key": "transformers.utils.import_utils:is_jit_tracing",
+      "vine": "m_transformers_utils_import_utils::f_is_jit_tracing",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1769
+    },
+    {
+      "key": "transformers.utils.import_utils:is_torch_fx_proxy",
+      "vine": "m_transformers_utils_import_utils::f_is_torch_fx_proxy",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1723
+    },
+    {
+      "key": "transformers.utils.import_utils:is_torchdynamo_compiling",
+      "vine": "m_transformers_utils_import_utils::f_is_torchdynamo_compiling",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1699
+    },
+    {
+      "key": "transformers.utils.output_capturing:install_output_capuring_hook",
+      "vine": "m_transformers_utils_output_capturing::f_install_output_capuring_hook",
+      "params": [
+        [
+          "p_module",
+          "T_Module"
+        ],
+        [
+          "p_key",
+          "String"
+        ],
+        [
+          "p_index",
+          "N32"
+        ],
+        [
+          "p_capture_initial_hidden_state",
+          "Bool"
+        ]
+      ],
+      "ret": "()",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/output_capturing.py",
+      "line": 100
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_BaseModelOutputWithPast": "opaque: class transformers.modeling_outputs:BaseModelOutputWithPast",
+    "T_Cache": "opaque: class transformers.cache_utils:Cache",
+    "T_Callable": "opaque: external collections.abc.Callable",
+    "T_DynamicCache": "opaque: class transformers.cache_utils:DynamicCache",
+    "T_DynamicSlidingWindowLayer": "opaque: class transformers.cache_utils:DynamicSlidingWindowLayer",
+    "T_FloatTensor": "opaque: external torch.FloatTensor",
+    "T_Gemma3nRMSNorm": "opaque: class transformers.models.gemma3n.modeling_gemma3n:Gemma3nRMSNorm",
+    "T_Gemma3nRotaryEmbedding": "opaque: class transformers.models.gemma3n.modeling_gemma3n:Gemma3nRotaryEmbedding",
+    "T_Gemma3nTextModel": "opaque: class transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextModel",
+    "T_Gemma3nTextScaledWordEmbedding": "opaque: class transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextScaledWordEmbedding",
+    "T_LongTensor": "opaque: external torch.LongTensor",
+    "T_Module": "opaque: external nn.Module",
+    "T_OutputRecorder": "opaque: class transformers.utils.output_capturing:OutputRecorder",
+    "T_PreTrainedConfig": "opaque: class transformers.configuration_utils:PreTrainedConfig",
+    "T_PreTrainedModel": "opaque: unresolved name PreTrainedModel",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor",
+    "T_dict": "opaque: unresolved name dict",
+    "T_dtype": "opaque: external torch.dtype"
+  },
+  "class_decisions": {
+    "transformers.cache_utils:Cache": "opaque struct T_Cache",
+    "transformers.cache_utils:DynamicCache": "opaque struct T_DynamicCache",
+    "transformers.cache_utils:DynamicSlidingWindowLayer": "opaque struct T_DynamicSlidingWindowLayer",
+    "transformers.configuration_utils:PreTrainedConfig": "opaque struct T_PreTrainedConfig",
+    "transformers.masking_utils: torch.Tensor | BlockMask | None": "first alternative T_Tensor",
+    "transformers.modeling_outputs:BaseModelOutputWithPast": "opaque struct T_BaseModelOutputWithPast",
+    "transformers.models.gemma3n.modeling_gemma3n:Gemma3nRMSNorm": "opaque struct T_Gemma3nRMSNorm",
+    "transformers.models.gemma3n.modeling_gemma3n:Gemma3nRotaryEmbedding": "opaque struct T_Gemma3nRotaryEmbedding",
+    "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextModel": "opaque struct T_Gemma3nTextModel",
+    "transformers.models.gemma3n.modeling_gemma3n:Gemma3nTextScaledWordEmbedding": "opaque struct T_Gemma3nTextScaledWordEmbedding",
+    "transformers.utils.output_capturing:OutputRecorder": "opaque struct T_OutputRecorder"
+  },
+  "unmapped_annotations": {}
+}

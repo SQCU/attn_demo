@@ -1,0 +1,720 @@
+{
+  "entries": [
+    "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerAdapterLayer.forward"
+  ],
+  "bodies": {
+    "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerAdapterLayer.forward": {
+      "constructs": {
+        "call": 5,
+        "if": 1,
+        "leaf_call": 20
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 5,
+      "python_locals": 3
+    },
+    "transformers.masking_utils:create_bidirectional_mask": {
+      "constructs": {
+        "call": 3,
+        "if": 6,
+        "if_expression": 1,
+        "leaf_call": 26,
+        "raise": 2,
+        "return": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 3,
+      "python_locals": 14
+    },
+    "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerAdapterLayer._compute_sub_sample_lengths_from_attention_mask": {
+      "constructs": {
+        "leaf_call": 15
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerFeedForward.forward": {
+      "constructs": {
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerSelfAttention.forward": {
+      "constructs": {
+        "call": 2,
+        "if": 5,
+        "leaf_call": 50,
+        "raise": 2
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 2,
+      "python_locals": 10
+    },
+    "transformers.models.seamless_m4t.modeling_seamless_m4t:_compute_new_attention_mask": {
+      "constructs": {
+        "leaf_call": 14
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 5
+    },
+    "transformers.masking_utils:_preprocess_mask_arguments": {
+      "constructs": {
+        "call": 3,
+        "if": 7,
+        "if_expression": 2,
+        "leaf_call": 34,
+        "return": 2,
+        "short_circuit": 3
+      },
+      "holes_at_type_conflicts": 24,
+      "static_edges": 3,
+      "python_locals": 6
+    },
+    "transformers.masking_utils:and_masks": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "nested_definition_skipped": 1,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.masking_utils:or_masks": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "nested_definition_skipped": 1,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerSelfAttention._apply_relative_embeddings": {
+      "constructs": {
+        "leaf_call": 47
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 9
+    },
+    "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerSelfAttention._apply_rotary_embedding": {
+      "constructs": {
+        "leaf_call": 28
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 8
+    },
+    "transformers.cache_utils:Cache.get_mask_sizes": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "except": 1,
+        "if": 3,
+        "leaf_call": 19,
+        "raise": 2,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.cache_utils:Cache.get_query_offset": {
+      "constructs": {
+        "call": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "transformers.masking_utils:find_packed_sequence_indices": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 12,
+        "return": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "transformers.cache_utils:Cache.get_seq_length": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "except": 1,
+        "if": 3,
+        "leaf_call": 19,
+        "raise": 2,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.utils.import_utils:is_tracing": {
+      "constructs": {
+        "call": 6,
+        "if": 1,
+        "leaf_call": 4,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 6,
+      "python_locals": 1
+    },
+    "transformers.utils.import_utils:is_cuda_stream_capturing": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 1,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_fake_tensor": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 3,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_jax_jitting": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 6,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_jit_tracing": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 1,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_torch_fx_proxy": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 1,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_torchdynamo_compiling": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 2,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerAdapterLayer.forward",
+      "vine": "m_transformers_models_seamless_m4t_modeling_seamless_m4t::f_SeamlessM4TConformerAdapterLayer_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SeamlessM4TConformerAdapterLayer"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_output_attentions",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.masking_utils:create_bidirectional_mask",
+        "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerAdapterLayer._compute_sub_sample_lengths_from_attention_mask",
+        "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerFeedForward.forward",
+        "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerSelfAttention.forward",
+        "transformers.models.seamless_m4t.modeling_seamless_m4t:_compute_new_attention_mask"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/seamless_m4t/modeling_seamless_m4t.py",
+      "line": 797
+    },
+    {
+      "key": "transformers.masking_utils:create_bidirectional_mask",
+      "vine": "m_transformers_masking_utils::f_create_bidirectional_mask",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_or_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_and_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_allow_is_bidirectional_skip",
+          "Bool"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "transformers.masking_utils:_preprocess_mask_arguments",
+        "transformers.masking_utils:and_masks",
+        "transformers.masking_utils:or_masks"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 999
+    },
+    {
+      "key": "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerAdapterLayer._compute_sub_sample_lengths_from_attention_mask",
+      "vine": "m_transformers_models_seamless_m4t_modeling_seamless_m4t::f_SeamlessM4TConformerAdapterLayer__compute_sub_sample_lengths_from_attention_mask",
+      "params": [
+        [
+          "p_self",
+          "T_SeamlessM4TConformerAdapterLayer"
+        ],
+        [
+          "p_attention_mask",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/seamless_m4t/modeling_seamless_m4t.py",
+      "line": 789
+    },
+    {
+      "key": "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerFeedForward.forward",
+      "vine": "m_transformers_models_seamless_m4t_modeling_seamless_m4t::f_SeamlessM4TConformerFeedForward_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SeamlessM4TConformerFeedForward"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/seamless_m4t/modeling_seamless_m4t.py",
+      "line": 367
+    },
+    {
+      "key": "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerSelfAttention.forward",
+      "vine": "m_transformers_models_seamless_m4t_modeling_seamless_m4t::f_SeamlessM4TConformerSelfAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SeamlessM4TConformerSelfAttention"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_relative_position_embeddings",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_output_attentions",
+          "Bool"
+        ]
+      ],
+      "ret": "(T_Tensor, Option[T_Tensor], Option[(T_Tensor,)])",
+      "callees": [
+        "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerSelfAttention._apply_relative_embeddings",
+        "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerSelfAttention._apply_rotary_embedding"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/seamless_m4t/modeling_seamless_m4t.py",
+      "line": 471
+    },
+    {
+      "key": "transformers.models.seamless_m4t.modeling_seamless_m4t:_compute_new_attention_mask",
+      "vine": "m_transformers_models_seamless_m4t_modeling_seamless_m4t::f__compute_new_attention_mask",
+      "params": [
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ],
+        [
+          "p_seq_lens",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/seamless_m4t/modeling_seamless_m4t.py",
+      "line": 127
+    },
+    {
+      "key": "transformers.masking_utils:_preprocess_mask_arguments",
+      "vine": "m_transformers_masking_utils::f__preprocess_mask_arguments",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_position_ids",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_layer_idx",
+          "Option[N32]"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "(Bool, Option[T_Tensor], N32, N32)",
+      "callees": [
+        "transformers.cache_utils:Cache.get_mask_sizes",
+        "transformers.cache_utils:Cache.get_query_offset",
+        "transformers.masking_utils:find_packed_sequence_indices"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 760
+    },
+    {
+      "key": "transformers.masking_utils:and_masks",
+      "vine": "m_transformers_masking_utils::f_and_masks",
+      "params": [],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 48
+    },
+    {
+      "key": "transformers.masking_utils:or_masks",
+      "vine": "m_transformers_masking_utils::f_or_masks",
+      "params": [],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 62
+    },
+    {
+      "key": "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerSelfAttention._apply_relative_embeddings",
+      "vine": "m_transformers_models_seamless_m4t_modeling_seamless_m4t::f_SeamlessM4TConformerSelfAttention__apply_relative_embeddings",
+      "params": [
+        [
+          "p_self",
+          "T_SeamlessM4TConformerSelfAttention"
+        ],
+        [
+          "p_query",
+          "T_Any"
+        ],
+        [
+          "p_key",
+          "T_Any"
+        ],
+        [
+          "p_relative_position_embeddings",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/seamless_m4t/modeling_seamless_m4t.py",
+      "line": 554
+    },
+    {
+      "key": "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerSelfAttention._apply_rotary_embedding",
+      "vine": "m_transformers_models_seamless_m4t_modeling_seamless_m4t::f_SeamlessM4TConformerSelfAttention__apply_rotary_embedding",
+      "params": [
+        [
+          "p_self",
+          "T_SeamlessM4TConformerSelfAttention"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ],
+        [
+          "p_relative_position_embeddings",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/seamless_m4t/modeling_seamless_m4t.py",
+      "line": 534
+    },
+    {
+      "key": "transformers.cache_utils:Cache.get_mask_sizes",
+      "vine": "m_transformers_cache_utils::f_Cache_get_mask_sizes",
+      "params": [
+        [
+          "p_self",
+          "T_Cache"
+        ],
+        [
+          "p_query_length",
+          "N32"
+        ],
+        [
+          "p_layer_idx",
+          "N32"
+        ]
+      ],
+      "ret": "(N32, N32)",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1555
+    },
+    {
+      "key": "transformers.cache_utils:Cache.get_query_offset",
+      "vine": "m_transformers_cache_utils::f_Cache_get_query_offset",
+      "params": [
+        [
+          "p_self",
+          "T_Cache"
+        ],
+        [
+          "p_layer_idx",
+          "N32"
+        ]
+      ],
+      "ret": "N32",
+      "callees": [
+        "transformers.cache_utils:Cache.get_seq_length"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1585
+    },
+    {
+      "key": "transformers.masking_utils:find_packed_sequence_indices",
+      "vine": "m_transformers_masking_utils::f_find_packed_sequence_indices",
+      "params": [
+        [
+          "p_position_ids",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "transformers.utils.import_utils:is_tracing"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 728
+    },
+    {
+      "key": "transformers.cache_utils:Cache.get_seq_length",
+      "vine": "m_transformers_cache_utils::f_Cache_get_seq_length",
+      "params": [
+        [
+          "p_self",
+          "T_Cache"
+        ],
+        [
+          "p_layer_idx",
+          "N32"
+        ]
+      ],
+      "ret": "N32",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1485
+    },
+    {
+      "key": "transformers.utils.import_utils:is_tracing",
+      "vine": "m_transformers_utils_import_utils::f_is_tracing",
+      "params": [
+        [
+          "p_tensor",
+          "T_Any"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [
+        "transformers.utils.import_utils:is_cuda_stream_capturing",
+        "transformers.utils.import_utils:is_fake_tensor",
+        "transformers.utils.import_utils:is_jax_jitting",
+        "transformers.utils.import_utils:is_jit_tracing",
+        "transformers.utils.import_utils:is_torch_fx_proxy",
+        "transformers.utils.import_utils:is_torchdynamo_compiling"
+      ],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1789
+    },
+    {
+      "key": "transformers.utils.import_utils:is_cuda_stream_capturing",
+      "vine": "m_transformers_utils_import_utils::f_is_cuda_stream_capturing",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1780
+    },
+    {
+      "key": "transformers.utils.import_utils:is_fake_tensor",
+      "vine": "m_transformers_utils_import_utils::f_is_fake_tensor",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1732
+    },
+    {
+      "key": "transformers.utils.import_utils:is_jax_jitting",
+      "vine": "m_transformers_utils_import_utils::f_is_jax_jitting",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1741
+    },
+    {
+      "key": "transformers.utils.import_utils:is_jit_tracing",
+      "vine": "m_transformers_utils_import_utils::f_is_jit_tracing",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1769
+    },
+    {
+      "key": "transformers.utils.import_utils:is_torch_fx_proxy",
+      "vine": "m_transformers_utils_import_utils::f_is_torch_fx_proxy",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1723
+    },
+    {
+      "key": "transformers.utils.import_utils:is_torchdynamo_compiling",
+      "vine": "m_transformers_utils_import_utils::f_is_torchdynamo_compiling",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1699
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_Cache": "opaque: class transformers.cache_utils:Cache",
+    "T_Callable": "opaque: external collections.abc.Callable",
+    "T_PreTrainedConfig": "opaque: class transformers.configuration_utils:PreTrainedConfig",
+    "T_SeamlessM4TConformerAdapterLayer": "opaque: class transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerAdapterLayer",
+    "T_SeamlessM4TConformerFeedForward": "opaque: class transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerFeedForward",
+    "T_SeamlessM4TConformerSelfAttention": "opaque: class transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerSelfAttention",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "transformers.cache_utils:Cache": "opaque struct T_Cache",
+    "transformers.configuration_utils:PreTrainedConfig": "opaque struct T_PreTrainedConfig",
+    "transformers.masking_utils: torch.Tensor | BlockMask | None": "first alternative T_Tensor",
+    "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerAdapterLayer": "opaque struct T_SeamlessM4TConformerAdapterLayer",
+    "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerFeedForward": "opaque struct T_SeamlessM4TConformerFeedForward",
+    "transformers.models.seamless_m4t.modeling_seamless_m4t:SeamlessM4TConformerSelfAttention": "opaque struct T_SeamlessM4TConformerSelfAttention"
+  },
+  "unmapped_annotations": {}
+}

@@ -1,0 +1,100 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 70,
+  "torch_functional": 13
+ },
+ "counts": {
+  "scalar_structure_leak": 2
+ },
+ "annotations": [
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "timm.models.gemma4_vit:Gemma4PatchEmbed.forward",
+   "py": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py:332",
+   "statement": "torch.ones(patch_coord.shape[:2], dtype=torch.bool, device=patch_coord.device)",
+   "origin": "x.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py:305",
+   "evidence_path": [
+    71,
+    70,
+    79,
+    78,
+    140
+   ],
+   "vine_tir": {
+    "71": [
+     "T_Any",
+     "T_Tensor"
+    ],
+    "70": [
+     "()",
+     "N32",
+     "Bool",
+     "T_Any",
+     "T_Tensor"
+    ],
+    "79": [
+     "(T_Tensor, T_Tensor)",
+     "T_Gemma4PatchEmbed",
+     "N32",
+     "T_device"
+    ],
+    "78": [
+     "()",
+     "Option[T_Tensor]",
+     "T_Tensor",
+     "(T_Tensor, T_Tensor)"
+    ],
+    "140": [
+     "Option[T_Tensor]",
+     "T_Tensor",
+     "T_Any"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "timm.models.gemma4_vit:Gemma4VitEncoder._encode",
+   "py": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py:837",
+   "statement": "torch.zeros(B, 1, 1, N, device=x.device, dtype=x.dtype)",
+   "origin": "x.shape[:2]",
+   "origin_py": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py:831",
+   "evidence_path": [
+    215,
+    214,
+    227
+   ],
+   "vine_tir": {
+    "215": [
+     "Bool",
+     "T_Any"
+    ],
+    "214": [
+     "()",
+     "T_Tensor"
+    ],
+    "227": [
+     "Bool",
+     "T_Tensor",
+     "N32",
+     "T_Any"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  }
+ ]
+}

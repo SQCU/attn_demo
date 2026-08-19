@@ -1,0 +1,2010 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 506,
+    "col": 8,
+    "end_line": 506,
+    "end_col": 32
+   },
+   "text": "residual = hidden_states",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 508,
+    "col": 8,
+    "end_line": 508,
+    "end_col": 58
+   },
+   "text": "hidden_states = self.pre_layer_norm(hidden_states)",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 508,
+    "col": 24,
+    "end_line": 508,
+    "end_col": 58
+   },
+   "text": "self.pre_layer_norm(hidden_states)",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 509,
+    "col": 8,
+    "end_line": 509,
+    "end_col": 56
+   },
+   "text": "hidden_states = self.linear_start(hidden_states)",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 509,
+    "col": 24,
+    "end_line": 509,
+    "end_col": 56
+   },
+   "text": "self.linear_start(hidden_states)",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 510,
+    "col": 8,
+    "end_line": 510,
+    "end_col": 64
+   },
+   "text": "hidden_states = nn.functional.glu(hidden_states, dim=-1)",
+   "vine_lines": [
+    53
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 510,
+    "col": 24,
+    "end_line": 510,
+    "end_col": 64
+   },
+   "text": "nn.functional.glu(hidden_states, dim=-1)",
+   "vine_lines": []
+  },
+  {
+   "id": 7,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 510,
+    "col": 24,
+    "end_line": 510,
+    "end_col": 64
+   },
+   "text": "nn.functional.glu(hidden_states, dim=-1)",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 510,
+    "col": 61,
+    "end_line": 510,
+    "end_col": 63
+   },
+   "text": "-1",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 512,
+    "col": 8,
+    "end_line": 512,
+    "end_col": 92
+   },
+   "text": "hidden_states = self.depthwise_conv1d(hidden_states.transpose(1, 2)).transpose(1, 2)",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 512,
+    "col": 24,
+    "end_line": 512,
+    "end_col": 92
+   },
+   "text": "self.depthwise_conv1d(hidden_states.transpose(1, 2)).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 11,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 512,
+    "col": 24,
+    "end_line": 512,
+    "end_col": 76
+   },
+   "text": "self.depthwise_conv1d(hidden_states.transpose(1, 2))",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 512,
+    "col": 46,
+    "end_line": 512,
+    "end_col": 75
+   },
+   "text": "hidden_states.transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 512,
+    "col": 46,
+    "end_line": 512,
+    "end_col": 75
+   },
+   "text": "hidden_states.transpose(1, 2)",
+   "vine_lines": [
+    54
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 512,
+    "col": 24,
+    "end_line": 512,
+    "end_col": 92
+   },
+   "text": "self.depthwise_conv1d(hidden_states.transpose(1, 2)).transpose(1, 2)",
+   "vine_lines": [
+    56
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 515,
+    "col": 8,
+    "end_line": 515,
+    "end_col": 93
+   },
+   "text": "gradient_clipping = min(self.gradient_clipping, torch.finfo(hidden_states.dtype).max)",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 515,
+    "col": 28,
+    "end_line": 515,
+    "end_col": 93
+   },
+   "text": "min(self.gradient_clipping, torch.finfo(hidden_states.dtype).max)",
+   "vine_lines": []
+  },
+  {
+   "id": 17,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 515,
+    "col": 28,
+    "end_line": 515,
+    "end_col": 93
+   },
+   "text": "min(self.gradient_clipping, torch.finfo(hidden_states.dtype).max)",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 515,
+    "col": 32,
+    "end_line": 515,
+    "end_col": 54
+   },
+   "text": "self.gradient_clipping",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 515,
+    "col": 56,
+    "end_line": 515,
+    "end_col": 88
+   },
+   "text": "torch.finfo(hidden_states.dtype)",
+   "vine_lines": []
+  },
+  {
+   "id": 20,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 515,
+    "col": 56,
+    "end_line": 515,
+    "end_col": 88
+   },
+   "text": "torch.finfo(hidden_states.dtype)",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 515,
+    "col": 68,
+    "end_line": 515,
+    "end_col": 87
+   },
+   "text": "hidden_states.dtype",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 515,
+    "col": 56,
+    "end_line": 515,
+    "end_col": 92
+   },
+   "text": "torch.finfo(hidden_states.dtype).max",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 516,
+    "col": 8,
+    "end_line": 516,
+    "end_col": 89
+   },
+   "text": "hidden_states = torch.clamp(hidden_states, -gradient_clipping, gradient_clipping)",
+   "vine_lines": [
+    66
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 516,
+    "col": 24,
+    "end_line": 516,
+    "end_col": 89
+   },
+   "text": "torch.clamp(hidden_states, -gradient_clipping, gradient_clipping)",
+   "vine_lines": []
+  },
+  {
+   "id": 25,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 516,
+    "col": 24,
+    "end_line": 516,
+    "end_col": 89
+   },
+   "text": "torch.clamp(hidden_states, -gradient_clipping, gradient_clipping)",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 516,
+    "col": 51,
+    "end_line": 516,
+    "end_col": 69
+   },
+   "text": "-gradient_clipping",
+   "vine_lines": [
+    64
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 517,
+    "col": 8,
+    "end_line": 517,
+    "end_col": 53
+   },
+   "text": "hidden_states = self.conv_norm(hidden_states)",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 517,
+    "col": 24,
+    "end_line": 517,
+    "end_col": 53
+   },
+   "text": "self.conv_norm(hidden_states)",
+   "vine_lines": [
+    67
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 519,
+    "col": 8,
+    "end_line": 519,
+    "end_col": 50
+   },
+   "text": "hidden_states = self.act_fn(hidden_states)",
+   "vine_lines": [
+    70
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 519,
+    "col": 24,
+    "end_line": 519,
+    "end_col": 50
+   },
+   "text": "self.act_fn(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 519,
+    "col": 24,
+    "end_line": 519,
+    "end_col": 50
+   },
+   "text": "self.act_fn(hidden_states)",
+   "vine_lines": [
+    69
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 520,
+    "col": 8,
+    "end_line": 520,
+    "end_col": 54
+   },
+   "text": "hidden_states = self.linear_end(hidden_states)",
+   "vine_lines": [
+    72
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 520,
+    "col": 24,
+    "end_line": 520,
+    "end_col": 54
+   },
+   "text": "self.linear_end(hidden_states)",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 521,
+    "col": 8,
+    "end_line": 521,
+    "end_col": 33
+   },
+   "text": "hidden_states += residual",
+   "vine_lines": [
+    74
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 521,
+    "col": 8,
+    "end_line": 521,
+    "end_col": 33
+   },
+   "text": "hidden_states += residual",
+   "vine_lines": [
+    73
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "return",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 522,
+    "col": 8,
+    "end_line": 522,
+    "end_col": 28
+   },
+   "text": "return hidden_states",
+   "vine_lines": [
+    75
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "function",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioLightConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 505,
+    "col": 4,
+    "end_line": 522,
+    "end_col": 28
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:\n    residual = hidden_states\n    hidden_states = self.pr",
+   "vine_lines": [
+    43,
+    44,
+    45
+   ]
+  },
+  {
+   "id": 38,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioCausalConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 479,
+    "col": 8,
+    "end_line": 479,
+    "end_col": 52
+   },
+   "text": "x = nn.functional.pad(x, (self.left_pad, 0))",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioCausalConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 479,
+    "col": 12,
+    "end_line": 479,
+    "end_col": 52
+   },
+   "text": "nn.functional.pad(x, (self.left_pad, 0))",
+   "vine_lines": []
+  },
+  {
+   "id": 40,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioCausalConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 479,
+    "col": 12,
+    "end_line": 479,
+    "end_col": 52
+   },
+   "text": "nn.functional.pad(x, (self.left_pad, 0))",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioCausalConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 479,
+    "col": 34,
+    "end_line": 479,
+    "end_col": 47
+   },
+   "text": "self.left_pad",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "return",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioCausalConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 481,
+    "col": 8,
+    "end_line": 481,
+    "end_col": 33
+   },
+   "text": "return super().forward(x)",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioCausalConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 481,
+    "col": 15,
+    "end_line": 481,
+    "end_col": 33
+   },
+   "text": "super().forward(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 44,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioCausalConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 481,
+    "col": 15,
+    "end_line": 481,
+    "end_col": 22
+   },
+   "text": "super()",
+   "vine_lines": []
+  },
+  {
+   "id": 45,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioCausalConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 481,
+    "col": 15,
+    "end_line": 481,
+    "end_col": 22
+   },
+   "text": "super()",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 46,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioCausalConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 481,
+    "col": 15,
+    "end_line": 481,
+    "end_col": 33
+   },
+   "text": "super().forward(x)",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "function",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4AudioCausalConv1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 470,
+    "col": 4,
+    "end_line": 481,
+    "end_col": 33
+   },
+   "text": "def forward(self, x: torch.Tensor) -> torch.Tensor:\n    x = nn.functional.pad(x, (self.left_pad, 0))\n    return super().",
+   "vine_lines": [
+    33
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "if",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 186,
+    "col": 8,
+    "end_line": 187,
+    "end_col": 86
+   },
+   "text": "if self.use_clipped_linears:\n    hidden_states = torch.clamp(hidden_states, self.input_min, self.input_max)",
+   "vine_lines": [
+    81,
+    86
+   ]
+  },
+  {
+   "id": 49,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 186,
+    "col": 11,
+    "end_line": 186,
+    "end_col": 35
+   },
+   "text": "self.use_clipped_linears",
+   "vine_lines": [
+    80
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 187,
+    "col": 12,
+    "end_line": 187,
+    "end_col": 86
+   },
+   "text": "hidden_states = torch.clamp(hidden_states, self.input_min, self.input_max)",
+   "vine_lines": [
+    85
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 187,
+    "col": 28,
+    "end_line": 187,
+    "end_col": 86
+   },
+   "text": "torch.clamp(hidden_states, self.input_min, self.input_max)",
+   "vine_lines": []
+  },
+  {
+   "id": 52,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 187,
+    "col": 28,
+    "end_line": 187,
+    "end_col": 86
+   },
+   "text": "torch.clamp(hidden_states, self.input_min, self.input_max)",
+   "vine_lines": [
+    84
+   ]
+  },
+  {
+   "id": 53,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 187,
+    "col": 55,
+    "end_line": 187,
+    "end_col": 69
+   },
+   "text": "self.input_min",
+   "vine_lines": [
+    82
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 187,
+    "col": 71,
+    "end_line": 187,
+    "end_col": 85
+   },
+   "text": "self.input_max",
+   "vine_lines": [
+    83
+   ]
+  },
+  {
+   "id": 55,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 189,
+    "col": 8,
+    "end_line": 189,
+    "end_col": 50
+   },
+   "text": "hidden_states = self.linear(hidden_states)",
+   "vine_lines": [
+    88
+   ]
+  },
+  {
+   "id": 56,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 189,
+    "col": 24,
+    "end_line": 189,
+    "end_col": 50
+   },
+   "text": "self.linear(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 57,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 189,
+    "col": 24,
+    "end_line": 189,
+    "end_col": 50
+   },
+   "text": "self.linear(hidden_states)",
+   "vine_lines": [
+    87
+   ]
+  },
+  {
+   "id": 58,
+   "kind": "if",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 191,
+    "col": 8,
+    "end_line": 192,
+    "end_col": 88
+   },
+   "text": "if self.use_clipped_linears:\n    hidden_states = torch.clamp(hidden_states, self.output_min, self.output_max)",
+   "vine_lines": [
+    90,
+    95
+   ]
+  },
+  {
+   "id": 59,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 191,
+    "col": 11,
+    "end_line": 191,
+    "end_col": 35
+   },
+   "text": "self.use_clipped_linears",
+   "vine_lines": [
+    89
+   ]
+  },
+  {
+   "id": 60,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 192,
+    "col": 12,
+    "end_line": 192,
+    "end_col": 88
+   },
+   "text": "hidden_states = torch.clamp(hidden_states, self.output_min, self.output_max)",
+   "vine_lines": [
+    94
+   ]
+  },
+  {
+   "id": 61,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 192,
+    "col": 28,
+    "end_line": 192,
+    "end_col": 88
+   },
+   "text": "torch.clamp(hidden_states, self.output_min, self.output_max)",
+   "vine_lines": []
+  },
+  {
+   "id": 62,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 192,
+    "col": 28,
+    "end_line": 192,
+    "end_col": 88
+   },
+   "text": "torch.clamp(hidden_states, self.output_min, self.output_max)",
+   "vine_lines": [
+    93
+   ]
+  },
+  {
+   "id": 63,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 192,
+    "col": 55,
+    "end_line": 192,
+    "end_col": 70
+   },
+   "text": "self.output_min",
+   "vine_lines": [
+    91
+   ]
+  },
+  {
+   "id": 64,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 192,
+    "col": 72,
+    "end_line": 192,
+    "end_col": 87
+   },
+   "text": "self.output_max",
+   "vine_lines": [
+    92
+   ]
+  },
+  {
+   "id": 65,
+   "kind": "return",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 194,
+    "col": 8,
+    "end_line": 194,
+    "end_col": 28
+   },
+   "text": "return hidden_states",
+   "vine_lines": [
+    96
+   ]
+  },
+  {
+   "id": 66,
+   "kind": "function",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 185,
+    "col": 4,
+    "end_line": 194,
+    "end_col": 28
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:\n    if self.use_clipped_linears:\n        hidden_states =",
+   "vine_lines": [
+    79
+   ]
+  },
+  {
+   "id": 67,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 212,
+    "col": 8,
+    "end_line": 212,
+    "end_col": 57
+   },
+   "text": "normed_output = self._norm(hidden_states.float())",
+   "vine_lines": [
+    119
+   ]
+  },
+  {
+   "id": 68,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 212,
+    "col": 24,
+    "end_line": 212,
+    "end_col": 57
+   },
+   "text": "self._norm(hidden_states.float())",
+   "vine_lines": [
+    118
+   ]
+  },
+  {
+   "id": 69,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 212,
+    "col": 35,
+    "end_line": 212,
+    "end_col": 56
+   },
+   "text": "hidden_states.float()",
+   "vine_lines": []
+  },
+  {
+   "id": 70,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 212,
+    "col": 35,
+    "end_line": 212,
+    "end_col": 56
+   },
+   "text": "hidden_states.float()",
+   "vine_lines": [
+    117
+   ]
+  },
+  {
+   "id": 71,
+   "kind": "if",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 213,
+    "col": 8,
+    "end_line": 214,
+    "end_col": 63
+   },
+   "text": "if self.with_scale:\n    normed_output = normed_output * self.weight.float()",
+   "vine_lines": [
+    121,
+    126
+   ]
+  },
+  {
+   "id": 72,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 213,
+    "col": 11,
+    "end_line": 213,
+    "end_col": 26
+   },
+   "text": "self.with_scale",
+   "vine_lines": [
+    120
+   ]
+  },
+  {
+   "id": 73,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 214,
+    "col": 12,
+    "end_line": 214,
+    "end_col": 63
+   },
+   "text": "normed_output = normed_output * self.weight.float()",
+   "vine_lines": [
+    125
+   ]
+  },
+  {
+   "id": 74,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 214,
+    "col": 28,
+    "end_line": 214,
+    "end_col": 63
+   },
+   "text": "normed_output * self.weight.float()",
+   "vine_lines": [
+    124
+   ]
+  },
+  {
+   "id": 75,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 214,
+    "col": 44,
+    "end_line": 214,
+    "end_col": 63
+   },
+   "text": "self.weight.float()",
+   "vine_lines": []
+  },
+  {
+   "id": 76,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 214,
+    "col": 44,
+    "end_line": 214,
+    "end_col": 55
+   },
+   "text": "self.weight",
+   "vine_lines": [
+    122
+   ]
+  },
+  {
+   "id": 77,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 214,
+    "col": 44,
+    "end_line": 214,
+    "end_col": 63
+   },
+   "text": "self.weight.float()",
+   "vine_lines": [
+    123
+   ]
+  },
+  {
+   "id": 78,
+   "kind": "return",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 215,
+    "col": 8,
+    "end_line": 215,
+    "end_col": 51
+   },
+   "text": "return normed_output.type_as(hidden_states)",
+   "vine_lines": [
+    128
+   ]
+  },
+  {
+   "id": 79,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 215,
+    "col": 15,
+    "end_line": 215,
+    "end_col": 51
+   },
+   "text": "normed_output.type_as(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 80,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 215,
+    "col": 15,
+    "end_line": 215,
+    "end_col": 51
+   },
+   "text": "normed_output.type_as(hidden_states)",
+   "vine_lines": [
+    127
+   ]
+  },
+  {
+   "id": 81,
+   "kind": "function",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 211,
+    "col": 4,
+    "end_line": 215,
+    "end_col": 51
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:\n    normed_output = self._norm(hidden_states.float())\n  ",
+   "vine_lines": [
+    115,
+    116
+   ]
+  },
+  {
+   "id": 82,
+   "kind": "assign",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 207,
+    "col": 8,
+    "end_line": 207,
+    "end_col": 77
+   },
+   "text": "mean_squared = hidden_states.pow(2).mean(-1, keepdim=True) + self.eps",
+   "vine_lines": [
+    107
+   ]
+  },
+  {
+   "id": 83,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 207,
+    "col": 23,
+    "end_line": 207,
+    "end_col": 77
+   },
+   "text": "hidden_states.pow(2).mean(-1, keepdim=True) + self.eps",
+   "vine_lines": [
+    106
+   ]
+  },
+  {
+   "id": 84,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 207,
+    "col": 23,
+    "end_line": 207,
+    "end_col": 66
+   },
+   "text": "hidden_states.pow(2).mean(-1, keepdim=True)",
+   "vine_lines": []
+  },
+  {
+   "id": 85,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 207,
+    "col": 23,
+    "end_line": 207,
+    "end_col": 43
+   },
+   "text": "hidden_states.pow(2)",
+   "vine_lines": []
+  },
+  {
+   "id": 86,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 207,
+    "col": 23,
+    "end_line": 207,
+    "end_col": 43
+   },
+   "text": "hidden_states.pow(2)",
+   "vine_lines": [
+    102
+   ]
+  },
+  {
+   "id": 87,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 207,
+    "col": 49,
+    "end_line": 207,
+    "end_col": 51
+   },
+   "text": "-1",
+   "vine_lines": [
+    103
+   ]
+  },
+  {
+   "id": 88,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 207,
+    "col": 23,
+    "end_line": 207,
+    "end_col": 66
+   },
+   "text": "hidden_states.pow(2).mean(-1, keepdim=True)",
+   "vine_lines": [
+    104
+   ]
+  },
+  {
+   "id": 89,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 207,
+    "col": 69,
+    "end_line": 207,
+    "end_col": 77
+   },
+   "text": "self.eps",
+   "vine_lines": [
+    105
+   ]
+  },
+  {
+   "id": 90,
+   "kind": "return",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 209,
+    "col": 8,
+    "end_line": 209,
+    "end_col": 60
+   },
+   "text": "return hidden_states * torch.pow(mean_squared, -0.5)",
+   "vine_lines": [
+    111
+   ]
+  },
+  {
+   "id": 91,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 209,
+    "col": 15,
+    "end_line": 209,
+    "end_col": 60
+   },
+   "text": "hidden_states * torch.pow(mean_squared, -0.5)",
+   "vine_lines": [
+    110
+   ]
+  },
+  {
+   "id": 92,
+   "kind": "call",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 209,
+    "col": 31,
+    "end_line": 209,
+    "end_col": 60
+   },
+   "text": "torch.pow(mean_squared, -0.5)",
+   "vine_lines": []
+  },
+  {
+   "id": 93,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 209,
+    "col": 31,
+    "end_line": 209,
+    "end_col": 60
+   },
+   "text": "torch.pow(mean_squared, -0.5)",
+   "vine_lines": [
+    109
+   ]
+  },
+  {
+   "id": 94,
+   "kind": "leaf",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 209,
+    "col": 55,
+    "end_line": 209,
+    "end_col": 59
+   },
+   "text": "-0.5",
+   "vine_lines": [
+    108
+   ]
+  },
+  {
+   "id": 95,
+   "kind": "function",
+   "function": "transformers.models.gemma4.modeling_gemma4:Gemma4RMSNorm._norm",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py",
+    "line": 206,
+    "col": 4,
+    "end_line": 209,
+    "end_col": 60
+   },
+   "text": "def _norm(self, hidden_states: torch.Tensor):\n    mean_squared = hidden_states.pow(2).mean(-1, keepdim=True) + self.eps\n",
+   "vine_lines": [
+    100,
+    101
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 2,
+   "to": 1,
+   "value": "t_0"
+  },
+  {
+   "from": 1,
+   "to": 4,
+   "value": "hidden_states"
+  },
+  {
+   "from": 4,
+   "to": 3,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 7,
+   "value": "hidden_states"
+  },
+  {
+   "from": 8,
+   "to": 7,
+   "value": "t_2"
+  },
+  {
+   "from": 7,
+   "to": 5,
+   "value": "t_3"
+  },
+  {
+   "from": 5,
+   "to": 12,
+   "value": "hidden_states"
+  },
+  {
+   "from": 13,
+   "to": 11,
+   "value": "t_4"
+  },
+  {
+   "from": 11,
+   "to": 10,
+   "value": "t_5"
+  },
+  {
+   "from": 14,
+   "to": 9,
+   "value": "t_6"
+  },
+  {
+   "from": 18,
+   "to": 17,
+   "value": "t_7"
+  },
+  {
+   "from": 9,
+   "to": 20,
+   "value": "hidden_states"
+  },
+  {
+   "from": 21,
+   "to": 20,
+   "value": "t_8"
+  },
+  {
+   "from": 20,
+   "to": 17,
+   "value": "t_9"
+  },
+  {
+   "from": 22,
+   "to": 17,
+   "value": "t_10"
+  },
+  {
+   "from": 17,
+   "to": 15,
+   "value": "t_11"
+  },
+  {
+   "from": 9,
+   "to": 25,
+   "value": "hidden_states"
+  },
+  {
+   "from": 15,
+   "to": 26,
+   "value": "gradient_clipping"
+  },
+  {
+   "from": 26,
+   "to": 25,
+   "value": "t_12"
+  },
+  {
+   "from": 15,
+   "to": 25,
+   "value": "gradient_clipping"
+  },
+  {
+   "from": 25,
+   "to": 23,
+   "value": "t_13"
+  },
+  {
+   "from": 23,
+   "to": 28,
+   "value": "hidden_states"
+  },
+  {
+   "from": 28,
+   "to": 27,
+   "value": "t_14"
+  },
+  {
+   "from": 27,
+   "to": 30,
+   "value": "hidden_states"
+  },
+  {
+   "from": 31,
+   "to": 29,
+   "value": "t_15"
+  },
+  {
+   "from": 29,
+   "to": 33,
+   "value": "hidden_states"
+  },
+  {
+   "from": 33,
+   "to": 32,
+   "value": "t_16"
+  },
+  {
+   "from": 32,
+   "to": 35,
+   "value": "hidden_states"
+  },
+  {
+   "from": 0,
+   "to": 35,
+   "value": "residual"
+  },
+  {
+   "from": 35,
+   "to": 34,
+   "value": "t_17"
+  },
+  {
+   "from": 34,
+   "to": 36,
+   "value": "hidden_states"
+  },
+  {
+   "from": 41,
+   "to": 40,
+   "value": "t_0"
+  },
+  {
+   "from": 40,
+   "to": 38,
+   "value": "t_1"
+  },
+  {
+   "from": 45,
+   "to": 43,
+   "value": "t_2"
+  },
+  {
+   "from": 38,
+   "to": 43,
+   "value": "x"
+  },
+  {
+   "from": 46,
+   "to": 42,
+   "value": "t_3"
+  },
+  {
+   "from": 49,
+   "to": 48,
+   "value": "t_0"
+  },
+  {
+   "from": 53,
+   "to": 52,
+   "value": "t_1"
+  },
+  {
+   "from": 54,
+   "to": 52,
+   "value": "t_2"
+  },
+  {
+   "from": 52,
+   "to": 50,
+   "value": "t_3"
+  },
+  {
+   "from": 50,
+   "to": 56,
+   "value": "hidden_states"
+  },
+  {
+   "from": 57,
+   "to": 55,
+   "value": "t_4"
+  },
+  {
+   "from": 59,
+   "to": 58,
+   "value": "t_5"
+  },
+  {
+   "from": 55,
+   "to": 62,
+   "value": "hidden_states"
+  },
+  {
+   "from": 63,
+   "to": 62,
+   "value": "t_6"
+  },
+  {
+   "from": 64,
+   "to": 62,
+   "value": "t_7"
+  },
+  {
+   "from": 62,
+   "to": 60,
+   "value": "t_8"
+  },
+  {
+   "from": 60,
+   "to": 65,
+   "value": "hidden_states"
+  },
+  {
+   "from": 70,
+   "to": 68,
+   "value": "t_0"
+  },
+  {
+   "from": 68,
+   "to": 67,
+   "value": "t_1"
+  },
+  {
+   "from": 72,
+   "to": 71,
+   "value": "t_2"
+  },
+  {
+   "from": 67,
+   "to": 74,
+   "value": "normed_output"
+  },
+  {
+   "from": 76,
+   "to": 75,
+   "value": "t_3"
+  },
+  {
+   "from": 77,
+   "to": 74,
+   "value": "t_4"
+  },
+  {
+   "from": 74,
+   "to": 73,
+   "value": "t_5"
+  },
+  {
+   "from": 73,
+   "to": 79,
+   "value": "normed_output"
+  },
+  {
+   "from": 80,
+   "to": 78,
+   "value": "t_6"
+  },
+  {
+   "from": 86,
+   "to": 84,
+   "value": "t_0"
+  },
+  {
+   "from": 87,
+   "to": 84,
+   "value": "t_1"
+  },
+  {
+   "from": 88,
+   "to": 83,
+   "value": "t_2"
+  },
+  {
+   "from": 89,
+   "to": 83,
+   "value": "t_3"
+  },
+  {
+   "from": 83,
+   "to": 82,
+   "value": "t_4"
+  },
+  {
+   "from": 82,
+   "to": 93,
+   "value": "mean_squared"
+  },
+  {
+   "from": 94,
+   "to": 93,
+   "value": "t_5"
+  },
+  {
+   "from": 93,
+   "to": 91,
+   "value": "t_6"
+  },
+  {
+   "from": 91,
+   "to": 90,
+   "value": "t_7"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 48,
+   "child": 48
+  },
+  {
+   "parent": 48,
+   "child": 53
+  },
+  {
+   "parent": 48,
+   "child": 54
+  },
+  {
+   "parent": 48,
+   "child": 52
+  },
+  {
+   "parent": 48,
+   "child": 50
+  },
+  {
+   "parent": 48,
+   "child": 48
+  },
+  {
+   "parent": 58,
+   "child": 58
+  },
+  {
+   "parent": 58,
+   "child": 63
+  },
+  {
+   "parent": 58,
+   "child": 64
+  },
+  {
+   "parent": 58,
+   "child": 62
+  },
+  {
+   "parent": 58,
+   "child": 60
+  },
+  {
+   "parent": 58,
+   "child": 58
+  },
+  {
+   "parent": 71,
+   "child": 71
+  },
+  {
+   "parent": 71,
+   "child": 76
+  },
+  {
+   "parent": 71,
+   "child": 77
+  },
+  {
+   "parent": 71,
+   "child": 74
+  },
+  {
+   "parent": 71,
+   "child": 73
+  },
+  {
+   "parent": 71,
+   "child": 71
+  }
+ ],
+ "leaves": [
+  "k_getattr_dtype/1",
+  "k_getattr_eps/1",
+  "k_getattr_gradient_clipping/1",
+  "k_getattr_input_max/1",
+  "k_getattr_input_min/1",
+  "k_getattr_left_pad/1",
+  "k_getattr_max/1",
+  "k_getattr_output_max/1",
+  "k_getattr_output_min/1",
+  "k_getattr_use_clipped_linears/1",
+  "k_getattr_weight/1",
+  "k_getattr_with_scale/1",
+  "k_m_act_fn/2",
+  "k_m_float/1",
+  "k_m_forward/2",
+  "k_m_linear/2",
+  "k_m_mean/3",
+  "k_m_pow/2",
+  "k_m_transpose/3",
+  "k_m_type_as/2",
+  "k_min/2",
+  "k_nn_functional_glu/2",
+  "k_nn_functional_pad/2",
+  "k_op_add/2",
+  "k_op_iadd/2",
+  "k_op_mult/2",
+  "k_op_usub/1",
+  "k_super/0",
+  "k_torch_clamp/3",
+  "k_torch_finfo/1",
+  "k_torch_pow/2"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py:508",
+   "a": "T_Gemma4AudioLightConv1d",
+   "b": "T_Gemma4RMSNorm"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py:509",
+   "a": "T_Gemma4AudioLightConv1d",
+   "b": "T_Gemma4ClippableLinear"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py:512",
+   "a": "T_Gemma4AudioLightConv1d",
+   "b": "T_Gemma4AudioCausalConv1d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py:517",
+   "a": "T_Gemma4AudioLightConv1d",
+   "b": "T_Gemma4RMSNorm"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py:520",
+   "a": "T_Gemma4AudioLightConv1d",
+   "b": "T_Gemma4ClippableLinear"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py:212",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py:213",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py:214",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py:214",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py:214",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py:207",
+   "a": "T_Tensor",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/gemma4/modeling_gemma4.py:209",
+   "a": "Bool",
+   "b": "F32"
+  }
+ ]
+}

@@ -272,21 +272,19 @@ Mononoke, and a substantial timestamp-complete DBZ population are available.
 
 ## Software readiness for the immediate pilot
 
-The production `frame_sparse_documents` source already consumes complete
-decoded image paths and applies the shared sparse-frame ingress and sparse Haar
-publication.  It does not yet consume `(media path, video stream, PTS)` records
-directly.  The older `live_video` source fixes raster geometry and follows the
-superseded dense coefficient preparation path; it is not an implementation of
-this proposal.
+The video source consumes `(media path, video stream, PTS)` records directly.
+Future sample identities compile into keyframe-rooted access-unit byte spans;
+the selected codec parser lowers those live bytes to prediction and transform-
+coefficient relations, and caller-queried child moments enter the shared
+sparse-Haar publication.  Decoded image paths, frame caches, RGB source
+surfaces, and the former raster `live_video` path are not dataset boundaries
+for this pilot.  Exact serial-format and block-program semantics are specified
+in `docs/direct-sparse-haar-producer-refactor.md`.
 
-The immediate two-title pilot therefore needs one narrow dataset-boundary
-addition: author a deterministic manifest of complete media identities and
-sampled PTS values, decode those selected frames into a replaceable local
-cache, and present their paths to `frame_sparse_documents`.  The cache is an
-execution artifact, not a new dataset definition or transform.  It must retain
-the media checksum, stream identifier, exact PTS, colour metadata, and title/
-episode population keys so that title-balanced sampling and episode bootstrap
-remain well defined.
+The deterministic manifest therefore owns only media identity, stream
+identity, timebase/presentation coordinates, checksums, and title/episode
+population keys.  It neither materializes frames nor stores derived
+coefficients.
 
 No estimator, sparse-Haar, epsilon target, RVQ, sampler, or model code needs a
 cel-specific variant.  A0 and A2 can then run without optimizer changes.  A1

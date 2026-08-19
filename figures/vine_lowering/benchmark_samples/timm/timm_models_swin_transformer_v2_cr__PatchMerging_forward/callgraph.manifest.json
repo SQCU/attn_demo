@@ -1,0 +1,45 @@
+{
+  "entries": [
+    "timm.models.swin_transformer_v2_cr:PatchMerging.forward"
+  ],
+  "bodies": {
+    "timm.models.swin_transformer_v2_cr:PatchMerging.forward": {
+      "constructs": {
+        "leaf_call": 20
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 6
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.swin_transformer_v2_cr:PatchMerging.forward",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_PatchMerging_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PatchMerging"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 506
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback",
+    "T_PatchMerging": "opaque: class timm.models.swin_transformer_v2_cr:PatchMerging",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.models.swin_transformer_v2_cr:PatchMerging": "opaque struct T_PatchMerging"
+  },
+  "unmapped_annotations": {}
+}

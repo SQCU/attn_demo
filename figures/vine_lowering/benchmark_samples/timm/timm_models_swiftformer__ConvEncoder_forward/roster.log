@@ -1,0 +1,3 @@
+leaf surfaces: {'python_plumbing': 23}
+roster counts: {'inplace_mutation_on_borrowed': 1}
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_swiftformer__ConvEncoder_forward/callgraph.transform_roster.json

@@ -627,3 +627,44 @@ provide approximately 10.9k video documents/s of aggregate input bandwidth at
 this corpus resolution.  A future dedicated-loader topology may transfer the
 already compact coefficient carrier over P2P; it must not transmit RGB or
 introduce a second video-to-Haar implementation.
+
+## Serial video decode boundary
+
+The decoder-engine receipt above located a ceiling; it did not define the
+accepted video-source boundary.  A video input is a specified serial syntax,
+not an API which promises a raster frame.  The accepted boundary is:
+
+```text
+container bytes
+  -> access-unit byte spans and presentation/reference identities
+  -> codec parameter sets and slice headers
+  -> entropy-coded macroblock/block syntax
+  -> prediction references/motion plus quantized transform coefficients
+  -> caller-queried child moments
+  -> shared sparse Haar, ZTC, rejection, and counted publication
+```
+
+The codec parser returns a tensor program describing block positions,
+prediction kinds, reference identities, motion, quantization, transform scans,
+and coefficient values.  It does not return RGB, choose coefficient support,
+run Haar, or invoke a source scheduler.  The sparse source caller supplies its
+queried work relation and rejection predicate.  Reconstruction of reference
+samples and inverse transform work is restricted to the dependency closure of
+those queries, and its four-child moments enter the same public relation used
+by every other source.
+
+The initial native format surface is Matroska plus length-prefixed H.264/AVC.
+Its first codec tranche is progressive 8-bit 4:2:0 High-profile CABAC: parameter-set
+parsing, exact slice-data offsets, CABAC context initialization, I-slice
+macroblock prediction syntax, coded-block flags, significant maps, and signed
+quantized 4x4/8x8 transform coefficients.  Inter prediction extends the same
+block program rather than introducing another decoder interface.  HEVC is a
+second codec implementation behind that identical program relation.
+
+This supersedes RGB/P010 decoder surfaces as the production path.  Such frame
+APIs may remain only as output-oracle comparisons while the native decoder is
+validated.  They are not data preparation, a fallback, or an alternate
+training source.  No decoded-frame archive or coefficient archive is part of
+the execution model: future sample identities determine keyframe-rooted byte
+spans, live packet transport reads those spans, and the block program is
+consumed before its bounded staging slot is retired.

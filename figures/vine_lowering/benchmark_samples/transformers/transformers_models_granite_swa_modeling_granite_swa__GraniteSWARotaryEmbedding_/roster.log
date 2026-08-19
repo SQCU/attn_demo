@@ -1,0 +1,3 @@
+leaf surfaces: {'python_plumbing': 23, 'torch_functional': 3}
+roster counts: {}
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_granite_swa_modeling_granite_swa__GraniteSWARotaryEmbedding_/callgraph.transform_roster.json
