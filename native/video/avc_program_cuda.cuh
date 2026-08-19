@@ -43,7 +43,8 @@ struct alignas(8) AvcMacroblockProgramRow {
   std::uint8_t syntax_type;
   std::uint8_t coded_block_pattern;
   std::uint8_t transform_8x8;
-  std::uint8_t reserved[3];
+  std::uint16_t run_length;
+  std::uint8_t reserved;
 };
 
 struct alignas(8) AvcPredictionProgramRow {
@@ -202,7 +203,8 @@ __device__ inline void publish_avc_macroblock(
     std::int64_t y,
     std::int64_t slice_type,
     const AvcMacroblockDeviceState& state,
-    std::int64_t qp) {
+    std::int64_t qp,
+    std::int64_t run_length = 1) {
   const std::int64_t row = avc_program_reserve(writer,0,1);
   if (row < 0) {
     return;
@@ -212,7 +214,7 @@ __device__ inline void publish_avc_macroblock(
       static_cast<std::uint16_t>(x),static_cast<std::uint16_t>(y),
       static_cast<std::int16_t>(qp),static_cast<std::uint8_t>(slice_type),
       state.kind,state.syntax_type,state.coded_block_pattern,
-      state.transform_8x8,{0,0,0}};
+      state.transform_8x8,static_cast<std::uint16_t>(run_length),0};
 }
 
 __device__ inline void publish_avc_prediction(

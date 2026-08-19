@@ -20,6 +20,11 @@ class VideoSerialMediaRelation(NamedTuple):
     presentation_to_packet: tuple[torch.Tensor, ...]
     packet_to_presentation: tuple[torch.Tensor, ...]
     packet_keyframe_roots: tuple[torch.Tensor, ...]
+    packet_media_offsets: torch.Tensor
+    packet_file_offsets: torch.Tensor
+    packet_sizes: torch.Tensor
+    packet_timecodes: torch.Tensor
+    packet_flags: torch.Tensor
 
 
 class VideoAccessUnitDemand(NamedTuple):
@@ -53,11 +58,29 @@ def compile_serial_media_relation(
             torch.full_like(packet_ids, -1),
         )
         roots.append(torch.cummax(keyframes, dim=0).values)
+    packet_counts = torch.tensor(
+        tuple(index.packet_sizes.shape[0] for index in indices),
+        dtype=torch.int64,
+    )
+    packet_media_offsets = torch.empty(
+        len(indices) + 1, dtype=torch.int64
+    )
+    packet_media_offsets[0] = 0
+    torch.cumsum(packet_counts, 0, out=packet_media_offsets[1:])
     return VideoSerialMediaRelation(
         indices=indices,
         presentation_to_packet=presentation_to_packet,
         packet_to_presentation=packet_to_presentation,
         packet_keyframe_roots=tuple(roots),
+        packet_media_offsets=packet_media_offsets,
+        packet_file_offsets=torch.cat(tuple(
+            index.packet_file_offsets for index in indices
+        )),
+        packet_sizes=torch.cat(tuple(index.packet_sizes for index in indices)),
+        packet_timecodes=torch.cat(tuple(
+            index.packet_timecodes for index in indices
+        )),
+        packet_flags=torch.cat(tuple(index.packet_flags for index in indices)),
     )
 
 
