@@ -19,14 +19,20 @@ struct AvcResidualDeviceScratch {
 
 __device__ __constant__ std::int8_t kAvcMaximumScanPositionDevice[11] = {
     -1, 15, 14, 15, 3, 14, 63, 3, 3, 14, 14};
-__device__ __constant__ std::int8_t kAvcMaximumAbsoluteContextDevice[11] = {
-    -1, 4, 4, 4, 3, 4, 4, 3, 3, 4, 4};
 __device__ __constant__ std::int8_t kAvcCodedBlockFlagOffsetDevice[11] = {
     -1, 0, 4, 8, 12, 16, 0, 12, 12, 16, 16};
 __device__ __constant__ std::int8_t kAvcSignificantMapOffsetDevice[11] = {
     -1, 0, 15, 29, 44, 47, 0, 44, 44, 47, 47};
 __device__ __constant__ std::int8_t kAvcLevelContextOffsetDevice[11] = {
     -1, 0, 10, 20, 30, 39, 0, 30, 30, 39, 39};
+__device__ __constant__ std::uint8_t kAvcLevelOneContextDevice[8] = {
+    1, 2, 3, 4, 0, 0, 0, 0};
+__device__ __constant__ std::uint8_t kAvcLevelGreaterOneContextDevice[8] = {
+    5, 5, 5, 5, 6, 7, 8, 9};
+__device__ __constant__ std::uint8_t kAvcLevelOneTransitionDevice[8] = {
+    1, 2, 3, 3, 4, 5, 6, 7};
+__device__ __constant__ std::uint8_t kAvcLevelGreaterOneTransitionDevice[8] = {
+    4, 4, 4, 4, 5, 6, 7, 7};
 __device__ __constant__ std::uint8_t kAvcSignificant8x8ContextDevice[64] = {
     0,1,2,3,4,5,5,4,4,3,3,4,4,4,5,5,
     4,4,4,4,3,3,6,7,7,7,8,9,10,9,8,7,
@@ -126,26 +132,6 @@ __device__ inline std::uint32_t avc_decode_exp_bypass(
   return base + suffix;
 }
 
-__device__ inline std::uint32_t avc_decode_absolute_level_minus_two(
-    AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* context) {
-  if (decoder->decode_bin(context) == 0) {
-    return 0;
-  }
-  std::uint32_t value = 0;
-  unsigned decoded_bins = 1;
-  std::uint8_t symbol = 0;
-  do {
-    ++value;
-    ++decoded_bins;
-    symbol = decoder->decode_bin(context);
-  } while (symbol != 0 && decoded_bins != 13 && decoder->error == 0);
-  if (symbol != 0) {
-    value += avc_decode_exp_bypass(decoder) + 1;
-  }
-  return value;
-}
-
 __device__ inline bool avc_decode_coded_block_flag(
     AvcCabacDeviceDecoder* decoder,
     AvcCabacDeviceContext* contexts,
@@ -195,30 +181,30 @@ __device__ inline int avc_decode_residual_values(
   if (!last_found) {
     significant[maximum] = 1;
   }
-  const int one_base = (is_8x8 ? 426 : 227) +
+  const int level_base = (is_8x8 ? 426 : 227) +
       kAvcLevelContextOffsetDevice[category];
-  const int absolute_base = (is_8x8 ? 431 : 232) +
-      kAvcLevelContextOffsetDevice[category];
-  int one_context = 1;
-  int absolute_context = 0;
-  const int maximum_absolute = kAvcMaximumAbsoluteContextDevice[category];
+  int node_context = 0;
   for (int position = maximum; position >= 0; --position) {
     if (significant[position] == 0) {
       continue;
     }
-    std::int32_t magnitude =
-        1 + decoder->decode_bin(contexts + one_base + one_context);
-    if (magnitude == 2) {
-      magnitude += static_cast<std::int32_t>(
-          avc_decode_absolute_level_minus_two(
-              decoder,
-              contexts + absolute_base + absolute_context));
-      absolute_context = absolute_context < maximum_absolute
-          ? absolute_context + 1
-          : maximum_absolute;
-      one_context = 0;
-    } else if (one_context != 0) {
-      one_context = one_context < 4 ? one_context + 1 : 4;
+    std::int32_t magnitude = 1;
+    AvcCabacDeviceContext* level_context = contexts + level_base +
+        kAvcLevelOneContextDevice[node_context];
+    if (decoder->decode_bin(level_context) == 0) {
+      node_context = kAvcLevelOneTransitionDevice[node_context];
+    } else {
+      magnitude = 2;
+      level_context = contexts + level_base +
+          kAvcLevelGreaterOneContextDevice[node_context];
+      node_context = kAvcLevelGreaterOneTransitionDevice[node_context];
+      while (magnitude < 15 && decoder->decode_bin(level_context) != 0) {
+        ++magnitude;
+      }
+      if (magnitude >= 15) {
+        magnitude = 15 + static_cast<std::int32_t>(
+            avc_decode_exp_bypass(decoder));
+      }
     }
     if (decoder->decode_bypass() != 0) {
       magnitude = -magnitude;
