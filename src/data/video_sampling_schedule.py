@@ -143,10 +143,8 @@ def compile_video_sampling_schedule(
     frame_indices = first + torch.minimum(
         source_offsets, frame_counts - first - 1
     )
-    aligned_starts = torch.div(
-        frame_indices, decode_span, rounding_mode="floor"
-    ) * decode_span
-    aligned_offsets = frame_indices - aligned_starts
+    span_starts = first
+    span_offsets = frame_indices - span_starts
 
     decode_order = torch.argsort(frame_indices, stable=True)
     decode_order = decode_order[
@@ -166,8 +164,8 @@ def compile_video_sampling_schedule(
         sample_ids=flat,
         media_indices=media_indices,
         frame_indices=frame_indices,
-        span_starts=aligned_starts,
-        span_offsets=aligned_offsets,
+        span_starts=span_starts,
+        span_offsets=span_offsets,
         decode_order=decode_order,
         decode_keys=decode_keys,
         batch_offsets=batch_offsets,
