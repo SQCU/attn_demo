@@ -112,7 +112,13 @@ def _resolve_relative_import(module: SourceModule, node: ast.ImportFrom) -> str:
     if node.level == 0:
         return node.module or ""
     package = module.name if module.path.name == "__init__.py" else module.name.rpartition(".")[0]
-    return importlib.util.resolve_name("." * node.level + (node.module or ""), package)
+    try:
+        return importlib.util.resolve_name("." * node.level + (node.module or ""), package)
+    except ImportError:
+        # Foreign trees carry files whose relative imports escape their
+        # apparent top-level package (vendored code, tooling stubs); the
+        # import degrades to unresolved instead of aborting the walk.
+        return ""
 
 
 def _parse_modules(paths: dict[str, Path]) -> dict[str, SourceModule]:
