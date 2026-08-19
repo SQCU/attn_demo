@@ -184,9 +184,11 @@ void index_length_prefixed_avc_out(
       packet_status.data_ptr<std::int32_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   packet_nal_offsets.narrow(0, 0, 1).zero_();
+  at::Tensor compact_offsets = packet_nal_offsets.narrow(0, 1, packet_count);
+  const at::Tensor compact_counts = packet_nal_counts.narrow(0, 0, packet_count);
   at::cumsum_out(
-      packet_nal_offsets.narrow(0, 1, packet_count),
-      packet_nal_counts.narrow(0, 0, packet_count),
+      compact_offsets,
+      compact_counts,
       0,
       at::kLong);
   index_length_prefixed_avc_kernel<<<
