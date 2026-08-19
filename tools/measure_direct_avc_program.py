@@ -60,6 +60,7 @@ def main() -> None:
     workspace = allocate_avc_serial_decode_workspace(
         device_bytes,
         packet_capacity=packet_count,
+        nal_capacity=packet_count * 4,
         length_size=index.nal_length_size,
         maximum_macroblock_width=maximum_width,
         entropy_lane_capacity=packet_count * 2,

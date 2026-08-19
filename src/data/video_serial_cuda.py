@@ -25,6 +25,8 @@ MANIFEST = ARTIFACT_DIRECTORY / "video_decode_cuda_manifest.json"
 
 
 class AvcNALDeviceRelation(NamedTuple):
+    packet_counts: torch.Tensor
+    packet_offsets: torch.Tensor
     byte_offsets: torch.Tensor
     byte_sizes: torch.Tensor
     packet_ids: torch.Tensor
@@ -103,6 +105,7 @@ def allocate_avc_serial_decode_workspace(
     packet_bytes: torch.Tensor,
     *,
     packet_capacity: int,
+    nal_capacity: int,
     length_size: int,
     maximum_macroblock_width: int,
     entropy_lane_capacity: int,
@@ -115,9 +118,6 @@ def allocate_avc_serial_decode_workspace(
         raise ValueError("direct AVC packet arena must be CUDA uint8")
     if length_size < 1 or length_size > 4:
         raise ValueError("AVC length prefix must contain one through four bytes")
-    nal_capacity = (
-        packet_bytes.numel() // (length_size + 1) + packet_capacity + 1
-    )
     device = packet_bytes.device
     page_rows = 64
     macroblock_capacity = (
@@ -139,6 +139,12 @@ def allocate_avc_serial_decode_workspace(
         torch.ops.attn_demo_video_cuda.avc_cabac_context_bytes()
     )
     nal = AvcNALDeviceRelation(
+        packet_counts=torch.empty(
+            packet_capacity, dtype=torch.int64, device=device
+        ),
+        packet_offsets=torch.empty(
+            packet_capacity + 1, dtype=torch.int64, device=device
+        ),
         byte_offsets=torch.empty(nal_capacity, dtype=torch.int64, device=device),
         byte_sizes=torch.empty(nal_capacity, dtype=torch.int64, device=device),
         packet_ids=torch.empty(nal_capacity, dtype=torch.int64, device=device),
@@ -243,6 +249,8 @@ def lower_avc_serial_program_out(
         packet_bytes,
         packet_offsets,
         length_size,
+        workspace.nal.packet_counts,
+        workspace.nal.packet_offsets,
         workspace.nal.byte_offsets,
         workspace.nal.byte_sizes,
         workspace.nal.packet_ids,
