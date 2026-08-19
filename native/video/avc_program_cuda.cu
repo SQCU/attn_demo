@@ -233,6 +233,47 @@ __device__ void avc_decode_macroblock_residuals(
   }
 }
 
+__device__ void avc_decode_and_publish_pcm(
+    AvcCabacDeviceDecoder* decoder,
+    AvcProgramDeviceWriter* writer,
+    AvcMacroblockDeviceState* current,
+    std::int64_t identity) {
+  const std::uint8_t* samples = decoder->begin_pcm_samples();
+  if (decoder->error != 0) {
+    return;
+  }
+  for (int block_y = 0; block_y < 4; ++block_y) {
+    for (int block_x = 0; block_x < 4; ++block_x) {
+      const int block = block_y * 4 + block_x;
+      publish_avc_pcm_block(
+          writer,identity,0,block,
+          samples + block_y * 4 * 16 + block_x * 4,16);
+    }
+  }
+  const std::uint8_t* chroma_u = samples + 256;
+  const std::uint8_t* chroma_v = chroma_u + 64;
+  for (int block_y = 0; block_y < 2; ++block_y) {
+    for (int block_x = 0; block_x < 2; ++block_x) {
+      const int local = block_y * 2 + block_x;
+      publish_avc_pcm_block(
+          writer,identity,1,16 + local,
+          chroma_u + block_y * 4 * 8 + block_x * 4,8);
+      publish_avc_pcm_block(
+          writer,identity,2,20 + local,
+          chroma_v + block_y * 4 * 8 + block_x * 4,8);
+    }
+  }
+  current->kind = avc_mb_pcm;
+  current->coded_block_pattern = 47;
+  for (int plane = 0; plane < 3; ++plane) {
+    current->dc_nonzero[plane] = 1;
+  }
+  for (int block = 0; block < 24; ++block) {
+    current->ac_nonzero[block] = 1;
+  }
+  decoder->finish_pcm_samples();
+}
+
 __global__ void decode_avc_program_kernel(
     const std::uint8_t* rbsp,
     const std::int64_t* nal_offsets,
@@ -363,11 +404,11 @@ __global__ void decode_avc_program_kernel(
         const int raw_type = p_slice
             ? macroblock_type - 5
             : (b_slice ? macroblock_type - 23 : macroblock_type);
-        if (raw_type == 25) {
-          *status = -30;
-          break;
-        }
-        if (raw_type == 0) {
+        const bool pcm = raw_type == 25;
+        if (pcm) {
+          avc_decode_and_publish_pcm(
+              &decoder,&writer,current,identity);
+        } else if (raw_type == 0) {
           current->transform_8x8 = picture[pps_transform_8x8_mode]
               ? avc_decode_transform_8x8(&decoder,contexts,neighbor)
               : 0;
@@ -376,18 +417,20 @@ __global__ void decode_avc_program_kernel(
         } else {
           current->kind = avc_mb_intra16;
         }
-        avc_publish_intra_predictions(
-            &decoder,contexts,&writer,current,neighbor,
-            identity,raw_type,current->transform_8x8);
-        current->chroma_prediction_mode = avc_decode_chroma_mode(
-            &decoder,contexts,neighbor);
-        if (raw_type == 0) {
-          current->coded_block_pattern = avc_decode_coded_block_pattern(
-              &decoder,contexts,neighbor,true);
-        } else {
-          const int pattern = (raw_type - 1) >> 2;
-          current->coded_block_pattern =
-              (pattern >= 3 ? 15 : 0) | ((pattern % 3) << 4);
+        if (!pcm) {
+          avc_publish_intra_predictions(
+              &decoder,contexts,&writer,current,neighbor,
+              identity,raw_type,current->transform_8x8);
+          current->chroma_prediction_mode = avc_decode_chroma_mode(
+              &decoder,contexts,neighbor);
+          if (raw_type == 0) {
+            current->coded_block_pattern = avc_decode_coded_block_pattern(
+                &decoder,contexts,neighbor,true);
+          } else {
+            const int pattern = (raw_type - 1) >> 2;
+            current->coded_block_pattern =
+                (pattern >= 3 ? 15 : 0) | ((pattern % 3) << 4);
+          }
         }
       } else {
         current->kind = macroblock_type == 0 && b_slice
@@ -409,7 +452,9 @@ __global__ void decode_avc_program_kernel(
               &decoder,contexts,neighbor);
         }
       }
-      if (current->coded_block_pattern != 0 ||
+      if (current->kind == avc_mb_pcm) {
+        previous_delta_qp = 0;
+      } else if (current->coded_block_pattern != 0 ||
           current->kind == avc_mb_intra16) {
         previous_delta_qp = avc_decode_delta_qp(
             &decoder,contexts,previous_delta_qp);
@@ -421,9 +466,11 @@ __global__ void decode_avc_program_kernel(
           current_qp,picture[pps_chroma_qp_offset]);
       const int qp_v = avc_chroma_qp(
           current_qp,picture[pps_second_chroma_qp_offset]);
-      avc_decode_macroblock_residuals(
-          &decoder,contexts,&writer,&scratch.residual,current,neighbor,
-          identity,current_qp,qp_u,qp_v,intra);
+      if (current->kind != avc_mb_pcm) {
+        avc_decode_macroblock_residuals(
+            &decoder,contexts,&writer,&scratch.residual,current,neighbor,
+            identity,current_qp,qp_u,qp_v,intra);
+      }
     }
     current->decoded = 1;
     *top_slot = *current;

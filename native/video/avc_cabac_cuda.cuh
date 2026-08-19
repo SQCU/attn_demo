@@ -96,6 +96,21 @@ struct AvcCabacDeviceDecoder {
     renormalize();
     return 0;
   }
+
+  __device__ const std::uint8_t* begin_pcm_samples() {
+    bit = (bit + 7) & ~std::int64_t{7};
+    if (bit + 384 * 8 > byte_size * 8) {
+      error = 1;
+      return bytes;
+    }
+    return bytes + (bit >> 3);
+  }
+
+  __device__ void finish_pcm_samples() {
+    bit += 384 * 8;
+    range = 510;
+    offset = read_bits(9);
+  }
 };
 
 __device__ inline AvcCabacDeviceContext initialize_avc_cabac_device_context(

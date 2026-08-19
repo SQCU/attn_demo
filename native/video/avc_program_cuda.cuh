@@ -13,6 +13,7 @@ enum AvcDeviceMacroblockKind : std::uint8_t {
   avc_mb_inter = 3,
   avc_mb_direct = 4,
   avc_mb_skip = 5,
+  avc_mb_pcm = 6,
 };
 
 struct AvcMacroblockDeviceState {
@@ -247,6 +248,34 @@ __device__ inline void publish_avc_prediction(
       static_cast<std::uint8_t>(y4),static_cast<std::uint8_t>(width4),
       static_cast<std::uint8_t>(height4),
       static_cast<std::uint8_t>(list_mask),static_cast<std::int8_t>(mode),
+      {0,0,0,0,0,0,0}};
+}
+
+__device__ inline void publish_avc_pcm_block(
+    AvcProgramDeviceWriter* writer,
+    std::int64_t macroblock_identity,
+    int plane,
+    int block,
+    const std::uint8_t* samples,
+    int source_stride) {
+  constexpr int count = 16;
+  const std::int64_t coefficient_begin = avc_program_reserve(writer,3,count);
+  const std::int64_t transform_row = avc_program_reserve(writer,2,1);
+  if (coefficient_begin < 0 || transform_row < 0) {
+    return;
+  }
+  for (int y = 0; y < 4; ++y) {
+    for (int x = 0; x < 4; ++x) {
+      const int index = y * 4 + x;
+      writer->output->coefficient_positions[coefficient_begin + index] =
+          static_cast<std::uint8_t>(index);
+      writer->output->coefficient_values[coefficient_begin + index] =
+          samples[y * source_stride + x];
+    }
+  }
+  writer->output->transforms[transform_row] = AvcTransformProgramRow{
+      macroblock_identity,coefficient_begin,static_cast<std::int16_t>(block),
+      0,static_cast<std::uint8_t>(plane),2,11,count,count,
       {0,0,0,0,0,0,0}};
 }
 
