@@ -122,18 +122,23 @@ def allocate_avc_serial_decode_workspace(
         raise ValueError("AVC length prefix must contain one through four bytes")
     device = packet_bytes.device
     page_rows = 64
-    macroblock_capacity = (
-        (macroblock_capacity + page_rows - 1) // page_rows * page_rows
-    )
-    prediction_capacity = (
-        (prediction_capacity + page_rows - 1) // page_rows * page_rows
-    )
-    transform_capacity = (
-        (transform_capacity + page_rows - 1) // page_rows * page_rows
-    )
-    coefficient_capacity = (
-        (coefficient_capacity + page_rows - 1) // page_rows * page_rows
-    )
+
+    def physical_page_capacity(logical_capacity: int) -> int:
+        # Every independent entropy lane owns at most one partially filled
+        # terminal page.  Include that exact allocator overhead here so a
+        # logical row bound cannot fail merely because its rows were produced
+        # by several concurrent slices.
+        with_terminal_pages = (
+            logical_capacity + entropy_lane_capacity * (page_rows - 1)
+        )
+        return (
+            (with_terminal_pages + page_rows - 1) // page_rows * page_rows
+        )
+
+    macroblock_capacity = physical_page_capacity(macroblock_capacity)
+    prediction_capacity = physical_page_capacity(prediction_capacity)
+    transform_capacity = physical_page_capacity(transform_capacity)
+    coefficient_capacity = physical_page_capacity(coefficient_capacity)
     state_bytes = int(
         torch.ops.attn_demo_video_cuda.avc_macroblock_state_bytes()
     )

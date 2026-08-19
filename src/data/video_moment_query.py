@@ -1,0 +1,167 @@
+"""Sparse Haar-moment queries compiled against a device AVC program."""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+import torch
+
+from .video_program_index import AvcProgramIndex
+from .video_serial_cuda import AvcProgramDeviceRelation
+
+
+class AvcMomentQueryRelation(NamedTuple):
+    document_ids: torch.Tensor
+    work_ids: torch.Tensor
+    cells: torch.Tensor
+    quadrants: torch.Tensor
+    bounds: torch.Tensor
+    normalization_spans: torch.Tensor
+    valid: torch.Tensor
+    contribution_begins: torch.Tensor
+    contribution_lengths: torch.Tensor
+    contribution_unique_rows: torch.Tensor
+    contribution_count: torch.Tensor
+    unique_macroblock_keys: torch.Tensor
+    unique_program_rows: torch.Tensor
+    unique_count: torch.Tensor
+    status: torch.Tensor
+
+
+class AvcMomentQueryWorkspace(NamedTuple):
+    relation: AvcMomentQueryRelation
+    identity_hash_keys: torch.Tensor
+    identity_hash_rows: torch.Tensor
+    document_capacity: int
+    cells_per_brick: int
+
+
+def _power_of_two_at_least(value: int) -> int:
+    return 1 << max(1, value - 1).bit_length()
+
+
+def allocate_avc_moment_query_workspace(
+    reference: torch.Tensor,
+    *,
+    work_capacity: int,
+    document_capacity: int,
+    cells_per_brick: int,
+    contribution_capacity: int,
+    unique_macroblock_capacity: int,
+) -> AvcMomentQueryWorkspace:
+    """Allocate O(queried moments + intersected sparse macroblocks)."""
+
+    device = reference.device
+    query_capacity = work_capacity * cells_per_brick * 4
+    hash_capacity = _power_of_two_at_least(2 * unique_macroblock_capacity)
+    return AvcMomentQueryWorkspace(
+        relation=AvcMomentQueryRelation(
+            document_ids=torch.empty(
+                query_capacity, dtype=torch.int64, device=device
+            ),
+            work_ids=torch.empty(
+                query_capacity, dtype=torch.int64, device=device
+            ),
+            cells=torch.empty(
+                query_capacity, dtype=torch.int32, device=device
+            ),
+            quadrants=torch.empty(
+                query_capacity, dtype=torch.int32, device=device
+            ),
+            bounds=torch.empty(
+                query_capacity, 4, dtype=torch.int32, device=device
+            ),
+            normalization_spans=torch.empty(
+                query_capacity, dtype=torch.float32, device=device
+            ),
+            valid=torch.empty(
+                query_capacity, dtype=torch.uint8, device=device
+            ),
+            contribution_begins=torch.empty(
+                query_capacity, dtype=torch.int64, device=device
+            ),
+            contribution_lengths=torch.empty(
+                query_capacity, dtype=torch.int32, device=device
+            ),
+            contribution_unique_rows=torch.empty(
+                contribution_capacity, dtype=torch.int64, device=device
+            ),
+            contribution_count=torch.empty(
+                (), dtype=torch.int64, device=device
+            ),
+            unique_macroblock_keys=torch.empty(
+                unique_macroblock_capacity, dtype=torch.int64, device=device
+            ),
+            unique_program_rows=torch.empty(
+                unique_macroblock_capacity, dtype=torch.int64, device=device
+            ),
+            unique_count=torch.empty((), dtype=torch.int64, device=device),
+            status=torch.empty((), dtype=torch.int32, device=device),
+        ),
+        identity_hash_keys=torch.empty(
+            hash_capacity, dtype=torch.int64, device=device
+        ),
+        identity_hash_rows=torch.empty(
+            hash_capacity, dtype=torch.int64, device=device
+        ),
+        document_capacity=document_capacity,
+        cells_per_brick=cells_per_brick,
+    )
+
+
+def compile_avc_moment_queries_out(
+    program: AvcProgramDeviceRelation,
+    index: AvcProgramIndex,
+    workspace: AvcMomentQueryWorkspace,
+    *,
+    image_sizes: torch.Tensor,
+    levels: torch.Tensor,
+    document_packet_ids: torch.Tensor,
+    active_document_count: torch.Tensor,
+    active_scale_count: torch.Tensor,
+    work_group_ids: torch.Tensor,
+    work_local_units: torch.Tensor,
+) -> AvcMomentQueryRelation:
+    """Compile queried Haar quadrants to a deduplicated macroblock carrier."""
+
+    output = workspace.relation
+    torch.ops.attn_demo_video_cuda.compile_avc_moment_queries_out(
+        image_sizes,
+        levels,
+        document_packet_ids,
+        active_document_count,
+        active_scale_count,
+        work_group_ids,
+        work_local_units,
+        workspace.document_capacity,
+        workspace.cells_per_brick,
+        output.document_ids,
+        output.work_ids,
+        output.cells,
+        output.quadrants,
+        output.bounds,
+        output.normalization_spans,
+        output.valid,
+        output.contribution_begins,
+        output.contribution_lengths,
+        output.contribution_unique_rows,
+        output.contribution_count,
+        output.unique_macroblock_keys,
+        output.unique_program_rows,
+        output.unique_count,
+        workspace.identity_hash_keys,
+        workspace.identity_hash_rows,
+        output.status,
+        index.macroblock_keys,
+        index.macroblock_rows,
+        program.macroblocks,
+    )
+    return output
+
+
+__all__ = [
+    "AvcMomentQueryRelation",
+    "AvcMomentQueryWorkspace",
+    "allocate_avc_moment_query_workspace",
+    "compile_avc_moment_queries_out",
+]
