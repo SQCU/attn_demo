@@ -1,0 +1,45 @@
+{
+  "entries": [
+    "timm.models.davit:ChannelAttention.forward"
+  ],
+  "bodies": {
+    "timm.models.davit:ChannelAttention.forward": {
+      "constructs": {
+        "leaf_call": 32
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 8
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.davit:ChannelAttention.forward",
+      "vine": "m_timm_models_davit::f_ChannelAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ChannelAttention"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+      "line": 201
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: missing annotation",
+    "T_ChannelAttention": "opaque: class timm.models.davit:ChannelAttention",
+    "T_Tensor": "opaque: external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.models.davit:ChannelAttention": "opaque struct T_ChannelAttention"
+  },
+  "unmapped_annotations": {}
+}

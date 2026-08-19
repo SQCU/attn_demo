@@ -10,7 +10,7 @@ from .analytic_sparse_haar import PackedSparseHaarWorkspace
 from .raster_child_moments_cute import (
     RasterChildMomentWorkspace,
     raster_child_moments_out,
-    raster_document_rms_from_surfaces_out,
+    raster_document_rms_from_moments_out,
 )
 from .sparse_frame_ingress_cute import (
     packed_haar_candidates_out,
@@ -43,6 +43,7 @@ class RasterSparseHaarSourceOperands(NamedTuple):
     active_scale_count: torch.Tensor
     work_group_ids: torch.Tensor
     work_local_units: torch.Tensor
+    work_group_offsets: torch.Tensor
     moments: RasterChildMomentWorkspace
     input_scale: float
     channels: int
@@ -85,15 +86,6 @@ def prepare_raster_sparse_haar_source(
     """Return a lazy Haar relation and its zero-copy append continuation."""
 
     moments = operands.moments
-    raster_document_rms_from_surfaces_out(
-        operands.raster_pointers,
-        operands.image_sizes,
-        operands.document_count,
-        moments.document_square_sums,
-        moments.document_rms,
-        operands.input_scale,
-        operands.channels,
-    )
     raster_child_moments_out(
         operands.raster_pointers,
         operands.image_sizes,
@@ -102,9 +94,23 @@ def prepare_raster_sparse_haar_source(
         operands.active_scale_count,
         operands.work_group_ids,
         operands.work_local_units,
+        operands.work_group_offsets,
         moments.child_sums,
         moments.normalization_spans,
+        moments.pixel_square_sums,
         operands.input_scale,
+        operands.channels,
+    )
+    raster_document_rms_from_moments_out(
+        operands.image_sizes,
+        operands.levels,
+        operands.document_count,
+        operands.active_scale_count,
+        operands.work_group_offsets,
+        moments.pixel_square_sums,
+        moments.document_square_sums,
+        moments.document_rms,
+        moments.cells_per_brick,
         operands.channels,
     )
     return haar_coefficient_relation_from_child_moments(moments)

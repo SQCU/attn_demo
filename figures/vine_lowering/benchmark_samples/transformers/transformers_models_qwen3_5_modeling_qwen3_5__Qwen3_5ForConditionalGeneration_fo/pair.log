@@ -1,0 +1,23 @@
+paired 128 fragments; 543 py-node attachments
+loops: 4 (Counter({'for': 3, 'comprehension': 1}))
+loops with kernel calls: 4
+loops whose iterations are independent (no reassigned local live across the loop): 4
+  INDEP for           transformers/models/qwen3_5/modeling_qwen3_5.py:1338 depth 1 kernels 16 carried=[] borrowed=[] compute=['k_op_isnot_a2', 'k_m_tolist_a1', 'k_enumerate_a1', 'k_itertools_groupby_a2', 'k_torch_cat_a2']
+  INDEP for           transformers/models/qwen3_5/modeling_qwen3_5.py:1345 depth 2 kernels 10 carried=[] borrowed=['l_input_type_group'] compute=['k_list_a1', 'k_op_usub_a1', 'k_op_add_a2', 'k_m_append_a2']
+  INDEP for           transformers/models/qwen3_5/modeling_qwen3_5.py:1353 depth 2 kernels 4 carried=[] borrowed=['l_current_pos', 'l_llm_pos_ids_list'] compute=['k_op_eq_a2']
+  INDEP comprehension transformers/utils/generic.py:978 depth 2 kernels 1 carried=[] borrowed=[] compute=['k_op_noteq_a2']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 27
+    3x k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_unpack_a2
+    3x k_op_getitem_a2 -> k_m_item_a1 -> k_op_floordiv_a2
+    2x k_getattr_pooler_output_a1 -> k_torch_cat_a2 -> k_getattr_device_a1
+    2x k_torch_cat_a2 -> k_getattr_device_a1 -> k_getattr_dtype_a1
+    2x k_getattr_device_a1 -> k_getattr_dtype_a1 -> k_m_to_a3
+    2x k_getattr_dtype_a1 -> k_m_to_a3 -> f_Qwen3_5Model_get_placeholder_mask
+    2x k_m_to_a3 -> f_Qwen3_5Model_get_placeholder_mask -> k_op_unpack_a2
+    2x f_Qwen3_5Model_get_placeholder_mask -> k_op_unpack_a2 -> k_op_unpack_a2
+    2x k_op_unpack_a2 -> k_op_unpack_a2 -> k_m_masked_scatter_a3
+    2x k_m_sum_a1 -> k_op_usub_a1 -> k_m_unsqueeze_a2
+python locals: 138; forked (read >1): 66; dropped unread: 9
+type conflicts recorded: 118
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_qwen3_5_modeling_qwen3_5__Qwen3_5ForConditionalGeneration_fo/callgraph.paired.json

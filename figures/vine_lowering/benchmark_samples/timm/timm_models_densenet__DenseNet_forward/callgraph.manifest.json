@@ -1,0 +1,106 @@
+{
+  "entries": [
+    "timm.models.densenet:DenseNet.forward"
+  ],
+  "bodies": {
+    "timm.models.densenet:DenseNet.forward": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.models.densenet:DenseNet.forward_features": {
+      "constructs": {
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.densenet:DenseNet.forward_head": {
+      "constructs": {
+        "if_expression": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.densenet:DenseNet.forward",
+      "vine": "m_timm_models_densenet::f_DenseNet_forward",
+      "params": [
+        [
+          "p_self",
+          "T_DenseNet"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.densenet:DenseNet.forward_features",
+        "timm.models.densenet:DenseNet.forward_head"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/densenet.py",
+      "line": 409
+    },
+    {
+      "key": "timm.models.densenet:DenseNet.forward_features",
+      "vine": "m_timm_models_densenet::f_DenseNet_forward_features",
+      "params": [
+        [
+          "p_self",
+          "T_DenseNet"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/densenet.py",
+      "line": 391
+    },
+    {
+      "key": "timm.models.densenet:DenseNet.forward_head",
+      "vine": "m_timm_models_densenet::f_DenseNet_forward_head",
+      "params": [
+        [
+          "p_self",
+          "T_DenseNet"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/densenet.py",
+      "line": 395
+    }
+  ],
+  "structs": {
+    "T_DenseNet": "opaque: class timm.models.densenet:DenseNet",
+    "T_Tensor": "opaque: external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.models.densenet:DenseNet": "opaque struct T_DenseNet"
+  },
+  "unmapped_annotations": {}
+}

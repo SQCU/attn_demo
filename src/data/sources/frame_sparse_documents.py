@@ -567,6 +567,7 @@ def _raster_source_operands(
         active_scale_count=slot.active_scale_count,
         work_group_ids=slot.work_group_ids,
         work_local_units=slot.work_local_units,
+        work_group_offsets=slot.work_group_offsets,
         moments=slot.moments,
         input_scale=source.input_scale,
         channels=source.channels,

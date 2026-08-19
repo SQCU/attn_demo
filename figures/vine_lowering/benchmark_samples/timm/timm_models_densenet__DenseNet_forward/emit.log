@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_densenet__DenseNet_forward/callgraph.vi (3 fns, 4 leaf kernels, 24 py nodes, 11 dataflow edges, 2 structs); 0 holes at type conflicts, 0 unification conflicts
+constructs: call=2, if_expression=1, leaf_call=4
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_densenet__DenseNet_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_densenet__DenseNet_forward/callgraph.pygraph.json

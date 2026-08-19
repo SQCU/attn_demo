@@ -1,0 +1,263 @@
+{
+  "entries": [
+    "transformers.models.perceiver.modeling_perceiver:PerceiverLayer.forward"
+  ],
+  "bodies": {
+    "transformers.models.perceiver.modeling_perceiver:PerceiverLayer.forward": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 2,
+      "python_locals": 4
+    },
+    "transformers.models.perceiver.modeling_perceiver:PerceiverAttention.forward": {
+      "constructs": {
+        "call": 2,
+        "if": 1,
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 2,
+      "python_locals": 3
+    },
+    "transformers.pytorch_utils:apply_chunking_to_forward": {
+      "constructs": {
+        "comprehension_loop": 2,
+        "for": 1,
+        "if": 4,
+        "leaf_call": 37,
+        "raise": 3,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 7
+    },
+    "transformers.models.perceiver.modeling_perceiver:PerceiverSelfAttention.forward": {
+      "constructs": {
+        "call": 3,
+        "if": 2,
+        "if_expression": 1,
+        "leaf_call": 43
+      },
+      "holes_at_type_conflicts": 17,
+      "static_edges": 1,
+      "python_locals": 16
+    },
+    "transformers.models.perceiver.modeling_perceiver:PerceiverSelfOutput.forward": {
+      "constructs": {
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.models.perceiver.modeling_perceiver:PerceiverSelfAttention.transpose_for_scores": {
+      "constructs": {
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 1
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.perceiver.modeling_perceiver:PerceiverLayer.forward",
+      "vine": "m_transformers_models_perceiver_modeling_perceiver::f_PerceiverLayer_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PerceiverLayer"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_inputs",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_inputs_mask",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_output_attentions",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "(T_Tensor,)",
+      "callees": [
+        "transformers.models.perceiver.modeling_perceiver:PerceiverAttention.forward",
+        "transformers.pytorch_utils:apply_chunking_to_forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/perceiver/modeling_perceiver.py",
+      "line": 383
+    },
+    {
+      "key": "transformers.models.perceiver.modeling_perceiver:PerceiverAttention.forward",
+      "vine": "m_transformers_models_perceiver_modeling_perceiver::f_PerceiverAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PerceiverAttention"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_inputs",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_inputs_mask",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_output_attentions",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "(T_Tensor,)",
+      "callees": [
+        "transformers.models.perceiver.modeling_perceiver:PerceiverSelfAttention.forward",
+        "transformers.models.perceiver.modeling_perceiver:PerceiverSelfOutput.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/perceiver/modeling_perceiver.py",
+      "line": 306
+    },
+    {
+      "key": "transformers.pytorch_utils:apply_chunking_to_forward",
+      "vine": "m_transformers_pytorch_utils::f_apply_chunking_to_forward",
+      "params": [
+        [
+          "p_forward_fn",
+          "T_Callable"
+        ],
+        [
+          "p_chunk_size",
+          "N32"
+        ],
+        [
+          "p_chunk_dim",
+          "N32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+      "line": 124
+    },
+    {
+      "key": "transformers.models.perceiver.modeling_perceiver:PerceiverSelfAttention.forward",
+      "vine": "m_transformers_models_perceiver_modeling_perceiver::f_PerceiverSelfAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PerceiverSelfAttention"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_inputs",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_inputs_mask",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_output_attentions",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "(T_Tensor,)",
+      "callees": [
+        "transformers.models.perceiver.modeling_perceiver:PerceiverSelfAttention.transpose_for_scores"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/perceiver/modeling_perceiver.py",
+      "line": 185
+    },
+    {
+      "key": "transformers.models.perceiver.modeling_perceiver:PerceiverSelfOutput.forward",
+      "vine": "m_transformers_models_perceiver_modeling_perceiver::f_PerceiverSelfOutput_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PerceiverSelfOutput"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/perceiver/modeling_perceiver.py",
+      "line": 251
+    },
+    {
+      "key": "transformers.models.perceiver.modeling_perceiver:PerceiverSelfAttention.transpose_for_scores",
+      "vine": "m_transformers_models_perceiver_modeling_perceiver::f_PerceiverSelfAttention_transpose_for_scores",
+      "params": [
+        [
+          "p_self",
+          "T_PerceiverSelfAttention"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_channels_per_head",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/perceiver/modeling_perceiver.py",
+      "line": 180
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: missing annotation",
+    "T_Callable": "opaque: callable annotation",
+    "T_FloatTensor": "opaque: external torch.FloatTensor",
+    "T_PerceiverAttention": "opaque: class transformers.models.perceiver.modeling_perceiver:PerceiverAttention",
+    "T_PerceiverLayer": "opaque: class transformers.models.perceiver.modeling_perceiver:PerceiverLayer",
+    "T_PerceiverSelfAttention": "opaque: class transformers.models.perceiver.modeling_perceiver:PerceiverSelfAttention",
+    "T_PerceiverSelfOutput": "opaque: class transformers.models.perceiver.modeling_perceiver:PerceiverSelfOutput",
+    "T_Tensor": "opaque: external torch.Tensor"
+  },
+  "class_decisions": {
+    "transformers.models.perceiver.modeling_perceiver:PerceiverAttention": "opaque struct T_PerceiverAttention",
+    "transformers.models.perceiver.modeling_perceiver:PerceiverLayer": "opaque struct T_PerceiverLayer",
+    "transformers.models.perceiver.modeling_perceiver:PerceiverSelfAttention": "opaque struct T_PerceiverSelfAttention",
+    "transformers.models.perceiver.modeling_perceiver:PerceiverSelfOutput": "opaque struct T_PerceiverSelfOutput"
+  },
+  "unmapped_annotations": {}
+}

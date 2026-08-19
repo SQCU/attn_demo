@@ -21,7 +21,10 @@ from quack.cache import jit_cache
 from quack.compile_utils import make_fake_tensor as fake_tensor
 from quack.dsl import cute_op
 
-from .sparse_morton_cute import inverse_compact_rectangular_morton
+from .sparse_morton_cute import (
+    compact_rectangular_morton_rank,
+    inverse_compact_rectangular_morton,
+)
 
 
 _THREADS = 256
@@ -37,6 +40,7 @@ class RasterChildMomentWorkspace(NamedTuple):
     channels: int
     child_sums: torch.Tensor
     normalization_spans: torch.Tensor
+    pixel_square_sums: torch.Tensor
     document_square_sums: torch.Tensor
     document_rms: torch.Tensor
 
@@ -68,6 +72,12 @@ def allocate_raster_child_moment_workspace(
             dtype=torch.float32,
             device=device,
         ),
+        pixel_square_sums=torch.empty(
+            brick_capacity,
+            cells_per_brick,
+            dtype=torch.float32,
+            device=device,
+        ),
         document_square_sums=torch.empty(
             document_capacity, dtype=torch.float32, device=device
         ),
@@ -78,28 +88,38 @@ def allocate_raster_child_moment_workspace(
 
 
 class RasterDocumentRMS:
-    def __init__(self, document_capacity: int, channels: int) -> None:
+    def __init__(
+        self,
+        document_capacity: int,
+        cells_per_brick: int,
+        channels: int,
+    ) -> None:
         self.document_capacity = document_capacity
+        self.cells_per_brick = cells_per_brick
         self.channels = channels
 
     @cute.jit
     def __call__(
         self,
-        raster_pointers: cute.Tensor,
         image_sizes: cute.Tensor,
+        levels: cute.Tensor,
         active_document_count: cute.Tensor,
+        active_scale_count: cute.Tensor,
+        work_group_offsets: cute.Tensor,
+        pixel_square_sums: cute.Tensor,
         document_square_sums: cute.Tensor,
         document_rms: cute.Tensor,
-        input_scale: Float32,
         stream: cuda.CUstream,
     ):
         self.kernel(
-            raster_pointers,
             image_sizes,
+            levels,
             active_document_count,
+            active_scale_count,
+            work_group_offsets,
+            pixel_square_sums,
             document_square_sums,
             document_rms,
-            input_scale,
         ).launch(
             grid=[self.document_capacity, 1, 1],
             block=[_THREADS, 1, 1],
@@ -109,12 +129,14 @@ class RasterDocumentRMS:
     @cute.kernel
     def kernel(
         self,
-        raster_pointers: cute.Tensor,
         image_sizes: cute.Tensor,
+        levels: cute.Tensor,
         active_document_count: cute.Tensor,
+        active_scale_count: cute.Tensor,
+        work_group_offsets: cute.Tensor,
+        pixel_square_sums: cute.Tensor,
         document_square_sums: cute.Tensor,
         document_rms: cute.Tensor,
-        input_scale: Float32,
     ):
         thread, _, _ = cute.arch.thread_idx()
         document, _, _ = cute.arch.block_idx()
@@ -128,26 +150,38 @@ class RasterDocumentRMS:
         partial = Float32(0.0)
         scalar_count = Int64(0)
         if document < active:
+            level = Int64(levels[document])
+            terminal_scale = cutlass.min(
+                Int64(active_scale_count[0]) - Int64(1), level
+            )
+            exponent = (
+                level
+                if terminal_scale <= 1
+                else level - terminal_scale + Int64(1)
+            )
+            span = Int64(1) << cutlass.max(exponent, Int64(0))
+            height = Int64(image_sizes[document, 0])
+            width = Int64(image_sizes[document, 1])
+            plane_height = (height + span - Int64(1)) // span
+            plane_width = (width + span - Int64(1)) // span
+            plane_cells = plane_height * plane_width
             scalar_count = (
-                Int64(image_sizes[document, 0])
-                * Int64(image_sizes[document, 1])
+                height
+                * width
                 * Int64(self.channels)
             )
-            index = Int64(thread)
-            base = Int64(raster_pointers[document])
-            while index < scalar_count:
-                pointer = cute.make_ptr(
-                    Uint8,
-                    base + index,
-                    cute.AddressSpace.gmem,
-                    assumed_align=1,
+            cell = Int64(thread)
+            group = (
+                terminal_scale * Int64(self.document_capacity) + document
+            )
+            group_begin = Int64(work_group_offsets[group])
+            while cell < plane_cells:
+                brick = cell // Int64(self.cells_per_brick)
+                local = cell - brick * Int64(self.cells_per_brick)
+                partial = partial + Float32(
+                    pixel_square_sums[group_begin + brick, local]
                 )
-                value = (
-                    Float32(cute.make_tensor(pointer, cute.make_layout(1))[0])
-                    * input_scale
-                )
-                partial = partial + value * value
-                index = index + Int64(_THREADS)
+                cell = cell + Int64(_THREADS)
         reduction[thread] = partial
         cute.arch.sync_threads()
         stride = Int32(_THREADS // 2)
@@ -194,6 +228,7 @@ class RasterChildMoments:
         work_local_units: cute.Tensor,
         child_sums: cute.Tensor,
         normalization_spans: cute.Tensor,
+        pixel_square_sums: cute.Tensor,
         input_scale: Float32,
         stream: cuda.CUstream,
     ):
@@ -207,6 +242,7 @@ class RasterChildMoments:
             work_local_units,
             child_sums,
             normalization_spans,
+            pixel_square_sums,
             input_scale,
         ).launch(
             grid=[self.brick_capacity, 1, 1],
@@ -226,6 +262,7 @@ class RasterChildMoments:
         work_local_units: cute.Tensor,
         child_sums: cute.Tensor,
         normalization_spans: cute.Tensor,
+        pixel_square_sums: cute.Tensor,
         input_scale: Float32,
     ):
         thread, _, _ = cute.arch.thread_idx()
@@ -249,6 +286,10 @@ class RasterChildMoments:
             level = Int64(levels[document])
             height = Int64(image_sizes[document, 0])
             width = Int64(image_sizes[document, 1])
+        terminal_scale = cutlass.min(
+            Int64(active_scale_count[0]) - Int64(1), level
+        )
+        document_live = document_live and scale == terminal_scale
         exponent = level if scale <= 1 else level - scale + Int64(1)
         span = Int64(1) << cutlass.max(exponent, Int64(0))
         plane_height = (height + span - Int64(1)) // span
@@ -282,6 +323,7 @@ class RasterChildMoments:
         p30 = Float32(0.0)
         p31 = Float32(0.0)
         p32 = Float32(0.0)
+        square_sum = Float32(0.0)
         pixel = Int64(lane)
         support = span * span
         while cell_live and pixel < support:
@@ -311,6 +353,7 @@ class RasterChildMoments:
                 red = Float32(cute.make_tensor(red_pointer, cute.make_layout(1))[0]) * input_scale
                 green = Float32(cute.make_tensor(green_pointer, cute.make_layout(1))[0]) * input_scale
                 blue = Float32(cute.make_tensor(blue_pointer, cute.make_layout(1))[0]) * input_scale
+                square_sum = square_sum + red * red + green * green + blue * blue
             lower = local_row >= half
             right = local_column >= half
             if not lower and not right:
@@ -325,10 +368,12 @@ class RasterChildMoments:
         smem = cutlass.utils.SmemAllocator()
         partial = smem.allocate_tensor(
             Float32,
-            cute.make_layout((self.cells_per_brick * _MOMENTS * _SUBWARP,)),
+            cute.make_layout((self.cells_per_brick * (_MOMENTS + 1) * _SUBWARP,)),
             byte_alignment=16,
         )
-        component_base = Int32(cell * Int32(_MOMENTS) * Int32(_SUBWARP))
+        component_base = Int32(
+            cell * Int32(_MOMENTS + 1) * Int32(_SUBWARP)
+        )
         partial[component_base + lane] = p00
         partial[component_base + Int32(_SUBWARP) + lane] = p01
         partial[component_base + Int32(2 * _SUBWARP) + lane] = p02
@@ -341,17 +386,23 @@ class RasterChildMoments:
         partial[component_base + Int32(9 * _SUBWARP) + lane] = p30
         partial[component_base + Int32(10 * _SUBWARP) + lane] = p31
         partial[component_base + Int32(11 * _SUBWARP) + lane] = p32
+        partial[component_base + Int32(12 * _SUBWARP) + lane] = square_sum
         cute.arch.sync_threads()
         stride = Int32(_SUBWARP // 2)
         while stride > 0:
             if lane < stride:
-                for component in cutlass.range_constexpr(_MOMENTS):
+                for component in cutlass.range_constexpr(_MOMENTS + 1):
                     index = component_base + Int32(component * _SUBWARP) + lane
                     partial[index] = Float32(partial[index]) + Float32(partial[index + stride])
             cute.arch.sync_threads()
             stride = stride >> Int32(1)
         if lane == 0:
             normalization_spans[work, cell] = Float32(span if cell_live else Int64(1))
+            pixel_square_sums[work, cell] = (
+                Float32(partial[component_base + Int32(12 * _SUBWARP)])
+                if cell_live
+                else Float32(0.0)
+            )
             for quadrant in cutlass.range_constexpr(4):
                 for channel in cutlass.range_constexpr(3):
                     component = quadrant * 3 + channel
@@ -362,20 +413,236 @@ class RasterChildMoments:
                     )
 
 
+class RasterCoarseChildMoments:
+    """Reduce the finest raster moments into every coarser scale in parallel."""
+
+    def __init__(
+        self,
+        brick_capacity: int,
+        document_capacity: int,
+        cells_per_brick: int,
+        channels: int,
+    ) -> None:
+        self.brick_capacity = brick_capacity
+        self.document_capacity = document_capacity
+        self.cells_per_brick = cells_per_brick
+        self.channels = channels
+
+    @cute.jit
+    def __call__(
+        self,
+        image_sizes: cute.Tensor,
+        levels: cute.Tensor,
+        active_document_count: cute.Tensor,
+        active_scale_count: cute.Tensor,
+        work_group_ids: cute.Tensor,
+        work_local_units: cute.Tensor,
+        work_group_offsets: cute.Tensor,
+        child_sums: cute.Tensor,
+        normalization_spans: cute.Tensor,
+        stream: cuda.CUstream,
+    ):
+        self.kernel(
+            image_sizes,
+            levels,
+            active_document_count,
+            active_scale_count,
+            work_group_ids,
+            work_local_units,
+            work_group_offsets,
+            child_sums,
+            normalization_spans,
+        ).launch(
+            grid=[self.brick_capacity, 1, 1],
+            block=[_THREADS, 1, 1],
+            stream=stream,
+        )
+
+    @cute.kernel
+    def kernel(
+        self,
+        image_sizes: cute.Tensor,
+        levels: cute.Tensor,
+        active_document_count: cute.Tensor,
+        active_scale_count: cute.Tensor,
+        work_group_ids: cute.Tensor,
+        work_local_units: cute.Tensor,
+        work_group_offsets: cute.Tensor,
+        child_sums: cute.Tensor,
+        normalization_spans: cute.Tensor,
+    ):
+        thread, _, _ = cute.arch.thread_idx()
+        work, _, _ = cute.arch.block_idx()
+        thread = Int32(thread)
+        work = Int64(work)
+        cell = thread // Int32(_SUBWARP)
+        lane = thread - cell * Int32(_SUBWARP)
+        group = Int64(work_group_ids[work])
+        scale = group // Int64(self.document_capacity)
+        document = group - scale * Int64(self.document_capacity)
+        document_live = document < Int64(active_document_count[0])
+        level = Int64(0)
+        height = Int64(1)
+        width = Int64(1)
+        if document_live:
+            level = Int64(levels[document])
+            height = Int64(image_sizes[document, 0])
+            width = Int64(image_sizes[document, 1])
+        terminal_scale = cutlass.min(
+            Int64(active_scale_count[0]) - Int64(1), level
+        )
+        document_live = (
+            document_live and scale >= Int64(1) and scale < terminal_scale
+        )
+        exponent = level if scale <= 1 else level - scale + Int64(1)
+        span = Int64(1) << cutlass.max(exponent, Int64(0))
+        plane_height = (height + span - Int64(1)) // span
+        plane_width = (width + span - Int64(1)) // span
+        plane_cells = plane_height * plane_width
+        local_cell = (
+            Int64(work_local_units[work]) * Int64(self.cells_per_brick)
+            + Int64(cell)
+        )
+        cell_live = document_live and local_cell < plane_cells
+        coefficient_row = Int64(0)
+        coefficient_column = Int64(0)
+        if cell_live:
+            coefficient_row, coefficient_column = (
+                inverse_compact_rectangular_morton(
+                    local_cell, plane_height, plane_width
+                )
+            )
+
+        fine_exponent = (
+            level
+            if terminal_scale <= 1
+            else level - terminal_scale + Int64(1)
+        )
+        fine_span = Int64(1) << cutlass.max(fine_exponent, Int64(0))
+        fine_height = (height + fine_span - Int64(1)) // fine_span
+        fine_width = (width + fine_span - Int64(1)) // fine_span
+        factor = Int64(1) << cutlass.max(
+            terminal_scale - scale - Int64(1), Int64(0)
+        )
+        per_quadrant = factor * factor
+        descendant_count = Int64(4) * per_quadrant
+        sums = [Float32(0.0) for _ in range(_MOMENTS)]
+        descendant = Int64(lane)
+        fine_group = (
+            terminal_scale * Int64(self.document_capacity) + document
+        )
+        fine_group_begin = Int64(0)
+        if cell_live:
+            fine_group_begin = Int64(work_group_offsets[fine_group])
+        while cell_live and descendant < descendant_count:
+            quadrant = descendant // per_quadrant
+            within = descendant - quadrant * per_quadrant
+            local_row = within // factor
+            local_column = within - local_row * factor
+            quadrant_row = quadrant // Int64(2)
+            quadrant_column = quadrant - quadrant_row * Int64(2)
+            fine_row = (
+                coefficient_row * Int64(2) * factor
+                + quadrant_row * factor
+                + local_row
+            )
+            fine_column = (
+                coefficient_column * Int64(2) * factor
+                + quadrant_column * factor
+                + local_column
+            )
+            if fine_row < fine_height and fine_column < fine_width:
+                fine_rank = compact_rectangular_morton_rank(
+                    fine_row, fine_column, fine_height, fine_width
+                )
+                fine_brick = fine_rank // Int64(self.cells_per_brick)
+                fine_cell = fine_rank - fine_brick * Int64(
+                    self.cells_per_brick
+                )
+                fine_work = fine_group_begin + fine_brick
+                for channel in cutlass.range_constexpr(3):
+                    total = Float32(0.0)
+                    for child in cutlass.range_constexpr(4):
+                        total = total + Float32(
+                            child_sums[fine_work, fine_cell, child, channel]
+                        )
+                    component = quadrant * Int64(3) + Int64(channel)
+                    for candidate in cutlass.range_constexpr(_MOMENTS):
+                        if component == Int64(candidate):
+                            sums[candidate] = sums[candidate] + total
+            descendant = descendant + Int64(_SUBWARP)
+
+        smem = cutlass.utils.SmemAllocator()
+        partial = smem.allocate_tensor(
+            Float32,
+            cute.make_layout((self.cells_per_brick * _MOMENTS * _SUBWARP,)),
+            byte_alignment=16,
+        )
+        component_base = Int32(
+            cell * Int32(_MOMENTS) * Int32(_SUBWARP)
+        )
+        for component in cutlass.range_constexpr(_MOMENTS):
+            partial[
+                component_base + Int32(component * _SUBWARP) + lane
+            ] = sums[component]
+        cute.arch.sync_threads()
+        stride = Int32(_SUBWARP // 2)
+        while stride > 0:
+            if lane < stride:
+                for component in cutlass.range_constexpr(_MOMENTS):
+                    index = (
+                        component_base
+                        + Int32(component * _SUBWARP)
+                        + lane
+                    )
+                    partial[index] = Float32(partial[index]) + Float32(
+                        partial[index + stride]
+                    )
+            cute.arch.sync_threads()
+            stride = stride >> Int32(1)
+        if lane == 0:
+            normalization_spans[work, cell] = Float32(
+                span if cell_live else Int64(1)
+            )
+            for quadrant in cutlass.range_constexpr(4):
+                for channel in cutlass.range_constexpr(3):
+                    component = quadrant * 3 + channel
+                    child_sums[work, cell, quadrant, channel] = (
+                        Float32(
+                            partial[
+                                component_base
+                                + Int32(component * _SUBWARP)
+                            ]
+                        )
+                        if cell_live
+                        else Float32(0.0)
+                    )
+
+
 @jit_cache
-def _compile_raster_document_rms(document_capacity: int, channels: int):
-    pointers = fake_tensor(Int64, (document_capacity,))
+def _compile_raster_document_rms(
+    document_capacity: int,
+    group_capacity: int,
+    brick_capacity: int,
+    cells_per_brick: int,
+    channels: int,
+):
     sizes = fake_tensor(Int64, (document_capacity, 2))
+    levels = fake_tensor(Int64, (document_capacity,))
     scalar = fake_tensor(Int64, (1,))
+    offsets = fake_tensor(Int64, (group_capacity + 1,))
+    square_sums = fake_tensor(Float32, (brick_capacity, cells_per_brick))
     documents_f32 = fake_tensor(Float32, (document_capacity,))
     return cute.compile(
-        RasterDocumentRMS(document_capacity, channels),
-        pointers,
+        RasterDocumentRMS(document_capacity, cells_per_brick, channels),
         sizes,
+        levels,
         scalar,
+        scalar,
+        offsets,
+        square_sums,
         documents_f32,
         documents_f32,
-        Float32(1.0),
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
         options="--enable-tvm-ffi",
     )
@@ -395,6 +662,7 @@ def _compile_raster_child_moments(
     relation = fake_tensor(Int64, (brick_capacity,))
     moments = fake_tensor(Float32, (brick_capacity, cells_per_brick, 4, channels))
     spans = fake_tensor(Float32, (brick_capacity, cells_per_brick))
+    square_sums = fake_tensor(Float32, (brick_capacity, cells_per_brick))
     return cute.compile(
         RasterChildMoments(brick_capacity, document_capacity, cells_per_brick, channels),
         pointers,
@@ -406,39 +674,93 @@ def _compile_raster_child_moments(
         relation,
         moments,
         spans,
+        square_sums,
         Float32(1.0),
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
         options="--enable-tvm-ffi",
     )
 
 
+@jit_cache
+def _compile_raster_coarse_child_moments(
+    document_capacity: int,
+    group_capacity: int,
+    brick_capacity: int,
+    cells_per_brick: int,
+    channels: int,
+):
+    sizes = fake_tensor(Int64, (document_capacity, 2))
+    levels = fake_tensor(Int64, (document_capacity,))
+    scalar = fake_tensor(Int64, (1,))
+    relation = fake_tensor(Int64, (brick_capacity,))
+    offsets = fake_tensor(Int64, (group_capacity + 1,))
+    moments = fake_tensor(
+        Float32, (brick_capacity, cells_per_brick, 4, channels)
+    )
+    spans = fake_tensor(Float32, (brick_capacity, cells_per_brick))
+    return cute.compile(
+        RasterCoarseChildMoments(
+            brick_capacity,
+            document_capacity,
+            cells_per_brick,
+            channels,
+        ),
+        sizes,
+        levels,
+        scalar,
+        scalar,
+        relation,
+        relation,
+        offsets,
+        moments,
+        spans,
+        cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
+        options="--enable-tvm-ffi",
+    )
+
+
 @cute_op(
-    "attn_demo::raster_document_rms_from_surfaces_out",
+    "attn_demo::raster_document_rms_from_moments_out",
     mutates_args=("document_square_sums", "document_rms"),
     device_types="cuda",
 )
-def raster_document_rms_from_surfaces_out(
-    raster_pointers: Tensor,
+def raster_document_rms_from_moments_out(
     image_sizes: Tensor,
+    levels: Tensor,
     active_document_count: Tensor,
+    active_scale_count: Tensor,
+    work_group_offsets: Tensor,
+    pixel_square_sums: Tensor,
     document_square_sums: Tensor,
     document_rms: Tensor,
-    input_scale: float,
+    cells_per_brick: int,
     channels: int,
 ) -> None:
-    _compile_raster_document_rms(image_sizes.shape[0], channels)(
-        raster_pointers,
+    _compile_raster_document_rms(
+        image_sizes.shape[0],
+        work_group_offsets.shape[0] - 1,
+        pixel_square_sums.shape[0],
+        cells_per_brick,
+        channels,
+    )(
         image_sizes,
+        levels,
         active_document_count.reshape(1),
+        active_scale_count.reshape(1),
+        work_group_offsets,
+        pixel_square_sums,
         document_square_sums,
         document_rms,
-        input_scale,
     )
 
 
 @cute_op(
     "attn_demo::raster_child_moments_out",
-    mutates_args=("child_sums", "normalization_spans"),
+    mutates_args=(
+        "child_sums",
+        "normalization_spans",
+        "pixel_square_sums",
+    ),
     device_types="cuda",
 )
 def raster_child_moments_out(
@@ -449,8 +771,10 @@ def raster_child_moments_out(
     active_scale_count: Tensor,
     work_group_ids: Tensor,
     work_local_units: Tensor,
+    work_group_offsets: Tensor,
     child_sums: Tensor,
     normalization_spans: Tensor,
+    pixel_square_sums: Tensor,
     input_scale: float,
     channels: int,
 ) -> None:
@@ -469,7 +793,25 @@ def raster_child_moments_out(
         work_local_units,
         child_sums,
         normalization_spans,
+        pixel_square_sums,
         input_scale,
+    )
+    _compile_raster_coarse_child_moments(
+        image_sizes.shape[0],
+        work_group_offsets.shape[0] - 1,
+        work_group_ids.shape[0],
+        child_sums.shape[1],
+        channels,
+    )(
+        image_sizes,
+        levels,
+        active_document_count.reshape(1),
+        active_scale_count.reshape(1),
+        work_group_ids,
+        work_local_units,
+        work_group_offsets,
+        child_sums,
+        normalization_spans,
     )
 
 
@@ -477,5 +819,5 @@ __all__ = [
     "RasterChildMomentWorkspace",
     "allocate_raster_child_moment_workspace",
     "raster_child_moments_out",
-    "raster_document_rms_from_surfaces_out",
+    "raster_document_rms_from_moments_out",
 ]

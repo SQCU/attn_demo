@@ -1,0 +1,192 @@
+{
+  "entries": [
+    "timm.models.csatv2:LearnableDct2d.forward"
+  ],
+  "bodies": {
+    "timm.models.csatv2:LearnableDct2d.forward": {
+      "constructs": {
+        "call": 4,
+        "leaf_call": 35
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 4,
+      "python_locals": 7
+    },
+    "timm.models.csatv2:Dct2d.forward": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.csatv2:LearnableDct2d._denormalize": {
+      "constructs": {
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.csatv2:LearnableDct2d._frequency_normalize": {
+      "constructs": {
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr": {
+      "constructs": {
+        "leaf_call": 15
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "timm.models.csatv2:Dct1d.forward": {
+      "constructs": {
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.csatv2:LearnableDct2d.forward",
+      "vine": "m_timm_models_csatv2::f_LearnableDct2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LearnableDct2d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.csatv2:Dct2d.forward",
+        "timm.models.csatv2:LearnableDct2d._denormalize",
+        "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+        "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 264
+    },
+    {
+      "key": "timm.models.csatv2:Dct2d.forward",
+      "vine": "m_timm_models_csatv2::f_Dct2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Dct2d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.csatv2:Dct1d.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 178
+    },
+    {
+      "key": "timm.models.csatv2:LearnableDct2d._denormalize",
+      "vine": "m_timm_models_csatv2::f_LearnableDct2d__denormalize",
+      "params": [
+        [
+          "p_self",
+          "T_LearnableDct2d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 247
+    },
+    {
+      "key": "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+      "vine": "m_timm_models_csatv2::f_LearnableDct2d__frequency_normalize",
+      "params": [
+        [
+          "p_self",
+          "T_LearnableDct2d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 259
+    },
+    {
+      "key": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+      "vine": "m_timm_models_csatv2::f_LearnableDct2d__rgb_to_ycbcr",
+      "params": [
+        [
+          "p_self",
+          "T_LearnableDct2d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 251
+    },
+    {
+      "key": "timm.models.csatv2:Dct1d.forward",
+      "vine": "m_timm_models_csatv2::f_Dct1d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Dct1d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 159
+    }
+  ],
+  "structs": {
+    "T_Dct1d": "opaque: class timm.models.csatv2:Dct1d",
+    "T_Dct2d": "opaque: class timm.models.csatv2:Dct2d",
+    "T_LearnableDct2d": "opaque: class timm.models.csatv2:LearnableDct2d",
+    "T_Tensor": "opaque: external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.models.csatv2:Dct1d": "opaque struct T_Dct1d",
+    "timm.models.csatv2:Dct2d": "opaque struct T_Dct2d",
+    "timm.models.csatv2:LearnableDct2d": "opaque struct T_LearnableDct2d"
+  },
+  "unmapped_annotations": {}
+}

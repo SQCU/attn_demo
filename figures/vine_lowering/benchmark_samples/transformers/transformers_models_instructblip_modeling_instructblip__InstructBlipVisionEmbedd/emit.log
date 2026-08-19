@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_instructblip_modeling_instructblip__InstructBlipVisionEmbedd/callgraph.vi (3 fns, 30 leaf kernels, 119 py nodes, 90 dataflow edges, 4 structs); 3 holes at type conflicts, 5 unification conflicts
+constructs: call=2, if=3, if_expression=1, leaf_call=59, return=2, short_circuit=2
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_instructblip_modeling_instructblip__InstructBlipVisionEmbedd/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_instructblip_modeling_instructblip__InstructBlipVisionEmbedd/callgraph.pygraph.json
