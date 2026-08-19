@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 
 namespace attn_demo::video {
 
@@ -116,10 +117,17 @@ class AvcCabacDecoder {
 
   std::size_t bit_position() const { return bit_; }
 
+  void set_syntax_address(std::int64_t address) {
+    syntax_address_ = address;
+  }
+
  private:
   std::uint8_t read_bit() {
     if (bit_ >= byte_size_ * 8) {
-      throw std::runtime_error("CABAC read exceeds RBSP");
+      throw std::runtime_error(
+          "CABAC read exceeds RBSP at syntax address " +
+          std::to_string(syntax_address_) + " after bit " +
+          std::to_string(bit_));
     }
     const std::uint8_t value =
         (bytes_[bit_ >> 3] >> (7 - (bit_ & 7))) & 1;
@@ -147,6 +155,7 @@ class AvcCabacDecoder {
   std::size_t bit_;
   std::uint32_t range_;
   std::uint32_t offset_;
+  std::int64_t syntax_address_{-1};
 };
 
 inline AvcCabacContext initialize_avc_cabac_context(
