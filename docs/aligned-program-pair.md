@@ -142,3 +142,50 @@ sites), add cross-repo fragments (DFT/dca kernels through the same
 emitter), replace hashed vectors with learned embeddings if hand-ranking
 saturates, and wire the validator stack (parity + benchmark) so a
 ``--compose`` hit can be promoted to an A/B candidate mechanically.
+
+## Reference anchors: type metadata as the optimization driver, in general
+
+The point of the tool, stated without reference to any particular
+program: **recover and carry type-level metadata (sizes, capacities,
+ownership, independence, effects) for programs whose host language
+discards it, and use that metadata to drive graph transformation** — the
+same lever these lines of work pull:
+
+* **Relay / typed tensor IRs** (Roesch et al. 2019): shape-carrying types
+  on a functional graph IR make fusion, layout, and memory planning
+  whole-program decisions rather than peephole ones.
+* **Futhark size types** (Henriksen et al. 2017): array sizes in the type
+  system — the capacity/count distinction as *typing discipline*, cashing
+  out as fusion legality and bounds-check elimination.
+* **Dex typed index sets** (Paszke et al. 2021): loop structure itself in
+  types; iteration independence is a type fact, not an analysis result.
+* **Liquid/refinement types** (Rondon, Kawaguchi, Jhala 2008): predicate
+  refinements discharge runtime guards statically — guard elimination as
+  the archetypal type-metadata transform.
+* **Region inference** (Tofte & Talpin 1997) and **ownership/borrow
+  systems**: lifetime/aliasing metadata as types, driving arena and
+  in-place transforms with static legality.
+* **Effect systems** (e.g. DPJ, Bocchino et al. 2009): noninterference
+  proofs from annotations → parallelization/fusion legality.
+* **Sea of nodes** (Click 1995): dependence-only program graphs — the
+  representation family the dataflow channel of a callgraph pairing
+  approximates.
+* **Type-directed retrieval and synthesis** (Hoogle; MYTH, Osera &
+  Zdancewic 2015; Synquid, Polikarpova 2016): types as the index key for
+  finding and composing program fragments — the database/matching mode.
+* **Negative space — dynamic guard machinery** (TorchDynamo/torch.compile):
+  when type metadata is *not* carried, it is re-derived per run as guards
+  and specializations; the measured cost of that re-derivation is the
+  value proposition of carrying it statically.
+
+## Evaluation protocol: fresh uniform samples
+
+Claims about what the pipeline detects are evaluated on uniform random
+samples from the PyTorch compile benchmark populations (TIMM
+architectures, HuggingFace ``transformers`` modeling classes, TorchBench
+when present) via ``tools/sample_benchmark_callgraphs.py``: entropy-seeded
+draws, seed and sample recorded in a ledger, and **every previously drawn
+entry excluded from later rounds** — no test/retest ever reuses material
+the tooling might have been tuned on. The pipeline is AST-static end to
+end, so rounds need no GPU and no model execution; emission failures on
+foreign code are recorded as findings about the compiler.
