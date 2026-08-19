@@ -78,11 +78,26 @@ def kernel_decomposition(function, argument) -> dict:
     }
 
 
+AUTOCAST_BF16 = os.environ.get("AUTOCAST_BF16") == "1"
+
+
+def maybe_autocast(function):
+    if not AUTOCAST_BF16:
+        return function
+
+    def wrapped(argument):
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            return function(argument)
+
+    return wrapped
+
+
 def measure(name: str) -> dict:
-    record: dict[str, object] = {"model": name, "batch": 8}
+    record: dict[str, object] = {"model": name, "batch": 8, "autocast_bf16": AUTOCAST_BF16}
     model = timm.create_model(name, pretrained=False).cuda().eval()
     size = model.default_cfg["input_size"]
     batch = torch.randn(8, *size, device="cuda")
+    model = maybe_autocast(model) if AUTOCAST_BF16 else model
     with torch.inference_mode():
         for _ in range(5):
             model(batch)
