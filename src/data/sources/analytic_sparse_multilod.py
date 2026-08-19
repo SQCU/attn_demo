@@ -13,6 +13,7 @@ from src.data.analytic_sparse_haar import (
     allocate_sparse_haar_workspace,
     bind_sparse_haar_producer_arena,
 )
+from src.data.counted_capacity import reserve_counted_capacity
 from src.data.analytic_field_triton import (
     analytic_dragon_field_node_moments,
     analytic_text_checkerboard_background_node_moments,
@@ -1257,28 +1258,22 @@ def retire_batch(
             slot.workspace = _allocate_workspace(
                 source,
                 row_capacity=(
-                    max(required_rows, current.row_capacity * 2)
+                    reserve_counted_capacity(required_rows)
                     if status & 16
                     else current.row_capacity
                 ),
                 work_capacity=(
-                    max(required_work, current.work_capacity * 2)
+                    reserve_counted_capacity(required_work)
                     if status & (1 | 32)
                     else current.work_capacity
                 ),
                 text_candidate_capacity=(
-                    max(
-                        required_text_candidates,
-                        current.text_candidate_capacity * 2,
-                    )
+                    reserve_counted_capacity(required_text_candidates)
                     if status & 8
                     else current.text_candidate_capacity
                 ),
                 text_point_capacity=(
-                    max(
-                        required_text_points,
-                        current.text_point_capacity * 2,
-                    )
+                    reserve_counted_capacity(required_text_points)
                     if status & 64
                     else current.text_point_capacity
                 ),

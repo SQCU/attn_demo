@@ -13,6 +13,7 @@ from src.data.analytic_sparse_haar import (
     allocate_sparse_haar_workspace,
     bind_sparse_haar_producer_arena,
 )
+from src.data.counted_capacity import reserve_counted_capacity
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.raster_child_moments_cute import (
     allocate_raster_child_moment_workspace,
@@ -371,9 +372,9 @@ def _reserve_workspace(
     work = current.work_capacity
     scales = current.maximum_scale_count
     if row_capacity > rows:
-        rows = max(row_capacity, 2 * rows)
+        rows = reserve_counted_capacity(row_capacity)
     if work_capacity > work:
-        work = max(work_capacity, 2 * work)
+        work = reserve_counted_capacity(work_capacity)
     if scale_capacity > scales:
         scales = max(scale_capacity, 2 * scales)
     if (
