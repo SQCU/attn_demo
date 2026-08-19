@@ -213,10 +213,14 @@ class CarrierSet:
                 return value
             if value.ndim == 0:
                 return torch.zeros_like(value)
-            # Round the slab capacity up so routine slab growth (the data
-            # module's early high-water ramp) stays inside one capacity epoch.
+            # Round large row-like capacities up so routine slab growth (the
+            # data module's early high-water ramp) stays inside one capacity
+            # epoch.  Small axes (documents, scales) are exact arena
+            # capacities that downstream workspaces are allocated against --
+            # inflating them trips real capacity contracts.
             rows = slab_rows(value)
-            rows = ((rows * 5 // 4) + 1023) // 1024 * 1024 if rows else 0
+            if rows > 4096:
+                rows = ((rows * 5 // 4) + 1023) // 1024 * 1024
             return torch.zeros((rows, *value.shape[1:]), dtype=value.dtype, device=value.device)
 
         self.carriers = pytree.tree_map(leaf, template)
