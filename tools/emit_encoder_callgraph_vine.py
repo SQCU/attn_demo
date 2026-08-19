@@ -46,6 +46,7 @@ from tools.report_encoder_callgraph_loc import (  # noqa: E402
     _populate_class_attributes,
     _populate_class_bases,
     _reachable,
+    _attribute_parts,
     _resolve_callable,
     _source_files,
 )
