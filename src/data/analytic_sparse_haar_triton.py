@@ -156,6 +156,8 @@ def produce_analytic_sparse_haar_candidates(
         workspace.text_glyph_offsets,
         workspace.text_candidates.counts,
         workspace.text_candidates.prefix,
+        workspace.text_candidates.glyph_scan_workspace,
+        workspace.text_candidates.candidate_scan_workspace,
         workspace.text_candidates.document_ids,
         workspace.text_candidates.rows,
         workspace.text_candidates.columns,
