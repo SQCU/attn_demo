@@ -98,7 +98,18 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
         node = nodes[node_id]
         if operator_label(node) in ABSORBING_LABELS:
             return True
-        return any(t.startswith(ABSORBING_TIR) for t in tir_by_node.get(node_id, ()))
+        if any(t.startswith(ABSORBING_TIR) for t in tir_by_node.get(node_id, ())):
+            return True
+        # Norm module calls: the T_LayerNorm/T_RmsNorm type sits on the
+        # attribute read feeding the call, not on the call node itself.
+        text = node.get("text") or ""
+        if node["kind"] in ("call", "leaf") and "(" in text:
+            return any(
+                t.startswith(ABSORBING_TIR)
+                for p in preds.get(node_id, ())
+                for t in tir_by_node.get(p, ())
+            )
+        return False
 
     def is_sensitive(node_id: int) -> bool:
         node = nodes[node_id]
