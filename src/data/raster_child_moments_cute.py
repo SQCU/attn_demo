@@ -26,7 +26,9 @@ from .sparse_morton_cute import inverse_compact_rectangular_morton
 
 _THREADS = 256
 _SUBWARP = 16
-_MOMENTS = 12
+_SUBWARP_SHUFFLE = (
+    (cute.arch.WARP_SIZE - _SUBWARP) << 8 | (cute.arch.WARP_SIZE - 1)
+)
 
 
 class RasterChildMomentWorkspace(NamedTuple):
@@ -322,44 +324,63 @@ class RasterChildMoments:
             else:
                 p30, p31, p32 = p30 + red, p31 + green, p32 + blue
             pixel = pixel + Int64(_SUBWARP)
-        smem = cutlass.utils.SmemAllocator()
-        partial = smem.allocate_tensor(
-            Float32,
-            cute.make_layout((self.cells_per_brick * _MOMENTS * _SUBWARP,)),
-            byte_alignment=16,
-        )
-        component_base = Int32(cell * Int32(_MOMENTS) * Int32(_SUBWARP))
-        partial[component_base + lane] = p00
-        partial[component_base + Int32(_SUBWARP) + lane] = p01
-        partial[component_base + Int32(2 * _SUBWARP) + lane] = p02
-        partial[component_base + Int32(3 * _SUBWARP) + lane] = p10
-        partial[component_base + Int32(4 * _SUBWARP) + lane] = p11
-        partial[component_base + Int32(5 * _SUBWARP) + lane] = p12
-        partial[component_base + Int32(6 * _SUBWARP) + lane] = p20
-        partial[component_base + Int32(7 * _SUBWARP) + lane] = p21
-        partial[component_base + Int32(8 * _SUBWARP) + lane] = p22
-        partial[component_base + Int32(9 * _SUBWARP) + lane] = p30
-        partial[component_base + Int32(10 * _SUBWARP) + lane] = p31
-        partial[component_base + Int32(11 * _SUBWARP) + lane] = p32
-        cute.arch.sync_threads()
-        stride = Int32(_SUBWARP // 2)
-        while stride > 0:
+        for log_stride in cutlass.range_constexpr(3, -1, -1):
+            stride = 1 << log_stride
+            q00 = cute.arch.shuffle_sync_down(
+                p00, offset=stride, mask_and_clamp=_SUBWARP_SHUFFLE
+            )
+            q01 = cute.arch.shuffle_sync_down(
+                p01, offset=stride, mask_and_clamp=_SUBWARP_SHUFFLE
+            )
+            q02 = cute.arch.shuffle_sync_down(
+                p02, offset=stride, mask_and_clamp=_SUBWARP_SHUFFLE
+            )
+            q10 = cute.arch.shuffle_sync_down(
+                p10, offset=stride, mask_and_clamp=_SUBWARP_SHUFFLE
+            )
+            q11 = cute.arch.shuffle_sync_down(
+                p11, offset=stride, mask_and_clamp=_SUBWARP_SHUFFLE
+            )
+            q12 = cute.arch.shuffle_sync_down(
+                p12, offset=stride, mask_and_clamp=_SUBWARP_SHUFFLE
+            )
+            q20 = cute.arch.shuffle_sync_down(
+                p20, offset=stride, mask_and_clamp=_SUBWARP_SHUFFLE
+            )
+            q21 = cute.arch.shuffle_sync_down(
+                p21, offset=stride, mask_and_clamp=_SUBWARP_SHUFFLE
+            )
+            q22 = cute.arch.shuffle_sync_down(
+                p22, offset=stride, mask_and_clamp=_SUBWARP_SHUFFLE
+            )
+            q30 = cute.arch.shuffle_sync_down(
+                p30, offset=stride, mask_and_clamp=_SUBWARP_SHUFFLE
+            )
+            q31 = cute.arch.shuffle_sync_down(
+                p31, offset=stride, mask_and_clamp=_SUBWARP_SHUFFLE
+            )
+            q32 = cute.arch.shuffle_sync_down(
+                p32, offset=stride, mask_and_clamp=_SUBWARP_SHUFFLE
+            )
             if lane < stride:
-                for component in cutlass.range_constexpr(_MOMENTS):
-                    index = component_base + Int32(component * _SUBWARP) + lane
-                    partial[index] = Float32(partial[index]) + Float32(partial[index + stride])
-            cute.arch.sync_threads()
-            stride = stride >> Int32(1)
+                p00, p01, p02 = p00 + q00, p01 + q01, p02 + q02
+                p10, p11, p12 = p10 + q10, p11 + q11, p12 + q12
+                p20, p21, p22 = p20 + q20, p21 + q21, p22 + q22
+                p30, p31, p32 = p30 + q30, p31 + q31, p32 + q32
         if lane == 0:
             normalization_spans[work, cell] = Float32(span if cell_live else Int64(1))
-            for quadrant in cutlass.range_constexpr(4):
-                for channel in cutlass.range_constexpr(3):
-                    component = quadrant * 3 + channel
-                    child_sums[work, cell, quadrant, channel] = (
-                        Float32(partial[component_base + Int32(component * _SUBWARP)])
-                        if cell_live
-                        else Float32(0.0)
-                    )
+            child_sums[work, cell, 0, 0] = p00 if cell_live else Float32(0.0)
+            child_sums[work, cell, 0, 1] = p01 if cell_live else Float32(0.0)
+            child_sums[work, cell, 0, 2] = p02 if cell_live else Float32(0.0)
+            child_sums[work, cell, 1, 0] = p10 if cell_live else Float32(0.0)
+            child_sums[work, cell, 1, 1] = p11 if cell_live else Float32(0.0)
+            child_sums[work, cell, 1, 2] = p12 if cell_live else Float32(0.0)
+            child_sums[work, cell, 2, 0] = p20 if cell_live else Float32(0.0)
+            child_sums[work, cell, 2, 1] = p21 if cell_live else Float32(0.0)
+            child_sums[work, cell, 2, 2] = p22 if cell_live else Float32(0.0)
+            child_sums[work, cell, 3, 0] = p30 if cell_live else Float32(0.0)
+            child_sums[work, cell, 3, 1] = p31 if cell_live else Float32(0.0)
+            child_sums[work, cell, 3, 2] = p32 if cell_live else Float32(0.0)
 
 
 @jit_cache
