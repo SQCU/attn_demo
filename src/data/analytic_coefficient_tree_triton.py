@@ -114,6 +114,8 @@ def _evaluate_analytic_tree_wave_kernel(
     node_first_children,
     node_count,
     wave_offsets,
+    expansion_integer_operands,
+    expansion_float_operands,
     document_energy,
     required_capacity,
     status,
@@ -122,6 +124,11 @@ def _evaluate_analytic_tree_wave_kernel(
     wave,
     maximum_morton_bit_count,
     MOMENT_FUNCTION: tl.constexpr,
+    EXPANSION_MEASURE: tl.constexpr,
+    EXPANSION_PREDICATE: tl.constexpr,
+    EXPANSION_INTEGER_STRIDE: tl.constexpr,
+    EXPANSION_FLOAT_STRIDE: tl.constexpr,
+    CELLS_PER_BRICK: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
     lane = tl.arange(0, BLOCK)
@@ -175,8 +182,27 @@ def _evaluate_analytic_tree_wave_kernel(
         square1 = moments[6]
         square2 = moments[7]
         terminal = live & (moments[0] | (size == 1))
-        split = live & ~moments[0] & (size > 1)
-        resolved = terminal
+        requested_split = live & ~moments[0] & (size > 1)
+        expansion_measure = EXPANSION_MEASURE(
+            top,
+            left,
+            size,
+            height,
+            width,
+            wave,
+            maximum_morton_bit_count,
+        )
+        split = EXPANSION_PREDICATE(
+            expansion_measure,
+            expansion_integer_operands,
+            expansion_float_operands,
+            document,
+            requested_split,
+            INTEGER_STRIDE=EXPANSION_INTEGER_STRIDE,
+            _FLOAT_STRIDE=EXPANSION_FLOAT_STRIDE,
+            CELLS_PER_BRICK=CELLS_PER_BRICK,
+        )
+        resolved = terminal | (requested_split & ~split)
         tl.store(
             node_sums + node * 3,
             sum0,
@@ -513,6 +539,7 @@ def execute_analytic_coefficient_tree(
     descriptors: torch.Tensor,
     image_sizes: torch.Tensor,
     levels: torch.Tensor,
+    expansion: object,
     node_documents: torch.Tensor,
     node_tops: torch.Tensor,
     node_lefts: torch.Tensor,
@@ -592,6 +619,8 @@ def execute_analytic_coefficient_tree(
             node_first_children,
             node_count,
             wave_offsets,
+            expansion.integer_operands,
+            expansion.float_operands,
             document_energy,
             required_work_capacity,
             status,
@@ -600,6 +629,11 @@ def execute_analytic_coefficient_tree(
             wave,
             maximum_morton_bit_count,
             MOMENT_FUNCTION=moment_functional,
+            EXPANSION_MEASURE=expansion.measure,
+            EXPANSION_PREDICATE=expansion.predicate,
+            EXPANSION_INTEGER_STRIDE=expansion.integer_stride,
+            EXPANSION_FLOAT_STRIDE=expansion.float_stride,
+            CELLS_PER_BRICK=cells_per_brick,
             BLOCK=block,
             num_warps=4,
         )

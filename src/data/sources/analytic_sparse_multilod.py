@@ -78,6 +78,7 @@ from src.data.ztc_budget_sampling import (
     LogUniformTotalCount,
     LogUniformTotalCountOperands,
 )
+from src.data.tree_expansion_sampling import compile_budgeted_tree_expansion
 from src.data.ztc_rejection import LOG_UNIFORM_COUNT_BUDGET
 from quack.sparse_tree_document_budget import (
     sample_sparse_tree_document_budgets_out,
@@ -318,6 +319,12 @@ def _empty_slot(
     device_parameters = torch.empty(
         documents, DRAGON_PARAMETER_WIDTH, dtype=torch.float32, device=device
     )
+    rejection_float_operands = torch.empty(
+        3, documents, dtype=torch.float32, device=device
+    )
+    rejection_integer_operands = torch.empty(
+        2, documents, dtype=torch.int64, device=device
+    )
     return _SourceSlot(
         sample_ids=torch.empty(documents, **host_i64),
         kind_ids=torch.empty(documents, **host_i64),
@@ -398,21 +405,13 @@ def _empty_slot(
         device_log_relative_epsilon=torch.empty(
             documents, dtype=torch.float32, device=device
         ),
-        device_rejection_w_own=torch.empty(
-            documents, dtype=torch.float32, device=device
-        ),
-        device_rejection_w_sibling_deviation=torch.empty(
-            documents, dtype=torch.float32, device=device
-        ),
-        device_rejection_w_concentration=torch.empty(
-            documents, dtype=torch.float32, device=device
-        ),
-        device_rejection_budget=torch.empty(
-            documents, dtype=torch.int64, device=device
-        ),
-        device_rejection_tiebreak_seed=torch.empty(
-            documents, dtype=torch.int64, device=device
-        ),
+        device_rejection_float_operands=rejection_float_operands,
+        device_rejection_integer_operands=rejection_integer_operands,
+        device_rejection_w_own=rejection_float_operands[0],
+        device_rejection_w_sibling_deviation=rejection_float_operands[1],
+        device_rejection_w_concentration=rejection_float_operands[2],
+        device_rejection_budget=rejection_integer_operands[0],
+        device_rejection_tiebreak_seed=rejection_integer_operands[1],
         device_active_document_count=torch.zeros(
             1, dtype=torch.int64, device=device
         ),
@@ -1052,6 +1051,10 @@ def _stage_operands(
                 operands=AnalyticSparseHaarTransformOperands(
                     geometry=geometry,
                     patterns=authored_scene,
+                    expansion=compile_budgeted_tree_expansion(
+                        slot.device_rejection_integer_operands[:count],
+                        slot.device_rejection_float_operands[:count],
+                    ),
                 ),
             ),
             geometry=geometry,
