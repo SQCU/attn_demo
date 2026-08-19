@@ -72,12 +72,8 @@ __device__ inline int avc_decode_p_macroblock_type(
     AvcCabacDeviceDecoder* decoder,
     AvcCabacDeviceContext* contexts) {
   if (decoder->decode_bin(contexts + 14) != 0) {
-    if (decoder->decode_bin(contexts + 17) == 0) {
-      return 5;
-    }
-    const int intra = avc_decode_intra_type(
+    return 5 + avc_decode_intra_type(
         decoder, contexts, AvcNeighborDeviceState{nullptr, nullptr}, 17, false);
-    return 5 + intra;
   }
   if (decoder->decode_bin(contexts + 15) != 0) {
     return decoder->decode_bin(contexts + 17) != 0 ? 1 : 2;
