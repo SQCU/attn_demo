@@ -160,27 +160,27 @@ std::uint8_t decode_coded_block_pattern(
   const std::uint8_t left_coded = neighbor.left == nullptr
       ? 0
       : neighbor.left->coded_block_pattern;
+  const auto unavailable_or_uncoded = [](
+      const MacroblockState* adjacent,
+      std::uint8_t pattern,
+      std::uint8_t mask) {
+    return adjacent == nullptr ||
+        (adjacent->kind != AvcIntraMacroblockKind::pcm &&
+         (pattern & mask) == 0);
+  };
   std::array<std::uint8_t, 4> luma{};
   std::size_t context =
-      static_cast<std::size_t>(
-          neighbor.left != nullptr &&
-          neighbor.left->kind != AvcIntraMacroblockKind::pcm &&
-          (left_coded & 2) == 0) +
-      2 * static_cast<std::size_t>(
-          neighbor.top != nullptr &&
-          neighbor.top->kind != AvcIntraMacroblockKind::pcm &&
-          (top_coded & 4) == 0);
+      static_cast<std::size_t>(unavailable_or_uncoded(
+          neighbor.left, left_coded, 2)) +
+      2 * static_cast<std::size_t>(unavailable_or_uncoded(
+          neighbor.top, top_coded, 4));
   luma[0] = decoder->decode_bin(&(*contexts)[kCodedBlockPatternContext + context]);
   context = static_cast<std::size_t>(luma[0] == 0) +
-      2 * static_cast<std::size_t>(
-          neighbor.top != nullptr &&
-          neighbor.top->kind != AvcIntraMacroblockKind::pcm &&
-          (top_coded & 8) == 0);
+      2 * static_cast<std::size_t>(unavailable_or_uncoded(
+          neighbor.top, top_coded, 8));
   luma[1] = decoder->decode_bin(&(*contexts)[kCodedBlockPatternContext + context]);
-  context = static_cast<std::size_t>(
-      neighbor.left != nullptr &&
-      neighbor.left->kind != AvcIntraMacroblockKind::pcm &&
-      (left_coded & 8) == 0) +
+  context = static_cast<std::size_t>(unavailable_or_uncoded(
+      neighbor.left, left_coded, 8)) +
       2 * static_cast<std::size_t>(luma[0] == 0);
   luma[2] = decoder->decode_bin(&(*contexts)[kCodedBlockPatternContext + context]);
   context = static_cast<std::size_t>(luma[2] == 0) +
