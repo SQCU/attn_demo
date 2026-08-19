@@ -292,7 +292,11 @@ class DealiasedForward(torch.nn.Module):
     def forward(self, slabs: list[torch.Tensor]):
         prepared, sparsity_operands, workspace = self.rebuild(slabs)
         result = self.model(prepared, workspace=workspace, sparsity_operands=sparsity_operands)
-        return tensor_leaves(result)
+        # Materialize every output as dataflow: leaves that alias input
+        # slabs would otherwise come back as the *unmutated* inputs from the
+        # AOT package (functionalization internalizes arena writes and the
+        # signature carries no input mutations).
+        return [leaf.clone() for leaf in tensor_leaves(result)]
 
 
 class BatchSource:
@@ -433,8 +437,14 @@ def main() -> None:
     }
     with torch.no_grad():
         for call in range(arguments.warmup_calls):
-            _, milliseconds = timed(model, prepared, workspace=workspaces["eager"], sparsity_operands=operands)
+            # Both workspaces take every warmup call with identically staged
+            # operands, so their arena and RNG state stay in lockstep and
+            # the replay parity comparison is meaningful.
+            for name in ("eager", "aot"):
+                stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=1000 + call)
+                _, milliseconds = timed(model, prepared, workspace=workspaces[name], sparsity_operands=arena.operands)
             print(f"[export] warmup {call}: {milliseconds:.1f} ms", flush=True)
+            operands = arena.operands
         # Capacity carriers: every input leading extent becomes the slab
         # capacity, so the exported graph is fully static within a capacity
         # epoch.  Two carrier sets so eager and AOT replays cannot alias.
