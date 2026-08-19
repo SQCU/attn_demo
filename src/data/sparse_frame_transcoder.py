@@ -13,10 +13,8 @@ from .sparse_frame_ingress_cute import (
 )
 from .sparse_raster_haar_cute import (
     raster_document_rms_out,
+    raster_haar_retained_values_out,
     raster_haar_significant_keys_out,
-)
-from .sparse_raster_haar_bricks_cute import (
-    raster_haar_retained_bricks_out,
 )
 from .sparse_haar_functional import (
     initialize_sparse_keyed_rows,
@@ -173,15 +171,23 @@ def produce_raster_sparse_haar_candidates(
     workspace.candidate_ordinals.copy_(workspace.ordinals)
     workspace.candidate_values.zero_()
     workspace.candidate_count.copy_(workspace.logical_row_count)
-    raster_haar_retained_bricks_out(
+    raster_haar_retained_values_out(
         raster_pointers,
         image_sizes,
         levels,
+        analysis_relative_epsilon,
+        workspace.document_rms,
+        document_count,
+        active_scale_count,
+        work_group_ids,
+        work_local_units,
         workspace.candidate_scale_ids,
         workspace.candidate_document_ids,
         workspace.candidate_ordinals,
         workspace.candidate_values,
         workspace.candidate_count,
+        workspace.required_work_capacity,
+        workspace.status,
         input_scale,
         cells_per_brick,
         channels,
