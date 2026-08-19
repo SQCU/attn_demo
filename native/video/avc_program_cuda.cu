@@ -555,6 +555,14 @@ void decode_avc_program_cuda_out(
       overflow_status.data_ptr<std::int32_t>(),
       lane_status.data_ptr<std::int32_t>(),lane_capacity);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
+  const std::int64_t nal_capacity = slice_valid.numel();
+  const int compact_blocks = static_cast<int>((nal_capacity + 255) / 256);
+  compact_avc_slice_lanes_kernel<<<compact_blocks,256,0,stream>>>(
+      slice_valid.data_ptr<std::uint8_t>(),nal_capacity,
+      slice_ids.data_ptr<std::int64_t>(),lane_capacity,
+      slice_count.data_ptr<std::int64_t>(),
+      overflow_status.data_ptr<std::int32_t>());
+  C10_CUDA_KERNEL_LAUNCH_CHECK();
   C10_CUDA_CHECK(cudaMemsetAsync(
       bucket_counts.data_ptr<std::int64_t>(),0,
       kEntropyBucketCount * sizeof(std::int64_t),stream));
@@ -565,14 +573,6 @@ void decode_avc_program_cuda_out(
       rbsp_sizes.data_ptr<std::int64_t>(),slices.data_ptr<std::int64_t>(),
       bucket_lanes.data_ptr<std::int64_t>(),
       bucket_counts.data_ptr<std::int64_t>());
-  C10_CUDA_KERNEL_LAUNCH_CHECK();
-  const std::int64_t nal_capacity = slice_valid.numel();
-  const int compact_blocks = static_cast<int>((nal_capacity + 255) / 256);
-  compact_avc_slice_lanes_kernel<<<compact_blocks,256,0,stream>>>(
-      slice_valid.data_ptr<std::uint8_t>(),nal_capacity,
-      slice_ids.data_ptr<std::int64_t>(),lane_capacity,
-      slice_count.data_ptr<std::int64_t>(),
-      overflow_status.data_ptr<std::int32_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   const std::int64_t initialization_items =
       maximum_macroblock_width > static_cast<std::int64_t>(
