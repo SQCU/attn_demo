@@ -1,6 +1,7 @@
 #include <ATen/ATen.h>
-#include <ATen/cuda/CUDAContext.h>
 #include <c10/cuda/CUDAGuard.h>
+#include <c10/cuda/CUDAException.h>
+#include <c10/cuda/CUDAStream.h>
 #include <cub/block/block_scan.cuh>
 #include <torch/library.h>
 
@@ -98,7 +99,7 @@ void compact_avc_rbsp_out(
       static_cast<unsigned>(count),
       kRbspThreads,
       0,
-      at::cuda::getCurrentCUDAStream()>>>(
+      c10::cuda::getCurrentCUDAStream()>>>(
       input.data_ptr<std::uint8_t>(),
       nal_offsets.data_ptr<std::int64_t>(),
       nal_sizes.data_ptr<std::int64_t>(),

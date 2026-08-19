@@ -1,6 +1,7 @@
 #include <ATen/ATen.h>
-#include <ATen/cuda/CUDAContext.h>
 #include <c10/cuda/CUDAGuard.h>
+#include <c10/cuda/CUDAException.h>
+#include <c10/cuda/CUDAStream.h>
 #include <torch/library.h>
 
 #include <cstdint>
@@ -129,7 +130,7 @@ void index_length_prefixed_avc_out(
       blocks,
       kPacketThreads,
       0,
-      at::cuda::getCurrentCUDAStream()>>>(
+      c10::cuda::getCurrentCUDAStream()>>>(
       bytes.data_ptr<std::uint8_t>(),
       packet_offsets.data_ptr<std::int64_t>(),
       packet_count,

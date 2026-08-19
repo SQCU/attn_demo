@@ -2,8 +2,9 @@
 #include "avc_slice_headers.h"
 
 #include <ATen/ATen.h>
-#include <ATen/cuda/CUDAContext.h>
 #include <c10/cuda/CUDAGuard.h>
+#include <c10/cuda/CUDAException.h>
+#include <c10/cuda/CUDAStream.h>
 #include <torch/library.h>
 
 #include <cstdint>
@@ -385,7 +386,7 @@ void parse_avc_slice_headers_cuda_out(
       blocks,
       kHeaderThreads,
       0,
-      at::cuda::getCurrentCUDAStream()>>>(
+      c10::cuda::getCurrentCUDAStream()>>>(
       rbsp.data_ptr<std::uint8_t>(),
       nal_offsets.data_ptr<std::int64_t>(),
       rbsp_sizes.data_ptr<std::int64_t>(),
