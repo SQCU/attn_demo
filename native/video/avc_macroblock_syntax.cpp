@@ -446,6 +446,7 @@ AvcIntraSliceBlockProgram decode_avc_intra_cabac_slice(
   AvcIntraSliceBlockProgram program{};
   std::int32_t previous_delta_qp = 0;
   std::int32_t current_qp = static_cast<std::int32_t>(slice[slice_qp]);
+  std::int64_t first_nxn_address = -1;
   for (std::int64_t address = slice[slice_first_macroblock];
        address < macroblock_count;
        ++address) {
@@ -463,6 +464,10 @@ AvcIntraSliceBlockProgram decode_avc_intra_cabac_slice(
     syntax.transform_begin = static_cast<std::int64_t>(
         program.transform_blocks.size());
     if (raw_type == 0) {
+      if (first_nxn_address < 0) {
+        first_nxn_address = address;
+        decoder.set_syntax_auxiliary(first_nxn_address);
+      }
       decoder.set_syntax_phase(2);
       state.transform_8x8 = picture[pps_transform_8x8_mode]
           ? decode_transform_8x8_flag(&decoder, &contexts, neighbor)
