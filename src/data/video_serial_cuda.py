@@ -52,6 +52,11 @@ class AvcProgramDeviceRelation(NamedTuple):
     coefficient_positions: torch.Tensor
     coefficient_values: torch.Tensor
     logical_counts: torch.Tensor
+    page_counts: torch.Tensor
+    macroblock_page_lengths: torch.Tensor
+    prediction_page_lengths: torch.Tensor
+    transform_page_lengths: torch.Tensor
+    coefficient_page_lengths: torch.Tensor
 
 
 class AvcEntropyDeviceWorkspace(NamedTuple):
@@ -114,6 +119,19 @@ def allocate_avc_serial_decode_workspace(
         packet_bytes.numel() // (length_size + 1) + packet_capacity + 1
     )
     device = packet_bytes.device
+    page_rows = 64
+    macroblock_capacity = (
+        (macroblock_capacity + page_rows - 1) // page_rows * page_rows
+    )
+    prediction_capacity = (
+        (prediction_capacity + page_rows - 1) // page_rows * page_rows
+    )
+    transform_capacity = (
+        (transform_capacity + page_rows - 1) // page_rows * page_rows
+    )
+    coefficient_capacity = (
+        (coefficient_capacity + page_rows - 1) // page_rows * page_rows
+    )
     state_bytes = int(
         torch.ops.attn_demo_video_cuda.avc_macroblock_state_bytes()
     )
@@ -185,6 +203,27 @@ def allocate_avc_serial_decode_workspace(
                     coefficient_capacity, dtype=torch.int32, device=device
                 ),
                 logical_counts=torch.empty(4, dtype=torch.int64, device=device),
+                page_counts=torch.empty(4, dtype=torch.int64, device=device),
+                macroblock_page_lengths=torch.empty(
+                    macroblock_capacity // page_rows,
+                    dtype=torch.int32,
+                    device=device,
+                ),
+                prediction_page_lengths=torch.empty(
+                    prediction_capacity // page_rows,
+                    dtype=torch.int32,
+                    device=device,
+                ),
+                transform_page_lengths=torch.empty(
+                    transform_capacity // page_rows,
+                    dtype=torch.int32,
+                    device=device,
+                ),
+                coefficient_page_lengths=torch.empty(
+                    coefficient_capacity // page_rows,
+                    dtype=torch.int32,
+                    device=device,
+                ),
             ),
             maximum_macroblock_width=maximum_macroblock_width,
         ),
@@ -252,6 +291,11 @@ def lower_avc_serial_program_out(
         program.coefficient_positions,
         program.coefficient_values,
         program.logical_counts,
+        program.page_counts,
+        program.macroblock_page_lengths,
+        program.prediction_page_lengths,
+        program.transform_page_lengths,
+        program.coefficient_page_lengths,
         entropy.lane_status,
         entropy.overflow_status.reshape(1),
     )

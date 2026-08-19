@@ -539,8 +539,7 @@ __device__ inline int avc_build_inter_partitions(
 __device__ inline void avc_decode_inter_motion(
     AvcCabacDeviceDecoder* decoder,
     AvcCabacDeviceContext* contexts,
-    AvcProgramDeviceOutput* output,
-    std::int32_t* status,
+    AvcProgramDeviceWriter* writer,
     AvcMacroblockDeviceState* current,
     const AvcNeighborDeviceState& neighbor,
     std::int64_t macroblock_identity,
@@ -606,7 +605,7 @@ __device__ inline void avc_decode_inter_motion(
     const auto& item = parts[part];
     const int cell = item.y * 4 + item.x;
     publish_avc_prediction(
-        output,status,macroblock_identity,
+        writer,macroblock_identity,
         item.direct ? avc_mb_direct : avc_mb_inter,
         item.x,item.y,item.width,item.height,item.list_mask,
         current->reference_index[0][cell],current->reference_index[1][cell],

@@ -32,6 +32,7 @@ __device__ const std::int64_t* avc_find_parameter_row(
 __global__ void initialize_avc_program_kernel(
     std::int64_t* slice_count,
     std::int64_t* logical_counts,
+    std::int64_t* page_counts,
     std::int32_t* overflow_status,
     std::int32_t* lane_status,
     std::int64_t lane_capacity) {
@@ -41,6 +42,7 @@ __global__ void initialize_avc_program_kernel(
     *slice_count = 0;
     for (int index = 0; index < 4; ++index) {
       logical_counts[index] = 0;
+      page_counts[index] = 0;
     }
     *overflow_status = 0;
   }
@@ -122,8 +124,7 @@ __device__ int avc_chroma_qp(int luma_qp, int offset) {
 __device__ void avc_publish_intra_predictions(
     AvcCabacDeviceDecoder* decoder,
     AvcCabacDeviceContext* contexts,
-    AvcProgramDeviceOutput* output,
-    std::int32_t* status,
+    AvcProgramDeviceWriter* writer,
     AvcMacroblockDeviceState* current,
     const AvcNeighborDeviceState& neighbor,
     std::int64_t identity,
@@ -135,7 +136,7 @@ __device__ void avc_publish_intra_predictions(
       current->luma_prediction_modes[block] = mode;
     }
     publish_avc_prediction(
-        output,status,identity,avc_mb_intra16,
+        writer,identity,avc_mb_intra16,
         0,0,4,4,0,-1,-1,0,0,0,0,mode);
     return;
   }
@@ -154,7 +155,7 @@ __device__ void avc_publish_intra_predictions(
       }
     }
     publish_avc_prediction(
-        output,status,identity,
+        writer,identity,
         transform_8x8 ? avc_mb_intra8 : avc_mb_intra4,
         x,y,transform_8x8 ? 2 : 1,transform_8x8 ? 2 : 1,
         0,-1,-1,0,0,0,0,mode);
@@ -164,8 +165,7 @@ __device__ void avc_publish_intra_predictions(
 __device__ void avc_decode_macroblock_residuals(
     AvcCabacDeviceDecoder* decoder,
     AvcCabacDeviceContext* contexts,
-    AvcProgramDeviceOutput* output,
-    std::int32_t* status,
+    AvcProgramDeviceWriter* writer,
     AvcMacroblockDeviceState* current,
     const AvcNeighborDeviceState& neighbor,
     std::int64_t identity,
@@ -177,12 +177,12 @@ __device__ void avc_decode_macroblock_residuals(
   const int chroma_pattern = current->coded_block_pattern >> 4;
   if (current->kind == avc_mb_intra16) {
     avc_decode_and_publish_residual(
-        decoder,contexts,output,status,current,neighbor,identity,
+        decoder,contexts,writer,current,neighbor,identity,
         0,0,2,qp,1,false,true);
     if (luma_pattern != 0) {
       for (int block = 0; block < 16; ++block) {
         avc_decode_and_publish_residual(
-            decoder,contexts,output,status,current,neighbor,identity,
+            decoder,contexts,writer,current,neighbor,identity,
             0,block,2,qp,2,false,true);
       }
     }
@@ -190,7 +190,7 @@ __device__ void avc_decode_macroblock_residuals(
     for (int block = 0; block < 4; ++block) {
       if ((luma_pattern & (1 << block)) != 0) {
         avc_decode_and_publish_residual(
-            decoder,contexts,output,status,current,neighbor,identity,
+            decoder,contexts,writer,current,neighbor,identity,
             0,block,3,qp,6,true,intra);
       }
     }
@@ -198,28 +198,28 @@ __device__ void avc_decode_macroblock_residuals(
     for (int block = 0; block < 16; ++block) {
       if ((luma_pattern & (1 << (block >> 2))) != 0) {
         avc_decode_and_publish_residual(
-            decoder,contexts,output,status,current,neighbor,identity,
+            decoder,contexts,writer,current,neighbor,identity,
             0,block,2,qp,3,false,intra);
       }
     }
   }
   if (chroma_pattern != 0) {
     avc_decode_and_publish_residual(
-        decoder,contexts,output,status,current,neighbor,identity,
+        decoder,contexts,writer,current,neighbor,identity,
         1,16,2,qp_u,7,false,intra);
     avc_decode_and_publish_residual(
-        decoder,contexts,output,status,current,neighbor,identity,
+        decoder,contexts,writer,current,neighbor,identity,
         2,20,2,qp_v,8,false,intra);
   }
   if (chroma_pattern == 2) {
     for (int block = 16; block < 20; ++block) {
       avc_decode_and_publish_residual(
-          decoder,contexts,output,status,current,neighbor,identity,
+          decoder,contexts,writer,current,neighbor,identity,
           1,block,2,qp_u,9,false,intra);
     }
     for (int block = 20; block < 24; ++block) {
       avc_decode_and_publish_residual(
-          decoder,contexts,output,status,current,neighbor,identity,
+          decoder,contexts,writer,current,neighbor,identity,
           2,block,2,qp_v,10,false,intra);
     }
   }
@@ -275,6 +275,8 @@ __global__ void decode_avc_program_kernel(
     *status = -12;
     return;
   }
+  AvcProgramDeviceWriter writer;
+  initialize_avc_program_writer(&writer,&output,status);
   AvcMacroblockDeviceState* top_states =
       reinterpret_cast<AvcMacroblockDeviceState*>(
           state_arena + lane * maximum_macroblock_width *
@@ -327,7 +329,7 @@ __global__ void decode_avc_program_kernel(
         avc_fill_partition_state(&current,0,skipped,0,0,0);
       }
       publish_avc_prediction(
-          &output,status,identity,current.kind,0,0,4,4,
+          &writer,identity,current.kind,0,0,4,4,
           b_slice ? 0 : 1,b_slice ? -1 : 0,-1,0,0,0,0,0);
       previous_delta_qp = 0;
     } else {
@@ -363,7 +365,7 @@ __global__ void decode_avc_program_kernel(
           current.kind = avc_mb_intra16;
         }
         avc_publish_intra_predictions(
-            &decoder,contexts,&output,status,&current,neighbor,
+            &decoder,contexts,&writer,&current,neighbor,
             identity,raw_type,current.transform_8x8);
         current.chroma_prediction_mode = avc_decode_chroma_mode(
             &decoder,contexts,neighbor);
@@ -385,7 +387,7 @@ __global__ void decode_avc_program_kernel(
             &decoder,contexts,normalized_slice_type,macroblock_type,
             parts,&no_small_subpart);
         avc_decode_inter_motion(
-            &decoder,contexts,&output,status,&current,neighbor,identity,
+            &decoder,contexts,&writer,&current,neighbor,identity,
             normalized_slice_type,slice[slice_reference_count_l0],
             slice[slice_reference_count_l1],parts,part_count);
         current.coded_block_pattern = avc_decode_coded_block_pattern(
@@ -409,7 +411,7 @@ __global__ void decode_avc_program_kernel(
       const int qp_v = avc_chroma_qp(
           current_qp,picture[pps_second_chroma_qp_offset]);
       avc_decode_macroblock_residuals(
-          &decoder,contexts,&output,status,&current,neighbor,
+          &decoder,contexts,&writer,&current,neighbor,
           identity,current_qp,qp_u,qp_v,intra);
     }
     current.decoded = 1;
@@ -417,7 +419,7 @@ __global__ void decode_avc_program_kernel(
     left_state = current;
     left_valid = true;
     publish_avc_macroblock(
-        &output,status,nal_packet_ids[nal],nal,address,x,y,
+        &writer,nal_packet_ids[nal],nal,address,x,y,
         slice[slice_type],current,current_qp);
     if (decoder.decode_terminate() != 0) {
       reached_end = true;
@@ -429,6 +431,7 @@ __global__ void decode_avc_program_kernel(
   } else if (!reached_end && *status == 0) {
     *status = -31;
   }
+  finalize_avc_program_writer(&writer);
 }
 
 void decode_avc_program_cuda_out(
@@ -451,6 +454,11 @@ void decode_avc_program_cuda_out(
     const at::Tensor& coefficient_positions,
     const at::Tensor& coefficient_values,
     const at::Tensor& logical_counts,
+    const at::Tensor& page_counts,
+    const at::Tensor& macroblock_page_lengths,
+    const at::Tensor& prediction_page_lengths,
+    const at::Tensor& transform_page_lengths,
+    const at::Tensor& coefficient_page_lengths,
     const at::Tensor& lane_status,
     const at::Tensor& overflow_status) {
   TORCH_CHECK(rbsp.is_cuda() && rbsp.scalar_type() == at::kByte,
@@ -483,6 +491,33 @@ void decode_avc_program_cuda_out(
                   logical_counts.scalar_type() == at::kLong &&
                   logical_counts.numel() >= 4,
               "AVC program counts must be four CUDA int64 values");
+  TORCH_CHECK(page_counts.is_cuda() &&
+                  page_counts.scalar_type() == at::kLong &&
+                  page_counts.numel() >= 4,
+              "AVC program page counts must be four CUDA int64 values");
+  TORCH_CHECK(macroblock_page_lengths.is_cuda() &&
+                  macroblock_page_lengths.scalar_type() == at::kInt &&
+                  prediction_page_lengths.is_cuda() &&
+                  prediction_page_lengths.scalar_type() == at::kInt &&
+                  transform_page_lengths.is_cuda() &&
+                  transform_page_lengths.scalar_type() == at::kInt &&
+                  coefficient_page_lengths.is_cuda() &&
+                  coefficient_page_lengths.scalar_type() == at::kInt,
+              "AVC program page lengths must be CUDA int32");
+  TORCH_CHECK(
+      macroblocks.size(0) % kAvcProgramPageRows == 0 &&
+          predictions.size(0) % kAvcProgramPageRows == 0 &&
+          transforms.size(0) % kAvcProgramPageRows == 0 &&
+          coefficient_positions.numel() % kAvcProgramPageRows == 0 &&
+          macroblock_page_lengths.numel() ==
+              macroblocks.size(0) / kAvcProgramPageRows &&
+          prediction_page_lengths.numel() ==
+              predictions.size(0) / kAvcProgramPageRows &&
+          transform_page_lengths.numel() ==
+              transforms.size(0) / kAvcProgramPageRows &&
+          coefficient_page_lengths.numel() ==
+              coefficient_positions.numel() / kAvcProgramPageRows,
+      "AVC program carriers must comprise complete counted pages");
   TORCH_CHECK(slice_ids.is_cuda() && slice_ids.scalar_type() == at::kLong &&
                   slice_count.is_cuda() && slice_count.scalar_type() == at::kLong,
               "AVC entropy lanes must be CUDA int64");
@@ -498,6 +533,7 @@ void decode_avc_program_cuda_out(
   initialize_avc_program_kernel<<<initialize_blocks,256,0,stream>>>(
       slice_count.data_ptr<std::int64_t>(),
       logical_counts.data_ptr<std::int64_t>(),
+      page_counts.data_ptr<std::int64_t>(),
       overflow_status.data_ptr<std::int32_t>(),
       lane_status.data_ptr<std::int32_t>(),lane_capacity);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
@@ -532,7 +568,12 @@ void decode_avc_program_cuda_out(
       transforms.data_ptr<std::int64_t>(),transforms.size(0),
       coefficient_positions.data_ptr<std::uint8_t>(),
       coefficient_values.data_ptr<std::int32_t>(),
-      coefficient_positions.numel(),logical_counts.data_ptr<std::int64_t>()};
+      coefficient_positions.numel(),logical_counts.data_ptr<std::int64_t>(),
+      page_counts.data_ptr<std::int64_t>(),
+      macroblock_page_lengths.data_ptr<std::int32_t>(),
+      prediction_page_lengths.data_ptr<std::int32_t>(),
+      transform_page_lengths.data_ptr<std::int32_t>(),
+      coefficient_page_lengths.data_ptr<std::int32_t>()};
   decode_avc_program_kernel<<<lane_capacity,1,0,stream>>>(
       rbsp.data_ptr<std::uint8_t>(),nal_offsets.data_ptr<std::int64_t>(),
       rbsp_sizes.data_ptr<std::int64_t>(),
@@ -569,7 +610,10 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor state_arena, "
       "int maximum_macroblock_width, Tensor macroblocks, "
       "Tensor predictions, Tensor transforms, Tensor coefficient_positions, "
-      "Tensor coefficient_values, Tensor logical_counts, Tensor lane_status, "
+      "Tensor coefficient_values, Tensor logical_counts, Tensor page_counts, "
+      "Tensor macroblock_page_lengths, Tensor prediction_page_lengths, "
+      "Tensor transform_page_lengths, Tensor coefficient_page_lengths, "
+      "Tensor lane_status, "
       "Tensor overflow_status) -> ()");
 }
 

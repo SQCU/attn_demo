@@ -228,8 +228,7 @@ __device__ inline int avc_decode_residual_values(
 __device__ inline void avc_decode_and_publish_residual(
     AvcCabacDeviceDecoder* decoder,
     AvcCabacDeviceContext* contexts,
-    AvcProgramDeviceOutput* output,
-    std::int32_t* status,
+    AvcProgramDeviceWriter* writer,
     AvcMacroblockDeviceState* current,
     const AvcNeighborDeviceState& neighbor,
     std::int64_t macroblock_identity,
@@ -264,28 +263,23 @@ __device__ inline void avc_decode_and_publish_residual(
   } else {
     current->ac_nonzero[block] = count != 0;
   }
-  if (count == 0 || *status != 0) {
+  if (count == 0 || *writer->status != 0) {
     return;
   }
-  const std::int64_t coefficient_begin = avc_program_reserve(
-      output->logical_counts + 3,
-      count,
-      output->coefficient_capacity,
-      status);
-  const std::int64_t transform_row = avc_program_reserve(
-      output->logical_counts + 2,
-      1,
-      output->transform_capacity,
-      status);
+  const std::int64_t coefficient_begin = avc_program_reserve(writer,3,count);
+  const std::int64_t transform_row = avc_program_reserve(writer,2,1);
   if (coefficient_begin < 0 || transform_row < 0) {
     return;
   }
   for (int index = 0; index < count; ++index) {
-    output->coefficient_positions[coefficient_begin + index] = positions[index];
-    output->coefficient_values[coefficient_begin + index] = values[index];
+    writer->output->coefficient_positions[coefficient_begin + index] =
+        positions[index];
+    writer->output->coefficient_values[coefficient_begin + index] =
+        values[index];
   }
   std::int64_t* row =
-      output->transforms + transform_row * kAvcTransformProgramWidthDevice;
+      writer->output->transforms +
+      transform_row * kAvcTransformProgramWidthDevice;
   row[0] = macroblock_identity;
   row[1] = plane;
   row[2] = block;

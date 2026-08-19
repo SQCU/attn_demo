@@ -80,6 +80,7 @@ def main() -> None:
     torch.cuda.synchronize()
     print("slice_count", int(workspace.entropy.slice_count))
     print("logical_counts", workspace.entropy.program.logical_counts.tolist())
+    print("page_counts", workspace.entropy.program.page_counts.tolist())
     print("overflow", int(workspace.entropy.overflow_status))
     statuses = workspace.entropy.lane_status
     active = int(workspace.entropy.slice_count)
