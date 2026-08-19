@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import torch
+
+from src.dnn.modules.counted_document_ids import counted_document_ids
 from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 from de_fault_transformer.causal_auxiliary_head import CausalSampleableCache
@@ -257,15 +259,9 @@ class EpsilonZTCFieldEstimator(nn.Module):
         that band directly so preparation is O(rows), not a block-grid search.
         """
 
-        document_counts = document_offsets.diff().to(torch.int64)
-        document_ids = torch.repeat_interleave(
-            torch.arange(
-                document_counts.shape[0],
-                dtype=torch.int64,
-                device=document_offsets.device,
-            ),
-            document_counts,
-            output_size=positions.shape[0],
+        document_ids = counted_document_ids(
+            document_offsets,
+            positions.shape[0],
         )
         return build_sparse_packed_local_causal_block_mask(
             document_offsets=document_offsets,

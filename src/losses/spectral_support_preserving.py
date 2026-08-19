@@ -4,6 +4,8 @@ from collections.abc import Mapping, Sequence
 from typing import NamedTuple
 
 import torch
+
+from src.dnn.modules.counted_document_ids import counted_document_ids
 import torch.nn.functional as F
 
 
@@ -159,12 +161,7 @@ def _document_ids(
     rows: int,
     device: torch.device,
 ) -> torch.Tensor:
-    documents = offsets.shape[0] - 1
-    return torch.repeat_interleave(
-        torch.arange(documents, dtype=torch.int64, device=device),
-        offsets.diff().to(torch.int64),
-        output_size=rows,
-    )
+    return counted_document_ids(offsets, rows)
 
 
 def _ragged_support_preserving_statistics(

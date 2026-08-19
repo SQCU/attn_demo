@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 
 import torch
+
+from src.dnn.modules.counted_document_ids import counted_document_ids
 import torch.nn.functional as functional
 from torch import nn
 from de_fault_transformer.factorized_projection import (
@@ -271,16 +273,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         document_offsets: torch.Tensor,
         row_count: int,
     ) -> torch.Tensor:
-        counts = document_offsets.diff().to(torch.int64)
-        return torch.repeat_interleave(
-            torch.arange(
-                counts.shape[0],
-                dtype=torch.int64,
-                device=document_offsets.device,
-            ),
-            counts,
-            output_size=row_count,
-        )
+        return counted_document_ids(document_offsets, row_count)
 
     def _position_features(
         self,

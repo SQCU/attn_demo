@@ -5,6 +5,8 @@ from typing import NamedTuple
 
 import torch
 
+from src.dnn.modules.counted_document_ids import counted_document_ids
+
 from src.data.coefficients import CoefficientBatch
 
 
@@ -22,14 +24,8 @@ def packed_document_means(
     """Average all block values within each independently packed document."""
 
     counts = document_offsets[1:] - document_offsets[:-1]
-    document_ids = torch.repeat_interleave(
-        torch.arange(
-            counts.shape[0],
-            dtype=torch.int64,
-            device=counts.device,
-        ),
-        counts,
-        output_size=block_values.shape[0],
+    document_ids = counted_document_ids(
+        document_offsets, block_values.shape[0]
     )
     document_sums = block_values.new_zeros(counts.shape[0]).scatter_add_(
         0,

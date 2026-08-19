@@ -3,6 +3,8 @@
 from typing import NamedTuple
 
 import torch
+
+from src.dnn.modules.counted_document_ids import counted_document_ids
 from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 from de_fault_transformer.factorized_projection import (
@@ -180,15 +182,9 @@ class ContinuousSITDecoder(nn.Module):
         """Run the accepted decoder from an explicit in-channel prefix."""
 
         content_state_indices = packed.continuous_positions
-        document_counts = packed.document_offsets.diff().to(torch.int64)
-        document_ids = torch.repeat_interleave(
-            torch.arange(
-                document_counts.shape[0],
-                dtype=torch.int64,
-                device=packed.values.device,
-            ),
-            document_counts,
-            output_size=packed.values.shape[0],
+        document_ids = counted_document_ids(
+            packed.document_offsets,
+            packed.values.shape[0],
         )
         block_mask = build_sparse_packed_local_causal_block_mask(
             document_offsets=packed.document_offsets,

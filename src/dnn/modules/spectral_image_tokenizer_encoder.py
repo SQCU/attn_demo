@@ -3,6 +3,8 @@
 from typing import NamedTuple
 
 import torch
+
+from src.dnn.modules.counted_document_ids import counted_document_ids
 from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 from de_fault_transformer.factorized_projection import (
@@ -356,15 +358,9 @@ class ContinuousSITEncoder(nn.Module):
     ) -> ContinuousSITEncoderExecutionLayout:
         """Prepare causal geometry for an already selected content stream."""
 
-        document_counts = metadata_layout.document_offsets.diff().to(torch.int64)
-        document_ids = torch.repeat_interleave(
-            torch.arange(
-                document_counts.shape[0],
-                dtype=torch.int64,
-                device=metadata_layout.local_ordinals.device,
-            ),
-            document_counts,
-            output_size=metadata_layout.local_ordinals.shape[0],
+        document_ids = counted_document_ids(
+            metadata_layout.document_offsets,
+            metadata_layout.local_ordinals.shape[0],
         )
         backbone = build_sparse_packed_local_causal_block_mask(
             document_offsets=metadata_layout.document_offsets,
