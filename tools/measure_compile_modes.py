@@ -15,13 +15,22 @@ argv[1] = JSON list of timm model names; argv[2] = output JSON.
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 
 import torch
 import timm
 
-MODES = ("default", "reduce-overhead", "max-autotune-no-cudagraphs", "max-autotune")
+# Numerics refinement is part of the backend-config key: rows measured
+# under TF32 are distinct immutable ledger rows, never overwrites.
+if os.environ.get("ALLOW_TF32") == "1":
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+
+MODES = tuple(
+    os.environ.get("MODES_OVERRIDE", "default,reduce-overhead,max-autotune-no-cudagraphs,max-autotune").split(",")
+)
 GEMM_TOKENS = ("gemm", "matmul", "cutlass", "wgmma", "nvjet", "attention", "flash", "mha")
 
 
