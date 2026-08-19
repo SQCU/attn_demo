@@ -1,0 +1,51 @@
+{
+  "config": {
+    "modality": "frame_sparse_documents",
+    "video_populations": [
+      {
+        "manifest": "data/raw/cel_media_videos/utena/manifest.json",
+        "media_root": "data/raw/cel_media_videos/utena"
+      },
+      {
+        "manifest": "data/raw/cel_media_videos/animatrix/manifest.json",
+        "media_root": "data/raw/cel_media_videos/animatrix"
+      }
+    ],
+    "population_stride": 1099511627776,
+    "decode_span": 256,
+    "decoder_cache_size": 8,
+    "decode_worker_count": 12,
+    "decode_batch_group_size": 2,
+    "video_sampling_seed": 20260818,
+    "sample_schedule_horizon_batches": 1000,
+    "channels": 3,
+    "dtype": "float32",
+    "input_scale": 0.00392156862745098,
+    "workspace": {
+      "initial_row_capacity": 65536,
+      "initial_work_capacity": 262144,
+      "initial_document_capacity": 128,
+      "initial_scale_capacity": 8
+    },
+    "scale_depth": {
+      "target_coarsest_dimension": 32,
+      "minimum_levels": 4
+    },
+    "rejection": {
+      "minimum_threshold_scale": 1,
+      "budget_minimum_scale": 1,
+      "w_own": 1.0,
+      "w_sibling_deviation": 0.0,
+      "w_concentration": 0.0,
+      "budget": 767,
+      "sampling_seed": 20260813
+    },
+    "relative_epsilon_schedule": {
+      "sampling_seed": 20260809,
+      "anchor_probability": 0.5,
+      "anchors": [0.001, 0.003, 0.01, 0.03],
+      "minimum": 0.001,
+      "maximum": 0.03
+    }
+  }
+}
