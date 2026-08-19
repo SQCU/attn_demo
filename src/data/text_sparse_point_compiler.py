@@ -412,60 +412,10 @@ def _evaluate_text_candidate(
 
 
 @triton.jit(
-    do_not_specialize=["documents", "tile_capacity", "glyph_capacity"],
-    do_not_specialize_on_alignment=["tile_capacity", "glyph_capacity"],
-)
-def _count_text_candidate_tiles_kernel(
-    document_integer_values,
-    document_integer_offsets,
-    artifact_integer_values,
-    descriptors,
-    image_sizes,
-    glyph_offsets,
-    candidate_prefix,
-    tile_live_counts,
-    required_capacity,
-    status,
-    documents,
-    glyph_capacity,
-    tile_capacity,
-    BLOCK: tl.constexpr,
-):
-    tile = tl.program_id(0)
-    lane = tl.arange(0, BLOCK)
-    candidate = tile * BLOCK + lane
-    total = tl.load(candidate_prefix + glyph_capacity - 1)
-    active = (tile < tile_capacity) & (candidate < total)
-    candidate_values = _evaluate_text_candidate(
-        document_integer_values,
-        document_integer_offsets,
-        artifact_integer_values,
-        descriptors,
-        image_sizes,
-        glyph_offsets,
-        candidate_prefix,
-        documents,
-        glyph_capacity,
-        candidate,
-        active,
-        COMPUTE_DENSITY=False,
-    )
-    tl.store(
-        tile_live_counts + tile,
-        tl.sum(candidate_values[5].to(tl.int32), axis=0),
-        mask=tile < tile_capacity,
-    )
-    required_tiles = (total + BLOCK - 1) // BLOCK
-    leader = tl.program_id(0) == 0
-    tl.atomic_max(required_capacity, required_tiles, mask=leader)
-    tl.atomic_or(status, 8, mask=leader & (required_tiles > tile_capacity))
-
-
-@triton.jit(
     do_not_specialize=["documents", "tile_capacity", "glyph_capacity", "point_capacity"],
     do_not_specialize_on_alignment=["tile_capacity", "glyph_capacity", "point_capacity"],
 )
-def _emit_compact_text_candidate_tiles_kernel(
+def _emit_atomic_compact_text_candidate_tiles_kernel(
     document_integer_values,
     document_integer_offsets,
     artifact_integer_values,
@@ -473,11 +423,14 @@ def _emit_compact_text_candidate_tiles_kernel(
     image_sizes,
     glyph_offsets,
     candidate_prefix,
-    tile_live_prefix,
     point_documents,
     point_rows,
     point_columns,
     point_densities,
+    point_count,
+    required_tile_capacity,
+    required_point_capacity,
+    status,
     documents,
     glyph_capacity,
     tile_capacity,
@@ -504,10 +457,11 @@ def _emit_compact_text_candidate_tiles_kernel(
         COMPUTE_DENSITY=True,
     )
     present = candidate_values[5]
-    tile_begin = tl.load(
-        tile_live_prefix + tile - 1,
-        mask=(tile < tile_capacity) & (tile > 0),
-        other=0,
+    tile_live = tl.sum(present.to(tl.int32), axis=0)
+    tile_begin = tl.atomic_add(
+        point_count,
+        tile_live,
+        mask=tile < tile_capacity,
     )
     local = tl.cumsum(present.to(tl.int32), axis=0) - present.to(tl.int32)
     output = tile_begin + local
@@ -523,24 +477,25 @@ def _emit_compact_text_candidate_tiles_kernel(
             tl.where(channel == output_channel, density, 0.0),
             mask=stored,
         )
-
-
-@triton.jit(
-    do_not_specialize=["tile_capacity", "point_capacity"],
-    do_not_specialize_on_alignment=["tile_capacity", "point_capacity"],
-)
-def _publish_text_point_count_kernel(
-    tile_live_prefix,
-    point_count,
-    required_text_point_capacity,
-    status,
-    tile_capacity,
-    point_capacity,
-):
-    total = tl.load(tile_live_prefix + tile_capacity - 1)
-    tl.store(point_count, tl.minimum(total, point_capacity))
-    tl.atomic_max(required_text_point_capacity, total)
-    tl.atomic_or(status, 64, mask=total > point_capacity)
+    emitted = tile_begin + tile_live
+    tl.atomic_max(
+        required_point_capacity,
+        emitted,
+        mask=tile < tile_capacity,
+    )
+    tl.atomic_or(
+        status,
+        64,
+        mask=(tile < tile_capacity) & (emitted > point_capacity),
+    )
+    required_tiles = (total + BLOCK - 1) // BLOCK
+    leader = tile == 0
+    tl.atomic_max(required_tile_capacity, required_tiles, mask=leader)
+    tl.atomic_or(
+        status,
+        8,
+        mask=leader & (required_tiles > tile_capacity),
+    )
 
 
 @triton.jit(
@@ -649,8 +604,6 @@ def compile_sparse_text_points(
     document_glyph_offsets: torch.Tensor,
     glyph_candidate_counts: torch.Tensor,
     glyph_candidate_prefix: torch.Tensor,
-    tile_live_counts: torch.Tensor,
-    tile_live_prefix: torch.Tensor,
     reduced_documents: torch.Tensor,
     reduced_rows: torch.Tensor,
     reduced_columns: torch.Tensor,
@@ -666,6 +619,7 @@ def compile_sparse_text_points(
     required_row_capacity: torch.Tensor,
     status: torch.Tensor,
     *,
+    candidate_tile_capacity: int,
     coefficient_scale_count: int,
     output_point_capacity: int,
     maximum_morton_bit_count: int,
@@ -674,7 +628,7 @@ def compile_sparse_text_points(
 
     documents = image_sizes.shape[0]
     point_capacity = point_documents.shape[0]
-    tile_capacity = tile_live_counts.shape[0]
+    tile_capacity = candidate_tile_capacity
     sentinel = 0x7FFFFFFFFFFFFFFF
     document_glyph_offsets[0].zero_()
     _count_document_glyphs_kernel[(triton.cdiv(documents, 128),)](
@@ -711,36 +665,12 @@ def compile_sparse_text_points(
         dim=0,
         out=glyph_candidate_prefix,
     )
-    _count_text_candidate_tiles_kernel[(tile_capacity,)](
-        document_integer_values,
-        document_integer_offsets,
-        artifact_integer_values,
-        descriptors,
-        image_sizes,
-        document_glyph_offsets,
-        glyph_candidate_prefix,
-        tile_live_counts,
-        required_text_tile_capacity,
-        status,
-        documents,
-        point_capacity,
-        tile_capacity,
-        BLOCK=256,
-    )
-    torch.cumsum(tile_live_counts, dim=0, out=tile_live_prefix)
     point_documents.fill_(sentinel)
     point_rows.fill_(sentinel)
     point_columns.fill_(sentinel)
     point_densities.zero_()
-    _publish_text_point_count_kernel[(1,)](
-        tile_live_prefix,
-        point_count,
-        required_text_point_capacity,
-        status,
-        tile_capacity,
-        point_capacity,
-    )
-    _emit_compact_text_candidate_tiles_kernel[(tile_capacity,)](
+    point_count.zero_()
+    _emit_atomic_compact_text_candidate_tiles_kernel[(tile_capacity,)](
         document_integer_values,
         document_integer_offsets,
         artifact_integer_values,
@@ -748,11 +678,14 @@ def compile_sparse_text_points(
         image_sizes,
         document_glyph_offsets,
         glyph_candidate_prefix,
-        tile_live_prefix,
         point_documents,
         point_rows,
         point_columns,
         point_densities,
+        point_count,
+        required_text_tile_capacity,
+        required_text_point_capacity,
+        status,
         documents,
         point_capacity,
         tile_capacity,
