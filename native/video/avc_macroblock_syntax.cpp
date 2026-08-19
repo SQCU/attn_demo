@@ -369,6 +369,8 @@ void append_residual(
     std::uint8_t qp,
     AvcResidualCategory category,
     bool implicit_coded) {
+  decoder->set_syntax_phase(
+      100 + static_cast<std::int64_t>(category));
   const bool dc = category == AvcResidualCategory::luma_intra16_dc ||
       category == AvcResidualCategory::chroma_u_dc ||
       category == AvcResidualCategory::chroma_v_dc;
@@ -446,6 +448,7 @@ AvcIntraSliceBlockProgram decode_avc_intra_cabac_slice(
     decoder.set_syntax_address(address);
     const NeighborState neighbor = neighbors(states, address, width);
     MacroblockState& state = states[static_cast<std::size_t>(address)];
+    decoder.set_syntax_phase(1);
     const std::uint8_t raw_type = decode_intra_macroblock_type(
         &decoder, &contexts, neighbor);
     if (raw_type == 25) {
@@ -456,6 +459,7 @@ AvcIntraSliceBlockProgram decode_avc_intra_cabac_slice(
     syntax.transform_begin = static_cast<std::int64_t>(
         program.transform_blocks.size());
     if (raw_type == 0) {
+      decoder.set_syntax_phase(2);
       state.transform_8x8 = picture[pps_transform_8x8_mode]
           ? decode_transform_8x8_flag(&decoder, &contexts, neighbor)
           : 0;
@@ -466,6 +470,7 @@ AvcIntraSliceBlockProgram decode_avc_intra_cabac_slice(
       syntax.luma_prediction_mode_syntax.fill(-2);
       const std::size_t mode_count = state.transform_8x8 ? 4 : 16;
       for (std::size_t mode = 0; mode < mode_count; ++mode) {
+        decoder.set_syntax_phase(3);
         const std::int8_t mode_syntax =
             decode_luma_prediction_mode_syntax(&decoder, &contexts);
         syntax.luma_prediction_mode_syntax[mode] = mode_syntax;
@@ -480,8 +485,10 @@ AvcIntraSliceBlockProgram decode_avc_intra_cabac_slice(
           }
         }
       }
+      decoder.set_syntax_phase(4);
       state.chroma_prediction_mode = decode_chroma_prediction_mode(
           &decoder, &contexts, neighbor);
+      decoder.set_syntax_phase(5);
       state.coded_block_pattern = decode_coded_block_pattern(
           &decoder,
           &contexts,
@@ -498,6 +505,7 @@ AvcIntraSliceBlockProgram decode_avc_intra_cabac_slice(
       const std::uint8_t pattern_index = static_cast<std::uint8_t>((raw_type - 1) >> 2);
       state.coded_block_pattern = static_cast<std::uint8_t>(
           (pattern_index >= 3 ? 15 : 0) | ((pattern_index % 3) << 4));
+      decoder.set_syntax_phase(4);
       state.chroma_prediction_mode = decode_chroma_prediction_mode(
           &decoder, &contexts, neighbor);
     }
@@ -507,6 +515,7 @@ AvcIntraSliceBlockProgram decode_avc_intra_cabac_slice(
     const std::uint8_t chroma_pattern = state.coded_block_pattern >> 4;
     if (state.coded_block_pattern != 0 ||
         state.kind == AvcIntraMacroblockKind::intra_16x16) {
+      decoder.set_syntax_phase(6);
       previous_delta_qp = decode_delta_quantization(
           &decoder, &contexts, previous_delta_qp);
       current_qp = (current_qp + previous_delta_qp + 52) % 52;
@@ -575,6 +584,7 @@ AvcIntraSliceBlockProgram decode_avc_intra_cabac_slice(
     syntax.transform_end = static_cast<std::int64_t>(
         program.transform_blocks.size());
     program.macroblocks.push_back(syntax);
+    decoder.set_syntax_phase(7);
     if (decoder.decode_terminate() != 0) {
       program.reached_end_of_slice = true;
       break;

@@ -121,12 +121,17 @@ class AvcCabacDecoder {
     syntax_address_ = address;
   }
 
+  void set_syntax_phase(std::int64_t phase) {
+    syntax_phase_ = phase;
+  }
+
  private:
   std::uint8_t read_bit() {
     if (bit_ >= byte_size_ * 8) {
       throw std::runtime_error(
           "CABAC read exceeds RBSP at syntax address " +
-          std::to_string(syntax_address_) + " after bit " +
+          std::to_string(syntax_address_) + " phase " +
+          std::to_string(syntax_phase_) + " after bit " +
           std::to_string(bit_));
     }
     const std::uint8_t value =
@@ -156,6 +161,7 @@ class AvcCabacDecoder {
   std::uint32_t range_;
   std::uint32_t offset_;
   std::int64_t syntax_address_{-1};
+  std::int64_t syntax_phase_{-1};
 };
 
 inline AvcCabacContext initialize_avc_cabac_context(
