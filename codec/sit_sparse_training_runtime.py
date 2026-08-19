@@ -123,6 +123,7 @@ def plan_source_horizon(
     configuration,
     *,
     images_seen: int,
+    scale_count: int,
     image_stride: int,
     rank: int,
     island_id: int,
@@ -131,7 +132,11 @@ def plan_source_horizon(
     horizon_batches = data_module.sample_schedule_horizon_batches
     begin = data_module.sample_schedule_begin
     end = data_module.sample_schedule_end
-    if begin is not None and begin <= images_seen < end:
+    if (
+        begin is not None
+        and begin <= images_seen < end
+        and data_module.sample_schedule_scale_count == scale_count
+    ):
         return
     relation = sample_id_horizon(
         configuration,
@@ -142,9 +147,10 @@ def plan_source_horizon(
         island_id=island_id,
         island_count=island_count,
     )
-    data_module.plan_coefficient_programs(relation)
+    data_module.plan_coefficient_programs(relation, scale_count)
     data_module.sample_schedule_begin = images_seen
     data_module.sample_schedule_end = images_seen + horizon_batches * image_stride
+    data_module.sample_schedule_scale_count = scale_count
 
 
 def stage_source(
@@ -171,6 +177,7 @@ def stage_source(
         data_module,
         configuration,
         images_seen=images_seen,
+        scale_count=scale_count,
         image_stride=image_stride,
         rank=rank,
         island_id=island_id,

@@ -101,9 +101,13 @@ class SparseCoefficientSourceFunctionals(NamedTuple):
 
 
 def plan_random_access_sample_ids(
-    source: object, sample_ids: torch.Tensor
+    source: object,
+    sample_ids: torch.Tensor,
+    maximum_scale_count: int,
 ) -> None:
     """Synthetic sources already admit every identity without transport work."""
+
+    del source, sample_ids, maximum_scale_count
 
 
 def sparse_epsilon_ztc_field_validity(
@@ -295,6 +299,7 @@ class SparseMultiLODDataModule:
         self.sample_schedule_horizon_batches = 1
         self.sample_schedule_begin: int | None = None
         self.sample_schedule_end: int | None = None
+        self.sample_schedule_scale_count: int | None = None
         self.policy_arenas: tuple[
             SparsePolicyOperandArena, SparsePolicyOperandArena
         ] | None = None
@@ -353,10 +358,18 @@ class SparseMultiLODDataModule:
 
         return self.source_functionals.acquire(self.source, document_count)
 
-    def plan_coefficient_programs(self, sample_ids: torch.Tensor) -> None:
+    def plan_coefficient_programs(
+        self,
+        sample_ids: torch.Tensor,
+        maximum_scale_count: int,
+    ) -> None:
         """Compile a deterministic future identity relation for the source."""
 
-        self.source_functionals.plan(self.source, sample_ids)
+        self.source_functionals.plan(
+            self.source,
+            sample_ids,
+            maximum_scale_count,
+        )
 
     def stage_coefficient_program(
         self,

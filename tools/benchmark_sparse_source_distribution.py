@@ -58,7 +58,7 @@ def _measure_span(
         + (warmup_batches + batch_count) * batch_size,
         dtype=torch.int64,
     ).reshape(warmup_batches + batch_count, batch_size)
-    module.plan_coefficient_programs(planned_sample_ids)
+    module.plan_coefficient_programs(planned_sample_ids, scale_count)
     for batch_index in range(warmup_batches):
         staged = module.acquire_coefficient_program(batch_size)
         first = span.sample_key_start + batch_index * batch_size

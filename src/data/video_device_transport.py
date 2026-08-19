@@ -218,22 +218,20 @@ def plan_device_video_transport(
         _submit_scheduled_group(transport, task_ordinal)
 
 
-def _scheduled_batch_ordinal(
+def scheduled_video_batch_ordinal(
     transport: DeviceVideoTransport,
     sample_ids: torch.Tensor,
 ) -> int:
     schedule: VideoSamplingSchedule | None = transport.schedule
     if schedule is None:
-        plan_device_video_transport(transport, sample_ids.reshape(1, -1))
-        return 0
+        raise RuntimeError("video identities must be planned before staging")
     positions = torch.searchsorted(schedule.sample_ids, sample_ids)
     matched = (
         positions[-1] < schedule.sample_ids.shape[0]
         and torch.equal(schedule.sample_ids[positions], sample_ids)
     )
     if not matched:
-        plan_device_video_transport(transport, sample_ids.reshape(1, -1))
-        return 0
+        raise RuntimeError("video identities are outside the planned horizon")
     batch_width = int(schedule.batch_offsets[1] - schedule.batch_offsets[0])
     return int(positions[0]) // batch_width
 
@@ -246,7 +244,7 @@ def decode_device_video_batch(
     """Consume one planned decode while keeping all decoder workers ahead."""
 
     del slot_index
-    ordinal = _scheduled_batch_ordinal(transport, sample_ids)
+    ordinal = scheduled_video_batch_ordinal(transport, sample_ids)
     task_ordinal = ordinal // transport.decode_batch_group_size
     worker_index = task_ordinal % len(transport.workers)
     future: Future[tuple[DecodedVideoBatch, ...]] = transport.futures[
@@ -285,4 +283,5 @@ __all__ = [
     "open_device_video_transport",
     "plan_device_video_transport",
     "release_device_video_batch",
+    "scheduled_video_batch_ordinal",
 ]

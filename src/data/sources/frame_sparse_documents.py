@@ -1,7 +1,9 @@
 """Encoded-video source using DLPack surfaces and shared sparse Haar."""
 
+from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Mapping
 import math
+from threading import Event
 from types import SimpleNamespace
 
 import torch
@@ -31,6 +33,10 @@ from src.data.sparse_frame_transcoder import (
     prepare_raster_sparse_haar_source,
     produce_raster_sparse_haar_candidates,
 )
+from src.data.sparse_haar_retention import (
+    allocate_retained_sparse_haar_coefficients,
+    retain_sparse_haar_coefficients,
+)
 from src.data.sparse_raster_work_relation import (
     compile_raster_work_relation,
 )
@@ -48,6 +54,7 @@ from src.data.video_device_transport import (
     open_device_video_transport,
     plan_device_video_transport,
     release_device_video_batch,
+    scheduled_video_batch_ordinal,
 )
 from src.data.video_manifest import load_video_population
 from src.data.sparse_coefficient_rejection_kernels import (
@@ -85,6 +92,9 @@ class StagedFrameSparseBatch:
         self.decode_future = None
         self.decode_ordinal = -1
         self.frame_surfaces: tuple[torch.Tensor, ...] = ()
+        self.prefetch_ordinal = -1
+        self.retained_slot = None
+        self.retained_future = None
 
 
 FrameSparseDocumentsSource = SimpleNamespace
@@ -128,6 +138,8 @@ def _empty_slot(
         cells_per_brick=source.cells_per_brick,
     )
     host_i64 = dict(dtype=torch.int64, device="cpu", pin_memory=True)
+    released = Event()
+    released.set()
     return _FrameSlot(
         sample_ids=torch.empty(documents, **host_i64),
         host_source_artifact_ids=torch.empty(documents, **host_i64),
@@ -199,8 +211,50 @@ def _empty_slot(
         ),
         completion=torch.cuda.Event(blocking=False),
         reuse=torch.cuda.Event(blocking=False),
+        released=released,
         document_capacity=documents,
         acquired=False,
+    )
+
+
+def _retained_row_capacity(source: FrameSparseDocumentsSource) -> int:
+    bounds = source.rejection_family.budget_bounds
+    if bounds is None:
+        return source.initial_row_capacity
+    return max(
+        source.initial_row_capacity,
+        source.initial_document_capacity * max(int(bounds[1]), 1),
+    )
+
+
+def _empty_retained_slot(source: FrameSparseDocumentsSource):
+    publication = allocate_retained_sparse_haar_coefficients(
+        torch.empty(0, dtype=source.dtype, device=source.device),
+        row_capacity=_retained_row_capacity(source),
+        row_width=3 * source.channels * source.cells_per_brick,
+        document_capacity=source.initial_document_capacity,
+        scale_capacity=source.initial_scale_capacity,
+        source_parameter_byte_capacity=(
+            source.initial_document_capacity * PROVENANCE_WIDTH
+        ),
+        channels=source.channels,
+        cells_per_brick=source.cells_per_brick,
+        rejection_minimum_threshold_scale=(
+            source.rejection_family.minimum_threshold_scale
+        ),
+        rejection_budget_minimum_scale=(
+            source.rejection_family.budget_minimum_scale
+        ),
+    )
+    released = Event()
+    released.set()
+    return SimpleNamespace(
+        publication=publication,
+        ready=torch.cuda.Event(blocking=False),
+        reuse=torch.cuda.Event(blocking=False),
+        released=released,
+        acquired=False,
+        ordinal=-1,
     )
 
 
@@ -229,7 +283,6 @@ def open_source(
         stream=stream,
         slots=(),
         stages=(),
-        next_slot=0,
         video_transport=open_device_video_transport(
             device=device,
             stream=stream,
@@ -263,15 +316,44 @@ def open_source(
         StagedFrameSparseBatch(index, slot.sample_ids[:0], 0)
         for index, slot in enumerate(source.slots)
     )
+    host_i64 = dict(dtype=torch.int64, device="cpu", pin_memory=True)
+    source.consumer_stages = tuple(
+        StagedFrameSparseBatch(
+            index,
+            torch.empty(source.initial_document_capacity, **host_i64)[:0],
+            0,
+        )
+        for index in range(2)
+    )
+    source.next_consumer_slot = 0
+    source.prefetch_ring_size = (
+        len(source.video_transport.workers)
+        * source.video_transport.decode_batch_group_size
+    )
+    source.retained_slots = tuple(
+        _empty_retained_slot(source)
+        for _index in range(source.prefetch_ring_size)
+    )
+    source.prefetch_executor = ThreadPoolExecutor(
+        max_workers=2,
+        thread_name_prefix="sparse-frame-transcode",
+    )
+    source.prefetch_futures = [None] * source.prefetch_ring_size
+    source.prefetch_ordinals = [-1] * source.prefetch_ring_size
+    source.prefetch_batch_count = 0
+    source.prefetch_scale_count = 0
     source.stream.wait_stream(torch.cuda.current_stream(device))
     return source
 
 
-def acquire_batch(
-    source: FrameSparseDocumentsSource, document_count: int
+def _acquire_transform_batch(
+    source: FrameSparseDocumentsSource,
+    document_count: int,
+    slot_index: int,
 ) -> StagedFrameSparseBatch:
-    index = source.next_slot
-    slot = source.slots[index]
+    slot = source.slots[slot_index]
+    slot.released.wait()
+    slot.released.clear()
     reusing = slot.acquired
     if reusing:
         source.stream.wait_event(slot.reuse)
@@ -281,14 +363,14 @@ def acquire_batch(
         capacity = max(document_count, slot.document_capacity * 2)
         replacement = _empty_slot(source, capacity)
         slots = list(source.slots)
-        slots[index] = replacement
+        slots[slot_index] = replacement
         source.slots = tuple(slots)
         slot = replacement
+        slot.released.clear()
         reusing = False
         source.stream.wait_stream(torch.cuda.current_stream(source.device))
     slot.acquired = True
-    source.next_slot = (index + 1) % len(source.slots)
-    staged = source.stages[index]
+    staged = source.stages[slot_index]
     staged.sample_ids = slot.sample_ids[:document_count]
     staged.document_count = document_count
     staged.maximum_scale_count = 0
@@ -300,15 +382,59 @@ def acquire_batch(
     staged.decode_future = None
     staged.decode_ordinal = -1
     staged.frame_surfaces = ()
+    staged.prefetch_ordinal = -1
+    staged.retained_slot = None
+    staged.retained_future = None
+    return staged
+
+
+def acquire_batch(
+    source: FrameSparseDocumentsSource, document_count: int
+) -> StagedFrameSparseBatch:
+    """Borrow one consumer slot backed by a retained coefficient future."""
+
+    index = source.next_consumer_slot
+    source.next_consumer_slot = (index + 1) % len(source.consumer_stages)
+    staged = source.consumer_stages[index]
+    if document_count > staged.sample_ids.shape[0]:
+        staged.sample_ids = torch.empty(
+            document_count,
+            dtype=torch.int64,
+            device="cpu",
+            pin_memory=True,
+        )
+    staged.sample_ids = staged.sample_ids[:document_count]
+    staged.document_count = document_count
+    staged.maximum_scale_count = 0
+    staged.coefficients = None
+    staged.prefetch_ordinal = -1
+    staged.retained_slot = None
+    staged.retained_future = None
     return staged
 
 
 def plan_sample_ids(
-    source: FrameSparseDocumentsSource, sample_ids: torch.Tensor
+    source: FrameSparseDocumentsSource,
+    sample_ids: torch.Tensor,
+    maximum_scale_count: int,
 ) -> None:
-    """Compile future identities into one reusable media decode schedule."""
+    """Compile identities and begin bounded coefficient transcoding."""
 
+    for future in source.prefetch_futures:
+        if future is not None:
+            future.result()
+    for retained in source.retained_slots:
+        retained.acquired = False
+        retained.released.set()
     plan_device_video_transport(source.video_transport, sample_ids)
+    source.prefetch_scale_count = maximum_scale_count
+    source.prefetch_batch_count = sample_ids.shape[0]
+    source.prefetch_futures[:] = [None] * source.prefetch_ring_size
+    source.prefetch_ordinals[:] = [-1] * source.prefetch_ring_size
+    for ordinal in range(
+        min(source.prefetch_ring_size, source.prefetch_batch_count)
+    ):
+        _submit_retained_batch(source, ordinal)
 
 
 def _decode_batch(
@@ -593,7 +719,7 @@ def _bind_and_launch(
         slot.completion.record(source.stream)
 
 
-def stage_batch(
+def _stage_transform_batch(
     source: FrameSparseDocumentsSource,
     staged: StagedFrameSparseBatch,
     maximum_scale_count: int,
@@ -633,7 +759,7 @@ def _decode_and_launch(
     _bind_and_launch(source, staged, slot, staged.haar_relation)
 
 
-def retire_batch(
+def _retire_transform_batch(
     source: FrameSparseDocumentsSource,
     staged: StagedFrameSparseBatch,
 ) -> PackedSparseHaarCoefficients:
@@ -675,12 +801,156 @@ def retire_batch(
     return coefficients
 
 
-def release_batch(
+def _release_transform_batch(
     source: FrameSparseDocumentsSource,
     staged: StagedFrameSparseBatch,
     consumer_stream: torch.cuda.Stream,
 ) -> None:
     source.slots[staged.slot_index].reuse.record(consumer_stream)
+
+
+def _ensure_retained_capacity(
+    source: FrameSparseDocumentsSource,
+    retained,
+    coefficients: PackedSparseHaarCoefficients,
+) -> None:
+    publication = retained.publication
+    rows = coefficients.values.shape[0]
+    documents = coefficients.document_scale_counts.shape[0]
+    scales = coefficients.scale_count
+    source_bytes = coefficients.source_parameter_bytes.shape[0]
+    if (
+        rows <= publication.values.shape[0]
+        and documents <= publication.document_scale_counts.shape[0]
+        and scales <= publication.scale_count
+        and source_bytes <= publication.source_parameter_bytes.shape[0]
+    ):
+        return
+    if retained.acquired:
+        retained.reuse.synchronize()
+    retained.publication = allocate_retained_sparse_haar_coefficients(
+        coefficients.values,
+        row_capacity=max(rows, publication.values.shape[0] * 2),
+        row_width=coefficients.values.shape[1],
+        document_capacity=max(
+            documents, publication.document_scale_counts.shape[0] * 2
+        ),
+        scale_capacity=max(scales, publication.scale_count * 2),
+        source_parameter_byte_capacity=max(
+            source_bytes, publication.source_parameter_bytes.shape[0] * 2
+        ),
+        channels=source.channels,
+        cells_per_brick=source.cells_per_brick,
+        rejection_minimum_threshold_scale=(
+            source.rejection_family.minimum_threshold_scale
+        ),
+        rejection_budget_minimum_scale=(
+            source.rejection_family.budget_minimum_scale
+        ),
+    )
+
+
+def _produce_retained_batch(
+    source: FrameSparseDocumentsSource,
+    ordinal: int,
+):
+    retained = source.retained_slots[ordinal % source.prefetch_ring_size]
+    retained.released.wait()
+    retained.released.clear()
+    if retained.acquired:
+        source.stream.wait_event(retained.reuse)
+    schedule = source.video_transport.schedule
+    begin = int(schedule.batch_offsets[ordinal])
+    end = int(schedule.batch_offsets[ordinal + 1])
+    transform_slot_index = ordinal % len(source.slots)
+    staged = _acquire_transform_batch(
+        source,
+        end - begin,
+        transform_slot_index,
+    )
+    staged.sample_ids.copy_(schedule.sample_ids[begin:end])
+    _stage_transform_batch(source, staged, source.prefetch_scale_count)
+    coefficients = _retire_transform_batch(source, staged)
+    source.slots[transform_slot_index].released.set()
+    _ensure_retained_capacity(source, retained, coefficients)
+    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+        publication = retain_sparse_haar_coefficients(
+            coefficients,
+            retained.publication,
+        )
+        retained.ready.record(source.stream)
+        _release_transform_batch(source, staged, source.stream)
+    staged.frame_surfaces = ()
+    retained.acquired = True
+    retained.ordinal = ordinal
+    return SimpleNamespace(
+        coefficients=publication,
+        ready=retained.ready,
+        retained=retained,
+    )
+
+
+def _submit_retained_batch(
+    source: FrameSparseDocumentsSource,
+    ordinal: int,
+) -> None:
+    if ordinal >= source.prefetch_batch_count:
+        return
+    index = ordinal % source.prefetch_ring_size
+    source.prefetch_ordinals[index] = ordinal
+    source.prefetch_futures[index] = source.prefetch_executor.submit(
+        _produce_retained_batch,
+        source,
+        ordinal,
+    )
+
+
+def stage_batch(
+    source: FrameSparseDocumentsSource,
+    staged: StagedFrameSparseBatch,
+    maximum_scale_count: int,
+) -> None:
+    """Bind one planned retained coefficient future to the consumer slot."""
+
+    staged.maximum_scale_count = maximum_scale_count
+    ordinal = scheduled_video_batch_ordinal(
+        source.video_transport,
+        staged.sample_ids,
+    )
+    index = ordinal % source.prefetch_ring_size
+    if source.prefetch_ordinals[index] != ordinal:
+        raise RuntimeError("retained coefficient horizon was consumed out of order")
+    staged.prefetch_ordinal = ordinal
+    staged.retained_slot = source.retained_slots[index]
+    staged.retained_future = source.prefetch_futures[index]
+    if staged.retained_future is None:
+        raise RuntimeError("retained coefficient batch was not scheduled")
+
+
+def retire_batch(
+    source: FrameSparseDocumentsSource,
+    staged: StagedFrameSparseBatch,
+) -> PackedSparseHaarCoefficients:
+    """Return the already-transcoded coefficient relation."""
+
+    retained = staged.retained_future.result()
+    torch.cuda.current_stream(source.device).wait_event(retained.ready)
+    staged.coefficients = retained.coefficients
+    return retained.coefficients
+
+
+def release_batch(
+    source: FrameSparseDocumentsSource,
+    staged: StagedFrameSparseBatch,
+    consumer_stream: torch.cuda.Stream,
+) -> None:
+    retained = staged.retained_slot
+    retained.reuse.record(consumer_stream)
+    retained.released.set()
+    _submit_retained_batch(
+        source,
+        staged.prefetch_ordinal + source.prefetch_ring_size,
+    )
 
 
 __all__ = [
