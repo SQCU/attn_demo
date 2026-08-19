@@ -219,6 +219,28 @@ def _initialize_sparse_keyed_rows_kernel(
         tl.store(logical_count, 0)
 
 
+@triton.jit(
+    do_not_specialize=["capacity"],
+    do_not_specialize_on_alignment=["capacity"],
+)
+def _initialize_sparse_keyed_addresses_kernel(
+    document_ids,
+    scale_ids,
+    ordinals,
+    logical_count,
+    capacity,
+    BLOCK: tl.constexpr,
+):
+    row = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = row < capacity
+    sentinel = tl.full(row.shape, 0x7FFFFFFFFFFFFFFF, tl.int64)
+    tl.store(document_ids + row, sentinel, mask=live)
+    tl.store(scale_ids + row, sentinel, mask=live)
+    tl.store(ordinals + row, sentinel, mask=live)
+    if tl.program_id(0) == 0:
+        tl.store(logical_count, 0)
+
+
 @triton.jit
 def _require_reduced_row_capacity_kernel(
     logical_count,
@@ -696,6 +718,27 @@ def initialize_sparse_keyed_rows(
     )
 
 
+def initialize_sparse_keyed_addresses(
+    document_ids: torch.Tensor,
+    scale_ids: torch.Tensor,
+    ordinals: torch.Tensor,
+    logical_count: torch.Tensor,
+) -> None:
+    """Reset counted keys when the producer defines every live value row."""
+
+    capacity = document_ids.shape[0]
+    _initialize_sparse_keyed_addresses_kernel[
+        (triton.cdiv(capacity, 128),)
+    ](
+        document_ids,
+        scale_ids,
+        ordinals,
+        logical_count,
+        capacity,
+        BLOCK=128,
+    )
+
+
 
 def stable_reduce_sparse_keyed_sums(
     document_ids: torch.Tensor,
@@ -972,6 +1015,7 @@ def pack_reduced_ztc_masks(
 
 
 __all__ = [
+    "initialize_sparse_keyed_addresses",
     "epsilon_support_from_sparse_coefficients",
     "finalize_sparse_ztc_rows",
     "haar_coefficients_from_child_moments",

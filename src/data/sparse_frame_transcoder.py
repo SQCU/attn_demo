@@ -26,6 +26,7 @@ from .sparse_haar_moment_relation import (
     haar_coefficient_relation_from_child_moments,
 )
 from .sparse_haar_functional import (
+    initialize_sparse_keyed_addresses,
     initialize_sparse_keyed_rows,
     scatter_sparse_ztc_closure,
     stable_reduce_sparse_keyed_sums,
@@ -133,11 +134,10 @@ def produce_raster_sparse_haar_candidates(
         coefficient_relation.document_square_sums
     )
     workspace.document_rms.copy_(coefficient_relation.document_rms)
-    initialize_sparse_keyed_rows(
+    initialize_sparse_keyed_addresses(
         workspace.contribution_document_ids,
         workspace.contribution_scale_ids,
         workspace.contribution_ordinals,
-        workspace.contribution_values,
         workspace.contribution_count,
     )
     publish_moment_haar_bricks_out(

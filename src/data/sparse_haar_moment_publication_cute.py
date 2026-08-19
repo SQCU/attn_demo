@@ -227,16 +227,20 @@ class PublishChildMomentHaarBricks:
         approximation_component_count = Int32(
             self.channels * self.cells_per_brick
         )
+        output_component_count = Int32(
+            3 * self.channels * self.cells_per_brick
+        )
         if (
             brick_live
             and scale == 1
-            and thread < approximation_component_count
+            and thread < output_component_count
             and approximation_target < self.row_capacity
         ):
-            channel = thread // Int32(self.cells_per_brick)
-            cell = thread - channel * Int32(self.cells_per_brick)
-            output_values[approximation_target, thread] = (
-                haar_coefficient_from_child_moments(
+            approximation = Float32(0.0)
+            if thread < approximation_component_count:
+                channel = thread // Int32(self.cells_per_brick)
+                cell = thread - channel * Int32(self.cells_per_brick)
+                approximation = haar_coefficient_from_child_moments(
                     child_sums,
                     normalization_spans,
                     work,
@@ -245,9 +249,11 @@ class PublishChildMomentHaarBricks:
                     Int32(0),
                     channel,
                 )
+            output_values[approximation_target, thread] = approximation
+        if retained and target < self.row_capacity and thread < output_component_count:
+            output_values[target, thread] = (
+                value if component_live else Float32(0.0)
             )
-        if component_live and retained and target < self.row_capacity:
-            output_values[target, thread] = value
 
 
 class FinalizeMomentHaarCount:
