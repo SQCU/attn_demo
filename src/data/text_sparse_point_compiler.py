@@ -678,7 +678,7 @@ def compile_sparse_text_points(
         required_candidate_capacity,
         status,
         documents,
-        candidate_capacity,
+        point_capacity,
         candidate_capacity,
         BLOCK=128,
     )
