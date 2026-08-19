@@ -1,0 +1,169 @@
+"""Direct CUDA lowering from packed AVC access units to device syntax.
+
+The hot path owns no decoder object and returns no frame surface.  A caller
+stages a prefetched access-unit horizon into its device byte arena, then these
+out-variant functionals publish NAL, RBSP, and slice relations in stable
+caller-owned storage.  The following entropy and moment stages consume those
+relations without a host count read.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import platform
+import sys
+from typing import NamedTuple
+
+import torch
+
+
+ROOT = Path(__file__).resolve().parents[2]
+ARTIFACT_DIRECTORY = ROOT / "native" / "artifacts"
+MANIFEST = ARTIFACT_DIRECTORY / "video_decode_cuda_manifest.json"
+
+
+class AvcNALDeviceRelation(NamedTuple):
+    byte_offsets: torch.Tensor
+    byte_sizes: torch.Tensor
+    packet_ids: torch.Tensor
+    unit_types: torch.Tensor
+    valid: torch.Tensor
+    logical_count: torch.Tensor
+    packet_status: torch.Tensor
+
+
+class AvcRBSPDeviceRelation(NamedTuple):
+    bytes: torch.Tensor
+    byte_sizes: torch.Tensor
+
+
+class AvcSliceDeviceRelation(NamedTuple):
+    values: torch.Tensor
+    valid: torch.Tensor
+    status: torch.Tensor
+
+
+class AvcSerialDecodeWorkspace(NamedTuple):
+    nal: AvcNALDeviceRelation
+    rbsp: AvcRBSPDeviceRelation
+    slices: AvcSliceDeviceRelation
+
+
+def artifact_key() -> str:
+    torch_abi = int(torch._C._GLIBCXX_USE_CXX11_ABI)
+    cuda = "cpu" if torch.version.cuda is None else f"cu{torch.version.cuda}"
+    return "-".join((
+        sys.platform,
+        platform.machine().lower(),
+        f"torch{torch.__version__.split('+', 1)[0]}",
+        cuda,
+        f"cxx11abi{torch_abi}",
+    )).replace("/", "_")
+
+
+def load_video_decode_cuda_artifact() -> Path:
+    manifest = json.loads(MANIFEST.read_text())
+    entry = manifest["artifacts"][artifact_key()]
+    artifact = ARTIFACT_DIRECTORY / str(entry["path"])
+    if hashlib.sha256(artifact.read_bytes()).hexdigest() != entry["sha256"]:
+        raise RuntimeError("direct video CUDA artifact digest disagrees")
+    torch.ops.load_library(str(artifact))
+    return artifact
+
+
+def allocate_avc_serial_decode_workspace(
+    packet_bytes: torch.Tensor,
+    *,
+    packet_capacity: int,
+    length_size: int,
+) -> AvcSerialDecodeWorkspace:
+    if packet_bytes.device.type != "cuda" or packet_bytes.dtype != torch.uint8:
+        raise ValueError("direct AVC packet arena must be CUDA uint8")
+    if length_size < 1 or length_size > 4:
+        raise ValueError("AVC length prefix must contain one through four bytes")
+    nal_capacity = (
+        packet_bytes.numel() // (length_size + 1) + packet_capacity + 1
+    )
+    device = packet_bytes.device
+    nal = AvcNALDeviceRelation(
+        byte_offsets=torch.empty(nal_capacity, dtype=torch.int64, device=device),
+        byte_sizes=torch.empty(nal_capacity, dtype=torch.int64, device=device),
+        packet_ids=torch.empty(nal_capacity, dtype=torch.int64, device=device),
+        unit_types=torch.empty(nal_capacity, dtype=torch.uint8, device=device),
+        valid=torch.empty(nal_capacity, dtype=torch.uint8, device=device),
+        logical_count=torch.empty((), dtype=torch.int64, device=device),
+        packet_status=torch.empty(
+            packet_capacity, dtype=torch.int32, device=device
+        ),
+    )
+    return AvcSerialDecodeWorkspace(
+        nal=nal,
+        rbsp=AvcRBSPDeviceRelation(
+            bytes=torch.empty_like(packet_bytes),
+            byte_sizes=torch.empty(
+                nal_capacity, dtype=torch.int64, device=device
+            ),
+        ),
+        slices=AvcSliceDeviceRelation(
+            values=torch.empty(
+                nal_capacity, 28, dtype=torch.int64, device=device
+            ),
+            valid=torch.empty(nal_capacity, dtype=torch.uint8, device=device),
+            status=torch.empty(nal_capacity, dtype=torch.int32, device=device),
+        ),
+    )
+
+
+def lower_avc_serial_headers_out(
+    packet_bytes: torch.Tensor,
+    packet_offsets: torch.Tensor,
+    sequence_values: torch.Tensor,
+    picture_values: torch.Tensor,
+    workspace: AvcSerialDecodeWorkspace,
+    *,
+    length_size: int,
+) -> AvcSliceDeviceRelation:
+    torch.ops.attn_demo_video_cuda.index_length_prefixed_avc_out(
+        packet_bytes,
+        packet_offsets,
+        length_size,
+        workspace.nal.byte_offsets,
+        workspace.nal.byte_sizes,
+        workspace.nal.packet_ids,
+        workspace.nal.unit_types,
+        workspace.nal.valid,
+        workspace.nal.logical_count.reshape(1),
+        workspace.nal.packet_status,
+    )
+    torch.ops.attn_demo_video_cuda.compact_avc_rbsp_out(
+        packet_bytes,
+        workspace.nal.byte_offsets,
+        workspace.nal.byte_sizes,
+        workspace.rbsp.bytes,
+        workspace.rbsp.byte_sizes,
+    )
+    torch.ops.attn_demo_video_cuda.parse_avc_slice_headers_out(
+        workspace.rbsp.bytes,
+        workspace.nal.byte_offsets,
+        workspace.rbsp.byte_sizes,
+        workspace.nal.packet_ids,
+        sequence_values,
+        picture_values,
+        workspace.slices.values,
+        workspace.slices.valid,
+        workspace.slices.status,
+    )
+    return workspace.slices
+
+
+__all__ = [
+    "AvcNALDeviceRelation",
+    "AvcRBSPDeviceRelation",
+    "AvcSerialDecodeWorkspace",
+    "AvcSliceDeviceRelation",
+    "allocate_avc_serial_decode_workspace",
+    "load_video_decode_cuda_artifact",
+    "lower_avc_serial_headers_out",
+]
