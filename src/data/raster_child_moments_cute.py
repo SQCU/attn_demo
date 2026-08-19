@@ -87,7 +87,7 @@ def allocate_raster_child_moment_workspace(
     )
 
 
-class RasterDocumentRMS:
+class RasterDocumentRMSFromMoments:
     def __init__(
         self,
         document_capacity: int,
@@ -201,7 +201,7 @@ class RasterDocumentRMS:
             )
 
 
-class RasterChildMoments:
+class RasterFinestChildMoments:
     """Read each requested brick and publish its four RGB child moments."""
 
     def __init__(
@@ -620,7 +620,7 @@ class RasterCoarseChildMoments:
 
 
 @jit_cache
-def _compile_raster_document_rms(
+def _compile_raster_document_rms_from_moments(
     document_capacity: int,
     group_capacity: int,
     brick_capacity: int,
@@ -634,7 +634,9 @@ def _compile_raster_document_rms(
     square_sums = fake_tensor(Float32, (brick_capacity, cells_per_brick))
     documents_f32 = fake_tensor(Float32, (document_capacity,))
     return cute.compile(
-        RasterDocumentRMS(document_capacity, cells_per_brick, channels),
+        RasterDocumentRMSFromMoments(
+            document_capacity, cells_per_brick, channels
+        ),
         sizes,
         levels,
         scalar,
@@ -649,7 +651,7 @@ def _compile_raster_document_rms(
 
 
 @jit_cache
-def _compile_raster_child_moments(
+def _compile_raster_finest_child_moments(
     document_capacity: int,
     brick_capacity: int,
     cells_per_brick: int,
@@ -664,7 +666,12 @@ def _compile_raster_child_moments(
     spans = fake_tensor(Float32, (brick_capacity, cells_per_brick))
     square_sums = fake_tensor(Float32, (brick_capacity, cells_per_brick))
     return cute.compile(
-        RasterChildMoments(brick_capacity, document_capacity, cells_per_brick, channels),
+        RasterFinestChildMoments(
+            brick_capacity,
+            document_capacity,
+            cells_per_brick,
+            channels,
+        ),
         pointers,
         sizes,
         levels,
@@ -736,7 +743,7 @@ def raster_document_rms_from_moments_out(
     cells_per_brick: int,
     channels: int,
 ) -> None:
-    _compile_raster_document_rms(
+    _compile_raster_document_rms_from_moments(
         image_sizes.shape[0],
         work_group_offsets.shape[0] - 1,
         pixel_square_sums.shape[0],
@@ -778,7 +785,7 @@ def raster_child_moments_out(
     input_scale: float,
     channels: int,
 ) -> None:
-    _compile_raster_child_moments(
+    _compile_raster_finest_child_moments(
         image_sizes.shape[0],
         work_group_ids.shape[0],
         child_sums.shape[1],
