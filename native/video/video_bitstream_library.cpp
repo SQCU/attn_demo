@@ -205,7 +205,6 @@ TORCH_LIBRARY(attn_demo_video_bitstream, library) {
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CPU, library) {
-  library.impl("index_matroska", attn_demo::video::index_matroska);
   library.impl(
       "parse_avc_parameter_sets",
       attn_demo::video::parse_avc_parameter_sets);
@@ -213,4 +212,8 @@ TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CPU, library) {
       "parse_avc_slice_header_relation",
       attn_demo::video::parse_avc_slice_header_relation);
   library.impl("read_packet_bytes_out", attn_demo::video::read_packet_bytes_out);
+}
+
+TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CompositeExplicitAutograd, library) {
+  library.impl("index_matroska", attn_demo::video::index_matroska);
 }
