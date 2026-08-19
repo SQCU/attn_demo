@@ -259,16 +259,17 @@ class DeferredCompile:
             if self.diagnose:
                 self._bind(args, kwargs)
             return self.original_forward(*args, **kwargs)
+        growths_before = self.growths
         bound_args, bound_kwargs = self._bind(args, kwargs)
+        if self.growths != growths_before or not self.carrier_warmed:
+            # Every capacity epoch gets one eager pass at carrier extents
+            # before its trace: proves the counted ABI under the new
+            # capacity shapes and registers every shape-derived context
+            # (e.g. route sampler handles) so traces only perform lookups.
+            self.carrier_warmed = True
+            print(f"[deferred compile] carrier-extent eager pass at call {self.calls}", flush=True)
+            return self.original_forward(*bound_args, **bound_kwargs)
         if self.compiled is None:
-            if not self.carrier_warmed:
-                # One eager pass at carrier (capacity) extents: proves the
-                # counted ABI under capacity shapes and registers every
-                # shape-derived context (e.g. route sampler handles) so the
-                # trace only performs lookups.
-                self.carrier_warmed = True
-                print(f"[deferred compile] carrier-extent eager pass at call {self.calls}", flush=True)
-                return self.original_forward(*bound_args, **bound_kwargs)
             print(f"[deferred compile] compiling forward at call {self.calls} with {self.arguments}", flush=True)
             self.compiled = torch.compile(self.original_forward, **self.arguments)
         return self.compiled(*bound_args, **bound_kwargs)
