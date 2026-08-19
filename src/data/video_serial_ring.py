@@ -19,6 +19,12 @@ from .video_serial_cuda import (
     allocate_avc_serial_decode_workspace,
     lower_avc_serial_program_out,
 )
+from .video_program_index import (
+    AvcProgramIndex,
+    AvcProgramIndexWorkspace,
+    allocate_avc_program_index_workspace,
+    index_avc_program_out,
+)
 
 
 class AvcSerialProgramSlot(NamedTuple):
@@ -27,6 +33,7 @@ class AvcSerialProgramSlot(NamedTuple):
     device_packet_bytes: torch.Tensor
     device_packet_offsets: torch.Tensor
     workspace: AvcSerialDecodeWorkspace
+    index_workspace: AvcProgramIndexWorkspace
     producer_stream: torch.cuda.Stream
     ready: torch.cuda.Event
     reusable: torch.cuda.Event
@@ -41,6 +48,7 @@ class AvcSerialProgramRing(NamedTuple):
 
 class StagedAvcSerialProgram(NamedTuple):
     program: AvcProgramDeviceRelation
+    index: AvcProgramIndex
     ready: torch.cuda.Event
     slot_ordinal: int
     packet_count: int
@@ -78,22 +86,26 @@ def _allocate_program_slot(
     ready = torch.cuda.Event(blocking=False)
     reusable = torch.cuda.Event(blocking=False)
     reusable.record(torch.cuda.current_stream(device))
+    workspace = allocate_avc_serial_decode_workspace(
+        device_packet_bytes,
+        packet_capacity=packet_capacity,
+        nal_capacity=nal_capacity,
+        length_size=length_size,
+        maximum_macroblock_width=maximum_macroblock_width,
+        entropy_lane_capacity=entropy_lane_capacity,
+        macroblock_capacity=macroblock_capacity,
+        prediction_capacity=prediction_capacity,
+        transform_capacity=transform_capacity,
+        coefficient_capacity=coefficient_capacity,
+    )
     return AvcSerialProgramSlot(
         host_packet_bytes=host_packet_bytes,
         host_packet_offsets=host_packet_offsets,
         device_packet_bytes=device_packet_bytes,
         device_packet_offsets=device_packet_offsets,
-        workspace=allocate_avc_serial_decode_workspace(
-            device_packet_bytes,
-            packet_capacity=packet_capacity,
-            nal_capacity=nal_capacity,
-            length_size=length_size,
-            maximum_macroblock_width=maximum_macroblock_width,
-            entropy_lane_capacity=entropy_lane_capacity,
-            macroblock_capacity=macroblock_capacity,
-            prediction_capacity=prediction_capacity,
-            transform_capacity=transform_capacity,
-            coefficient_capacity=coefficient_capacity,
+        workspace=workspace,
+        index_workspace=allocate_avc_program_index_workspace(
+            workspace.entropy.program
         ),
         producer_stream=producer_stream,
         ready=ready,
@@ -201,9 +213,11 @@ def stage_avc_serial_program(
             slot.workspace,
             length_size=ring.length_size,
         )
+        index = index_avc_program_out(program, slot.index_workspace)
         slot.ready.record(slot.producer_stream)
     return StagedAvcSerialProgram(
         program=program,
+        index=index,
         ready=slot.ready,
         slot_ordinal=slot_ordinal,
         packet_count=packet_count,
