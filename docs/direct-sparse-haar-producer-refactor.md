@@ -533,3 +533,79 @@ path set. The remaining finding is still `FUNCTION_THICKET` in
 intermediate coefficient tree remain production work. The final direct
 producer must delete that traversal, not conceal it behind the configured
 functional.
+
+## Compact text and retained-video continuation
+
+The next tranche applied two different lifetime reductions at the source
+boundary.  Text samples are now emitted directly into their compact spatial
+relation; the former raw candidate relation and its hundreds-of-megabytes
+per-slot lifetime no longer exist.  The final emitter evaluates each candidate
+once, performs a tile-local compaction, and reserves one output segment per
+tile.  The existing radix reduction remains the sole authority for canonical
+`(document, row, column)` order.  On the same 8,192-document, batch-128,
+four-scale span, the predecessor and replacement published the identical
+796,941 coefficient rows:
+
+```text
+text implementation                 documents/s     batch p50
+two-pass compact emitter               9,158.25        13.982 ms
+one-pass compact emitter                9,455.47        13.545 ms
+```
+
+This is a storage correction and a 3.25% sustained speedup, not the terminal
+text producer.  Its remaining cost is the enumeration of output-geometry
+glyph candidates and the subsequent radix/tree publication.  Reintroducing a
+raw candidate carrier to avoid that enumeration would merely restore the
+discarded memory pathology.
+
+Video decode now passes each planned decoded span immediately through the
+same raster moment, Haar, ZTC, rejection, and counted-compaction functions
+used by every raster source.  A bounded lookahead ring retains only the compact
+coefficient carrier; the RGB DLPack surfaces are released as soon as their
+copy-completion event is ordered.  No second transform exists in the decoder
+or retained-carrier code.
+
+The raster leaf itself was then reduced from one full-raster scan per admitted
+detail scale to one finest-scale pixel scan plus scale-parallel moment
+reductions.  Finest moment totals are retained in an affine row-major relation
+for hierarchy reads while the caller-visible child moments remain in compact
+Morton order.  Compact-Morton inversion is evaluated once per coefficient
+subwarp and shared by its sixteen lanes, rather than recomputed sixteen times.
+At revision `a1f392565`, a sustained 8,192-document video span published the
+same 6,276,286 rows as its predecessors and measured:
+
+```text
+documents/s       rows/s       batch p50       batch p95
+   3,284.32     2,516,275         26.56 ms       141.30 ms
+```
+
+Increasing the configured decode lookahead from six to twelve workers is a
+forward experiment in
+`configs/data/cel_media_frames_sparse_multilod_workers12.json`; it does not
+rewrite earlier source configurations.  The long tail is now encoded-video
+decode/seek work: utilization samples reached 73--86% on the decoder engine
+while SM utilization varied between 10% and 73%.  The shared Haar median is no
+longer the sustained limit.
+
+One scheduling experiment is retained as negative evidence.  Revision
+`e4282fa92` placed the two complete raster transforms on separate CUDA streams.
+It reduced some already-prefetched batch waits to 3.35 ms but made color
+conversion and coefficient publication compete for the same accelerator,
+lowering a 100,608-document equal-PDF video/text/Dragon receipt to 5,786.14
+documents/s.  The accepted composition keeps the decoder-ready event explicit
+but schedules complete transforms on one source-owned device stream.  This is
+the important distinction: independent relations and readiness events are
+functional boundaries; concurrent execution is a scheduling decision and is
+accepted only when the end-to-end source distribution gets faster.
+
+The bounded six-file source-shape comparison records the price of this
+behavior.  It moved from 2,323 lines, 67 definitions, 62 normalized behaviors,
+and 45 call edges to 2,587 lines, 76 definitions, 71 behaviors, and 55 call
+edges.  The added surface purchased deterministic video demand compilation,
+bounded retained coefficient lookahead, and one-scan raster pyramids; behavior
+and definitions grew together rather than as alias-only drift.  The remaining
+`MEGAFILE_GRAVITY` finding is concrete: `frame_sparse_documents.py` is 971
+lines and still owns allocation, source construction, transform scheduling,
+and retirement.  Its required quotient is the already-named retained
+coefficient relation and its arrival/release operations—not a wrapper class,
+callback registry, or a second source interface.
