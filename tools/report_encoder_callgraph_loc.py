@@ -125,6 +125,7 @@ def _parse_modules(paths: dict[str, Path]) -> dict[str, SourceModule]:
             print(f"warning: cannot parse {path}: {error}", file=sys.stderr)
             continue
         module = SourceModule(name=name, path=path, source=source, tree=tree)
+        _MODULE_REGISTRY[name] = module
         for statement in tree.body:
             if isinstance(statement, ast.Import):
                 for alias in statement.names:
@@ -229,6 +230,9 @@ def _class_attribute_type(
     return None
 
 
+_MODULE_REGISTRY: dict[str, "SourceModule"] = {}
+
+
 def _imported_key(
     module: SourceModule,
     name: str,
@@ -241,6 +245,22 @@ def _imported_key(
         return local if local in functions or local in classes else None
     if imported.member is None:
         return imported.module
+    # Chase re-export headers: a module that only imports the member from a
+    # sibling forwards resolution there (transitively, cycle-guarded).
+    seen: set[tuple[str, str]] = set()
+    current_module, member = imported.module, imported.member
+    while (current_module, member) not in seen:
+        seen.add((current_module, member))
+        key = f"{current_module}:{member}"
+        if key in functions or key in classes:
+            return key
+        target = _MODULE_REGISTRY.get(current_module)
+        if target is None:
+            break
+        nested = target.imports.get(member)
+        if nested is None or nested.member is None:
+            break
+        current_module, member = nested.module, nested.member
     key = f"{imported.module}:{imported.member}"
     if key in functions or key in classes:
         return key

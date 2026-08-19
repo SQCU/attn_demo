@@ -146,6 +146,25 @@ def main() -> None:
     for record in paired.get("local_fanout", []):
         types_by_function_local[(record["function"], record["local"])] = record["ty"]
 
+    # Vine TIR types per Python node: fragments key vine lines back to the
+    # pygraph node ids they lowered from, with the distilled TIR let-types.
+    tir_types_by_node: dict[int, list[str]] = defaultdict(list)
+    for fragment in paired.get("fragments", []):
+        for line in fragment.get("lines", {}).values():
+            tys = [entry.get("ty") for entry in line.get("tir", []) if entry.get("ty")]
+            for node_id in line.get("py_nodes", []):
+                for ty in tys:
+                    if ty not in tir_types_by_node[node_id]:
+                        tir_types_by_node[node_id].append(ty)
+
+    def vine_evidence(path_ids) -> dict:
+        evidence = {}
+        for node_id in path_ids:
+            tys = tir_types_by_node.get(node_id)
+            if tys:
+                evidence[str(node_id)] = tys[:6]
+        return evidence
+
     def node_label(node) -> str:
         text = node.get("text") or ""
         return text.split("\n")[0][:100]
@@ -233,6 +252,7 @@ def main() -> None:
                             "origin": node_label(nodes[origin]),
                             "origin_py": site(nodes[origin]),
                             "evidence_path": path + [consumer],
+                            "vine_tir": vine_evidence(path + [consumer]),
                             "transforms": TRANSFORMS[defect],
                         })
                 else:
@@ -260,6 +280,7 @@ def main() -> None:
                     "py": site(node),
                     "statement": node_label(node),
                     "evidence_path": [node["id"]],
+                    "vine_tir": vine_evidence([node["id"]]),
                     "transforms": TRANSFORMS["scalar_structure_leak"],
                 })
         if narrowing_slice.search(text):
@@ -274,6 +295,7 @@ def main() -> None:
                     "py": site(node),
                     "statement": node_label(node),
                     "evidence_path": [node["id"]],
+                    "vine_tir": vine_evidence([node["id"]]),
                     "transforms": TRANSFORMS["scalar_structure_leak"],
                 })
 
@@ -293,6 +315,7 @@ def main() -> None:
             "py": site(node),
             "statement": node_label(node),
             "evidence_path": [node["id"]],
+            "vine_tir": vine_evidence([node["id"]]),
             "transforms": TRANSFORMS["inplace_mutation_on_borrowed"],
         })
 
@@ -312,6 +335,7 @@ def main() -> None:
             "py": site(node),
             "statement": node_label(node),
             "evidence_path": [node["id"]],
+            "vine_tir": vine_evidence([node["id"]]),
             "transforms": TRANSFORMS["host_sync_in_network"],
         })
 
@@ -335,6 +359,7 @@ def main() -> None:
             "py": site(node),
             "statement": node_label(node),
             "evidence_path": [node["id"]],
+            "vine_tir": vine_evidence([node["id"]]),
             "transforms": TRANSFORMS["cpp_keyword_kernel_param"],
         })
 
