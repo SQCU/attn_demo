@@ -189,7 +189,12 @@ class DeferredCompile:
         # is a valid index / count / value) rather than allocator garbage.
         if tensor.ndim == 0:
             return torch.zeros_like(tensor)
-        leading = self._slab_rows(tensor) if self.headroom <= 1.0 else int(math.ceil(self._slab_rows(tensor) * self.headroom / 256.0) * 256)
+        leading = self._slab_rows(tensor)
+        if self.headroom > 1.0 and leading > 4096:
+            # Headroom only on large row-like axes: small axes (documents,
+            # scales) are exact arena capacities that downstream workspace
+            # contracts are allocated against.
+            leading = int(math.ceil(leading * self.headroom / 256.0) * 256)
         leading = max(leading, int(tensor.shape[0]))
         carrier = torch.zeros((leading, *tensor.shape[1:]), dtype=tensor.dtype, device=tensor.device)
         if self.dynamic_leading:
