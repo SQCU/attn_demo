@@ -3,6 +3,10 @@
     "darwin-arm64-torch2.13.0-cpu-cxx11abi1": {
       "path": "video-bitstream-darwin-arm64-torch2.13.0-cpu-cxx11abi1.so",
       "sha256": "ce7d43ad83381f22e53c7ff1eb8a045a3cbbf053fc9d1f38866622e20c889ebe"
+    },
+    "linux-x86_64-torch2.13.0-cu13.0-cxx11abi1": {
+      "path": "video-bitstream-linux-x86_64-torch2.13.0-cu13.0-cxx11abi1.so",
+      "sha256": "7334718b37120f3806eccc390b99452e9ba71ed644ff9594e9f5c51a0b517e5b"
     }
   },
   "format": "video_bitstream_aot_v1"
