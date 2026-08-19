@@ -27,10 +27,11 @@ def allocate_text_sample_candidate_workspace(
     capacity = max(int(capacity), 1)
     device = reference.device
     ids = torch.empty(capacity, dtype=torch.int64, device=device)
+    ranks = torch.empty(capacity, dtype=torch.int32, device=device)
     return TextSampleCandidateWorkspace(
         capacity=capacity,
-        counts=torch.empty_like(ids),
-        prefix=torch.empty_like(ids),
+        counts=ranks,
+        prefix=torch.empty_like(ranks),
         document_ids=ids,
         rows=torch.empty_like(ids),
         columns=torch.empty_like(ids),
