@@ -1,0 +1,34 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 85,
+  "torch_functional": 2
+ },
+ "counts": {
+  "inplace_mutation_on_borrowed": 1
+ },
+ "annotations": [
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "mul_",
+   "function": "timm.models.nfnet:NormFreeBlock.forward",
+   "py": ".venv/lib/python3.12/site-packages/timm/models/nfnet.py:280",
+   "statement": "out.mul_(self.skipinit_gain)",
+   "evidence_path": [
+    151
+   ],
+   "vine_tir": {
+    "151": [
+     "T_Tensor",
+     "T_Any",
+     "T_Parameter"
+    ]
+   },
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  }
+ ]
+}

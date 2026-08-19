@@ -1,0 +1,37 @@
+{
+ "sample": "timm_models_xcit__Xcit_forward",
+ "gemm_sites": 4,
+ "rungs": {
+  "bf16_unknown": 4
+ },
+ "plan": [
+  {
+   "site": "timm.models.cait:ClassAttn.forward@72",
+   "statement": "x_cls = attn @ v",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@72",
+   "statement": "attn @ v",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.xcit:XCA.forward@285",
+   "statement": "x = attn @ v",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.xcit:XCA.forward@285",
+   "statement": "attn @ v",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  }
+ ]
+}

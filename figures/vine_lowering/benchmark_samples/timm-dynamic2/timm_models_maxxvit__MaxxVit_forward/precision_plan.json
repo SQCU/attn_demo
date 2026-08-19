@@ -1,0 +1,23 @@
+{
+ "sample": "timm_models_maxxvit__MaxxVit_forward",
+ "gemm_sites": 2,
+ "rungs": {
+  "bf16_unknown": 2
+ },
+ "plan": [
+  {
+   "site": "timm.models.maxxvit:AttentionCl.forward@330",
+   "statement": "x = attn @ v",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.maxxvit:AttentionCl.forward@330",
+   "statement": "attn @ v",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  }
+ ]
+}

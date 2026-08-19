@@ -1,0 +1,23 @@
+{
+ "sample": "timm_models_coat__CoaT_forward",
+ "gemm_sites": 2,
+ "rungs": {
+  "bf16_unknown": 2
+ },
+ "plan": [
+  {
+   "site": "timm.models.coat:FactorAttnConvRelPosEnc.forward@136",
+   "statement": "factor_att = q @ factor_att",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.coat:FactorAttnConvRelPosEnc.forward@136",
+   "statement": "q @ factor_att",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  }
+ ]
+}

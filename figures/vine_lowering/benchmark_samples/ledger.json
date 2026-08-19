@@ -4419,6 +4419,413 @@
      "entry": "tf_efficientnet_b2"
     }
    ]
+  },
+  {
+   "seed": 3024365474,
+   "kind": "instance-grounded-static+plan",
+   "samples": [
+    {
+     "suite": "timm-dynamic2",
+     "entry": "swinv2_cr_giant_384"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "coat_lite_mini"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "mobilenetv4_hybrid_medium_075"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "xcit_tiny_12_p16_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "maxxvitv2_rmlp_large_rw_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "nf_seresnet101"
+    }
+   ],
+   "results": [
+    {
+     "model": "swinv2_cr_giant_384",
+     "entry": "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr.forward",
+     "instance_classes": [
+      "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "timm.layers.classifier:ClassifierHead.forward",
+      "timm.layers.mlp:Mlp.forward",
+      "timm.models.swin_transformer_v2_cr:PatchEmbed.forward",
+      "timm.models.swin_transformer_v2_cr:PatchMerging.forward",
+      "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr.forward",
+      "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock.forward",
+      "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrStage.forward",
+      "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward"
+     ],
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 32.8,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_swin_transformer_v2_cr__SwinTransformerV2Cr_forward/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.5,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_swin_transformer_v2_cr__SwinTransformerV2Cr_forward/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_swin_transformer_v2_cr__SwinTransformerV2Cr_forward/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_swin_transformer_v2_cr__SwinTransformerV2Cr_forward/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_swin_transformer_v2_cr__SwinTransformerV2Cr_forward/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 86,
+       "torch_functional": 6
+      },
+      "roster_counts": {
+       "scalar_structure_leak": 1
+      },
+      "nodes": 589,
+      "type_conflicts": 111,
+      "locals": 107,
+      "typed_locals_fraction": 0.617
+     },
+     "plan_rungs": {
+      "bf16_unknown": 4,
+      "bf16": 2
+     },
+     "gemm_sites": 6
+    },
+    {
+     "model": "coat_lite_mini",
+     "entry": "timm.models.coat:CoaT.forward",
+     "instance_classes": [
+      "timm.layers.mlp:Mlp.forward",
+      "timm.layers.norm:LayerNorm.forward",
+      "timm.layers.patch_embed:PatchEmbed.forward",
+      "timm.models.coat:CoaT.forward",
+      "timm.models.coat:ConvPosEnc.forward",
+      "timm.models.coat:ConvRelPosEnc.forward",
+      "timm.models.coat:FactorAttnConvRelPosEnc.forward",
+      "timm.models.coat:SerialBlock.forward"
+     ],
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.coat:CoaT.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 35.9,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_coat__CoaT_forward/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.5,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_coat__CoaT_forward/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.4,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_coat__CoaT_forward/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_coat__CoaT_forward/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.5,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_coat__CoaT_forward/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 109,
+       "torch_functional": 11
+      },
+      "roster_counts": {},
+      "nodes": 825,
+      "type_conflicts": 210,
+      "locals": 149,
+      "typed_locals_fraction": 0.463
+     },
+     "plan_rungs": {
+      "bf16_unknown": 2
+     },
+     "gemm_sites": 2
+    },
+    {
+     "model": "mobilenetv4_hybrid_medium_075",
+     "entry": "timm.models.mobilenetv3:MobileNetV3.forward",
+     "instance_classes": [
+      "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "timm.layers.attention2d:MultiQueryAttention2d.forward",
+      "timm.layers.conv_bn_act:ConvNormAct.forward",
+      "timm.layers.layer_scale:LayerScale2d.forward",
+      "timm.layers.linear:Linear.forward",
+      "timm.layers.norm_act:BatchNormAct2d.forward",
+      "timm.models._efficientnet_blocks:ConvBnAct.forward",
+      "timm.models._efficientnet_blocks:EdgeResidual.forward",
+      "timm.models._efficientnet_blocks:MobileAttention.forward",
+      "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+      "timm.models.mobilenetv3:MobileNetV3.forward"
+     ],
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.mobilenetv3:MobileNetV3.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 34.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_mobilenetv3__MobileNetV3_forward/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.5,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_mobilenetv3__MobileNetV3_forward/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.7,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_mobilenetv3__MobileNetV3_forward/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_mobilenetv3__MobileNetV3_forward/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_mobilenetv3__MobileNetV3_forward/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 112,
+       "torch_functional": 4
+      },
+      "roster_counts": {
+       "inplace_mutation_on_borrowed": 2
+      },
+      "nodes": 643,
+      "type_conflicts": 216,
+      "locals": 92,
+      "typed_locals_fraction": 0.717
+     },
+     "plan_rungs": {
+      "nvfp4": 1,
+      "bf16": 13,
+      "fp8_e4m3": 2,
+      "bf16_unknown": 13
+     },
+     "gemm_sites": 29
+    },
+    {
+     "model": "xcit_tiny_12_p16_224",
+     "entry": "timm.models.xcit:Xcit.forward",
+     "instance_classes": [
+      "timm.layers.mlp:Mlp.forward",
+      "timm.models.cait:ClassAttn.forward",
+      "timm.models.xcit:ClassAttentionBlock.forward",
+      "timm.models.xcit:ConvPatchEmbed.forward",
+      "timm.models.xcit:LPI.forward",
+      "timm.models.xcit:PositionalEncodingFourier.forward",
+      "timm.models.xcit:XCA.forward",
+      "timm.models.xcit:XCABlock.forward",
+      "timm.models.xcit:Xcit.forward"
+     ],
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.xcit:Xcit.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 30.9,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_xcit__Xcit_forward/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.5,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_xcit__Xcit_forward/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.5,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_xcit__Xcit_forward/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_xcit__Xcit_forward/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.5,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_xcit__Xcit_forward/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 86,
+       "torch_functional": 9
+      },
+      "roster_counts": {},
+      "nodes": 514,
+      "type_conflicts": 81,
+      "locals": 78,
+      "typed_locals_fraction": 0.385
+     },
+     "plan_rungs": {
+      "bf16_unknown": 4
+     },
+     "gemm_sites": 4
+    },
+    {
+     "model": "maxxvitv2_rmlp_large_rw_224",
+     "entry": "timm.models.maxxvit:MaxxVit.forward",
+     "instance_classes": [
+      "timm.layers.activations:GELU.forward",
+      "timm.layers.activations:Tanh.forward",
+      "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "timm.layers.classifier:NormMlpClassifierHead.forward",
+      "timm.layers.layer_scale:LayerScale.forward",
+      "timm.layers.layer_scale:LayerScale2d.forward",
+      "timm.layers.mlp:ConvMlp.forward",
+      "timm.layers.mlp:Mlp.forward",
+      "timm.layers.norm:LayerNorm.forward",
+      "timm.layers.norm:LayerNorm2d.forward",
+      "timm.layers.norm_act:LayerNormAct2d.forward",
+      "timm.layers.pos_embed_rel:RelPosMlp.forward",
+      "timm.models.maxxvit:AttentionCl.forward",
+      "timm.models.maxxvit:ConvNeXtBlock.forward",
+      "timm.models.maxxvit:Downsample2d.forward",
+      "timm.models.maxxvit:MaxxVit.forward",
+      "timm.models.maxxvit:MaxxVitBlock.forward",
+      "timm.models.maxxvit:MaxxVitStage.forward",
+      "timm.models.maxxvit:PartitionAttentionCl.forward",
+      "timm.models.maxxvit:Stem.forward"
+     ],
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.maxxvit:MaxxVit.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 30.4,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_maxxvit__MaxxVit_forward/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.6,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_maxxvit__MaxxVit_forward/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.4,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_maxxvit__MaxxVit_forward/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_maxxvit__MaxxVit_forward/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_maxxvit__MaxxVit_forward/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 118,
+       "torch_functional": 10
+      },
+      "roster_counts": {
+       "inplace_mutation_on_borrowed": 2
+      },
+      "nodes": 788,
+      "type_conflicts": 249,
+      "locals": 120,
+      "typed_locals_fraction": 0.7
+     },
+     "plan_rungs": {
+      "bf16_unknown": 2
+     },
+     "gemm_sites": 2
+    },
+    {
+     "model": "nf_seresnet101",
+     "entry": "timm.models.nfnet:NormFreeNet.forward",
+     "instance_classes": [
+      "timm.layers.activations:Sigmoid.forward",
+      "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "timm.layers.classifier:ClassifierHead.forward",
+      "timm.layers.squeeze_excite:SEModule.forward",
+      "timm.layers.std_conv:ScaledStdConv2d.forward",
+      "timm.models.nfnet:DownsampleAvg.forward",
+      "timm.models.nfnet:NormFreeBlock.forward",
+      "timm.models.nfnet:NormFreeNet.forward"
+     ],
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.nfnet:NormFreeNet.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 37.5,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_nfnet__NormFreeNet_forward/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.4,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_nfnet__NormFreeNet_forward/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_nfnet__NormFreeNet_forward/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_nfnet__NormFreeNet_forward/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_nfnet__NormFreeNet_forward/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 85,
+       "torch_functional": 2
+      },
+      "roster_counts": {
+       "inplace_mutation_on_borrowed": 1
+      },
+      "nodes": 288,
+      "type_conflicts": 71,
+      "locals": 44,
+      "typed_locals_fraction": 0.705
+     },
+     "plan_rungs": {},
+     "gemm_sites": 0
+    }
+   ]
   }
  ]
 }
