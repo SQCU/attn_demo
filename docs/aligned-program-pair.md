@@ -189,3 +189,17 @@ entry excluded from later rounds** — no test/retest ever reuses material
 the tooling might have been tuned on. The pipeline is AST-static end to
 end, so rounds need no GPU and no model execution; emission failures on
 foreign code are recorded as findings about the compiler.
+
+### First fresh-sample rounds (ledger seeds 429742399, 895006895)
+
+Populations: 514 TIMM forward-bearing classes, 6118 ``transformers``
+modeling classes (AST-discovered, uniform). Of the first 6 fully-attempted
+entries after harness hardening, 5 ran the entire pipeline (emit → lower →
+pair → roster → bundle); 1 failed in Vine lowering (a compiler finding,
+recorded). Typed-locals fractions ranged 0.5–1.0 (large entries 0.79–0.86).
+On the unseen samples the roster recovered, statically, the sites that
+class of model is known to hit dynamically under ``torch.compile``:
+``.item()``/``.tolist()`` host syncs and shape-derived
+``repeat_interleave``/allocations in a multimodal rope-index block;
+in-place LayerScale mutation in a vision transformer block. Detector
+classes generalize beyond the program family they were first observed in.

@@ -71,6 +71,394 @@
      }
     }
    ]
+  },
+  {
+   "unix": 1787165510,
+   "seed": 429742399,
+   "samples": [
+    {
+     "suite": "timm",
+     "entry": "timm.models.inception_next:ConvMlp.forward"
+    },
+    {
+     "suite": "timm",
+     "entry": "timm.models.densenet:DenseNet.forward"
+    },
+    {
+     "suite": "transformers",
+     "entry": "transformers.models.ernie.modeling_ernie:ErnieOnlyNSPHead.forward"
+    },
+    {
+     "suite": "transformers",
+     "entry": "transformers.models.bros.modeling_bros:BrosSelfAttention.forward"
+    }
+   ],
+   "results": [
+    {
+     "suite": "timm",
+     "entry": "timm.models.inception_next:ConvMlp.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_next__ConvMlp_forward",
+     "stages": {
+      "emit": {
+       "ok": true,
+       "seconds": 22.2,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_next__ConvMlp_forward/emit.log"
+      },
+      "lower": {
+       "ok": true,
+       "seconds": 0.2,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_next__ConvMlp_forward/lower.log"
+      },
+      "pair": {
+       "ok": true,
+       "seconds": 0.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_next__ConvMlp_forward/pair.log"
+      },
+      "roster": {
+       "ok": true,
+       "seconds": 0.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_next__ConvMlp_forward/roster.log"
+      },
+      "bundle": {
+       "ok": true,
+       "seconds": 0.1,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_next__ConvMlp_forward/bundle.log"
+      }
+     },
+     "surfaces": {
+      "python_plumbing": 5
+     },
+     "roster_counts": {},
+     "nodes": 17,
+     "type_conflicts": 0,
+     "locals": 2,
+     "typed_locals_fraction": 0.5
+    },
+    {
+     "suite": "timm",
+     "entry": "timm.models.densenet:DenseNet.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_densenet__DenseNet_forward",
+     "stages": {
+      "emit": {
+       "ok": true,
+       "seconds": 22.7,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_densenet__DenseNet_forward/emit.log"
+      },
+      "lower": {
+       "ok": true,
+       "seconds": 0.2,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_densenet__DenseNet_forward/lower.log"
+      },
+      "pair": {
+       "ok": true,
+       "seconds": 0.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_densenet__DenseNet_forward/pair.log"
+      },
+      "roster": {
+       "ok": true,
+       "seconds": 0.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_densenet__DenseNet_forward/roster.log"
+      },
+      "bundle": {
+       "ok": true,
+       "seconds": 0.1,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_densenet__DenseNet_forward/bundle.log"
+      }
+     },
+     "surfaces": {
+      "python_plumbing": 4
+     },
+     "roster_counts": {},
+     "nodes": 24,
+     "type_conflicts": 0,
+     "locals": 7,
+     "typed_locals_fraction": 1.0
+    },
+    {
+     "suite": "transformers",
+     "entry": "transformers.models.ernie.modeling_ernie:ErnieOnlyNSPHead.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_ernie_modeling_ernie__ErnieOnlyNSPHead_forward",
+     "stages": {
+      "emit": {
+       "ok": false,
+       "seconds": 17.1,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_ernie_modeling_ernie__ErnieOnlyNSPHead_forward/emit.log"
+      }
+     }
+    },
+    {
+     "suite": "transformers",
+     "entry": "transformers.models.bros.modeling_bros:BrosSelfAttention.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_bros_modeling_bros__BrosSelfAttention_forward",
+     "stages": {
+      "emit": {
+       "ok": false,
+       "seconds": 17.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_bros_modeling_bros__BrosSelfAttention_forward/emit.log"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "unix": 1787165898,
+   "seed": 895006895,
+   "samples": [
+    {
+     "suite": "timm",
+     "entry": "timm.models.davit:ChannelAttention.forward"
+    },
+    {
+     "suite": "timm",
+     "entry": "timm.models.csatv2:LearnableDct2d.forward"
+    },
+    {
+     "suite": "timm",
+     "entry": "timm.models.vision_transformer_relpos:RelPosBlock.forward"
+    },
+    {
+     "suite": "transformers",
+     "entry": "transformers.models.perceiver.modeling_perceiver:PerceiverLayer.forward"
+    },
+    {
+     "suite": "transformers",
+     "entry": "transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5ForConditionalGeneration.forward"
+    },
+    {
+     "suite": "transformers",
+     "entry": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward"
+    }
+   ],
+   "results": [
+    {
+     "suite": "timm",
+     "entry": "timm.models.davit:ChannelAttention.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_davit__ChannelAttention_forward",
+     "stages": {
+      "emit": {
+       "ok": true,
+       "seconds": 25.3,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_davit__ChannelAttention_forward/emit.log"
+      },
+      "lower": {
+       "ok": true,
+       "seconds": 0.2,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_davit__ChannelAttention_forward/lower.log"
+      },
+      "pair": {
+       "ok": true,
+       "seconds": 0.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_davit__ChannelAttention_forward/pair.log"
+      },
+      "roster": {
+       "ok": true,
+       "seconds": 0.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_davit__ChannelAttention_forward/roster.log"
+      },
+      "bundle": {
+       "ok": true,
+       "seconds": 0.1,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_davit__ChannelAttention_forward/bundle.log"
+      }
+     },
+     "surfaces": {
+      "python_plumbing": 16
+     },
+     "roster_counts": {},
+     "nodes": 54,
+     "type_conflicts": 1,
+     "locals": 10,
+     "typed_locals_fraction": 1.0
+    },
+    {
+     "suite": "timm",
+     "entry": "timm.models.csatv2:LearnableDct2d.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_csatv2__LearnableDct2d_forward",
+     "stages": {
+      "emit": {
+       "ok": true,
+       "seconds": 23.2,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_csatv2__LearnableDct2d_forward/emit.log"
+      },
+      "lower": {
+       "ok": false,
+       "seconds": 0.2,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_csatv2__LearnableDct2d_forward/lower.log"
+      }
+     },
+     "nodes": 126,
+     "type_conflicts": 5
+    },
+    {
+     "suite": "timm",
+     "entry": "timm.models.vision_transformer_relpos:RelPosBlock.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_vision_transformer_relpos__RelPosBlock_forward",
+     "stages": {
+      "emit": {
+       "ok": true,
+       "seconds": 23.2,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_vision_transformer_relpos__RelPosBlock_forward/emit.log"
+      },
+      "lower": {
+       "ok": true,
+       "seconds": 0.2,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_vision_transformer_relpos__RelPosBlock_forward/lower.log"
+      },
+      "pair": {
+       "ok": true,
+       "seconds": 0.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_vision_transformer_relpos__RelPosBlock_forward/pair.log"
+      },
+      "roster": {
+       "ok": true,
+       "seconds": 0.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_vision_transformer_relpos__RelPosBlock_forward/roster.log"
+      },
+      "bundle": {
+       "ok": true,
+       "seconds": 0.1,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_vision_transformer_relpos__RelPosBlock_forward/bundle.log"
+      }
+     },
+     "surfaces": {
+      "python_plumbing": 51,
+      "torch_functional": 1
+     },
+     "roster_counts": {
+      "inplace_mutation_on_borrowed": 1
+     },
+     "nodes": 167,
+     "type_conflicts": 28,
+     "locals": 28,
+     "typed_locals_fraction": 0.786
+    },
+    {
+     "suite": "transformers",
+     "entry": "transformers.models.perceiver.modeling_perceiver:PerceiverLayer.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_perceiver_modeling_perceiver__PerceiverLayer_forward",
+     "stages": {
+      "emit": {
+       "ok": true,
+       "seconds": 101.4,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_perceiver_modeling_perceiver__PerceiverLayer_forward/emit.log"
+      },
+      "lower": {
+       "ok": true,
+       "seconds": 0.3,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_perceiver_modeling_perceiver__PerceiverLayer_forward/lower.log"
+      },
+      "pair": {
+       "ok": true,
+       "seconds": 0.1,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_perceiver_modeling_perceiver__PerceiverLayer_forward/pair.log"
+      },
+      "roster": {
+       "ok": true,
+       "seconds": 0.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_perceiver_modeling_perceiver__PerceiverLayer_forward/roster.log"
+      },
+      "bundle": {
+       "ok": true,
+       "seconds": 0.1,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_perceiver_modeling_perceiver__PerceiverLayer_forward/bundle.log"
+      }
+     },
+     "surfaces": {
+      "python_plumbing": 42,
+      "torch_functional": 2
+     },
+     "roster_counts": {},
+     "nodes": 214,
+     "type_conflicts": 46,
+     "locals": 57,
+     "typed_locals_fraction": 0.842
+    },
+    {
+     "suite": "transformers",
+     "entry": "transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5ForConditionalGeneration.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_qwen3_5_modeling_qwen3_5__Qwen3_5ForConditionalGeneration_fo",
+     "stages": {
+      "emit": {
+       "ok": true,
+       "seconds": 92.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_qwen3_5_modeling_qwen3_5__Qwen3_5ForConditionalGeneration_fo/emit.log"
+      },
+      "lower": {
+       "ok": true,
+       "seconds": 0.3,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_qwen3_5_modeling_qwen3_5__Qwen3_5ForConditionalGeneration_fo/lower.log"
+      },
+      "pair": {
+       "ok": true,
+       "seconds": 0.1,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_qwen3_5_modeling_qwen3_5__Qwen3_5ForConditionalGeneration_fo/pair.log"
+      },
+      "roster": {
+       "ok": true,
+       "seconds": 0.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_qwen3_5_modeling_qwen3_5__Qwen3_5ForConditionalGeneration_fo/roster.log"
+      },
+      "bundle": {
+       "ok": true,
+       "seconds": 0.2,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_qwen3_5_modeling_qwen3_5__Qwen3_5ForConditionalGeneration_fo/bundle.log"
+      }
+     },
+     "surfaces": {
+      "python_plumbing": 92,
+      "torch_functional": 16
+     },
+     "roster_counts": {
+      "host_sync_in_network": 5,
+      "scalar_structure_leak": 3
+     },
+     "nodes": 691,
+     "type_conflicts": 118,
+     "locals": 138,
+     "typed_locals_fraction": 0.862
+    },
+    {
+     "suite": "transformers",
+     "entry": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_instructblip_modeling_instructblip__InstructBlipVisionEmbedd",
+     "stages": {
+      "emit": {
+       "ok": true,
+       "seconds": 90.7,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_instructblip_modeling_instructblip__InstructBlipVisionEmbedd/emit.log"
+      },
+      "lower": {
+       "ok": true,
+       "seconds": 0.2,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_instructblip_modeling_instructblip__InstructBlipVisionEmbedd/lower.log"
+      },
+      "pair": {
+       "ok": true,
+       "seconds": 0.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_instructblip_modeling_instructblip__InstructBlipVisionEmbedd/pair.log"
+      },
+      "roster": {
+       "ok": true,
+       "seconds": 0.0,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_instructblip_modeling_instructblip__InstructBlipVisionEmbedd/roster.log"
+      },
+      "bundle": {
+       "ok": true,
+       "seconds": 0.1,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_instructblip_modeling_instructblip__InstructBlipVisionEmbedd/bundle.log"
+      }
+     },
+     "surfaces": {
+      "python_plumbing": 28,
+      "torch_functional": 2
+     },
+     "roster_counts": {},
+     "nodes": 119,
+     "type_conflicts": 5,
+     "locals": 25,
+     "typed_locals_fraction": 0.84
+    }
+   ]
   }
  ]
 }

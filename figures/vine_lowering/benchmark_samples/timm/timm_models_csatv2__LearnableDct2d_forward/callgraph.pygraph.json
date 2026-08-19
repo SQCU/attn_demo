@@ -1,0 +1,2621 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 265,
+    "col": 8,
+    "end_line": 265,
+    "end_col": 28
+   },
+   "text": "b, c, h, w = x.shape",
+   "vine_lines": [
+    111,
+    113,
+    115,
+    117
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 265,
+    "col": 21,
+    "end_line": 265,
+    "end_col": 28
+   },
+   "text": "x.shape",
+   "vine_lines": [
+    109
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 265,
+    "col": 8,
+    "end_line": 265,
+    "end_col": 9
+   },
+   "text": "b",
+   "vine_lines": [
+    110
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 265,
+    "col": 11,
+    "end_line": 265,
+    "end_col": 12
+   },
+   "text": "c",
+   "vine_lines": [
+    112
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 265,
+    "col": 14,
+    "end_line": 265,
+    "end_col": 15
+   },
+   "text": "h",
+   "vine_lines": [
+    114
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 265,
+    "col": 17,
+    "end_line": 265,
+    "end_col": 18
+   },
+   "text": "w",
+   "vine_lines": [
+    116
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 266,
+    "col": 8,
+    "end_line": 266,
+    "end_col": 32
+   },
+   "text": "x = self._denormalize(x)",
+   "vine_lines": [
+    119
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 266,
+    "col": 12,
+    "end_line": 266,
+    "end_col": 32
+   },
+   "text": "self._denormalize(x)",
+   "vine_lines": [
+    118
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 267,
+    "col": 8,
+    "end_line": 267,
+    "end_col": 33
+   },
+   "text": "x = self._rgb_to_ycbcr(x)",
+   "vine_lines": [
+    121
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 267,
+    "col": 12,
+    "end_line": 267,
+    "end_col": 33
+   },
+   "text": "self._rgb_to_ycbcr(x)",
+   "vine_lines": [
+    120
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 269,
+    "col": 8,
+    "end_line": 269,
+    "end_col": 69
+   },
+   "text": "x = x.reshape(b, c, h // self.k, self.k, w // self.k, self.k)",
+   "vine_lines": [
+    129
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 269,
+    "col": 12,
+    "end_line": 269,
+    "end_col": 69
+   },
+   "text": "x.reshape(b, c, h // self.k, self.k, w // self.k, self.k)",
+   "vine_lines": []
+  },
+  {
+   "id": 12,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 269,
+    "col": 28,
+    "end_line": 269,
+    "end_col": 39
+   },
+   "text": "h // self.k",
+   "vine_lines": [
+    123
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 269,
+    "col": 33,
+    "end_line": 269,
+    "end_col": 39
+   },
+   "text": "self.k",
+   "vine_lines": [
+    122
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 269,
+    "col": 41,
+    "end_line": 269,
+    "end_col": 47
+   },
+   "text": "self.k",
+   "vine_lines": [
+    124
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 269,
+    "col": 49,
+    "end_line": 269,
+    "end_col": 60
+   },
+   "text": "w // self.k",
+   "vine_lines": [
+    126
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 269,
+    "col": 54,
+    "end_line": 269,
+    "end_col": 60
+   },
+   "text": "self.k",
+   "vine_lines": [
+    125
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 269,
+    "col": 62,
+    "end_line": 269,
+    "end_col": 68
+   },
+   "text": "self.k",
+   "vine_lines": [
+    127
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 269,
+    "col": 12,
+    "end_line": 269,
+    "end_col": 69
+   },
+   "text": "x.reshape(b, c, h // self.k, self.k, w // self.k, self.k)",
+   "vine_lines": [
+    128
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 270,
+    "col": 8,
+    "end_line": 270,
+    "end_col": 39
+   },
+   "text": "x = x.permute(0, 2, 4, 1, 3, 5)",
+   "vine_lines": [
+    131
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 270,
+    "col": 12,
+    "end_line": 270,
+    "end_col": 39
+   },
+   "text": "x.permute(0, 2, 4, 1, 3, 5)",
+   "vine_lines": []
+  },
+  {
+   "id": 21,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 270,
+    "col": 12,
+    "end_line": 270,
+    "end_col": 39
+   },
+   "text": "x.permute(0, 2, 4, 1, 3, 5)",
+   "vine_lines": [
+    130
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 271,
+    "col": 8,
+    "end_line": 271,
+    "end_col": 29
+   },
+   "text": "x = self.transform(x)",
+   "vine_lines": [
+    133
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 271,
+    "col": 12,
+    "end_line": 271,
+    "end_col": 29
+   },
+   "text": "self.transform(x)",
+   "vine_lines": [
+    132
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 272,
+    "col": 8,
+    "end_line": 272,
+    "end_col": 45
+   },
+   "text": "x = x.reshape(-1, c, self.k * self.k)",
+   "vine_lines": [
+    139
+   ]
+  },
+  {
+   "id": 25,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 272,
+    "col": 12,
+    "end_line": 272,
+    "end_col": 45
+   },
+   "text": "x.reshape(-1, c, self.k * self.k)",
+   "vine_lines": []
+  },
+  {
+   "id": 26,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 272,
+    "col": 22,
+    "end_line": 272,
+    "end_col": 24
+   },
+   "text": "-1",
+   "vine_lines": [
+    134
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 272,
+    "col": 29,
+    "end_line": 272,
+    "end_col": 44
+   },
+   "text": "self.k * self.k",
+   "vine_lines": [
+    137
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 272,
+    "col": 29,
+    "end_line": 272,
+    "end_col": 35
+   },
+   "text": "self.k",
+   "vine_lines": [
+    135
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 272,
+    "col": 38,
+    "end_line": 272,
+    "end_col": 44
+   },
+   "text": "self.k",
+   "vine_lines": [
+    136
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 272,
+    "col": 12,
+    "end_line": 272,
+    "end_col": 45
+   },
+   "text": "x.reshape(-1, c, self.k * self.k)",
+   "vine_lines": [
+    138
+   ]
+  },
+  {
+   "id": 31,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 273,
+    "col": 8,
+    "end_line": 273,
+    "end_col": 37
+   },
+   "text": "x = x[:, :, self.permutation]",
+   "vine_lines": [
+    142
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 273,
+    "col": 12,
+    "end_line": 273,
+    "end_col": 37
+   },
+   "text": "x[:, :, self.permutation]",
+   "vine_lines": [
+    141
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 273,
+    "col": 20,
+    "end_line": 273,
+    "end_col": 36
+   },
+   "text": "self.permutation",
+   "vine_lines": [
+    140
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 274,
+    "col": 8,
+    "end_line": 274,
+    "end_col": 40
+   },
+   "text": "x = self._frequency_normalize(x)",
+   "vine_lines": [
+    144
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 274,
+    "col": 12,
+    "end_line": 274,
+    "end_col": 40
+   },
+   "text": "self._frequency_normalize(x)",
+   "vine_lines": [
+    143
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 275,
+    "col": 8,
+    "end_line": 275,
+    "end_col": 57
+   },
+   "text": "x = x.reshape(b, h // self.k, w // self.k, c, -1)",
+   "vine_lines": [
+    151
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 275,
+    "col": 12,
+    "end_line": 275,
+    "end_col": 57
+   },
+   "text": "x.reshape(b, h // self.k, w // self.k, c, -1)",
+   "vine_lines": []
+  },
+  {
+   "id": 38,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 275,
+    "col": 25,
+    "end_line": 275,
+    "end_col": 36
+   },
+   "text": "h // self.k",
+   "vine_lines": [
+    146
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 275,
+    "col": 30,
+    "end_line": 275,
+    "end_col": 36
+   },
+   "text": "self.k",
+   "vine_lines": [
+    145
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 275,
+    "col": 38,
+    "end_line": 275,
+    "end_col": 49
+   },
+   "text": "w // self.k",
+   "vine_lines": [
+    148
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 275,
+    "col": 43,
+    "end_line": 275,
+    "end_col": 49
+   },
+   "text": "self.k",
+   "vine_lines": [
+    147
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 275,
+    "col": 54,
+    "end_line": 275,
+    "end_col": 56
+   },
+   "text": "-1",
+   "vine_lines": [
+    149
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 275,
+    "col": 12,
+    "end_line": 275,
+    "end_col": 57
+   },
+   "text": "x.reshape(b, h // self.k, w // self.k, c, -1)",
+   "vine_lines": [
+    150
+   ]
+  },
+  {
+   "id": 44,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 276,
+    "col": 8,
+    "end_line": 276,
+    "end_col": 49
+   },
+   "text": "x = x.permute(0, 3, 4, 1, 2).contiguous()",
+   "vine_lines": [
+    154
+   ]
+  },
+  {
+   "id": 45,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 276,
+    "col": 12,
+    "end_line": 276,
+    "end_col": 49
+   },
+   "text": "x.permute(0, 3, 4, 1, 2).contiguous()",
+   "vine_lines": []
+  },
+  {
+   "id": 46,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 276,
+    "col": 12,
+    "end_line": 276,
+    "end_col": 36
+   },
+   "text": "x.permute(0, 3, 4, 1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 47,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 276,
+    "col": 12,
+    "end_line": 276,
+    "end_col": 36
+   },
+   "text": "x.permute(0, 3, 4, 1, 2)",
+   "vine_lines": [
+    152
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 276,
+    "col": 12,
+    "end_line": 276,
+    "end_col": 49
+   },
+   "text": "x.permute(0, 3, 4, 1, 2).contiguous()",
+   "vine_lines": [
+    153
+   ]
+  },
+  {
+   "id": 49,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 277,
+    "col": 8,
+    "end_line": 277,
+    "end_col": 34
+   },
+   "text": "x_y = self.conv_y(x[:, 0])",
+   "vine_lines": [
+    157
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 277,
+    "col": 14,
+    "end_line": 277,
+    "end_col": 34
+   },
+   "text": "self.conv_y(x[:, 0])",
+   "vine_lines": []
+  },
+  {
+   "id": 51,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 277,
+    "col": 26,
+    "end_line": 277,
+    "end_col": 33
+   },
+   "text": "x[:, 0]",
+   "vine_lines": [
+    155
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 277,
+    "col": 14,
+    "end_line": 277,
+    "end_col": 34
+   },
+   "text": "self.conv_y(x[:, 0])",
+   "vine_lines": [
+    156
+   ]
+  },
+  {
+   "id": 53,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 278,
+    "col": 8,
+    "end_line": 278,
+    "end_col": 36
+   },
+   "text": "x_cb = self.conv_cb(x[:, 1])",
+   "vine_lines": [
+    160
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 278,
+    "col": 15,
+    "end_line": 278,
+    "end_col": 36
+   },
+   "text": "self.conv_cb(x[:, 1])",
+   "vine_lines": []
+  },
+  {
+   "id": 55,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 278,
+    "col": 28,
+    "end_line": 278,
+    "end_col": 35
+   },
+   "text": "x[:, 1]",
+   "vine_lines": [
+    158
+   ]
+  },
+  {
+   "id": 56,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 278,
+    "col": 15,
+    "end_line": 278,
+    "end_col": 36
+   },
+   "text": "self.conv_cb(x[:, 1])",
+   "vine_lines": [
+    159
+   ]
+  },
+  {
+   "id": 57,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 279,
+    "col": 8,
+    "end_line": 279,
+    "end_col": 36
+   },
+   "text": "x_cr = self.conv_cr(x[:, 2])",
+   "vine_lines": [
+    163
+   ]
+  },
+  {
+   "id": 58,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 279,
+    "col": 15,
+    "end_line": 279,
+    "end_col": 36
+   },
+   "text": "self.conv_cr(x[:, 2])",
+   "vine_lines": []
+  },
+  {
+   "id": 59,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 279,
+    "col": 28,
+    "end_line": 279,
+    "end_col": 35
+   },
+   "text": "x[:, 2]",
+   "vine_lines": [
+    161
+   ]
+  },
+  {
+   "id": 60,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 279,
+    "col": 15,
+    "end_line": 279,
+    "end_col": 36
+   },
+   "text": "self.conv_cr(x[:, 2])",
+   "vine_lines": [
+    162
+   ]
+  },
+  {
+   "id": 61,
+   "kind": "return",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 280,
+    "col": 8,
+    "end_line": 280,
+    "end_col": 50
+   },
+   "text": "return torch.cat([x_y, x_cb, x_cr], dim=1)",
+   "vine_lines": [
+    165
+   ]
+  },
+  {
+   "id": 62,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 280,
+    "col": 15,
+    "end_line": 280,
+    "end_col": 50
+   },
+   "text": "torch.cat([x_y, x_cb, x_cr], dim=1)",
+   "vine_lines": []
+  },
+  {
+   "id": 63,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 280,
+    "col": 15,
+    "end_line": 280,
+    "end_col": 50
+   },
+   "text": "torch.cat([x_y, x_cb, x_cr], dim=1)",
+   "vine_lines": [
+    164
+   ]
+  },
+  {
+   "id": 64,
+   "kind": "function",
+   "function": "timm.models.csatv2:LearnableDct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 264,
+    "col": 4,
+    "end_line": 280,
+    "end_col": 50
+   },
+   "text": "def forward(self, x: torch.Tensor) -> torch.Tensor:\n    b, c, h, w = x.shape\n    x = self._denormalize(x)\n    x = self._",
+   "vine_lines": [
+    101,
+    102,
+    103,
+    104,
+    105,
+    106,
+    107,
+    108
+   ]
+  },
+  {
+   "id": 65,
+   "kind": "return",
+   "function": "timm.models.csatv2:Dct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 179,
+    "col": 8,
+    "end_line": 179,
+    "end_col": 84
+   },
+   "text": "return self.transform(self.transform(x).transpose(-1, -2)).transpose(-1, -2)",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 66,
+   "kind": "call",
+   "function": "timm.models.csatv2:Dct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 179,
+    "col": 15,
+    "end_line": 179,
+    "end_col": 84
+   },
+   "text": "self.transform(self.transform(x).transpose(-1, -2)).transpose(-1, -2)",
+   "vine_lines": []
+  },
+  {
+   "id": 67,
+   "kind": "call",
+   "function": "timm.models.csatv2:Dct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 179,
+    "col": 15,
+    "end_line": 179,
+    "end_col": 66
+   },
+   "text": "self.transform(self.transform(x).transpose(-1, -2))",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 68,
+   "kind": "call",
+   "function": "timm.models.csatv2:Dct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 179,
+    "col": 30,
+    "end_line": 179,
+    "end_col": 65
+   },
+   "text": "self.transform(x).transpose(-1, -2)",
+   "vine_lines": []
+  },
+  {
+   "id": 69,
+   "kind": "call",
+   "function": "timm.models.csatv2:Dct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 179,
+    "col": 30,
+    "end_line": 179,
+    "end_col": 47
+   },
+   "text": "self.transform(x)",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 70,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:Dct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 179,
+    "col": 58,
+    "end_line": 179,
+    "end_col": 60
+   },
+   "text": "-1",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 71,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:Dct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 179,
+    "col": 62,
+    "end_line": 179,
+    "end_col": 64
+   },
+   "text": "-2",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 72,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:Dct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 179,
+    "col": 30,
+    "end_line": 179,
+    "end_col": 65
+   },
+   "text": "self.transform(x).transpose(-1, -2)",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 73,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:Dct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 179,
+    "col": 77,
+    "end_line": 179,
+    "end_col": 79
+   },
+   "text": "-1",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 74,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:Dct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 179,
+    "col": 81,
+    "end_line": 179,
+    "end_col": 83
+   },
+   "text": "-2",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 75,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:Dct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 179,
+    "col": 15,
+    "end_line": 179,
+    "end_col": 84
+   },
+   "text": "self.transform(self.transform(x).transpose(-1, -2)).transpose(-1, -2)",
+   "vine_lines": [
+    41
+   ]
+  },
+  {
+   "id": 76,
+   "kind": "function",
+   "function": "timm.models.csatv2:Dct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 178,
+    "col": 4,
+    "end_line": 179,
+    "end_col": 84
+   },
+   "text": "def forward(self, x: torch.Tensor) -> torch.Tensor:\n    return self.transform(self.transform(x).transpose(-1, -2)).trans",
+   "vine_lines": [
+    33
+   ]
+  },
+  {
+   "id": 77,
+   "kind": "expr",
+   "function": "timm.models.csatv2:LearnableDct2d._denormalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 248,
+    "col": 8,
+    "end_line": 248,
+    "end_col": 65
+   },
+   "text": "'Convert from ImageNet normalized to [0, 255] range.'",
+   "vine_lines": []
+  },
+  {
+   "id": 78,
+   "kind": "return",
+   "function": "timm.models.csatv2:LearnableDct2d._denormalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 249,
+    "col": 8,
+    "end_line": 249,
+    "end_col": 70
+   },
+   "text": "return x.mul(self.imagenet_std).add_(self.imagenet_mean) * 255",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 79,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._denormalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 249,
+    "col": 15,
+    "end_line": 249,
+    "end_col": 70
+   },
+   "text": "x.mul(self.imagenet_std).add_(self.imagenet_mean) * 255",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 80,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d._denormalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 249,
+    "col": 15,
+    "end_line": 249,
+    "end_col": 64
+   },
+   "text": "x.mul(self.imagenet_std).add_(self.imagenet_mean)",
+   "vine_lines": []
+  },
+  {
+   "id": 81,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d._denormalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 249,
+    "col": 15,
+    "end_line": 249,
+    "end_col": 39
+   },
+   "text": "x.mul(self.imagenet_std)",
+   "vine_lines": []
+  },
+  {
+   "id": 82,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._denormalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 249,
+    "col": 21,
+    "end_line": 249,
+    "end_col": 38
+   },
+   "text": "self.imagenet_std",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 83,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._denormalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 249,
+    "col": 15,
+    "end_line": 249,
+    "end_col": 39
+   },
+   "text": "x.mul(self.imagenet_std)",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 84,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._denormalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 249,
+    "col": 45,
+    "end_line": 249,
+    "end_col": 63
+   },
+   "text": "self.imagenet_mean",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 85,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._denormalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 249,
+    "col": 15,
+    "end_line": 249,
+    "end_col": 64
+   },
+   "text": "x.mul(self.imagenet_std).add_(self.imagenet_mean)",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 86,
+   "kind": "function",
+   "function": "timm.models.csatv2:LearnableDct2d._denormalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 247,
+    "col": 4,
+    "end_line": 249,
+    "end_col": 70
+   },
+   "text": "def _denormalize(self, x: torch.Tensor) -> torch.Tensor:\n    \"\"\"Convert from ImageNet normalized to [0, 255] range.\"\"\"\n ",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 87,
+   "kind": "expr",
+   "function": "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 260,
+    "col": 8,
+    "end_line": 260,
+    "end_col": 70
+   },
+   "text": "'Normalize DCT coefficients using precomputed statistics.'",
+   "vine_lines": []
+  },
+  {
+   "id": 88,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 261,
+    "col": 8,
+    "end_line": 261,
+    "end_col": 36
+   },
+   "text": "std = self.var ** 0.5 + 1e-08",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 89,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 261,
+    "col": 14,
+    "end_line": 261,
+    "end_col": 36
+   },
+   "text": "self.var ** 0.5 + 1e-08",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 90,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 261,
+    "col": 14,
+    "end_line": 261,
+    "end_col": 29
+   },
+   "text": "self.var ** 0.5",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 91,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 261,
+    "col": 14,
+    "end_line": 261,
+    "end_col": 22
+   },
+   "text": "self.var",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 92,
+   "kind": "return",
+   "function": "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 262,
+    "col": 8,
+    "end_line": 262,
+    "end_col": 36
+   },
+   "text": "return (x - self.mean) / std",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 93,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 262,
+    "col": 15,
+    "end_line": 262,
+    "end_col": 36
+   },
+   "text": "(x - self.mean) / std",
+   "vine_lines": [
+    64
+   ]
+  },
+  {
+   "id": 94,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 262,
+    "col": 16,
+    "end_line": 262,
+    "end_col": 29
+   },
+   "text": "x - self.mean",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 95,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 262,
+    "col": 20,
+    "end_line": 262,
+    "end_col": 29
+   },
+   "text": "self.mean",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 96,
+   "kind": "function",
+   "function": "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 259,
+    "col": 4,
+    "end_line": 262,
+    "end_col": 36
+   },
+   "text": "def _frequency_normalize(self, x: torch.Tensor) -> torch.Tensor:\n    \"\"\"Normalize DCT coefficients using precomputed sta",
+   "vine_lines": [
+    56,
+    57
+   ]
+  },
+  {
+   "id": 97,
+   "kind": "expr",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 252,
+    "col": 8,
+    "end_line": 252,
+    "end_col": 67
+   },
+   "text": "'Convert RGB to YCbCr color space (BCHW input/output).'",
+   "vine_lines": []
+  },
+  {
+   "id": 98,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 253,
+    "col": 8,
+    "end_line": 253,
+    "end_col": 43
+   },
+   "text": "r, g, b = (x[:, 0], x[:, 1], x[:, 2])",
+   "vine_lines": [
+    79,
+    80,
+    81
+   ]
+  },
+  {
+   "id": 99,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 253,
+    "col": 18,
+    "end_line": 253,
+    "end_col": 25
+   },
+   "text": "x[:, 0]",
+   "vine_lines": [
+    76
+   ]
+  },
+  {
+   "id": 100,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 253,
+    "col": 27,
+    "end_line": 253,
+    "end_col": 34
+   },
+   "text": "x[:, 1]",
+   "vine_lines": [
+    77
+   ]
+  },
+  {
+   "id": 101,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 253,
+    "col": 36,
+    "end_line": 253,
+    "end_col": 43
+   },
+   "text": "x[:, 2]",
+   "vine_lines": [
+    78
+   ]
+  },
+  {
+   "id": 102,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 254,
+    "col": 8,
+    "end_line": 254,
+    "end_col": 45
+   },
+   "text": "y = r * 0.299 + g * 0.587 + b * 0.114",
+   "vine_lines": [
+    87
+   ]
+  },
+  {
+   "id": 103,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 254,
+    "col": 12,
+    "end_line": 254,
+    "end_col": 45
+   },
+   "text": "r * 0.299 + g * 0.587 + b * 0.114",
+   "vine_lines": [
+    86
+   ]
+  },
+  {
+   "id": 104,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 254,
+    "col": 12,
+    "end_line": 254,
+    "end_col": 33
+   },
+   "text": "r * 0.299 + g * 0.587",
+   "vine_lines": [
+    84
+   ]
+  },
+  {
+   "id": 105,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 254,
+    "col": 12,
+    "end_line": 254,
+    "end_col": 21
+   },
+   "text": "r * 0.299",
+   "vine_lines": [
+    82
+   ]
+  },
+  {
+   "id": 106,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 254,
+    "col": 24,
+    "end_line": 254,
+    "end_col": 33
+   },
+   "text": "g * 0.587",
+   "vine_lines": [
+    83
+   ]
+  },
+  {
+   "id": 107,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 254,
+    "col": 36,
+    "end_line": 254,
+    "end_col": 45
+   },
+   "text": "b * 0.114",
+   "vine_lines": [
+    85
+   ]
+  },
+  {
+   "id": 108,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 255,
+    "col": 8,
+    "end_line": 255,
+    "end_col": 34
+   },
+   "text": "cb = 0.564 * (b - y) + 128",
+   "vine_lines": [
+    91
+   ]
+  },
+  {
+   "id": 109,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 255,
+    "col": 13,
+    "end_line": 255,
+    "end_col": 34
+   },
+   "text": "0.564 * (b - y) + 128",
+   "vine_lines": [
+    90
+   ]
+  },
+  {
+   "id": 110,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 255,
+    "col": 13,
+    "end_line": 255,
+    "end_col": 28
+   },
+   "text": "0.564 * (b - y)",
+   "vine_lines": [
+    89
+   ]
+  },
+  {
+   "id": 111,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 255,
+    "col": 22,
+    "end_line": 255,
+    "end_col": 27
+   },
+   "text": "b - y",
+   "vine_lines": [
+    88
+   ]
+  },
+  {
+   "id": 112,
+   "kind": "assign",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 256,
+    "col": 8,
+    "end_line": 256,
+    "end_col": 34
+   },
+   "text": "cr = 0.713 * (r - y) + 128",
+   "vine_lines": [
+    95
+   ]
+  },
+  {
+   "id": 113,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 256,
+    "col": 13,
+    "end_line": 256,
+    "end_col": 34
+   },
+   "text": "0.713 * (r - y) + 128",
+   "vine_lines": [
+    94
+   ]
+  },
+  {
+   "id": 114,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 256,
+    "col": 13,
+    "end_line": 256,
+    "end_col": 28
+   },
+   "text": "0.713 * (r - y)",
+   "vine_lines": [
+    93
+   ]
+  },
+  {
+   "id": 115,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 256,
+    "col": 22,
+    "end_line": 256,
+    "end_col": 27
+   },
+   "text": "r - y",
+   "vine_lines": [
+    92
+   ]
+  },
+  {
+   "id": 116,
+   "kind": "return",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 257,
+    "col": 8,
+    "end_line": 257,
+    "end_col": 46
+   },
+   "text": "return torch.stack([y, cb, cr], dim=1)",
+   "vine_lines": [
+    97
+   ]
+  },
+  {
+   "id": 117,
+   "kind": "call",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 257,
+    "col": 15,
+    "end_line": 257,
+    "end_col": 46
+   },
+   "text": "torch.stack([y, cb, cr], dim=1)",
+   "vine_lines": []
+  },
+  {
+   "id": 118,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 257,
+    "col": 15,
+    "end_line": 257,
+    "end_col": 46
+   },
+   "text": "torch.stack([y, cb, cr], dim=1)",
+   "vine_lines": [
+    96
+   ]
+  },
+  {
+   "id": 119,
+   "kind": "function",
+   "function": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 251,
+    "col": 4,
+    "end_line": 257,
+    "end_col": 46
+   },
+   "text": "def _rgb_to_ycbcr(self, x: torch.Tensor) -> torch.Tensor:\n    \"\"\"Convert RGB to YCbCr color space (BCHW input/output).\"\"",
+   "vine_lines": [
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75
+   ]
+  },
+  {
+   "id": 120,
+   "kind": "return",
+   "function": "timm.models.csatv2:Dct1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 160,
+    "col": 8,
+    "end_line": 160,
+    "end_col": 51
+   },
+   "text": "return F.linear(x, self.weights, self.bias)",
+   "vine_lines": [
+    29
+   ]
+  },
+  {
+   "id": 121,
+   "kind": "call",
+   "function": "timm.models.csatv2:Dct1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 160,
+    "col": 15,
+    "end_line": 160,
+    "end_col": 51
+   },
+   "text": "F.linear(x, self.weights, self.bias)",
+   "vine_lines": []
+  },
+  {
+   "id": 122,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:Dct1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 160,
+    "col": 15,
+    "end_line": 160,
+    "end_col": 51
+   },
+   "text": "F.linear(x, self.weights, self.bias)",
+   "vine_lines": [
+    28
+   ]
+  },
+  {
+   "id": 123,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:Dct1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 160,
+    "col": 27,
+    "end_line": 160,
+    "end_col": 39
+   },
+   "text": "self.weights",
+   "vine_lines": [
+    26
+   ]
+  },
+  {
+   "id": 124,
+   "kind": "leaf",
+   "function": "timm.models.csatv2:Dct1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 160,
+    "col": 41,
+    "end_line": 160,
+    "end_col": 50
+   },
+   "text": "self.bias",
+   "vine_lines": [
+    27
+   ]
+  },
+  {
+   "id": 125,
+   "kind": "function",
+   "function": "timm.models.csatv2:Dct1d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+    "line": 159,
+    "col": 4,
+    "end_line": 160,
+    "end_col": 51
+   },
+   "text": "def forward(self, x: torch.Tensor) -> torch.Tensor:\n    return F.linear(x, self.weights, self.bias)",
+   "vine_lines": [
+    25
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 0,
+   "value": "t_2"
+  },
+  {
+   "from": 4,
+   "to": 0,
+   "value": "t_3"
+  },
+  {
+   "from": 5,
+   "to": 0,
+   "value": "t_4"
+  },
+  {
+   "from": 7,
+   "to": 6,
+   "value": "t_5"
+  },
+  {
+   "from": 6,
+   "to": 9,
+   "value": "x"
+  },
+  {
+   "from": 9,
+   "to": 8,
+   "value": "t_6"
+  },
+  {
+   "from": 8,
+   "to": 11,
+   "value": "x"
+  },
+  {
+   "from": 0,
+   "to": 11,
+   "value": "b"
+  },
+  {
+   "from": 0,
+   "to": 11,
+   "value": "c"
+  },
+  {
+   "from": 0,
+   "to": 12,
+   "value": "h"
+  },
+  {
+   "from": 13,
+   "to": 12,
+   "value": "t_7"
+  },
+  {
+   "from": 12,
+   "to": 11,
+   "value": "t_8"
+  },
+  {
+   "from": 14,
+   "to": 11,
+   "value": "t_9"
+  },
+  {
+   "from": 0,
+   "to": 15,
+   "value": "w"
+  },
+  {
+   "from": 16,
+   "to": 15,
+   "value": "t_10"
+  },
+  {
+   "from": 15,
+   "to": 11,
+   "value": "t_11"
+  },
+  {
+   "from": 17,
+   "to": 11,
+   "value": "t_12"
+  },
+  {
+   "from": 18,
+   "to": 10,
+   "value": "t_13"
+  },
+  {
+   "from": 10,
+   "to": 20,
+   "value": "x"
+  },
+  {
+   "from": 21,
+   "to": 19,
+   "value": "t_14"
+  },
+  {
+   "from": 19,
+   "to": 23,
+   "value": "x"
+  },
+  {
+   "from": 23,
+   "to": 22,
+   "value": "t_15"
+  },
+  {
+   "from": 22,
+   "to": 25,
+   "value": "x"
+  },
+  {
+   "from": 26,
+   "to": 25,
+   "value": "t_16"
+  },
+  {
+   "from": 0,
+   "to": 25,
+   "value": "c"
+  },
+  {
+   "from": 28,
+   "to": 27,
+   "value": "t_17"
+  },
+  {
+   "from": 29,
+   "to": 27,
+   "value": "t_18"
+  },
+  {
+   "from": 27,
+   "to": 25,
+   "value": "t_19"
+  },
+  {
+   "from": 30,
+   "to": 24,
+   "value": "t_20"
+  },
+  {
+   "from": 24,
+   "to": 32,
+   "value": "x"
+  },
+  {
+   "from": 33,
+   "to": 32,
+   "value": "t_21"
+  },
+  {
+   "from": 32,
+   "to": 31,
+   "value": "t_22"
+  },
+  {
+   "from": 31,
+   "to": 35,
+   "value": "x"
+  },
+  {
+   "from": 35,
+   "to": 34,
+   "value": "t_23"
+  },
+  {
+   "from": 34,
+   "to": 37,
+   "value": "x"
+  },
+  {
+   "from": 0,
+   "to": 37,
+   "value": "b"
+  },
+  {
+   "from": 0,
+   "to": 38,
+   "value": "h"
+  },
+  {
+   "from": 39,
+   "to": 38,
+   "value": "t_24"
+  },
+  {
+   "from": 38,
+   "to": 37,
+   "value": "t_25"
+  },
+  {
+   "from": 0,
+   "to": 40,
+   "value": "w"
+  },
+  {
+   "from": 41,
+   "to": 40,
+   "value": "t_26"
+  },
+  {
+   "from": 40,
+   "to": 37,
+   "value": "t_27"
+  },
+  {
+   "from": 0,
+   "to": 37,
+   "value": "c"
+  },
+  {
+   "from": 42,
+   "to": 37,
+   "value": "t_28"
+  },
+  {
+   "from": 43,
+   "to": 36,
+   "value": "t_29"
+  },
+  {
+   "from": 36,
+   "to": 46,
+   "value": "x"
+  },
+  {
+   "from": 47,
+   "to": 45,
+   "value": "t_30"
+  },
+  {
+   "from": 48,
+   "to": 44,
+   "value": "t_31"
+  },
+  {
+   "from": 44,
+   "to": 51,
+   "value": "x"
+  },
+  {
+   "from": 51,
+   "to": 50,
+   "value": "t_32"
+  },
+  {
+   "from": 52,
+   "to": 49,
+   "value": "t_33"
+  },
+  {
+   "from": 44,
+   "to": 55,
+   "value": "x"
+  },
+  {
+   "from": 55,
+   "to": 54,
+   "value": "t_34"
+  },
+  {
+   "from": 56,
+   "to": 53,
+   "value": "t_35"
+  },
+  {
+   "from": 44,
+   "to": 59,
+   "value": "x"
+  },
+  {
+   "from": 59,
+   "to": 58,
+   "value": "t_36"
+  },
+  {
+   "from": 60,
+   "to": 57,
+   "value": "t_37"
+  },
+  {
+   "from": 49,
+   "to": 63,
+   "value": "x_y"
+  },
+  {
+   "from": 53,
+   "to": 63,
+   "value": "x_cb"
+  },
+  {
+   "from": 57,
+   "to": 63,
+   "value": "x_cr"
+  },
+  {
+   "from": 63,
+   "to": 61,
+   "value": "t_38"
+  },
+  {
+   "from": 69,
+   "to": 68,
+   "value": "t_0"
+  },
+  {
+   "from": 70,
+   "to": 68,
+   "value": "t_1"
+  },
+  {
+   "from": 71,
+   "to": 68,
+   "value": "t_2"
+  },
+  {
+   "from": 72,
+   "to": 67,
+   "value": "t_3"
+  },
+  {
+   "from": 67,
+   "to": 66,
+   "value": "t_4"
+  },
+  {
+   "from": 73,
+   "to": 66,
+   "value": "t_5"
+  },
+  {
+   "from": 74,
+   "to": 66,
+   "value": "t_6"
+  },
+  {
+   "from": 75,
+   "to": 65,
+   "value": "t_7"
+  },
+  {
+   "from": 82,
+   "to": 81,
+   "value": "t_0"
+  },
+  {
+   "from": 83,
+   "to": 80,
+   "value": "t_1"
+  },
+  {
+   "from": 84,
+   "to": 80,
+   "value": "t_2"
+  },
+  {
+   "from": 85,
+   "to": 79,
+   "value": "t_3"
+  },
+  {
+   "from": 79,
+   "to": 78,
+   "value": "t_4"
+  },
+  {
+   "from": 91,
+   "to": 90,
+   "value": "t_0"
+  },
+  {
+   "from": 90,
+   "to": 89,
+   "value": "t_1"
+  },
+  {
+   "from": 89,
+   "to": 88,
+   "value": "t_2"
+  },
+  {
+   "from": 95,
+   "to": 94,
+   "value": "t_3"
+  },
+  {
+   "from": 94,
+   "to": 93,
+   "value": "t_4"
+  },
+  {
+   "from": 88,
+   "to": 93,
+   "value": "std"
+  },
+  {
+   "from": 93,
+   "to": 92,
+   "value": "t_5"
+  },
+  {
+   "from": 99,
+   "to": 98,
+   "value": "t_0"
+  },
+  {
+   "from": 100,
+   "to": 98,
+   "value": "t_1"
+  },
+  {
+   "from": 101,
+   "to": 98,
+   "value": "t_2"
+  },
+  {
+   "from": 98,
+   "to": 105,
+   "value": "r"
+  },
+  {
+   "from": 105,
+   "to": 104,
+   "value": "t_3"
+  },
+  {
+   "from": 98,
+   "to": 106,
+   "value": "g"
+  },
+  {
+   "from": 106,
+   "to": 104,
+   "value": "t_4"
+  },
+  {
+   "from": 104,
+   "to": 103,
+   "value": "t_5"
+  },
+  {
+   "from": 98,
+   "to": 107,
+   "value": "b"
+  },
+  {
+   "from": 107,
+   "to": 103,
+   "value": "t_6"
+  },
+  {
+   "from": 103,
+   "to": 102,
+   "value": "t_7"
+  },
+  {
+   "from": 98,
+   "to": 111,
+   "value": "b"
+  },
+  {
+   "from": 102,
+   "to": 111,
+   "value": "y"
+  },
+  {
+   "from": 111,
+   "to": 110,
+   "value": "t_8"
+  },
+  {
+   "from": 110,
+   "to": 109,
+   "value": "t_9"
+  },
+  {
+   "from": 109,
+   "to": 108,
+   "value": "t_10"
+  },
+  {
+   "from": 98,
+   "to": 115,
+   "value": "r"
+  },
+  {
+   "from": 102,
+   "to": 115,
+   "value": "y"
+  },
+  {
+   "from": 115,
+   "to": 114,
+   "value": "t_11"
+  },
+  {
+   "from": 114,
+   "to": 113,
+   "value": "t_12"
+  },
+  {
+   "from": 113,
+   "to": 112,
+   "value": "t_13"
+  },
+  {
+   "from": 102,
+   "to": 118,
+   "value": "y"
+  },
+  {
+   "from": 108,
+   "to": 118,
+   "value": "cb"
+  },
+  {
+   "from": 112,
+   "to": 118,
+   "value": "cr"
+  },
+  {
+   "from": 118,
+   "to": 116,
+   "value": "t_14"
+  },
+  {
+   "from": 123,
+   "to": 122,
+   "value": "t_0"
+  },
+  {
+   "from": 124,
+   "to": 122,
+   "value": "t_1"
+  },
+  {
+   "from": 122,
+   "to": 120,
+   "value": "t_2"
+  }
+ ],
+ "control_edges": [],
+ "leaves": [
+  "k_F_linear/3",
+  "k_getattr_bias/1",
+  "k_getattr_imagenet_mean/1",
+  "k_getattr_imagenet_std/1",
+  "k_getattr_k/1",
+  "k_getattr_mean/1",
+  "k_getattr_permutation/1",
+  "k_getattr_shape/1",
+  "k_getattr_var/1",
+  "k_getattr_weights/1",
+  "k_m_add_/2",
+  "k_m_contiguous/1",
+  "k_m_conv_cb/2",
+  "k_m_conv_cr/2",
+  "k_m_conv_y/2",
+  "k_m_mul/2",
+  "k_m_permute/6",
+  "k_m_permute/7",
+  "k_m_reshape/4",
+  "k_m_reshape/6",
+  "k_m_reshape/7",
+  "k_m_transpose/3",
+  "k_op_add/2",
+  "k_op_div/2",
+  "k_op_floordiv/2",
+  "k_op_getitem/2",
+  "k_op_mult/2",
+  "k_op_pow/2",
+  "k_op_sub/2",
+  "k_op_unpack/2",
+  "k_op_usub/1",
+  "k_torch_cat/2",
+  "k_torch_stack/2"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py:271",
+   "a": "T_LearnableDct2d",
+   "b": "T_Dct2d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py:179",
+   "a": "T_Dct2d",
+   "b": "T_Dct1d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py:179",
+   "a": "T_Dct2d",
+   "b": "T_Dct1d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py:262",
+   "a": "N32",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py:160",
+   "a": "N32",
+   "b": "T_Tensor"
+  }
+ ]
+}

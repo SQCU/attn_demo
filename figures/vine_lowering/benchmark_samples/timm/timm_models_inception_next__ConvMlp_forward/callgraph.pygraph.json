@@ -1,0 +1,327 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 93,
+    "col": 8,
+    "end_line": 93,
+    "end_col": 23
+   },
+   "text": "x = self.fc1(x)",
+   "vine_lines": [
+    19
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 93,
+    "col": 12,
+    "end_line": 93,
+    "end_col": 23
+   },
+   "text": "self.fc1(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 93,
+    "col": 12,
+    "end_line": 93,
+    "end_col": 23
+   },
+   "text": "self.fc1(x)",
+   "vine_lines": [
+    18
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "assign",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 94,
+    "col": 8,
+    "end_line": 94,
+    "end_col": 24
+   },
+   "text": "x = self.norm(x)",
+   "vine_lines": [
+    21
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "call",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 94,
+    "col": 12,
+    "end_line": 94,
+    "end_col": 24
+   },
+   "text": "self.norm(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 94,
+    "col": 12,
+    "end_line": 94,
+    "end_col": 24
+   },
+   "text": "self.norm(x)",
+   "vine_lines": [
+    20
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "assign",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 95,
+    "col": 8,
+    "end_line": 95,
+    "end_col": 23
+   },
+   "text": "x = self.act(x)",
+   "vine_lines": [
+    23
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "call",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 95,
+    "col": 12,
+    "end_line": 95,
+    "end_col": 23
+   },
+   "text": "self.act(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 95,
+    "col": 12,
+    "end_line": 95,
+    "end_col": 23
+   },
+   "text": "self.act(x)",
+   "vine_lines": [
+    22
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "assign",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 96,
+    "col": 8,
+    "end_line": 96,
+    "end_col": 24
+   },
+   "text": "x = self.drop(x)",
+   "vine_lines": [
+    25
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "call",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 96,
+    "col": 12,
+    "end_line": 96,
+    "end_col": 24
+   },
+   "text": "self.drop(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 11,
+   "kind": "leaf",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 96,
+    "col": 12,
+    "end_line": 96,
+    "end_col": 24
+   },
+   "text": "self.drop(x)",
+   "vine_lines": [
+    24
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "assign",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 97,
+    "col": 8,
+    "end_line": 97,
+    "end_col": 23
+   },
+   "text": "x = self.fc2(x)",
+   "vine_lines": [
+    27
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "call",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 97,
+    "col": 12,
+    "end_line": 97,
+    "end_col": 23
+   },
+   "text": "self.fc2(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 97,
+    "col": 12,
+    "end_line": 97,
+    "end_col": 23
+   },
+   "text": "self.fc2(x)",
+   "vine_lines": [
+    26
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "return",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 98,
+    "col": 8,
+    "end_line": 98,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    28
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "function",
+   "function": "timm.models.inception_next:ConvMlp.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/inception_next.py",
+    "line": 92,
+    "col": 4,
+    "end_line": 98,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.fc1(x)\n    x = self.norm(x)\n    x = self.act(x)\n    x = self.drop(x)\n    x = self.fc2",
+   "vine_lines": [
+    17
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 0,
+   "to": 4,
+   "value": "x"
+  },
+  {
+   "from": 5,
+   "to": 3,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 7,
+   "value": "x"
+  },
+  {
+   "from": 8,
+   "to": 6,
+   "value": "t_2"
+  },
+  {
+   "from": 6,
+   "to": 10,
+   "value": "x"
+  },
+  {
+   "from": 11,
+   "to": 9,
+   "value": "t_3"
+  },
+  {
+   "from": 9,
+   "to": 13,
+   "value": "x"
+  },
+  {
+   "from": 14,
+   "to": 12,
+   "value": "t_4"
+  },
+  {
+   "from": 12,
+   "to": 15,
+   "value": "x"
+  }
+ ],
+ "control_edges": [],
+ "leaves": [
+  "k_m_act/2",
+  "k_m_drop/2",
+  "k_m_fc1/2",
+  "k_m_fc2/2",
+  "k_m_norm/2"
+ ],
+ "type_conflicts": []
+}

@@ -1,0 +1,221 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 92,
+  "torch_functional": 16
+ },
+ "counts": {
+  "host_sync_in_network": 5,
+  "scalar_structure_leak": 3
+ },
+ "annotations": [
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5Model.compute_3d_position_ids",
+   "py": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5/modeling_qwen3_5.py:1491",
+   "statement": "torch.arange(past_key_values_length, past_key_values_length + seq_length)",
+   "origin": "inputs_embeds.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5/modeling_qwen3_5.py:1485",
+   "evidence_path": [
+    199,
+    198,
+    228,
+    227
+   ],
+   "vine_tir": {
+    "199": [
+     "Bool",
+     "Option[T_Tensor]"
+    ],
+    "198": [
+     "()",
+     "T_Tensor",
+     "Option[T_FloatTensor]",
+     "Bool"
+    ],
+    "228": [
+     "T_Tensor",
+     "Bool",
+     "Option[T_FloatTensor]"
+    ],
+    "227": [
+     "T_Tensor",
+     "Bool"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "repeat_interleave",
+   "confidence": "path",
+   "function": "transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5Model.compute_3d_position_ids",
+   "py": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5/modeling_qwen3_5.py:1493",
+   "statement": "self.rope_deltas.repeat_interleave(batch_size // self.rope_deltas.shape[0], dim=0)",
+   "origin": "inputs_embeds.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5/modeling_qwen3_5.py:1485",
+   "evidence_path": [
+    199,
+    198,
+    242,
+    240
+   ],
+   "vine_tir": {
+    "199": [
+     "Bool",
+     "Option[T_Tensor]"
+    ],
+    "198": [
+     "()",
+     "T_Tensor",
+     "Option[T_FloatTensor]",
+     "Bool"
+    ],
+    "242": [
+     "T_Tensor"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5Model.get_rope_index",
+   "py": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5/modeling_qwen3_5.py:1326",
+   "statement": "torch.zeros(3, input_ids.shape[0], input_ids.shape[1], dtype=input_ids.dtype, device=input_ids.devic",
+   "origin": "input_ids.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5/modeling_qwen3_5.py:1328",
+   "evidence_path": [
+    389,
+    388
+   ],
+   "vine_tir": {
+    "389": [
+     "Bool",
+     "N32"
+    ],
+    "388": [
+     "Option[T_FloatTensor]",
+     "N32",
+     "Bool",
+     "T_Module"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "host_sync_in_network",
+   "consumer": "tolist",
+   "function": "transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5Model.get_image_features",
+   "py": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5/modeling_qwen3_5.py:1404",
+   "statement": "(image_grid_thw.prod(-1) // self.visual.spatial_merge_size ** 2).tolist()",
+   "evidence_path": [
+    274
+   ],
+   "vine_tir": {
+    "274": [
+     "Bool"
+    ]
+   },
+   "transforms": [
+    "carry the count as a device tensor (counted terminal); sync only at the program boundary",
+    "restructure the retry loop around a device predicate (capacity-growth replay)"
+   ]
+  },
+  {
+   "defect": "host_sync_in_network",
+   "consumer": "tolist",
+   "function": "transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5Model.get_rope_index",
+   "py": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5/modeling_qwen3_5.py:1345",
+   "statement": "itertools.groupby(enumerate(input_token_type.tolist()), lambda x: x[1])",
+   "evidence_path": [
+    426
+   ],
+   "vine_tir": {
+    "426": [
+     "T_Tensor",
+     "T_tuple",
+     "T_Any"
+    ]
+   },
+   "transforms": [
+    "carry the count as a device tensor (counted terminal); sync only at the program boundary",
+    "restructure the retry loop around a device predicate (capacity-growth replay)"
+   ]
+  },
+  {
+   "defect": "host_sync_in_network",
+   "consumer": "item",
+   "function": "transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5Model.get_vision_position_ids",
+   "py": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5/modeling_qwen3_5.py:1271",
+   "statement": "grid_thw[0].item() // temp_merge_size",
+   "evidence_path": [
+    577
+   ],
+   "vine_tir": {
+    "577": [
+     "Bool",
+     "N32"
+    ]
+   },
+   "transforms": [
+    "carry the count as a device tensor (counted terminal); sync only at the program boundary",
+    "restructure the retry loop around a device predicate (capacity-growth replay)"
+   ]
+  },
+  {
+   "defect": "host_sync_in_network",
+   "consumer": "item",
+   "function": "transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5Model.get_vision_position_ids",
+   "py": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5/modeling_qwen3_5.py:1272",
+   "statement": "grid_thw[1].item() // spatial_merge_size",
+   "evidence_path": [
+    581
+   ],
+   "vine_tir": {
+    "581": [
+     "N32"
+    ]
+   },
+   "transforms": [
+    "carry the count as a device tensor (counted terminal); sync only at the program boundary",
+    "restructure the retry loop around a device predicate (capacity-growth replay)"
+   ]
+  },
+  {
+   "defect": "host_sync_in_network",
+   "consumer": "item",
+   "function": "transformers.models.qwen3_5.modeling_qwen3_5:Qwen3_5Model.get_vision_position_ids",
+   "py": ".venv/lib/python3.12/site-packages/transformers/models/qwen3_5/modeling_qwen3_5.py:1273",
+   "statement": "grid_thw[2].item() // spatial_merge_size",
+   "evidence_path": [
+    585
+   ],
+   "vine_tir": {
+    "585": [
+     "Bool",
+     "N32"
+    ]
+   },
+   "transforms": [
+    "carry the count as a device tensor (counted terminal); sync only at the program boundary",
+    "restructure the retry loop around a device predicate (capacity-growth replay)"
+   ]
+  }
+ ]
+}

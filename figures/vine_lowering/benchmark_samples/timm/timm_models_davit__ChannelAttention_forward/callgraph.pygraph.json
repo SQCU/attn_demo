@@ -1,0 +1,1126 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 202,
+    "col": 8,
+    "end_line": 202,
+    "end_col": 25
+   },
+   "text": "B, N, C = x.shape",
+   "vine_lines": [
+    32,
+    34,
+    36
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 202,
+    "col": 18,
+    "end_line": 202,
+    "end_col": 25
+   },
+   "text": "x.shape",
+   "vine_lines": [
+    30
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 202,
+    "col": 8,
+    "end_line": 202,
+    "end_col": 9
+   },
+   "text": "B",
+   "vine_lines": [
+    31
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 202,
+    "col": 11,
+    "end_line": 202,
+    "end_col": 12
+   },
+   "text": "N",
+   "vine_lines": [
+    33
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 202,
+    "col": 14,
+    "end_line": 202,
+    "end_col": 15
+   },
+   "text": "C",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "assign",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 204,
+    "col": 8,
+    "end_line": 204,
+    "end_col": 102
+   },
+   "text": "qkv = self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads).permute(2, 0, 3, 1, 4)",
+   "vine_lines": [
+    43
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "call",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 204,
+    "col": 14,
+    "end_line": 204,
+    "end_col": 102
+   },
+   "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads).permute(2, 0, 3, 1, 4)",
+   "vine_lines": []
+  },
+  {
+   "id": 7,
+   "kind": "call",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 204,
+    "col": 14,
+    "end_line": 204,
+    "end_col": 79
+   },
+   "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads)",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "call",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 204,
+    "col": 14,
+    "end_line": 204,
+    "end_col": 25
+   },
+   "text": "self.qkv(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 9,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 204,
+    "col": 14,
+    "end_line": 204,
+    "end_col": 25
+   },
+   "text": "self.qkv(x)",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 204,
+    "col": 43,
+    "end_line": 204,
+    "end_col": 57
+   },
+   "text": "self.num_heads",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 204,
+    "col": 59,
+    "end_line": 204,
+    "end_col": 78
+   },
+   "text": "C // self.num_heads",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 204,
+    "col": 64,
+    "end_line": 204,
+    "end_col": 78
+   },
+   "text": "self.num_heads",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 204,
+    "col": 14,
+    "end_line": 204,
+    "end_col": 79
+   },
+   "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads)",
+   "vine_lines": [
+    41
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 204,
+    "col": 14,
+    "end_line": 204,
+    "end_col": 102
+   },
+   "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads).permute(2, 0, 3, 1, 4)",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "assign",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 205,
+    "col": 8,
+    "end_line": 205,
+    "end_col": 31
+   },
+   "text": "q, k, v = qkv.unbind(0)",
+   "vine_lines": [
+    46,
+    48,
+    50
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "call",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 205,
+    "col": 18,
+    "end_line": 205,
+    "end_col": 31
+   },
+   "text": "qkv.unbind(0)",
+   "vine_lines": []
+  },
+  {
+   "id": 17,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 205,
+    "col": 18,
+    "end_line": 205,
+    "end_col": 31
+   },
+   "text": "qkv.unbind(0)",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 205,
+    "col": 8,
+    "end_line": 205,
+    "end_col": 9
+   },
+   "text": "q",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 205,
+    "col": 11,
+    "end_line": 205,
+    "end_col": 12
+   },
+   "text": "k",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 205,
+    "col": 14,
+    "end_line": 205,
+    "end_col": 15
+   },
+   "text": "v",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "assign",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 207,
+    "col": 8,
+    "end_line": 207,
+    "end_col": 26
+   },
+   "text": "k = k * self.scale",
+   "vine_lines": [
+    53
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 207,
+    "col": 12,
+    "end_line": 207,
+    "end_col": 26
+   },
+   "text": "k * self.scale",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 207,
+    "col": 16,
+    "end_line": 207,
+    "end_col": 26
+   },
+   "text": "self.scale",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "assign",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 208,
+    "col": 8,
+    "end_line": 208,
+    "end_col": 38
+   },
+   "text": "attn = k.transpose(-1, -2) @ v",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 25,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 208,
+    "col": 15,
+    "end_line": 208,
+    "end_col": 38
+   },
+   "text": "k.transpose(-1, -2) @ v",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "call",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 208,
+    "col": 15,
+    "end_line": 208,
+    "end_col": 34
+   },
+   "text": "k.transpose(-1, -2)",
+   "vine_lines": []
+  },
+  {
+   "id": 27,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 208,
+    "col": 27,
+    "end_line": 208,
+    "end_col": 29
+   },
+   "text": "-1",
+   "vine_lines": [
+    54
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 208,
+    "col": 31,
+    "end_line": 208,
+    "end_col": 33
+   },
+   "text": "-2",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 208,
+    "col": 15,
+    "end_line": 208,
+    "end_col": 34
+   },
+   "text": "k.transpose(-1, -2)",
+   "vine_lines": [
+    56
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "assign",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 209,
+    "col": 8,
+    "end_line": 209,
+    "end_col": 35
+   },
+   "text": "attn = attn.softmax(dim=-1)",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 31,
+   "kind": "call",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 209,
+    "col": 15,
+    "end_line": 209,
+    "end_col": 35
+   },
+   "text": "attn.softmax(dim=-1)",
+   "vine_lines": []
+  },
+  {
+   "id": 32,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 209,
+    "col": 32,
+    "end_line": 209,
+    "end_col": 34
+   },
+   "text": "-1",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 209,
+    "col": 15,
+    "end_line": 209,
+    "end_col": 35
+   },
+   "text": "attn.softmax(dim=-1)",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "assign",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 210,
+    "col": 8,
+    "end_line": 210,
+    "end_col": 58
+   },
+   "text": "x = (attn @ q.transpose(-1, -2)).transpose(-1, -2)",
+   "vine_lines": [
+    69
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "call",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 210,
+    "col": 12,
+    "end_line": 210,
+    "end_col": 58
+   },
+   "text": "(attn @ q.transpose(-1, -2)).transpose(-1, -2)",
+   "vine_lines": []
+  },
+  {
+   "id": 36,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 210,
+    "col": 13,
+    "end_line": 210,
+    "end_col": 39
+   },
+   "text": "attn @ q.transpose(-1, -2)",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "call",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 210,
+    "col": 20,
+    "end_line": 210,
+    "end_col": 39
+   },
+   "text": "q.transpose(-1, -2)",
+   "vine_lines": []
+  },
+  {
+   "id": 38,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 210,
+    "col": 32,
+    "end_line": 210,
+    "end_col": 34
+   },
+   "text": "-1",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 210,
+    "col": 36,
+    "end_line": 210,
+    "end_col": 38
+   },
+   "text": "-2",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 210,
+    "col": 20,
+    "end_line": 210,
+    "end_col": 39
+   },
+   "text": "q.transpose(-1, -2)",
+   "vine_lines": [
+    64
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 210,
+    "col": 51,
+    "end_line": 210,
+    "end_col": 53
+   },
+   "text": "-1",
+   "vine_lines": [
+    66
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 210,
+    "col": 55,
+    "end_line": 210,
+    "end_col": 57
+   },
+   "text": "-2",
+   "vine_lines": [
+    67
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 210,
+    "col": 12,
+    "end_line": 210,
+    "end_col": 58
+   },
+   "text": "(attn @ q.transpose(-1, -2)).transpose(-1, -2)",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 44,
+   "kind": "assign",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 211,
+    "col": 8,
+    "end_line": 211,
+    "end_col": 46
+   },
+   "text": "x = x.transpose(1, 2).reshape(B, N, C)",
+   "vine_lines": [
+    72
+   ]
+  },
+  {
+   "id": 45,
+   "kind": "call",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 211,
+    "col": 12,
+    "end_line": 211,
+    "end_col": 46
+   },
+   "text": "x.transpose(1, 2).reshape(B, N, C)",
+   "vine_lines": []
+  },
+  {
+   "id": 46,
+   "kind": "call",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 211,
+    "col": 12,
+    "end_line": 211,
+    "end_col": 29
+   },
+   "text": "x.transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 47,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 211,
+    "col": 12,
+    "end_line": 211,
+    "end_col": 29
+   },
+   "text": "x.transpose(1, 2)",
+   "vine_lines": [
+    70
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 211,
+    "col": 12,
+    "end_line": 211,
+    "end_col": 46
+   },
+   "text": "x.transpose(1, 2).reshape(B, N, C)",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 49,
+   "kind": "assign",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 212,
+    "col": 8,
+    "end_line": 212,
+    "end_col": 24
+   },
+   "text": "x = self.proj(x)",
+   "vine_lines": [
+    74
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "call",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 212,
+    "col": 12,
+    "end_line": 212,
+    "end_col": 24
+   },
+   "text": "self.proj(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 51,
+   "kind": "leaf",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 212,
+    "col": 12,
+    "end_line": 212,
+    "end_col": 24
+   },
+   "text": "self.proj(x)",
+   "vine_lines": [
+    73
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "return",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 213,
+    "col": 8,
+    "end_line": 213,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    75
+   ]
+  },
+  {
+   "id": 53,
+   "kind": "function",
+   "function": "timm.models.davit:ChannelAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/davit.py",
+    "line": 201,
+    "col": 4,
+    "end_line": 213,
+    "end_col": 16
+   },
+   "text": "def forward(self, x: Tensor):\n    B, N, C = x.shape\n    qkv = self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num",
+   "vine_lines": [
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 0,
+   "value": "t_2"
+  },
+  {
+   "from": 4,
+   "to": 0,
+   "value": "t_3"
+  },
+  {
+   "from": 9,
+   "to": 7,
+   "value": "t_4"
+  },
+  {
+   "from": 0,
+   "to": 7,
+   "value": "B"
+  },
+  {
+   "from": 0,
+   "to": 7,
+   "value": "N"
+  },
+  {
+   "from": 10,
+   "to": 7,
+   "value": "t_5"
+  },
+  {
+   "from": 0,
+   "to": 11,
+   "value": "C"
+  },
+  {
+   "from": 12,
+   "to": 11,
+   "value": "t_6"
+  },
+  {
+   "from": 11,
+   "to": 7,
+   "value": "t_7"
+  },
+  {
+   "from": 13,
+   "to": 6,
+   "value": "t_8"
+  },
+  {
+   "from": 14,
+   "to": 5,
+   "value": "t_9"
+  },
+  {
+   "from": 5,
+   "to": 16,
+   "value": "qkv"
+  },
+  {
+   "from": 17,
+   "to": 15,
+   "value": "t_10"
+  },
+  {
+   "from": 18,
+   "to": 15,
+   "value": "t_11"
+  },
+  {
+   "from": 19,
+   "to": 15,
+   "value": "t_12"
+  },
+  {
+   "from": 20,
+   "to": 15,
+   "value": "t_13"
+  },
+  {
+   "from": 15,
+   "to": 22,
+   "value": "k"
+  },
+  {
+   "from": 23,
+   "to": 22,
+   "value": "t_14"
+  },
+  {
+   "from": 22,
+   "to": 21,
+   "value": "t_15"
+  },
+  {
+   "from": 21,
+   "to": 26,
+   "value": "k"
+  },
+  {
+   "from": 27,
+   "to": 26,
+   "value": "t_16"
+  },
+  {
+   "from": 28,
+   "to": 26,
+   "value": "t_17"
+  },
+  {
+   "from": 29,
+   "to": 25,
+   "value": "t_18"
+  },
+  {
+   "from": 15,
+   "to": 25,
+   "value": "v"
+  },
+  {
+   "from": 25,
+   "to": 24,
+   "value": "t_19"
+  },
+  {
+   "from": 24,
+   "to": 31,
+   "value": "attn"
+  },
+  {
+   "from": 32,
+   "to": 31,
+   "value": "t_20"
+  },
+  {
+   "from": 33,
+   "to": 30,
+   "value": "t_21"
+  },
+  {
+   "from": 30,
+   "to": 36,
+   "value": "attn"
+  },
+  {
+   "from": 15,
+   "to": 37,
+   "value": "q"
+  },
+  {
+   "from": 38,
+   "to": 37,
+   "value": "t_22"
+  },
+  {
+   "from": 39,
+   "to": 37,
+   "value": "t_23"
+  },
+  {
+   "from": 40,
+   "to": 36,
+   "value": "t_24"
+  },
+  {
+   "from": 36,
+   "to": 35,
+   "value": "t_25"
+  },
+  {
+   "from": 41,
+   "to": 35,
+   "value": "t_26"
+  },
+  {
+   "from": 42,
+   "to": 35,
+   "value": "t_27"
+  },
+  {
+   "from": 43,
+   "to": 34,
+   "value": "t_28"
+  },
+  {
+   "from": 34,
+   "to": 46,
+   "value": "x"
+  },
+  {
+   "from": 47,
+   "to": 45,
+   "value": "t_29"
+  },
+  {
+   "from": 0,
+   "to": 45,
+   "value": "B"
+  },
+  {
+   "from": 0,
+   "to": 45,
+   "value": "N"
+  },
+  {
+   "from": 0,
+   "to": 45,
+   "value": "C"
+  },
+  {
+   "from": 48,
+   "to": 44,
+   "value": "t_30"
+  },
+  {
+   "from": 44,
+   "to": 50,
+   "value": "x"
+  },
+  {
+   "from": 51,
+   "to": 49,
+   "value": "t_31"
+  },
+  {
+   "from": 49,
+   "to": 52,
+   "value": "x"
+  }
+ ],
+ "control_edges": [],
+ "leaves": [
+  "k_getattr_num_heads/1",
+  "k_getattr_scale/1",
+  "k_getattr_shape/1",
+  "k_m_permute/6",
+  "k_m_proj/2",
+  "k_m_qkv/2",
+  "k_m_reshape/4",
+  "k_m_reshape/6",
+  "k_m_softmax/2",
+  "k_m_transpose/3",
+  "k_m_unbind/2",
+  "k_op_floordiv/2",
+  "k_op_matmult/2",
+  "k_op_mult/2",
+  "k_op_unpack/2",
+  "k_op_usub/1"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/davit.py:213",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  }
+ ]
+}

@@ -1,0 +1,2539 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 161,
+    "col": 8,
+    "end_line": 161,
+    "end_col": 57
+   },
+   "text": "batch_size, _, height, width = pixel_values.shape",
+   "vine_lines": [
+    37,
+    39,
+    41,
+    43
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 161,
+    "col": 39,
+    "end_line": 161,
+    "end_col": 57
+   },
+   "text": "pixel_values.shape",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 161,
+    "col": 8,
+    "end_line": 161,
+    "end_col": 18
+   },
+   "text": "batch_size",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 161,
+    "col": 20,
+    "end_line": 161,
+    "end_col": 21
+   },
+   "text": "_",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 161,
+    "col": 23,
+    "end_line": 161,
+    "end_col": 29
+   },
+   "text": "height",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 161,
+    "col": 31,
+    "end_line": 161,
+    "end_col": 36
+   },
+   "text": "width",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 162,
+    "col": 8,
+    "end_line": 162,
+    "end_col": 56
+   },
+   "text": "target_dtype = self.patch_embedding.weight.dtype",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 162,
+    "col": 23,
+    "end_line": 162,
+    "end_col": 43
+   },
+   "text": "self.patch_embedding",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 162,
+    "col": 23,
+    "end_line": 162,
+    "end_col": 50
+   },
+   "text": "self.patch_embedding.weight",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 162,
+    "col": 23,
+    "end_line": 162,
+    "end_col": 56
+   },
+   "text": "self.patch_embedding.weight.dtype",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 163,
+    "col": 8,
+    "end_line": 163,
+    "end_col": 80
+   },
+   "text": "patch_embeds = self.patch_embedding(pixel_values.to(dtype=target_dtype))",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 163,
+    "col": 23,
+    "end_line": 163,
+    "end_col": 80
+   },
+   "text": "self.patch_embedding(pixel_values.to(dtype=target_dtype))",
+   "vine_lines": []
+  },
+  {
+   "id": 12,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 163,
+    "col": 44,
+    "end_line": 163,
+    "end_col": 79
+   },
+   "text": "pixel_values.to(dtype=target_dtype)",
+   "vine_lines": []
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 163,
+    "col": 44,
+    "end_line": 163,
+    "end_col": 79
+   },
+   "text": "pixel_values.to(dtype=target_dtype)",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 163,
+    "col": 23,
+    "end_line": 163,
+    "end_col": 80
+   },
+   "text": "self.patch_embedding(pixel_values.to(dtype=target_dtype))",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 164,
+    "col": 8,
+    "end_line": 164,
+    "end_col": 62
+   },
+   "text": "patch_embeds = patch_embeds.flatten(2).transpose(1, 2)",
+   "vine_lines": [
+    53
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 164,
+    "col": 23,
+    "end_line": 164,
+    "end_col": 62
+   },
+   "text": "patch_embeds.flatten(2).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 17,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 164,
+    "col": 23,
+    "end_line": 164,
+    "end_col": 46
+   },
+   "text": "patch_embeds.flatten(2)",
+   "vine_lines": []
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 164,
+    "col": 23,
+    "end_line": 164,
+    "end_col": 46
+   },
+   "text": "patch_embeds.flatten(2)",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 164,
+    "col": 23,
+    "end_line": 164,
+    "end_col": 62
+   },
+   "text": "patch_embeds.flatten(2).transpose(1, 2)",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 165,
+    "col": 8,
+    "end_line": 165,
+    "end_col": 86
+   },
+   "text": "class_embeds = self.class_embedding.expand(batch_size, 1, -1).to(target_dtype)",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 165,
+    "col": 23,
+    "end_line": 165,
+    "end_col": 86
+   },
+   "text": "self.class_embedding.expand(batch_size, 1, -1).to(target_dtype)",
+   "vine_lines": []
+  },
+  {
+   "id": 22,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 165,
+    "col": 23,
+    "end_line": 165,
+    "end_col": 69
+   },
+   "text": "self.class_embedding.expand(batch_size, 1, -1)",
+   "vine_lines": []
+  },
+  {
+   "id": 23,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 165,
+    "col": 23,
+    "end_line": 165,
+    "end_col": 43
+   },
+   "text": "self.class_embedding",
+   "vine_lines": [
+    54
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 165,
+    "col": 66,
+    "end_line": 165,
+    "end_col": 68
+   },
+   "text": "-1",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 25,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 165,
+    "col": 23,
+    "end_line": 165,
+    "end_col": 69
+   },
+   "text": "self.class_embedding.expand(batch_size, 1, -1)",
+   "vine_lines": [
+    56
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 165,
+    "col": 23,
+    "end_line": 165,
+    "end_col": 86
+   },
+   "text": "self.class_embedding.expand(batch_size, 1, -1).to(target_dtype)",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 166,
+    "col": 8,
+    "end_line": 166,
+    "end_col": 67
+   },
+   "text": "embeddings = torch.cat([class_embeds, patch_embeds], dim=1)",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 166,
+    "col": 21,
+    "end_line": 166,
+    "end_col": 67
+   },
+   "text": "torch.cat([class_embeds, patch_embeds], dim=1)",
+   "vine_lines": []
+  },
+  {
+   "id": 29,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 166,
+    "col": 21,
+    "end_line": 166,
+    "end_col": 67
+   },
+   "text": "torch.cat([class_embeds, patch_embeds], dim=1)",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "if",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 167,
+    "col": 8,
+    "end_line": 170,
+    "end_col": 56
+   },
+   "text": "if interpolate_pos_encoding:\n    position_embedding = self.interpolate_pos_encoding(embeddings, height, width)\nelse:\n   ",
+   "vine_lines": [
+    61,
+    64,
+    67
+   ]
+  },
+  {
+   "id": 31,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 168,
+    "col": 12,
+    "end_line": 168,
+    "end_col": 89
+   },
+   "text": "position_embedding = self.interpolate_pos_encoding(embeddings, height, width)",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 168,
+    "col": 33,
+    "end_line": 168,
+    "end_col": 89
+   },
+   "text": "self.interpolate_pos_encoding(embeddings, height, width)",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 170,
+    "col": 12,
+    "end_line": 170,
+    "end_col": 56
+   },
+   "text": "position_embedding = self.position_embedding",
+   "vine_lines": [
+    66
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 170,
+    "col": 33,
+    "end_line": 170,
+    "end_col": 56
+   },
+   "text": "self.position_embedding",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 171,
+    "col": 8,
+    "end_line": 171,
+    "end_col": 97
+   },
+   "text": "embeddings = embeddings + position_embedding[:, :embeddings.size(1), :].to(target_dtype)",
+   "vine_lines": [
+    72
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 171,
+    "col": 21,
+    "end_line": 171,
+    "end_col": 97
+   },
+   "text": "embeddings + position_embedding[:, :embeddings.size(1), :].to(target_dtype)",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 171,
+    "col": 34,
+    "end_line": 171,
+    "end_col": 97
+   },
+   "text": "position_embedding[:, :embeddings.size(1), :].to(target_dtype)",
+   "vine_lines": []
+  },
+  {
+   "id": 38,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 171,
+    "col": 34,
+    "end_line": 171,
+    "end_col": 80
+   },
+   "text": "position_embedding[:, :embeddings.size(1), :]",
+   "vine_lines": [
+    69
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 171,
+    "col": 58,
+    "end_line": 171,
+    "end_col": 76
+   },
+   "text": "embeddings.size(1)",
+   "vine_lines": []
+  },
+  {
+   "id": 40,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 171,
+    "col": 58,
+    "end_line": 171,
+    "end_col": 76
+   },
+   "text": "embeddings.size(1)",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 171,
+    "col": 34,
+    "end_line": 171,
+    "end_col": 97
+   },
+   "text": "position_embedding[:, :embeddings.size(1), :].to(target_dtype)",
+   "vine_lines": [
+    70
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "return",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 172,
+    "col": 8,
+    "end_line": 172,
+    "end_col": 25
+   },
+   "text": "return embeddings",
+   "vine_lines": [
+    73
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "function",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 160,
+    "col": 4,
+    "end_line": 172,
+    "end_col": 25
+   },
+   "text": "def forward(self, pixel_values: torch.FloatTensor, interpolate_pos_encoding: bool=False) -> torch.Tensor:\n    batch_size",
+   "vine_lines": [
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34
+   ]
+  },
+  {
+   "id": 44,
+   "kind": "expr",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 121,
+    "col": 8,
+    "end_line": 128,
+    "end_col": 11
+   },
+   "text": "'\\n        This method allows to interpolate the pre-trained position encodings, to be able to use the model on higher r",
+   "vine_lines": []
+  },
+  {
+   "id": 45,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 130,
+    "col": 8,
+    "end_line": 130,
+    "end_col": 45
+   },
+   "text": "num_patches = embeddings.shape[1] - 1",
+   "vine_lines": [
+    89
+   ]
+  },
+  {
+   "id": 46,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 130,
+    "col": 22,
+    "end_line": 130,
+    "end_col": 45
+   },
+   "text": "embeddings.shape[1] - 1",
+   "vine_lines": [
+    88
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 130,
+    "col": 22,
+    "end_line": 130,
+    "end_col": 41
+   },
+   "text": "embeddings.shape[1]",
+   "vine_lines": [
+    87
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 130,
+    "col": 22,
+    "end_line": 130,
+    "end_col": 38
+   },
+   "text": "embeddings.shape",
+   "vine_lines": [
+    86
+   ]
+  },
+  {
+   "id": 49,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 131,
+    "col": 8,
+    "end_line": 131,
+    "end_col": 60
+   },
+   "text": "num_positions = self.position_embedding.shape[1] - 1",
+   "vine_lines": [
+    94
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 131,
+    "col": 24,
+    "end_line": 131,
+    "end_col": 60
+   },
+   "text": "self.position_embedding.shape[1] - 1",
+   "vine_lines": [
+    93
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 131,
+    "col": 24,
+    "end_line": 131,
+    "end_col": 56
+   },
+   "text": "self.position_embedding.shape[1]",
+   "vine_lines": [
+    92
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 131,
+    "col": 24,
+    "end_line": 131,
+    "end_col": 47
+   },
+   "text": "self.position_embedding",
+   "vine_lines": [
+    90
+   ]
+  },
+  {
+   "id": 53,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 131,
+    "col": 24,
+    "end_line": 131,
+    "end_col": 53
+   },
+   "text": "self.position_embedding.shape",
+   "vine_lines": [
+    91
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "if",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 134,
+    "col": 8,
+    "end_line": 135,
+    "end_col": 42
+   },
+   "text": "if not torch.jit.is_tracing() and num_patches == num_positions and (height == width):\n    return self.position_embedding",
+   "vine_lines": [
+    104,
+    107
+   ]
+  },
+  {
+   "id": 55,
+   "kind": "short_circuit",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 134,
+    "col": 11,
+    "end_line": 134,
+    "end_col": 90
+   },
+   "text": "not torch.jit.is_tracing() and num_patches == num_positions and (height == width)",
+   "vine_lines": [
+    97,
+    98,
+    100,
+    102,
+    103
+   ]
+  },
+  {
+   "id": 56,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 134,
+    "col": 11,
+    "end_line": 134,
+    "end_col": 37
+   },
+   "text": "not torch.jit.is_tracing()",
+   "vine_lines": [
+    96
+   ]
+  },
+  {
+   "id": 57,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 134,
+    "col": 15,
+    "end_line": 134,
+    "end_col": 37
+   },
+   "text": "torch.jit.is_tracing()",
+   "vine_lines": []
+  },
+  {
+   "id": 58,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 134,
+    "col": 15,
+    "end_line": 134,
+    "end_col": 37
+   },
+   "text": "torch.jit.is_tracing()",
+   "vine_lines": [
+    95
+   ]
+  },
+  {
+   "id": 59,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 134,
+    "col": 42,
+    "end_line": 134,
+    "end_col": 70
+   },
+   "text": "num_patches == num_positions",
+   "vine_lines": [
+    99
+   ]
+  },
+  {
+   "id": 60,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 134,
+    "col": 75,
+    "end_line": 134,
+    "end_col": 90
+   },
+   "text": "height == width",
+   "vine_lines": [
+    101
+   ]
+  },
+  {
+   "id": 61,
+   "kind": "return",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 135,
+    "col": 12,
+    "end_line": 135,
+    "end_col": 42
+   },
+   "text": "return self.position_embedding",
+   "vine_lines": [
+    106
+   ]
+  },
+  {
+   "id": 62,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 135,
+    "col": 19,
+    "end_line": 135,
+    "end_col": 42
+   },
+   "text": "self.position_embedding",
+   "vine_lines": [
+    105
+   ]
+  },
+  {
+   "id": 63,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 137,
+    "col": 8,
+    "end_line": 137,
+    "end_col": 56
+   },
+   "text": "class_pos_embed = self.position_embedding[:, :1]",
+   "vine_lines": [
+    110
+   ]
+  },
+  {
+   "id": 64,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 137,
+    "col": 26,
+    "end_line": 137,
+    "end_col": 56
+   },
+   "text": "self.position_embedding[:, :1]",
+   "vine_lines": [
+    109
+   ]
+  },
+  {
+   "id": 65,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 137,
+    "col": 26,
+    "end_line": 137,
+    "end_col": 49
+   },
+   "text": "self.position_embedding",
+   "vine_lines": [
+    108
+   ]
+  },
+  {
+   "id": 66,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 138,
+    "col": 8,
+    "end_line": 138,
+    "end_col": 56
+   },
+   "text": "patch_pos_embed = self.position_embedding[:, 1:]",
+   "vine_lines": [
+    113
+   ]
+  },
+  {
+   "id": 67,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 138,
+    "col": 26,
+    "end_line": 138,
+    "end_col": 56
+   },
+   "text": "self.position_embedding[:, 1:]",
+   "vine_lines": [
+    112
+   ]
+  },
+  {
+   "id": 68,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 138,
+    "col": 26,
+    "end_line": 138,
+    "end_col": 49
+   },
+   "text": "self.position_embedding",
+   "vine_lines": [
+    111
+   ]
+  },
+  {
+   "id": 69,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 140,
+    "col": 8,
+    "end_line": 140,
+    "end_col": 34
+   },
+   "text": "dim = embeddings.shape[-1]",
+   "vine_lines": [
+    117
+   ]
+  },
+  {
+   "id": 70,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 140,
+    "col": 14,
+    "end_line": 140,
+    "end_col": 34
+   },
+   "text": "embeddings.shape[-1]",
+   "vine_lines": [
+    116
+   ]
+  },
+  {
+   "id": 71,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 140,
+    "col": 14,
+    "end_line": 140,
+    "end_col": 30
+   },
+   "text": "embeddings.shape",
+   "vine_lines": [
+    114
+   ]
+  },
+  {
+   "id": 72,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 140,
+    "col": 31,
+    "end_line": 140,
+    "end_col": 33
+   },
+   "text": "-1",
+   "vine_lines": [
+    115
+   ]
+  },
+  {
+   "id": 73,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 142,
+    "col": 8,
+    "end_line": 142,
+    "end_col": 46
+   },
+   "text": "new_height = height // self.patch_size",
+   "vine_lines": [
+    120
+   ]
+  },
+  {
+   "id": 74,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 142,
+    "col": 21,
+    "end_line": 142,
+    "end_col": 46
+   },
+   "text": "height // self.patch_size",
+   "vine_lines": [
+    119
+   ]
+  },
+  {
+   "id": 75,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 142,
+    "col": 31,
+    "end_line": 142,
+    "end_col": 46
+   },
+   "text": "self.patch_size",
+   "vine_lines": [
+    118
+   ]
+  },
+  {
+   "id": 76,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 143,
+    "col": 8,
+    "end_line": 143,
+    "end_col": 44
+   },
+   "text": "new_width = width // self.patch_size",
+   "vine_lines": [
+    123
+   ]
+  },
+  {
+   "id": 77,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 143,
+    "col": 20,
+    "end_line": 143,
+    "end_col": 44
+   },
+   "text": "width // self.patch_size",
+   "vine_lines": [
+    122
+   ]
+  },
+  {
+   "id": 78,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 143,
+    "col": 29,
+    "end_line": 143,
+    "end_col": 44
+   },
+   "text": "self.patch_size",
+   "vine_lines": [
+    121
+   ]
+  },
+  {
+   "id": 79,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 145,
+    "col": 8,
+    "end_line": 145,
+    "end_col": 58
+   },
+   "text": "sqrt_num_positions = torch_int(num_positions ** 0.5)",
+   "vine_lines": [
+    126
+   ]
+  },
+  {
+   "id": 80,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 145,
+    "col": 29,
+    "end_line": 145,
+    "end_col": 58
+   },
+   "text": "torch_int(num_positions ** 0.5)",
+   "vine_lines": [
+    125
+   ]
+  },
+  {
+   "id": 81,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 145,
+    "col": 39,
+    "end_line": 145,
+    "end_col": 57
+   },
+   "text": "num_positions ** 0.5",
+   "vine_lines": [
+    124
+   ]
+  },
+  {
+   "id": 82,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 146,
+    "col": 8,
+    "end_line": 146,
+    "end_col": 97
+   },
+   "text": "patch_pos_embed = patch_pos_embed.reshape(1, sqrt_num_positions, sqrt_num_positions, dim)",
+   "vine_lines": [
+    128
+   ]
+  },
+  {
+   "id": 83,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 146,
+    "col": 26,
+    "end_line": 146,
+    "end_col": 97
+   },
+   "text": "patch_pos_embed.reshape(1, sqrt_num_positions, sqrt_num_positions, dim)",
+   "vine_lines": []
+  },
+  {
+   "id": 84,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 146,
+    "col": 26,
+    "end_line": 146,
+    "end_col": 97
+   },
+   "text": "patch_pos_embed.reshape(1, sqrt_num_positions, sqrt_num_positions, dim)",
+   "vine_lines": [
+    127
+   ]
+  },
+  {
+   "id": 85,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 147,
+    "col": 8,
+    "end_line": 147,
+    "end_col": 61
+   },
+   "text": "patch_pos_embed = patch_pos_embed.permute(0, 3, 1, 2)",
+   "vine_lines": [
+    130
+   ]
+  },
+  {
+   "id": 86,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 147,
+    "col": 26,
+    "end_line": 147,
+    "end_col": 61
+   },
+   "text": "patch_pos_embed.permute(0, 3, 1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 87,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 147,
+    "col": 26,
+    "end_line": 147,
+    "end_col": 61
+   },
+   "text": "patch_pos_embed.permute(0, 3, 1, 2)",
+   "vine_lines": [
+    129
+   ]
+  },
+  {
+   "id": 88,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 149,
+    "col": 8,
+    "end_line": 154,
+    "end_col": 9
+   },
+   "text": "patch_pos_embed = nn.functional.interpolate(patch_pos_embed, size=(new_height, new_width), mode='bicubic', align_corners",
+   "vine_lines": [
+    132
+   ]
+  },
+  {
+   "id": 89,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 149,
+    "col": 26,
+    "end_line": 154,
+    "end_col": 9
+   },
+   "text": "nn.functional.interpolate(patch_pos_embed, size=(new_height, new_width), mode='bicubic', align_corners=False)",
+   "vine_lines": []
+  },
+  {
+   "id": 90,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 149,
+    "col": 26,
+    "end_line": 154,
+    "end_col": 9
+   },
+   "text": "nn.functional.interpolate(patch_pos_embed, size=(new_height, new_width), mode='bicubic', align_corners=False)",
+   "vine_lines": [
+    131
+   ]
+  },
+  {
+   "id": 91,
+   "kind": "assign",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 156,
+    "col": 8,
+    "end_line": 156,
+    "end_col": 78
+   },
+   "text": "patch_pos_embed = patch_pos_embed.permute(0, 2, 3, 1).view(1, -1, dim)",
+   "vine_lines": [
+    136
+   ]
+  },
+  {
+   "id": 92,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 156,
+    "col": 26,
+    "end_line": 156,
+    "end_col": 78
+   },
+   "text": "patch_pos_embed.permute(0, 2, 3, 1).view(1, -1, dim)",
+   "vine_lines": []
+  },
+  {
+   "id": 93,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 156,
+    "col": 26,
+    "end_line": 156,
+    "end_col": 61
+   },
+   "text": "patch_pos_embed.permute(0, 2, 3, 1)",
+   "vine_lines": []
+  },
+  {
+   "id": 94,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 156,
+    "col": 26,
+    "end_line": 156,
+    "end_col": 61
+   },
+   "text": "patch_pos_embed.permute(0, 2, 3, 1)",
+   "vine_lines": [
+    133
+   ]
+  },
+  {
+   "id": 95,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 156,
+    "col": 70,
+    "end_line": 156,
+    "end_col": 72
+   },
+   "text": "-1",
+   "vine_lines": [
+    134
+   ]
+  },
+  {
+   "id": 96,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 156,
+    "col": 26,
+    "end_line": 156,
+    "end_col": 78
+   },
+   "text": "patch_pos_embed.permute(0, 2, 3, 1).view(1, -1, dim)",
+   "vine_lines": [
+    135
+   ]
+  },
+  {
+   "id": 97,
+   "kind": "return",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 158,
+    "col": 8,
+    "end_line": 158,
+    "end_col": 67
+   },
+   "text": "return torch.cat((class_pos_embed, patch_pos_embed), dim=1)",
+   "vine_lines": [
+    138
+   ]
+  },
+  {
+   "id": 98,
+   "kind": "call",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 158,
+    "col": 15,
+    "end_line": 158,
+    "end_col": 67
+   },
+   "text": "torch.cat((class_pos_embed, patch_pos_embed), dim=1)",
+   "vine_lines": []
+  },
+  {
+   "id": 99,
+   "kind": "leaf",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 158,
+    "col": 15,
+    "end_line": 158,
+    "end_col": 67
+   },
+   "text": "torch.cat((class_pos_embed, patch_pos_embed), dim=1)",
+   "vine_lines": [
+    137
+   ]
+  },
+  {
+   "id": 100,
+   "kind": "function",
+   "function": "transformers.models.instructblip.modeling_instructblip:InstructBlipVisionEmbeddings.interpolate_pos_encoding",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py",
+    "line": 120,
+    "col": 4,
+    "end_line": 158,
+    "end_col": 67
+   },
+   "text": "def interpolate_pos_encoding(self, embeddings: torch.Tensor, height: int, width: int) -> torch.Tensor:\n    \"\"\"\n        T",
+   "vine_lines": [
+    77,
+    78,
+    79,
+    80,
+    81,
+    82,
+    83,
+    84,
+    85
+   ]
+  },
+  {
+   "id": 101,
+   "kind": "expr",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 726,
+    "col": 4,
+    "end_line": 728,
+    "end_col": 7
+   },
+   "text": "'\\n    Casts an input to a torch int64 tensor if we are in a tracing context, otherwise to a Python int.\\n    '",
+   "vine_lines": []
+  },
+  {
+   "id": 102,
+   "kind": "if",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 729,
+    "col": 4,
+    "end_line": 730,
+    "end_col": 21
+   },
+   "text": "if not _is_torch_available:\n    return int(x)",
+   "vine_lines": [
+    148,
+    151
+   ]
+  },
+  {
+   "id": 103,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 729,
+    "col": 7,
+    "end_line": 729,
+    "end_col": 30
+   },
+   "text": "not _is_torch_available",
+   "vine_lines": [
+    147
+   ]
+  },
+  {
+   "id": 104,
+   "kind": "return",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 730,
+    "col": 8,
+    "end_line": 730,
+    "end_col": 21
+   },
+   "text": "return int(x)",
+   "vine_lines": [
+    150
+   ]
+  },
+  {
+   "id": 105,
+   "kind": "call",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 730,
+    "col": 15,
+    "end_line": 730,
+    "end_col": 21
+   },
+   "text": "int(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 106,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 730,
+    "col": 15,
+    "end_line": 730,
+    "end_col": 21
+   },
+   "text": "int(x)",
+   "vine_lines": [
+    149
+   ]
+  },
+  {
+   "id": 107,
+   "kind": "return",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 734,
+    "col": 4,
+    "end_line": 734,
+    "end_col": 98
+   },
+   "text": "return x.to(torch.int64) if torch.jit.is_tracing() and isinstance(x, torch.Tensor) else int(x)",
+   "vine_lines": [
+    166
+   ]
+  },
+  {
+   "id": 108,
+   "kind": "if_expression",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 734,
+    "col": 11,
+    "end_line": 734,
+    "end_col": 98
+   },
+   "text": "x.to(torch.int64) if torch.jit.is_tracing() and isinstance(x, torch.Tensor) else int(x)",
+   "vine_lines": [
+    158,
+    159,
+    161,
+    162,
+    164,
+    165
+   ]
+  },
+  {
+   "id": 109,
+   "kind": "short_circuit",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 734,
+    "col": 32,
+    "end_line": 734,
+    "end_col": 86
+   },
+   "text": "torch.jit.is_tracing() and isinstance(x, torch.Tensor)",
+   "vine_lines": [
+    153,
+    154,
+    156,
+    157
+   ]
+  },
+  {
+   "id": 110,
+   "kind": "call",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 734,
+    "col": 32,
+    "end_line": 734,
+    "end_col": 54
+   },
+   "text": "torch.jit.is_tracing()",
+   "vine_lines": []
+  },
+  {
+   "id": 111,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 734,
+    "col": 32,
+    "end_line": 734,
+    "end_col": 54
+   },
+   "text": "torch.jit.is_tracing()",
+   "vine_lines": [
+    152
+   ]
+  },
+  {
+   "id": 112,
+   "kind": "call",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 734,
+    "col": 59,
+    "end_line": 734,
+    "end_col": 86
+   },
+   "text": "isinstance(x, torch.Tensor)",
+   "vine_lines": []
+  },
+  {
+   "id": 113,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 734,
+    "col": 59,
+    "end_line": 734,
+    "end_col": 86
+   },
+   "text": "isinstance(x, torch.Tensor)",
+   "vine_lines": [
+    155
+   ]
+  },
+  {
+   "id": 114,
+   "kind": "call",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 734,
+    "col": 11,
+    "end_line": 734,
+    "end_col": 28
+   },
+   "text": "x.to(torch.int64)",
+   "vine_lines": []
+  },
+  {
+   "id": 115,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 734,
+    "col": 11,
+    "end_line": 734,
+    "end_col": 28
+   },
+   "text": "x.to(torch.int64)",
+   "vine_lines": [
+    160
+   ]
+  },
+  {
+   "id": 116,
+   "kind": "call",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 734,
+    "col": 92,
+    "end_line": 734,
+    "end_col": 98
+   },
+   "text": "int(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 117,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 734,
+    "col": 92,
+    "end_line": 734,
+    "end_col": 98
+   },
+   "text": "int(x)",
+   "vine_lines": [
+    163
+   ]
+  },
+  {
+   "id": 118,
+   "kind": "function",
+   "function": "transformers.utils.generic:torch_int",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 725,
+    "col": 0,
+    "end_line": 734,
+    "end_col": 98
+   },
+   "text": "def torch_int(x):\n    \"\"\"\n    Casts an input to a torch int64 tensor if we are in a tracing context, otherwise to a Pyth",
+   "vine_lines": [
+    146
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 0,
+   "value": "t_2"
+  },
+  {
+   "from": 4,
+   "to": 0,
+   "value": "t_3"
+  },
+  {
+   "from": 5,
+   "to": 0,
+   "value": "t_4"
+  },
+  {
+   "from": 7,
+   "to": 6,
+   "value": "t_5"
+  },
+  {
+   "from": 8,
+   "to": 6,
+   "value": "t_6"
+  },
+  {
+   "from": 9,
+   "to": 6,
+   "value": "t_7"
+  },
+  {
+   "from": 6,
+   "to": 12,
+   "value": "target_dtype"
+  },
+  {
+   "from": 13,
+   "to": 11,
+   "value": "t_8"
+  },
+  {
+   "from": 14,
+   "to": 10,
+   "value": "t_9"
+  },
+  {
+   "from": 10,
+   "to": 17,
+   "value": "patch_embeds"
+  },
+  {
+   "from": 18,
+   "to": 16,
+   "value": "t_10"
+  },
+  {
+   "from": 19,
+   "to": 15,
+   "value": "t_11"
+  },
+  {
+   "from": 23,
+   "to": 22,
+   "value": "t_12"
+  },
+  {
+   "from": 0,
+   "to": 22,
+   "value": "batch_size"
+  },
+  {
+   "from": 24,
+   "to": 22,
+   "value": "t_13"
+  },
+  {
+   "from": 25,
+   "to": 21,
+   "value": "t_14"
+  },
+  {
+   "from": 6,
+   "to": 21,
+   "value": "target_dtype"
+  },
+  {
+   "from": 26,
+   "to": 20,
+   "value": "t_15"
+  },
+  {
+   "from": 20,
+   "to": 29,
+   "value": "class_embeds"
+  },
+  {
+   "from": 15,
+   "to": 29,
+   "value": "patch_embeds"
+  },
+  {
+   "from": 29,
+   "to": 27,
+   "value": "t_16"
+  },
+  {
+   "from": 27,
+   "to": 32,
+   "value": "embeddings"
+  },
+  {
+   "from": 0,
+   "to": 32,
+   "value": "height"
+  },
+  {
+   "from": 0,
+   "to": 32,
+   "value": "width"
+  },
+  {
+   "from": 32,
+   "to": 31,
+   "value": "t_17"
+  },
+  {
+   "from": 34,
+   "to": 33,
+   "value": "t_18"
+  },
+  {
+   "from": 27,
+   "to": 36,
+   "value": "embeddings"
+  },
+  {
+   "from": 33,
+   "to": 38,
+   "value": "position_embedding"
+  },
+  {
+   "from": 27,
+   "to": 39,
+   "value": "embeddings"
+  },
+  {
+   "from": 40,
+   "to": 38,
+   "value": "t_19"
+  },
+  {
+   "from": 38,
+   "to": 37,
+   "value": "t_20"
+  },
+  {
+   "from": 6,
+   "to": 37,
+   "value": "target_dtype"
+  },
+  {
+   "from": 41,
+   "to": 36,
+   "value": "t_21"
+  },
+  {
+   "from": 36,
+   "to": 35,
+   "value": "t_22"
+  },
+  {
+   "from": 35,
+   "to": 42,
+   "value": "embeddings"
+  },
+  {
+   "from": 48,
+   "to": 47,
+   "value": "t_0"
+  },
+  {
+   "from": 47,
+   "to": 46,
+   "value": "t_1"
+  },
+  {
+   "from": 46,
+   "to": 45,
+   "value": "t_2"
+  },
+  {
+   "from": 52,
+   "to": 51,
+   "value": "t_3"
+  },
+  {
+   "from": 53,
+   "to": 51,
+   "value": "t_4"
+  },
+  {
+   "from": 51,
+   "to": 50,
+   "value": "t_5"
+  },
+  {
+   "from": 50,
+   "to": 49,
+   "value": "t_6"
+  },
+  {
+   "from": 58,
+   "to": 56,
+   "value": "t_7"
+  },
+  {
+   "from": 56,
+   "to": 55,
+   "value": "t_8"
+  },
+  {
+   "from": 45,
+   "to": 59,
+   "value": "num_patches"
+  },
+  {
+   "from": 49,
+   "to": 59,
+   "value": "num_positions"
+  },
+  {
+   "from": 59,
+   "to": 55,
+   "value": "t_10"
+  },
+  {
+   "from": 60,
+   "to": 55,
+   "value": "t_11"
+  },
+  {
+   "from": 62,
+   "to": 61,
+   "value": "t_12"
+  },
+  {
+   "from": 65,
+   "to": 64,
+   "value": "t_13"
+  },
+  {
+   "from": 64,
+   "to": 63,
+   "value": "t_14"
+  },
+  {
+   "from": 68,
+   "to": 67,
+   "value": "t_15"
+  },
+  {
+   "from": 67,
+   "to": 66,
+   "value": "t_16"
+  },
+  {
+   "from": 71,
+   "to": 70,
+   "value": "t_17"
+  },
+  {
+   "from": 72,
+   "to": 70,
+   "value": "t_18"
+  },
+  {
+   "from": 70,
+   "to": 69,
+   "value": "t_19"
+  },
+  {
+   "from": 75,
+   "to": 74,
+   "value": "t_20"
+  },
+  {
+   "from": 74,
+   "to": 73,
+   "value": "t_21"
+  },
+  {
+   "from": 78,
+   "to": 77,
+   "value": "t_22"
+  },
+  {
+   "from": 77,
+   "to": 76,
+   "value": "t_23"
+  },
+  {
+   "from": 49,
+   "to": 81,
+   "value": "num_positions"
+  },
+  {
+   "from": 81,
+   "to": 80,
+   "value": "t_24"
+  },
+  {
+   "from": 80,
+   "to": 79,
+   "value": "t_25"
+  },
+  {
+   "from": 66,
+   "to": 83,
+   "value": "patch_pos_embed"
+  },
+  {
+   "from": 79,
+   "to": 83,
+   "value": "sqrt_num_positions"
+  },
+  {
+   "from": 79,
+   "to": 83,
+   "value": "sqrt_num_positions"
+  },
+  {
+   "from": 69,
+   "to": 83,
+   "value": "dim"
+  },
+  {
+   "from": 84,
+   "to": 82,
+   "value": "t_26"
+  },
+  {
+   "from": 82,
+   "to": 86,
+   "value": "patch_pos_embed"
+  },
+  {
+   "from": 87,
+   "to": 85,
+   "value": "t_27"
+  },
+  {
+   "from": 85,
+   "to": 90,
+   "value": "patch_pos_embed"
+  },
+  {
+   "from": 73,
+   "to": 90,
+   "value": "new_height"
+  },
+  {
+   "from": 76,
+   "to": 90,
+   "value": "new_width"
+  },
+  {
+   "from": 90,
+   "to": 88,
+   "value": "t_28"
+  },
+  {
+   "from": 88,
+   "to": 93,
+   "value": "patch_pos_embed"
+  },
+  {
+   "from": 94,
+   "to": 92,
+   "value": "t_29"
+  },
+  {
+   "from": 95,
+   "to": 92,
+   "value": "t_30"
+  },
+  {
+   "from": 69,
+   "to": 92,
+   "value": "dim"
+  },
+  {
+   "from": 96,
+   "to": 91,
+   "value": "t_31"
+  },
+  {
+   "from": 63,
+   "to": 99,
+   "value": "class_pos_embed"
+  },
+  {
+   "from": 91,
+   "to": 99,
+   "value": "patch_pos_embed"
+  },
+  {
+   "from": 99,
+   "to": 97,
+   "value": "t_32"
+  },
+  {
+   "from": 103,
+   "to": 102,
+   "value": "t_0"
+  },
+  {
+   "from": 106,
+   "to": 104,
+   "value": "t_1"
+  },
+  {
+   "from": 111,
+   "to": 109,
+   "value": "t_2"
+  },
+  {
+   "from": 113,
+   "to": 109,
+   "value": "t_4"
+  },
+  {
+   "from": 115,
+   "to": 108,
+   "value": "t_6"
+  },
+  {
+   "from": 117,
+   "to": 108,
+   "value": "t_7"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 30,
+   "child": 30
+  },
+  {
+   "parent": 30,
+   "child": 32
+  },
+  {
+   "parent": 30,
+   "child": 31
+  },
+  {
+   "parent": 30,
+   "child": 30
+  },
+  {
+   "parent": 30,
+   "child": 34
+  },
+  {
+   "parent": 30,
+   "child": 33
+  },
+  {
+   "parent": 30,
+   "child": 30
+  },
+  {
+   "parent": 55,
+   "child": 55
+  },
+  {
+   "parent": 55,
+   "child": 59
+  },
+  {
+   "parent": 55,
+   "child": 55
+  },
+  {
+   "parent": 55,
+   "child": 60
+  },
+  {
+   "parent": 55,
+   "child": 55
+  },
+  {
+   "parent": 55,
+   "child": 55
+  },
+  {
+   "parent": 54,
+   "child": 54
+  },
+  {
+   "parent": 54,
+   "child": 62
+  },
+  {
+   "parent": 54,
+   "child": 61
+  },
+  {
+   "parent": 54,
+   "child": 54
+  },
+  {
+   "parent": 102,
+   "child": 102
+  },
+  {
+   "parent": 102,
+   "child": 106
+  },
+  {
+   "parent": 102,
+   "child": 104
+  },
+  {
+   "parent": 102,
+   "child": 102
+  },
+  {
+   "parent": 109,
+   "child": 109
+  },
+  {
+   "parent": 109,
+   "child": 113
+  },
+  {
+   "parent": 109,
+   "child": 109
+  },
+  {
+   "parent": 109,
+   "child": 109
+  },
+  {
+   "parent": 108,
+   "child": 108
+  },
+  {
+   "parent": 108,
+   "child": 115
+  },
+  {
+   "parent": 108,
+   "child": 108
+  },
+  {
+   "parent": 108,
+   "child": 108
+  },
+  {
+   "parent": 108,
+   "child": 117
+  },
+  {
+   "parent": 108,
+   "child": 108
+  },
+  {
+   "parent": 108,
+   "child": 108
+  }
+ ],
+ "leaves": [
+  "k_getattr_class_embedding/1",
+  "k_getattr_dtype/1",
+  "k_getattr_patch_embedding/1",
+  "k_getattr_patch_size/1",
+  "k_getattr_position_embedding/1",
+  "k_getattr_shape/1",
+  "k_getattr_weight/1",
+  "k_int/1",
+  "k_isinstance/2",
+  "k_m_expand/4",
+  "k_m_flatten/2",
+  "k_m_patch_embedding/2",
+  "k_m_permute/5",
+  "k_m_reshape/5",
+  "k_m_size/2",
+  "k_m_to/2",
+  "k_m_transpose/3",
+  "k_m_view/4",
+  "k_nn_functional_interpolate/4",
+  "k_op_add/2",
+  "k_op_eq/2",
+  "k_op_floordiv/2",
+  "k_op_getitem/2",
+  "k_op_not/1",
+  "k_op_pow/2",
+  "k_op_sub/2",
+  "k_op_unpack/2",
+  "k_op_usub/1",
+  "k_torch_cat/2",
+  "k_torch_jit_is_tracing/0"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/instructblip/modeling_instructblip.py:140",
+   "a": "T_Tensor",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py:730",
+   "a": "N32",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py:734",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py:734",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py:734",
+   "a": "N32",
+   "b": "T_Any"
+  }
+ ]
+}
