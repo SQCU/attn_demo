@@ -123,6 +123,8 @@ class TypeContext:
         self.decisions: dict[str, str] = {}
         # vine struct name -> ordered (field, vine type) for NamedTuple structs
         self.fields: dict[str, list[tuple[str, str]]] = {}
+        # attribute-path -> [class keys]: instance-derived dispatch hints
+        self.dispatch_hints: dict[str, list[str]] = {}
         # The emitter falls back to the literal names "T_Any"/"T_Tensor" at
         # several sites; register their opaque structs unconditionally so
         # every program that mentions them also declares them.
@@ -841,8 +843,13 @@ class FlowEmitter:
         indent: str,
         parent: int | None,
         prebuilt: list[tuple[str, str | None]] | None = None,
+        alias_of: int | None = None,
     ) -> tuple[str, str | None]:
         node_id = self.node(node, "leaf")
+        if alias_of is not None and self.mode == "emit":
+            # The expression also has a "call" node holding the argument
+            # edges; bridge it so dataflow BFS never dead-ends there.
+            self.dataflow.append((alias_of, node_id, "call"))
         values = prebuilt if prebuilt is not None else [self.value(a, indent, node_id) for a in arguments]
         name = self.leaf_name(base_name, len(values))
         temp = self.fresh()
@@ -878,6 +885,21 @@ class FlowEmitter:
             self.functions,
             self.classes,
         )
+        if resolved not in self.functions and resolved not in self.classes:
+            # Instance-derived dispatch hints: module-tree attributes whose
+            # classes only the instance knows (config-built containers,
+            # externally-typed members) resolve to a representative
+            # forward, so dataflow and certificates cross the container.
+            parts = _attribute_parts(node.func)
+            if parts and parts[0] == "self" and len(parts) == 2 and self.symbol.owner_class:
+                for target_class in self.context.dispatch_hints.get(
+                    f"{self.symbol.owner_class}.{parts[1]}", ()
+                ):
+                    method = self.classes.get(target_class)
+                    forward = method.methods.get("forward") if method is not None else None
+                    if forward in self.functions:
+                        resolved = forward
+                        break
         node_id = self.node(node, "call")
         # NamedTuple construction -> Vine struct construction
         if resolved in self.classes and resolved in self.context.class_names:
@@ -960,7 +982,7 @@ class FlowEmitter:
             if base_value != "_":
                 name = f"k_m_{sanitize(func.attr)}"
                 prebuilt = [(base_value, base_ty)] + [self.value(a, indent, node_id) for a in arguments_ast]
-                return self.leaf_call(node, name, [], indent, parent, prebuilt=prebuilt)
+                return self.leaf_call(node, name, [], indent, parent, prebuilt=prebuilt, alias_of=node_id)
             name = "k_" + sanitize(ast.unparse(func).replace(".", "_"))
         elif isinstance(func, ast.Name):
             name = "k_" + sanitize(func.id)
@@ -971,7 +993,7 @@ class FlowEmitter:
         else:
             self.value(func, indent, node_id)
             name = "k_dynamic"
-        return self.leaf_call(node, name, arguments_ast, indent, parent)
+        return self.leaf_call(node, name, arguments_ast, indent, parent, alias_of=node_id)
 
     def comprehension(self, node: ast.AST, indent: str, parent: int | None) -> tuple[str, str | None]:
         node_id = self.node(node, "comprehension")
@@ -1417,6 +1439,12 @@ def main() -> None:
         default=PROJECT_ROOT / "figures" / "vine_lowering" / "encoder_callgraph",
     )
     parser.add_argument("--name", default="encoder_callgraph_flow")
+    parser.add_argument(
+        "--dispatch-hints",
+        type=Path,
+        default=None,
+        help="JSON {\"module:Class.attr\": [\"module:ChildClass\", ...]} from the instantiated module tree",
+    )
     arguments = parser.parse_args()
     name = arguments.name
 
@@ -1428,6 +1456,8 @@ def main() -> None:
     _populate_calls(functions, classes)
     entries = arguments.entries or [DEFAULT_ENTRY]
     context = TypeContext(modules, functions, classes)
+    if arguments.dispatch_hints is not None and arguments.dispatch_hints.exists():
+        context.dispatch_hints = json.loads(arguments.dispatch_hints.read_text())
     vine_functions = build_functions(entries, modules, functions, classes, context)
     body_report: dict[str, dict[str, object]] = {}
     program, pygraph = emit_program(

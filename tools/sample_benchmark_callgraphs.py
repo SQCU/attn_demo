@@ -118,7 +118,7 @@ def run_stage(command: list[str], log_path: Path, timeout: int) -> dict:
     return {"ok": ok, "seconds": round(time.perf_counter() - started, 1), "log": str(log_path)}
 
 
-def pipeline(entry: str, suite: str, out_dir: Path, extra_entries: list[str] | None = None) -> dict:
+def pipeline(entry: str, suite: str, out_dir: Path, extra_entries: list[str] | None = None, dispatch_hints: Path | None = None) -> dict:
     """Run emit -> lower -> pair -> roster -> bundle for one program.
 
     ``extra_entries`` supports instance-grounded emission: architectures
@@ -139,6 +139,8 @@ def pipeline(entry: str, suite: str, out_dir: Path, extra_entries: list[str] | N
     for extra in (extra_entries or []):
         if extra != entry:
             emit_command += ["--entry", extra]
+    if dispatch_hints is not None:
+        emit_command += ["--dispatch-hints", str(dispatch_hints)]
     stages["emit"] = run_stage(emit_command, directory / "emit.log", 900)
     if stages["emit"]["ok"]:
         stages["lower"] = run_stage(

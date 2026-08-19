@@ -31,8 +31,11 @@ from sample_benchmark_callgraphs import OUT_ROOT, LEDGER, pipeline  # noqa: E402
 import infer_numeric_refinements  # noqa: E402
 
 
-def instance_entries(name: str) -> tuple[str, list[str]]:
+def instance_entries(name: str) -> tuple[str, list[str], dict[str, list[str]]]:
+    """Entries and dispatch hints from one instantiated module tree."""
+
     import timm
+    import torch.nn as nn
 
     model = timm.create_model(name, pretrained=False)
     main = f"{type(model).__module__}:{type(model).__qualname__}.forward"
@@ -41,9 +44,26 @@ def instance_entries(name: str) -> tuple[str, list[str]]:
         for m in model.modules()
         if type(m).__module__.startswith("timm.")
     })
+    hints: dict[str, list[str]] = {}
+    for module in model.modules():
+        owner = f"{type(module).__module__}:{type(module).__qualname__}"
+        for attribute, child in module.named_children():
+            if isinstance(child, (nn.Sequential, nn.ModuleList)):
+                elements = sorted({
+                    f"{type(e).__module__}:{type(e).__qualname__}"
+                    for e in child
+                    if type(e).__module__.startswith("timm.")
+                })
+                if elements:
+                    hints.setdefault(f"{owner}.{attribute}", elements)
+            elif type(child).__module__.startswith("timm."):
+                hints.setdefault(
+                    f"{owner}.{attribute}",
+                    [f"{type(child).__module__}:{type(child).__qualname__}"],
+                )
     del model
     gc.collect()
-    return main, classes
+    return main, classes, hints
 
 
 def main() -> None:
@@ -71,11 +91,14 @@ def main() -> None:
     for name in chosen:
         record: dict[str, object] = {"model": name}
         try:
-            main_entry, classes = instance_entries(name)
+            main_entry, classes, hints = instance_entries(name)
             record["entry"] = main_entry
             record["instance_classes"] = classes
-            static = pipeline(main_entry + f"#{name}", "timm-dynamic2", OUT_ROOT) if False else pipeline(
-                main_entry, "timm-dynamic2", OUT_ROOT, extra_entries=classes
+            hints_path = Path("/tmp") / f"hints_{name}.json"
+            hints_path.write_text(json.dumps(hints, indent=1))
+            static = pipeline(
+                main_entry, "timm-dynamic2", OUT_ROOT,
+                extra_entries=classes, dispatch_hints=hints_path,
             )
             record["static"] = {k: v for k, v in static.items() if k != "dir"}
             sample_dir = Path(static["dir"])
