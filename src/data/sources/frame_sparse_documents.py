@@ -122,6 +122,7 @@ def _empty_slot(
     document_capacity: int | None = None,
 ) -> _FrameSlot:
     device = source.device
+    stream = torch.cuda.Stream(device=device)
     documents = document_capacity or source.initial_document_capacity
     scales = source.initial_scale_capacity
     row_width = 3 * source.channels * source.cells_per_brick
@@ -141,6 +142,7 @@ def _empty_slot(
     released = Event()
     released.set()
     return _FrameSlot(
+        stream=stream,
         sample_ids=torch.empty(documents, **host_i64),
         host_source_artifact_ids=torch.empty(documents, **host_i64),
         host_raster_pointers=torch.empty(documents, **host_i64),
@@ -270,7 +272,6 @@ def open_source(
     depth = _mapping(values["scale_depth"])
     schedule = _mapping(values["relative_epsilon_schedule"])
     anchors = tuple(float(value) for value in schedule["anchors"])
-    stream = torch.cuda.Stream(device=device)
     populations = tuple(
         load_video_population(
             str(_mapping(population)["manifest"]),
@@ -280,12 +281,10 @@ def open_source(
     )
     source = FrameSparseDocumentsSource(
         device=device,
-        stream=stream,
         slots=(),
         stages=(),
         video_transport=open_device_video_transport(
             device=device,
-            stream=stream,
             populations=populations,
             population_stride=int(values["population_stride"]),
             decode_span=int(values["decode_span"]),
@@ -342,7 +341,9 @@ def open_source(
     source.prefetch_ordinals = [-1] * source.prefetch_ring_size
     source.prefetch_batch_count = 0
     source.prefetch_scale_count = 0
-    source.stream.wait_stream(torch.cuda.current_stream(device))
+    current = torch.cuda.current_stream(device)
+    for slot in source.slots:
+        slot.stream.wait_stream(current)
     return source
 
 
@@ -356,7 +357,7 @@ def _acquire_transform_batch(
     slot.released.clear()
     reusing = slot.acquired
     if reusing:
-        source.stream.wait_event(slot.reuse)
+        slot.stream.wait_event(slot.reuse)
     if document_count > slot.document_capacity:
         if reusing:
             slot.reuse.synchronize()
@@ -368,7 +369,7 @@ def _acquire_transform_batch(
         slot = replacement
         slot.released.clear()
         reusing = False
-        source.stream.wait_stream(torch.cuda.current_stream(source.device))
+        slot.stream.wait_stream(torch.cuda.current_stream(source.device))
     slot.acquired = True
     staged = source.stages[slot_index]
     staged.sample_ids = slot.sample_ids[:document_count]
@@ -444,7 +445,6 @@ def _decode_batch(
 ) -> None:
     decoded = decode_device_video_batch(
         source.video_transport,
-        staged.slot_index,
         staged.sample_ids,
     )
     staged.decode_ordinal = decoded.ordinal
@@ -463,7 +463,8 @@ def _decode_batch(
             source.minimum_levels, ratio.bit_length() - 1
         )
         slot.host_source_artifact_ids[document] = artifact_id
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+    with torch.cuda.device(source.device), torch.cuda.stream(slot.stream):
+        slot.stream.wait_event(decoded.ready)
         count = staged.document_count
         slot.raster_pointers[:count].copy_(
             slot.host_raster_pointers[:count], non_blocking=True
@@ -523,6 +524,7 @@ def _reserve_workspace(
         physical_row_width=3 * source.channels * source.cells_per_brick,
         cells_per_brick=source.cells_per_brick,
     )
+    slot.stream.wait_stream(torch.cuda.current_stream(source.device))
 
 
 def _select_work_relation(
@@ -552,7 +554,7 @@ def _select_work_relation(
         document_capacity=slot.document_capacity,
     )
     slot.work_relation_scale_count = scale_count
-    source.stream.wait_stream(torch.cuda.current_stream(source.device))
+    slot.stream.wait_stream(torch.cuda.current_stream(source.device))
 
 
 def _raster_source_operands(
@@ -609,7 +611,7 @@ def _bind_and_launch(
         scale_capacity=slot.workspace.maximum_scale_count,
         document_capacity=slot.document_capacity,
     )
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+    with torch.cuda.device(source.device), torch.cuda.stream(slot.stream):
         fill_source_epsilon_schedule(
             slot.device_sample_ids[:count],
             source.epsilon_anchors,
@@ -717,7 +719,7 @@ def _bind_and_launch(
         slot.host_required_work_capacity.copy_(
             slot.workspace.required_work_capacity, non_blocking=True
         )
-        slot.completion.record(source.stream)
+        slot.completion.record(slot.stream)
 
 
 def _stage_transform_batch(
@@ -750,7 +752,7 @@ def _decode_and_launch(
     slot: _FrameSlot,
 ) -> None:
     _decode_batch(source, staged, slot)
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+    with torch.cuda.device(source.device), torch.cuda.stream(slot.stream):
         slot.active_scale_count.fill_(staged.maximum_scale_count)
         staged.haar_relation, staged.haar_continuation = (
             prepare_raster_sparse_haar_source(
@@ -858,8 +860,6 @@ def _produce_retained_batch(
     retained = source.retained_slots[ordinal % source.prefetch_ring_size]
     retained.released.wait()
     retained.released.clear()
-    if retained.acquired:
-        source.stream.wait_event(retained.reuse)
     schedule = source.video_transport.schedule
     begin = int(schedule.batch_offsets[ordinal])
     end = int(schedule.batch_offsets[ordinal + 1])
@@ -873,13 +873,16 @@ def _produce_retained_batch(
     _stage_transform_batch(source, staged, source.prefetch_scale_count)
     coefficients = _retire_transform_batch(source, staged)
     _ensure_retained_capacity(source, retained, coefficients)
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+    slot = source.slots[transform_slot_index]
+    with torch.cuda.device(source.device), torch.cuda.stream(slot.stream):
+        if retained.acquired:
+            slot.stream.wait_event(retained.reuse)
         publication = retain_sparse_haar_coefficients(
             coefficients,
             retained.publication,
         )
-        retained.ready.record(source.stream)
-        _release_transform_batch(source, staged, source.stream)
+        retained.ready.record(slot.stream)
+        _release_transform_batch(source, staged, slot.stream)
     source.slots[transform_slot_index].released.set()
     staged.frame_surfaces = ()
     retained.acquired = True

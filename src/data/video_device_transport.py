@@ -33,7 +33,6 @@ class DecodedVideoBatch(NamedTuple):
 def open_device_video_transport(
     *,
     device: torch.device,
-    stream: torch.cuda.Stream,
     populations: tuple[tuple[VideoMediaRecord, ...], ...],
     population_stride: int,
     decode_span: int,
@@ -55,7 +54,6 @@ def open_device_video_transport(
     return DeviceVideoTransport(
         pynv=pynv,
         device=device,
-        stream=stream,
         populations=populations,
         catalog=compile_video_media_catalog(populations),
         population_stride=population_stride,
@@ -239,12 +237,10 @@ def scheduled_video_batch_ordinal(
 
 def decode_device_video_batch(
     transport: DeviceVideoTransport,
-    slot_index: int,
     sample_ids: torch.Tensor,
 ) -> DecodedVideoBatch:
     """Consume one planned decode while keeping all decoder workers ahead."""
 
-    del slot_index
     ordinal = scheduled_video_batch_ordinal(transport, sample_ids)
     task_ordinal = ordinal // transport.decode_batch_group_size
     worker_index = task_ordinal % len(transport.workers)
@@ -253,10 +249,7 @@ def decode_device_video_batch(
     ]
     if transport.future_ordinals[worker_index] != task_ordinal:
         raise RuntimeError("video decode horizon was consumed out of order")
-    decoded = future.result()[ordinal % transport.decode_batch_group_size]
-    with torch.cuda.device(transport.device):
-        transport.stream.wait_event(decoded.ready)
-    return decoded
+    return future.result()[ordinal % transport.decode_batch_group_size]
 
 
 def release_device_video_batch(
