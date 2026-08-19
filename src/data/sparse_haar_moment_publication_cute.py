@@ -46,7 +46,7 @@ def _haar_value_from_child_moments(
     return value * inverse_span
 
 
-class PublishMomentHaarBricks:
+class PublishChildMomentHaarBricks:
     def __init__(
         self,
         work_capacity: int,
@@ -265,7 +265,7 @@ class FinalizeMomentHaarCount:
             status[0] = Int32(1)
 
 
-class GatherMomentHaarBricks:
+class GatherChildMomentHaarBricks:
     def __init__(
         self,
         row_capacity: int,
@@ -375,7 +375,7 @@ class GatherMomentHaarBricks:
 
 
 @jit_cache
-def _compile_publish(
+def _compile_child_moment_publish(
     output_dtype,
     work_capacity: int,
     document_capacity: int,
@@ -398,7 +398,7 @@ def _compile_publish(
     values = fake_tensor(output_dtype, (row_capacity, 3 * channels * cells_per_brick))
     scalar_i32 = fake_tensor(Int32, (1,))
     return cute.compile(
-        PublishMomentHaarBricks(
+        PublishChildMomentHaarBricks(
             work_capacity, document_capacity, row_capacity, cells_per_brick, channels
         ),
         sizes,
@@ -438,7 +438,7 @@ def _compile_finalize(row_capacity: int):
 
 
 @jit_cache
-def _compile_gather(
+def _compile_child_moment_gather(
     output_dtype,
     row_capacity: int,
     work_capacity: int,
@@ -458,7 +458,7 @@ def _compile_gather(
     )
     values = fake_tensor(output_dtype, (row_capacity, 3 * channels * cells_per_brick))
     return cute.compile(
-        GatherMomentHaarBricks(
+        GatherChildMomentHaarBricks(
             row_capacity, work_capacity, document_capacity, cells_per_brick, channels
         ),
         rows_i64,
@@ -510,7 +510,7 @@ def publish_moment_haar_bricks_out(
 ) -> None:
     required_capacity.zero_()
     output_count.zero_()
-    _compile_publish(
+    _compile_child_moment_publish(
         torch2cute_dtype_map[output_values.dtype],
         work_group_ids.shape[0],
         image_sizes.shape[0],
@@ -604,7 +604,7 @@ def gather_moment_haar_bricks_out(
     channels: int,
 ) -> None:
     output_values.zero_()
-    _compile_gather(
+    _compile_child_moment_gather(
         torch2cute_dtype_map[output_values.dtype],
         output_values.shape[0],
         child_sums.shape[0],
