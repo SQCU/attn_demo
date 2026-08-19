@@ -70,6 +70,7 @@ def produce_analytic_sparse_haar_candidates(
     workspace.status.zero_()
     workspace.required_row_capacity.zero_()
     workspace.required_work_capacity.zero_()
+    workspace.text_candidates.required_capacity.zero_()
     workspace.required_text_point_capacity.zero_()
     initialize_sparse_keyed_rows(
         workspace.contribution_document_ids,
@@ -153,19 +154,19 @@ def produce_analytic_sparse_haar_candidates(
         workspace.document_square_sums,
         workspace.text_glyph_counts,
         workspace.text_glyph_offsets,
-        workspace.region_first_children,
-        workspace.region_sizes,
-        workspace.region_document_ids,
-        workspace.region_rows,
-        workspace.region_columns,
-        workspace.region_sums,
+        workspace.text_candidates.counts,
+        workspace.text_candidates.prefix,
+        workspace.text_candidates.document_ids,
+        workspace.text_candidates.rows,
+        workspace.text_candidates.columns,
+        workspace.text_candidates.densities,
         workspace.text_point_document_ids,
         workspace.text_point_rows,
         workspace.text_point_columns,
         workspace.text_point_values,
         workspace.text_point_count,
         workspace.text_spatial_radix_workspace,
-        workspace.required_work_capacity,
+        workspace.text_candidates.required_capacity,
         workspace.required_text_point_capacity,
         workspace.required_row_capacity,
         workspace.status,

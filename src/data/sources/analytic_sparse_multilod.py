@@ -276,6 +276,7 @@ def _allocate_workspace(
     *,
     row_capacity: int,
     work_capacity: int,
+    text_candidate_capacity: int,
     text_point_capacity: int,
     document_capacity: int,
     scale_capacity: int,
@@ -284,6 +285,7 @@ def _allocate_workspace(
         source.artifact_float_values,
         row_capacity=row_capacity,
         work_capacity=work_capacity,
+        text_candidate_capacity=text_candidate_capacity,
         text_point_capacity=text_point_capacity,
         document_capacity=document_capacity,
         maximum_scale_count=scale_capacity,
@@ -309,6 +311,7 @@ def _empty_slot(
         source,
         row_capacity=source.initial_row_capacity,
         work_capacity=source.initial_work_capacity,
+        text_candidate_capacity=source.initial_work_capacity,
         text_point_capacity=max(
             source.initial_row_capacity * source.initial_scale_capacity,
             1,
@@ -432,6 +435,9 @@ def _empty_slot(
             (), dtype=torch.int64, pin_memory=True
         ),
         host_required_work_capacity=torch.empty(
+            (), dtype=torch.int64, pin_memory=True
+        ),
+        host_required_text_candidate_capacity=torch.empty(
             (), dtype=torch.int64, pin_memory=True
         ),
         host_required_text_point_capacity=torch.empty(
@@ -1135,6 +1141,10 @@ def _launch_production(
         slot.host_required_work_capacity.copy_(
             workspace.required_work_capacity, non_blocking=True
         )
+        slot.host_required_text_candidate_capacity.copy_(
+            workspace.text_candidates.required_capacity,
+            non_blocking=True,
+        )
         slot.host_required_text_point_capacity.copy_(
             workspace.required_text_point_capacity, non_blocking=True
         )
@@ -1182,6 +1192,9 @@ def stage_batch(
                 source,
                 row_capacity=slot.workspace.row_capacity,
                 work_capacity=slot.workspace.work_capacity,
+                text_candidate_capacity=(
+                    slot.workspace.text_candidate_capacity
+                ),
                 text_point_capacity=slot.workspace.text_point_capacity,
                 document_capacity=max(
                     staged.document_count,
@@ -1229,6 +1242,9 @@ def retire_batch(
             continue
         required_rows = int(slot.host_required_row_capacity)
         required_work = int(slot.host_required_work_capacity)
+        required_text_candidates = int(
+            slot.host_required_text_candidate_capacity
+        )
         required_text_points = int(slot.host_required_text_point_capacity)
         current = slot.workspace
         if status & 2:
@@ -1247,8 +1263,16 @@ def retire_batch(
                 ),
                 work_capacity=(
                     max(required_work, current.work_capacity * 2)
-                    if status & (1 | 8 | 32)
+                    if status & (1 | 32)
                     else current.work_capacity
+                ),
+                text_candidate_capacity=(
+                    max(
+                        required_text_candidates,
+                        current.text_candidate_capacity * 2,
+                    )
+                    if status & 8
+                    else current.text_candidate_capacity
                 ),
                 text_point_capacity=(
                     max(
