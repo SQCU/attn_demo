@@ -355,6 +355,57 @@ def stage_operands(arena, *, model, prepared, document_count: int, scale_capacit
     )
 
 
+def rebuild_from_tensor_leaves(template, tensors):
+    """Rebuild the result tree, substituting tensor leaves in path order."""
+
+    leaves = dict(zip((path for path, _ in _tree_tensors_with_paths(template)), tensors))
+
+    def rebuild(tree, path=()):
+        if isinstance(tree, torch.Tensor):
+            return leaves[path]
+        if isinstance(tree, tuple):
+            items = [rebuild(item, (*path, index)) for index, item in enumerate(tree)]
+            return type(tree)(*items) if hasattr(tree, "_fields") else tuple(items)
+        if isinstance(tree, list):
+            return [rebuild(item, (*path, index)) for index, item in enumerate(tree)]
+        if isinstance(tree, dict):
+            return {key: rebuild(item, (*path, key)) for key, item in tree.items()}
+        return tree
+
+    return rebuild(template)
+
+
+def counted_compare(eager, aot, path="result", diffs=None):
+    """Max |difference| per leaf, sliced to counted prefixes.
+
+    Any NamedTuple carrying ``logical_row_count`` is a counted publication:
+    its array fields are live only up to that count, and rows past it are
+    dead capacity tail that no consumer reads (the discipline the whole
+    program follows), so the comparison slices them off.
+    """
+
+    if diffs is None:
+        diffs = []
+    if isinstance(eager, tuple) and hasattr(eager, "_fields"):
+        count = None
+        if "logical_row_count" in eager._fields:
+            count = int(eager.logical_row_count.item()) if isinstance(eager.logical_row_count, torch.Tensor) else int(eager.logical_row_count)
+        for name, e_item, a_item in zip(eager._fields, eager, aot):
+            if count is not None and isinstance(e_item, torch.Tensor) and e_item.ndim >= 1 and e_item.shape[0] >= count and name != "logical_row_count":
+                diffs.append((f"{path}.{name}[:{count}]", max_abs_diff(e_item[:count], a_item[:count])))
+            else:
+                counted_compare(e_item, a_item, f"{path}.{name}", diffs)
+        return diffs
+    if isinstance(eager, torch.Tensor):
+        diffs.append((path, max_abs_diff(eager, aot)))
+        return diffs
+    if isinstance(eager, (tuple, list)):
+        for index, (e_item, a_item) in enumerate(zip(eager, aot)):
+            counted_compare(e_item, a_item, f"{path}[{index}]", diffs)
+        return diffs
+    return diffs
+
+
 def max_abs_diff(a: torch.Tensor, b: torch.Tensor) -> float:
     if a.shape != b.shape:
         return float("inf")
@@ -448,6 +499,9 @@ def main() -> None:
         # Capacity carriers: every input leading extent becomes the slab
         # capacity, so the exported graph is fully static within a capacity
         # epoch.  Two carrier sets so eager and AOT replays cannot alias.
+        stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=2000)
+        result_template = model(prepared, workspace=workspaces["eager"], sparsity_operands=arena.operands)
+        operands = arena.operands
         carrier_sets = {name: CarrierSet((prepared, operands)) for name in ("eager", "aot")}
         wrappers = {
             name: DealiasedForward(model, *carrier_sets[name].carriers, workspaces[name])
@@ -510,21 +564,30 @@ def main() -> None:
                 stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=index)
                 carrier_sets["eager"].bind((prepared, arena.operands))
                 eager_repeat, _ = timed(wrappers["eager"], wrappers["eager"].slabs)
-                control = [max_abs_diff(a, b) for a, b in zip(eager_out, eager_repeat)]
-                print(f"[replay 0 control] eager-vs-eager max|d|={max(control) if control else 0.0:.3g} ({sum(1 for d in control if d > 0)}/{len(control)} leaves differ)", flush=True)
-                report["eager_control_max_abs_diff"] = max(control) if control else 0.0
+                control = counted_compare(
+                    rebuild_from_tensor_leaves(result_template, eager_out),
+                    rebuild_from_tensor_leaves(result_template, eager_repeat),
+                )
+                control_worst = max((d for _, d in control), default=0.0)
+                print(f"[replay 0 control] eager-vs-eager counted max|d|={control_worst:.3g} ({sum(1 for _, d in control if d > 0)}/{len(control)} live leaves differ)", flush=True)
+                for name, d in sorted(control, key=lambda item: -item[1])[:5]:
+                    if d > 0:
+                        print(f"    control {name}: |d|={d:.3g}", flush=True)
+                report["eager_control_max_abs_diff"] = control_worst
             stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=index)
             carrier_sets["aot"].bind((prepared, arena.operands))
             aot_out, aot_ms = timed(loaded, wrappers["aot"].slabs)
-            diffs = [max_abs_diff(a, b) for a, b in zip(eager_out, aot_out)]
-            worst = max(diffs) if diffs else 0.0
-            mismatched = sum(1 for d in diffs if d > 0)
-            ranked = sorted(range(len(diffs)), key=lambda i: -diffs[i])[:8]
-            for i in ranked:
-                if diffs[i] > 0:
-                    print(f"    leaf {i}: |d|={diffs[i]:.3g} shape={tuple(eager_out[i].shape)} dtype={eager_out[i].dtype}", flush=True)
-            replays.append({"batch": index, "rows": rows, "eager_ms": eager_ms, "aot_ms": aot_ms, "max_abs_diff": worst, "mismatched_leaves": mismatched, "leaves": len(diffs)})
-            print(f"[replay {index}] rows={rows} eager {eager_ms:.1f} ms  aot {aot_ms:.1f} ms  max|d|={worst:.3g} ({mismatched}/{len(diffs)} leaves differ)", flush=True)
+            named = counted_compare(
+                rebuild_from_tensor_leaves(result_template, eager_out),
+                rebuild_from_tensor_leaves(result_template, aot_out),
+            )
+            worst = max((d for _, d in named), default=0.0)
+            mismatched = sum(1 for _, d in named if d > 0)
+            for name, d in sorted(named, key=lambda item: -item[1])[:8]:
+                if d > 0:
+                    print(f"    {name}: |d|={d:.3g}", flush=True)
+            replays.append({"batch": index, "rows": rows, "eager_ms": eager_ms, "aot_ms": aot_ms, "max_abs_diff": worst, "mismatched_leaves": mismatched, "leaves": len(named), "named": [(n, d) for n, d in named if d > 0][:40]})
+            print(f"[replay {index}] rows={rows} eager {eager_ms:.1f} ms  aot {aot_ms:.1f} ms  counted max|d|={worst:.3g} ({mismatched}/{len(named)} live leaves differ)", flush=True)
         report["replays"] = replays
     if arguments.report is not None:
         arguments.report.parent.mkdir(parents=True, exist_ok=True)
