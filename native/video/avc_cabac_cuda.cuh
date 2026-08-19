@@ -33,6 +33,10 @@ struct AvcCabacDeviceDecoder {
 
   __device__ std::uint8_t read_bit() {
     if (bit >= byte_size * 8) {
+      if (bit < byte_size * 8 + 16) {
+        ++bit;
+        return 0;
+      }
       error = 1;
       return 0;
     }
