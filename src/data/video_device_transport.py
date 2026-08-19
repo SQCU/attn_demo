@@ -123,7 +123,9 @@ def _decode_scheduled_group(
     output: list[torch.Tensor | None] = [None] * count
     artifact_ids = [0] * count
     worker = transport.workers[worker_index]
-    group_keys = batch.media_indices
+    group_keys = (
+        batch.media_indices * (1 << 48) + batch.span_starts
+    )
     group_starts = torch.cat(
         (
             torch.zeros(1, dtype=torch.int64),
@@ -136,9 +138,8 @@ def _decode_scheduled_group(
             group_starts[:-1], group_starts[1:], strict=True
         ):
             media_index = int(batch.media_indices[group_begin])
-            frame_indices = batch.frame_indices[group_begin:group_end]
-            first = int(frame_indices[0])
-            offsets = frame_indices - first
+            first = int(batch.span_starts[group_begin])
+            offsets = batch.span_offsets[group_begin:group_end]
             decoder = _decoder(transport, worker, media_index)
             decoder.seek_to_index(first)
             decoded = decoder.get_batch_frames(int(offsets[-1]) + 1)
