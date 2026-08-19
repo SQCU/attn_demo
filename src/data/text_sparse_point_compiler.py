@@ -287,6 +287,7 @@ def _emit_text_sample_candidates_kernel(
     output_rows,
     output_columns,
     output_densities,
+    output_flags,
     required_capacity,
     status,
     documents,
@@ -428,33 +429,10 @@ def _emit_text_sample_candidates_kernel(
             tl.where(present & (channel == output_channel), density, 0).to(tl.float32),
             mask=physical,
         )
+    tl.store(output_flags + candidate, present.to(tl.int64), mask=physical)
     leader = tl.program_id(0) == 0
     tl.atomic_max(required_capacity, total, mask=leader)
     tl.atomic_or(status, 8, mask=leader & (total > candidate_capacity))
-
-
-@triton.jit(
-    do_not_specialize=["candidate_capacity"],
-    do_not_specialize_on_alignment=["candidate_capacity"],
-)
-def _mark_text_sample_candidates_kernel(
-    candidate_documents,
-    candidate_flags,
-    candidate_capacity,
-    BLOCK: tl.constexpr,
-):
-    candidate = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    physical = candidate < candidate_capacity
-    document = tl.load(
-        candidate_documents + candidate,
-        mask=physical,
-        other=0x7FFFFFFFFFFFFFFF,
-    )
-    tl.store(
-        candidate_flags + candidate,
-        (document != 0x7FFFFFFFFFFFFFFF).to(tl.int64),
-        mask=physical,
-    )
 
 
 @triton.jit(
@@ -696,20 +674,13 @@ def compile_sparse_text_points(
         candidate_rows,
         candidate_columns,
         candidate_densities,
+        candidate_counts,
         required_candidate_capacity,
         status,
         documents,
         candidate_capacity,
         candidate_capacity,
         BLOCK=128,
-    )
-    _mark_text_sample_candidates_kernel[
-        (triton.cdiv(candidate_capacity, 256),)
-    ](
-        candidate_documents,
-        candidate_counts,
-        candidate_capacity,
-        BLOCK=256,
     )
     torch.cumsum(candidate_counts, dim=0, out=candidate_prefix)
     point_documents.fill_(sentinel)
