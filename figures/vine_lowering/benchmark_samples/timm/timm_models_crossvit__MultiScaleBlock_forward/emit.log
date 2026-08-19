@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_crossvit__MultiScaleBlock_forward/callgraph.vi (1 fns, 18 leaf kernels, 68 py nodes, 56 dataflow edges, 3 structs); 1 holes at type conflicts, 0 unification conflicts
+constructs: for=3, leaf_call=39
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_crossvit__MultiScaleBlock_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_crossvit__MultiScaleBlock_forward/callgraph.pygraph.json

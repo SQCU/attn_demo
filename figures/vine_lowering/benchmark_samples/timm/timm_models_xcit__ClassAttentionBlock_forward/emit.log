@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_xcit__ClassAttentionBlock_forward/callgraph.vi (5 fns, 49 leaf kernels, 174 py nodes, 139 dataflow edges, 6 structs); 9 holes at type conflicts, 15 unification conflicts
+constructs: call=5, if=4, if_expression=1, leaf_call=84, return=1, short_circuit=2
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_xcit__ClassAttentionBlock_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_xcit__ClassAttentionBlock_forward/callgraph.pygraph.json

@@ -1,0 +1,19 @@
+paired 34 fragments; 133 py-node attachments
+loops: 0 (Counter())
+loops with kernel calls: 0
+loops whose iterations are independent (no reassigned local live across the loop): 0
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 10
+    4x k_m_branch0_a2 -> k_m_branch1_a2 -> k_m_branch2_a2
+    3x k_torch_cat_a2 -> k_m_conv2d_a2 -> k_getattr_scale_a1
+    3x k_m_conv2d_a2 -> k_getattr_scale_a1 -> k_op_mult_a2
+    3x k_getattr_scale_a1 -> k_op_mult_a2 -> k_op_add_a2
+    2x k_m_branch0_a2 -> k_m_branch1_a2 -> k_torch_cat_a2
+    2x k_m_branch1_a2 -> k_torch_cat_a2 -> k_m_conv2d_a2
+    2x k_op_mult_a2 -> k_op_add_a2 -> k_m_act_a2
+    2x k_m_branch1_a2 -> k_m_branch2_a2 -> k_torch_cat_a2
+    2x k_m_branch1_a2 -> k_m_branch2_a2 -> k_m_branch3_a2
+    2x k_m_branch2_a2 -> k_m_branch3_a2 -> k_torch_cat_a2
+python locals: 43; forked (read >1): 21; dropped unread: 0
+type conflicts recorded: 9
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_resnet_v2__InceptionResnetV2_forward/callgraph.paired.json

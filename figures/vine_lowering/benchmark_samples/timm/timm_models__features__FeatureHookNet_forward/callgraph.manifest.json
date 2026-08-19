@@ -119,6 +119,7 @@
     "T_Any": "opaque: emitter fallback; missing annotation",
     "T_FeatureHookNet": "opaque: class timm.models._features:FeatureHookNet",
     "T_FeatureHooks": "opaque: class timm.models._features:FeatureHooks",
+    "T_Tensor": "opaque: emitter fallback",
     "T_tensor": "opaque: external torch.tensor"
   },
   "class_decisions": {

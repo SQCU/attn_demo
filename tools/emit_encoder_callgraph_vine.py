@@ -808,7 +808,30 @@ class FlowEmitter:
             for field, field_ty in self.context.fields[concrete]:
                 if field == sanitize(node.attr):
                     return f"{base}.{field}", field_ty
-        return self.leaf_call(node, f"k_getattr_{sanitize(node.attr)}", [node.value], indent, parent, prebuilt=[(base, ty)])
+        value, value_ty = self.leaf_call(node, f"k_getattr_{sanitize(node.attr)}", [node.value], indent, parent, prebuilt=[(base, ty)])
+        # Class-attribute typing: members assigned from external constructors
+        # in __init__ ("self.qkv = nn.Linear(...)") carry a nominal type
+        # ("external:Linear"); name it as an opaque struct and unify, so the
+        # pair's TIR shows T_Linear on module-member reads.
+        if concrete is not None:
+            owner_key = next(
+                (key for key, name in self.context.class_names.items() if name == concrete),
+                None,
+            )
+            if owner_key is not None and owner_key in self.classes:
+                attribute_ty = self.classes[owner_key].attribute_types.get(node.attr)
+                if attribute_ty:
+                    if attribute_ty.startswith("external:"):
+                        named = self.context.opaque(
+                            attribute_ty.split(":", 1)[1], f"class attribute {attribute_ty}"
+                        )
+                    elif attribute_ty in self.context.class_names:
+                        named = self.context.class_names[attribute_ty]
+                    else:
+                        named = None
+                    if named is not None and self.mode == "collect":
+                        self.flow.unify(value_ty, named, self.site(node))
+        return value, value_ty
 
     def leaf_call(
         self,

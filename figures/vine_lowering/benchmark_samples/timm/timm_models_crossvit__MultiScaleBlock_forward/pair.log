@@ -1,0 +1,15 @@
+paired 20 fragments; 51 py-node attachments
+loops: 3 (Counter({'for': 3}))
+loops with kernel calls: 3
+loops whose iterations are independent (no reassigned local live across the loop): 3
+  INDEP for           timm/models/crossvit.py:278 depth 1 kernels 18 carried=[] borrowed=[] compute=['k_op_add_a2', 'k_op_mod_a2', 'k_torch_cat_a2', 'k_fusion_a1', 'k_revert_proj_a1']
+  INDEP for           timm/models/crossvit.py:273 depth 1 kernels 6 carried=[] borrowed=[] compute=['k_proj_a1', 'k_m_append_a2']
+  INDEP for           timm/models/crossvit.py:268 depth 1 kernels 5 carried=[] borrowed=[] compute=['k_block_a1', 'k_m_append_a2']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 3
+    3x k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_getitem_a2
+    2x k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_unpack_a2
+    2x k_op_getitem_a2 -> k_op_getitem_a2 -> k_torch_cat_a2
+python locals: 12; forked (read >1): 6; dropped unread: 4
+type conflicts recorded: 0
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_crossvit__MultiScaleBlock_forward/callgraph.paired.json

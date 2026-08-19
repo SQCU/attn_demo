@@ -15,6 +15,10 @@ pub struct* T_FeatureHookNet(N32);
 #[impl(Default)]
 pub struct* T_FeatureHooks(N32);
 
+// opaque: emitter fallback
+#[impl(Default)]
+pub struct* T_Tensor(N32);
+
 // opaque: external torch.tensor
 #[impl(Default)]
 pub struct* T_tensor(N32);

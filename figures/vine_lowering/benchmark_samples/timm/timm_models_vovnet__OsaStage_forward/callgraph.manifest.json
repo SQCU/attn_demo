@@ -106,7 +106,8 @@
   ],
   "structs": {
     "T_Any": "opaque: emitter fallback; missing annotation",
-    "T_OsaStage": "opaque: class timm.models.vovnet:OsaStage"
+    "T_OsaStage": "opaque: class timm.models.vovnet:OsaStage",
+    "T_Tensor": "opaque: emitter fallback"
   },
   "class_decisions": {
     "timm.models.vovnet:OsaStage": "opaque struct T_OsaStage"

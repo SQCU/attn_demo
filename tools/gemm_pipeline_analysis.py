@@ -39,7 +39,9 @@ GEMM_LABELS = {
     "op:matmul", "torch.matmul", "method:matmul", "torch.bmm", "torch.einsum",
     "F.linear", "F.conv2d", "F.scaled_dot_product_attention",
 }
-GEMM_TIR = ("T_Linear", "T_Conv", "T_NormMlp", "T_Mlp", "T_Attention", "T_PatchEmbed")
+# Operator classes only: container module types (Attention, Mlp, ...)
+# would contaminate every node in their bodies.
+GEMM_TIR = ("T_Linear", "T_Conv1d", "T_Conv2d", "T_Conv3d", "T_ConvNormAct", "T_NDLinear")
 NORM_LABELS = {"F.layer_norm", "F.batch_norm", "F.softmax", "method:softmax", "method:mean", "F.group_norm"}
 NORM_TIR = ("T_LayerNorm", "T_BatchNorm", "T_GroupNorm", "T_RmsNorm")
 POINTWISE_LABELS = {
@@ -53,7 +55,8 @@ POINTWISE_LABELS = {
 
 def classify(node, tir_types: list[str]) -> str:
     label = operator_label(node)
-    if label in GEMM_LABELS or any(t.startswith(GEMM_TIR) for t in tir_types):
+    is_call = node["kind"] in ("call", "leaf") and "(" in (node.get("text") or "")
+    if label in GEMM_LABELS or (is_call and any(t.startswith(GEMM_TIR) for t in tir_types)):
         return "gemm"
     if label in NORM_LABELS or any(t.startswith(NORM_TIR) for t in tir_types):
         return "norm"

@@ -1,0 +1,178 @@
+{
+  "entries": [
+    "timm.models.hgnet:HighPerfGpuStage.forward"
+  ],
+  "bodies": {
+    "timm.models.hgnet:HighPerfGpuStage.forward": {
+      "constructs": {
+        "call": 2,
+        "if": 1,
+        "leaf_call": 5,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.models._manipulate:checkpoint_seq": {
+      "constructs": {
+        "call": 1,
+        "for": 1,
+        "if": 6,
+        "leaf_call": 22,
+        "nested_definition_skipped": 1,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "timm.models.hgnet:ConvBNAct.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.config:use_reentrant_ckpt": {
+      "constructs": {},
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.hgnet:LearnableAffineBlock.forward": {
+      "constructs": {
+        "leaf_call": 4
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.hgnet:HighPerfGpuStage.forward",
+      "vine": "m_timm_models_hgnet::f_HighPerfGpuStage_forward",
+      "params": [
+        [
+          "p_self",
+          "T_HighPerfGpuStage"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.models._manipulate:checkpoint_seq",
+        "timm.models.hgnet:ConvBNAct.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/hgnet.py",
+      "line": 388
+    },
+    {
+      "key": "timm.models._manipulate:checkpoint_seq",
+      "vine": "m_timm_models__manipulate::f_checkpoint_seq",
+      "params": [
+        [
+          "p_functions",
+          "T_Any"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_every",
+          "N32"
+        ],
+        [
+          "p_flatten",
+          "Bool"
+        ],
+        [
+          "p_skip_last",
+          "Bool"
+        ],
+        [
+          "p_use_reentrant",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.config:use_reentrant_ckpt"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+      "line": 213
+    },
+    {
+      "key": "timm.models.hgnet:ConvBNAct.forward",
+      "vine": "m_timm_models_hgnet::f_ConvBNAct_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvBNAct"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.models.hgnet:LearnableAffineBlock.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/hgnet.py",
+      "line": 79
+    },
+    {
+      "key": "timm.layers.config:use_reentrant_ckpt",
+      "vine": "m_timm_layers_config::f_use_reentrant_ckpt",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+      "line": 159
+    },
+    {
+      "key": "timm.models.hgnet:LearnableAffineBlock.forward",
+      "vine": "m_timm_models_hgnet::f_LearnableAffineBlock_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LearnableAffineBlock"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/hgnet.py",
+      "line": 38
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_ConvBNAct": "opaque: class timm.models.hgnet:ConvBNAct",
+    "T_HighPerfGpuStage": "opaque: class timm.models.hgnet:HighPerfGpuStage",
+    "T_LearnableAffineBlock": "opaque: class timm.models.hgnet:LearnableAffineBlock",
+    "T_Tensor": "opaque: emitter fallback"
+  },
+  "class_decisions": {
+    "timm.models.hgnet:ConvBNAct": "opaque struct T_ConvBNAct",
+    "timm.models.hgnet:HighPerfGpuStage": "opaque struct T_HighPerfGpuStage",
+    "timm.models.hgnet:LearnableAffineBlock": "opaque struct T_LearnableAffineBlock"
+  },
+  "unmapped_annotations": {}
+}

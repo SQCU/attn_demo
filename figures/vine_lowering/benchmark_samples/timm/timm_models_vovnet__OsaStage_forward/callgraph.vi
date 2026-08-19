@@ -11,6 +11,10 @@ pub struct* T_Any(N32);
 #[impl(Default)]
 pub struct* T_OsaStage(N32);
 
+// opaque: emitter fallback
+#[impl(Default)]
+pub struct* T_Tensor(N32);
+
 // timm.layers.config
 mod m_timm_layers_config {
   // .venv/lib/python3.12/site-packages/timm/layers/config.py:159 depth 2

@@ -1,0 +1,46 @@
+{
+  "entries": [
+    "timm.models.crossvit:MultiScaleBlock.forward"
+  ],
+  "bodies": {
+    "timm.models.crossvit:MultiScaleBlock.forward": {
+      "constructs": {
+        "for": 3,
+        "leaf_call": 39
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 10
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.crossvit:MultiScaleBlock.forward",
+      "vine": "m_timm_models_crossvit::f_MultiScaleBlock_forward",
+      "params": [
+        [
+          "p_self",
+          "T_MultiScaleBlock"
+        ],
+        [
+          "p_x",
+          "List[T_Tensor]"
+        ]
+      ],
+      "ret": "List[T_Tensor]",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+      "line": 265
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback",
+    "T_MultiScaleBlock": "opaque: class timm.models.crossvit:MultiScaleBlock",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.models.crossvit:MultiScaleBlock": "opaque struct T_MultiScaleBlock"
+  },
+  "unmapped_annotations": {}
+}

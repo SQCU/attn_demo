@@ -406,6 +406,14 @@ def _expression_type(
                     return contained
         if resolved in functions:
             return "module@" + functions[resolved].module.name
+        # External constructor (nn.Linear, nn.LayerNorm, ...): a call to a
+        # capitalized external name types the attribute nominally, so the
+        # pair carries e.g. external:Linear for module members instead of
+        # nothing. Consumers map it to an opaque named struct.
+        if callable_parts:
+            head = callable_parts[-1]
+            if head[:1].isupper() and resolved is None:
+                return "external:" + head
     return None
 
 

@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_edgenext__EdgeNeXt_forward/callgraph.vi (6 fns, 12 leaf kernels, 57 py nodes, 33 dataflow edges, 6 structs); 4 holes at type conflicts, 5 unification conflicts
+constructs: call=6, if=1, if_expression=1, leaf_call=13, return=1
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_edgenext__EdgeNeXt_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_edgenext__EdgeNeXt_forward/callgraph.pygraph.json
