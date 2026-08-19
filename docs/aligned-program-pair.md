@@ -341,3 +341,20 @@ Instance-grounding note: architectures whose structure lives in module
 such programs must be emitted from the instance's concrete class set
 (entries = classes present in the module tree), which the measurement
 harness already instantiates anyway.
+
+### Measured: the numerics-refinement lever vs the whole existing stack
+
+Same frozen sample, RTX 5090, batch 8. The full Inductor mode stack on the
+matmul-bound ViT trio (gemm_fraction 0.91–0.97): ×1.005–1.11, flat across
+default / reduce-overhead / max-autotune — at that GEMM fraction, no
+scheduling of the residual 3–9% can reach 10%, and the autotuned Triton
+GEMMs do not beat the vendor library. One step in the numerics dimension
+of the type lattice (TF32 accumulation, `ALLOW_TF32` — which every
+measured configuration had OFF): **×1.65–2.02 on the same three
+programs** (196.9→97.3 ms, 83.7→49.6, 230.8→139.8). The lever no
+existing optimizer pulls autonomously is a *type* decision; making it
+sound is refinement typing over the pair — per-wire mantissa-tolerance
+certificates (normalization-absorbing wires vs accumulation-sensitive
+ones) — the same move Liquid Types makes for bounds, applied to numerics.
+Performance guarantee measured; the correctness certificate is the
+research object.

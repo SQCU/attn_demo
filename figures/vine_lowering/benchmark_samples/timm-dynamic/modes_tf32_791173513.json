@@ -1,0 +1,110 @@
+[
+ {
+  "model": "vit_huge_patch14_clip_336",
+  "batch": 8,
+  "eager_ms": 97.311,
+  "eager_decomposition": {
+   "gemm_us_per_iter": 92475.1,
+   "other_us_per_iter": 5532.1,
+   "gemm_fraction": 0.944
+  },
+  "compiled_decomposition": {
+   "gemm_us_per_iter": 93588.2,
+   "other_us_per_iter": 4455.9,
+   "gemm_fraction": 0.955
+  },
+  "default": {
+   "compile_first_call_s": 6.24,
+   "ms": 98.945,
+   "speedup": 0.983,
+   "graph_breaks": 0
+  },
+  "max-autotune-no-cudagraphs": {
+   "compile_first_call_s": 22.32,
+   "ms": 94.753,
+   "speedup": 1.027,
+   "graph_breaks": 0
+  }
+ },
+ {
+  "model": "vit_pe_core_large_patch14_336",
+  "batch": 8,
+  "eager_ms": 49.571,
+  "eager_decomposition": {
+   "gemm_us_per_iter": 42240.3,
+   "other_us_per_iter": 7216.0,
+   "gemm_fraction": 0.854
+  },
+  "compiled_decomposition": {
+   "gemm_us_per_iter": 42317.8,
+   "other_us_per_iter": 2339.1,
+   "gemm_fraction": 0.948
+  },
+  "default": {
+   "compile_first_call_s": 6.31,
+   "ms": 44.775,
+   "speedup": 1.107,
+   "graph_breaks": 0
+  },
+  "max-autotune-no-cudagraphs": {
+   "compile_first_call_s": 26.86,
+   "ms": 45.668,
+   "speedup": 1.085,
+   "graph_breaks": 0
+  }
+ },
+ {
+  "model": "vit_so400m_patch14_reg1_tipsv2",
+  "batch": 8,
+  "eager_ms": 139.827,
+  "eager_decomposition": {
+   "gemm_us_per_iter": 130389.4,
+   "other_us_per_iter": 9392.3,
+   "gemm_fraction": 0.933
+  },
+  "compiled_decomposition": {
+   "gemm_us_per_iter": 131798.5,
+   "other_us_per_iter": 7287.5,
+   "gemm_fraction": 0.948
+  },
+  "default": {
+   "compile_first_call_s": 5.73,
+   "ms": 139.102,
+   "speedup": 1.005,
+   "graph_breaks": 0
+  },
+  "max-autotune-no-cudagraphs": {
+   "compile_first_call_s": 23.45,
+   "ms": 139.173,
+   "speedup": 1.005,
+   "graph_breaks": 0
+  }
+ },
+ {
+  "model": "hgnetv2_b1",
+  "batch": 8,
+  "eager_ms": 1.383,
+  "eager_decomposition": {
+   "gemm_us_per_iter": 327.1,
+   "other_us_per_iter": 450.7,
+   "gemm_fraction": 0.421
+  },
+  "compiled_decomposition": {
+   "gemm_us_per_iter": 237.0,
+   "other_us_per_iter": 223.0,
+   "gemm_fraction": 0.515
+  },
+  "default": {
+   "compile_first_call_s": 3.13,
+   "ms": 0.689,
+   "speedup": 2.007,
+   "graph_breaks": 0
+  },
+  "max-autotune-no-cudagraphs": {
+   "compile_first_call_s": 27.35,
+   "ms": 0.613,
+   "speedup": 2.256,
+   "graph_breaks": 0
+  }
+ }
+]
