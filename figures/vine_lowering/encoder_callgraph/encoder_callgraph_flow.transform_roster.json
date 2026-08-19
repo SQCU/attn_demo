@@ -1,0 +1,3445 @@
+{
+ "name": "encoder_callgraph_flow",
+ "leaf_surfaces": {
+  "aten_op": 1,
+  "autograd_function": 26,
+  "compiled_callable": 2,
+  "cuda_graph": 2,
+  "cute_compiled": 9,
+  "native_module_method": 2,
+  "python_plumbing": 364,
+  "torch_functional": 36,
+  "triton_launch": 79
+ },
+ "counts": {
+  "capacity_count_conflation": 1,
+  "host_sync_in_network": 2,
+  "inplace_mutation_on_borrowed": 28,
+  "scalar_structure_leak": 157
+ },
+ "annotations": [
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.sparse_multilod_indices_triton:fill_field_geometry_log2",
+   "py": "src/dnn/modules/sparse_multilod_indices_triton.py:104",
+   "statement": "_geometry_log2_kernel[triton.cdiv(geometry.numel(), 128),](geometry, workspace.field_geometry_log2, ",
+   "origin": "_geometry_log2_kernel[triton.cdiv(geometry.numel(), 128),](geometry, workspace.field_geometry_log2, ",
+   "origin_py": "src/dnn/modules/sparse_multilod_indices_triton.py:104",
+   "evidence_path": [
+    608,
+    606
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.sparse_multilod_indices_triton:select_transport_route_code",
+   "py": "src/dnn/modules/sparse_multilod_indices_triton.py:220",
+   "statement": "_transport_route_offsets_kernel[1,](source_stage_counts, selections, output_stage_counts, output_doc",
+   "origin": "selections.shape[0]",
+   "origin_py": "src/dnn/modules/sparse_multilod_indices_triton.py:218",
+   "evidence_path": [
+    618,
+    617,
+    627
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.sparse_multilod_indices_triton:select_transport_route_code",
+   "py": "src/dnn/modules/sparse_multilod_indices_triton.py:228",
+   "statement": "_transport_route_tokens_kernel[document_count,](source_token_ids, source_document_offsets, output_to",
+   "origin": "selections.shape[0]",
+   "origin_py": "src/dnn/modules/sparse_multilod_indices_triton.py:218",
+   "evidence_path": [
+    618,
+    617,
+    630
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder.tokenize_metadata_rows",
+   "py": "src/dnn/modules/spectral_image_tokenizer_encoder.py:223",
+   "statement": "torch.full((metadata_rows.values.shape[0],), self.config.metadata_rvq_stage_count, dtype=torch.int64",
+   "origin": "metadata_rows.values.shape[0]",
+   "origin_py": "src/dnn/modules/spectral_image_tokenizer_encoder.py:224",
+   "evidence_path": [
+    871,
+    870
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder.tokenize_metadata_rows",
+   "py": "src/dnn/modules/spectral_image_tokenizer_encoder.py:233",
+   "statement": "torch.full((metadata_rows.values.shape[0],), self.config.metadata_rvq_emit_exact_residual, dtype=tor",
+   "origin": "metadata_rows.values.shape[0]",
+   "origin_py": "src/dnn/modules/spectral_image_tokenizer_encoder.py:234",
+   "evidence_path": [
+    880,
+    879
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedScatterRows.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1623",
+   "statement": "_gather_rows_kernel[_row_grid(input_rows, 16), triton.cdiv(width, 64)](gradient, row_indices, row_te",
+   "origin": "gradient.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1632",
+   "evidence_path": [
+    932,
+    928
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedScatterRows.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1570",
+   "statement": "torch.empty((output_rows, width), dtype=values.dtype, device=values.device)",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1569",
+   "evidence_path": [
+    942,
+    941,
+    947
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedScatterRows.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1573",
+   "statement": "_zero_physical_rows_kernel[_row_grid(output_rows, 16), triton.cdiv(width, 64)](output, ROWS=output_r",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1569",
+   "evidence_path": [
+    942,
+    941,
+    952
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedScatterRows.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1583",
+   "statement": "_scatter_rows_kernel[_row_grid(input_rows, 16), triton.cdiv(width, 64)](values, row_indices, row_ter",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1569",
+   "evidence_path": [
+    942,
+    941,
+    958
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_coefficient_operands_triton:prepare_counted_coefficient_projection_operands",
+   "py": "src/dnn/modules/counted_coefficient_operands_triton.py:304",
+   "statement": "_prepare_interval_kernel[min(triton.cdiv(workspace.row_capacity, 16), 128), triton.cdiv(destination.",
+   "origin": "_prepare_interval_kernel[min(triton.cdiv(workspace.row_capacity, 16), 128), triton.cdiv(destination.",
+   "origin_py": "src/dnn/modules/counted_coefficient_operands_triton.py:304",
+   "evidence_path": [
+    1037,
+    1035
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.sparse_route_address_select_join:_SparseRouteAddressSelectJoin.backward",
+   "py": "src/dnn/modules/sparse_route_address_select_join.py:289",
+   "statement": "zero_matrix_kernel[source_programs,](workspace.source_gradient, ROWS=workspace.source_gradient.shape",
+   "origin": "workspace.source_gradient.shape[0]",
+   "origin_py": "src/dnn/modules/sparse_route_address_select_join.py:288",
+   "evidence_path": [
+    1273,
+    1272,
+    1271,
+    1278
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.sparse_route_address_select_join:_SparseRouteAddressSelectJoin.backward",
+   "py": "src/dnn/modules/sparse_route_address_select_join.py:298",
+   "statement": "zero_matrix_kernel[row_programs,](workspace.query_gradient, ROWS=workspace.query_gradient.shape[0], ",
+   "origin": "workspace.query_gradient.shape[0]",
+   "origin_py": "src/dnn/modules/sparse_route_address_select_join.py:297",
+   "evidence_path": [
+    1293,
+    1292,
+    1291,
+    1298
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.sparse_route_address_select_join:_SparseRouteAddressSelectJoin.backward",
+   "py": "src/dnn/modules/sparse_route_address_select_join.py:306",
+   "statement": "_address_select_join_backward_kernel[row_programs,](query_scales, query_documents, query_ordinals, q",
+   "origin": "workspace.query_gradient.shape[0]",
+   "origin_py": "src/dnn/modules/sparse_route_address_select_join.py:297",
+   "evidence_path": [
+    1293,
+    1292,
+    1291,
+    1313
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.sparse_route_address_select_join:_SparseRouteAddressSelectJoin.forward",
+   "py": "src/dnn/modules/sparse_route_address_select_join.py:235",
+   "statement": "_address_select_join_kernel[row_programs,](query_scales, query_documents, query_ordinals, query_row_",
+   "origin": "query_values.shape[0]",
+   "origin_py": "src/dnn/modules/sparse_route_address_select_join.py:234",
+   "evidence_path": [
+    1396,
+    1395,
+    1394,
+    1400
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.sparse_route_latent_join:_SparseRouteLatentJoin.backward",
+   "py": "src/dnn/modules/sparse_route_latent_join.py:272",
+   "statement": "zero_matrix_kernel[source_programs,](source_gradient, ROWS=source_gradient.shape[0], WIDTH=source_gr",
+   "origin": "source_gradient.shape[0]",
+   "origin_py": "src/dnn/modules/sparse_route_latent_join.py:271",
+   "evidence_path": [
+    1439,
+    1438,
+    1437,
+    1443
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.sparse_route_latent_join:_SparseRouteLatentJoin.backward",
+   "py": "src/dnn/modules/sparse_route_latent_join.py:279",
+   "statement": "_latent_join_backward_kernel[row_programs,](query_documents, query_scales, query_ordinals, logical_q",
+   "origin": "query_ordinals.shape[0]",
+   "origin_py": "src/dnn/modules/sparse_route_latent_join.py:278",
+   "evidence_path": [
+    1454,
+    1453,
+    1452,
+    1458
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.sparse_route_latent_join:_SparseRouteLatentJoin.forward",
+   "py": "src/dnn/modules/sparse_route_latent_join.py:217",
+   "statement": "_latent_join_kernel[row_programs,](query_documents, query_scales, query_ordinals, logical_query_coun",
+   "origin": "query_ordinals.shape[0]",
+   "origin_py": "src/dnn/modules/sparse_route_latent_join.py:216",
+   "evidence_path": [
+    1535,
+    1534,
+    1533,
+    1539
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder._rate_adaptive_metadata_stage_counts",
+   "py": "src/dnn/modules/spectral_image_tokenizer_encoder.py:254",
+   "statement": "torch.full((metadata_rows.values.shape[0],), stage_count, dtype=torch.int64, device=metadata_rows.va",
+   "origin": "metadata_rows.values.shape[0]",
+   "origin_py": "src/dnn/modules/spectral_image_tokenizer_encoder.py:255",
+   "evidence_path": [
+    1639,
+    1638
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "src.dnn.modules.spectral_image_tokenizer_encoder:ContinuousSITEncoder._rate_adaptive_metadata_stage_counts",
+   "py": "src/dnn/modules/spectral_image_tokenizer_encoder.py:260",
+   "statement": "torch.full((metadata_rows.values.shape[0],), self.config.metadata_rvq_emit_exact_residual, dtype=tor",
+   "origin": "metadata_rows.values.shape[0]",
+   "origin_py": "src/dnn/modules/spectral_image_tokenizer_encoder.py:261",
+   "evidence_path": [
+    1644,
+    1643
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedGatherRows.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1537",
+   "statement": "_scatter_rows_kernel[_row_grid(row_indices.numel(), 16), triton.cdiv(width, 64)](gradient, row_indic",
+   "origin": "_scatter_rows_kernel[_row_grid(row_indices.numel(), 16), triton.cdiv(width, 64)](gradient, row_indic",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1537",
+   "evidence_path": [
+    2009,
+    2007
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedGatherRows.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1494",
+   "statement": "torch.empty((output_rows, width), dtype=values.dtype, device=values.device)",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1492",
+   "evidence_path": [
+    2025,
+    2024,
+    2033
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedGatherRows.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1497",
+   "statement": "_gather_rows_kernel[_row_grid(output_rows, 16), triton.cdiv(width, 64)](values, row_indices, row_ter",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1492",
+   "evidence_path": [
+    2025,
+    2024,
+    2038
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:397",
+   "statement": "torch.full((row_count, 1), self.token_layout.row_begin, dtype=torch.int64, device=device)",
+   "origin": "values.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:393",
+   "evidence_path": [
+    2111,
+    2110,
+    2122
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:403",
+   "statement": "torch.full((row_count, 1), self.token_layout.row_end, dtype=torch.int64, device=device)",
+   "origin": "values.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:393",
+   "evidence_path": [
+    2111,
+    2110,
+    2127
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:409",
+   "statement": "torch.ones((row_count, 1), dtype=torch.bool, device=device)",
+   "origin": "values.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:393",
+   "evidence_path": [
+    2111,
+    2110,
+    2132
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:415",
+   "statement": "torch.empty((row_count, 0), dtype=torch.int64, device=device)",
+   "origin": "values.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:393",
+   "evidence_path": [
+    2111,
+    2110,
+    2147
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:416",
+   "statement": "torch.empty((row_count, 0), dtype=torch.bool, device=device)",
+   "origin": "values.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:393",
+   "evidence_path": [
+    2111,
+    2110,
+    2150
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:423",
+   "statement": "torch.full((row_count, 1), self.token_layout.exact_begin, dtype=torch.int64, device=device)",
+   "origin": "values.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:393",
+   "evidence_path": [
+    2111,
+    2110,
+    2169
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "capacity_count_conflation",
+   "consumer": "repeat_interleave",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:461",
+   "statement": "torch.repeat_interleave(torch.arange(document_count, dtype=torch.int64, device=device), rows_per_doc",
+   "origin": "values.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:393",
+   "evidence_path": [
+    2111,
+    2110,
+    2210
+   ],
+   "transforms": [
+    "counted_document_ids-style rewrite: searchsorted over device offsets, dead tail clamped",
+    "in-kernel clamp by the smaller arena capacity; delete the host guard"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:488",
+   "statement": "torch.arange(row_count, dtype=torch.int64, device=device)",
+   "origin": "values.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:393",
+   "evidence_path": [
+    2111,
+    2110,
+    2250
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:412",
+   "statement": "torch.arange(stage_count, device=device)",
+   "origin": "len(self.config.codebook_sizes)",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:395",
+   "evidence_path": [
+    2117,
+    2115,
+    2140
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:462",
+   "statement": "torch.arange(document_count, dtype=torch.int64, device=device)",
+   "origin": "document_row_offsets.numel() - 1",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:459",
+   "evidence_path": [
+    2200,
+    2199,
+    2212
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:529",
+   "statement": "torch.arange(document_count, dtype=torch.int64, device=device)",
+   "origin": "document_row_offsets.numel() - 1",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:459",
+   "evidence_path": [
+    2200,
+    2199,
+    2297
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:552",
+   "statement": "torch.arange(document_count + 1, dtype=torch.int64, device=device)",
+   "origin": "document_row_offsets.numel() - 1",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:459",
+   "evidence_path": [
+    2200,
+    2199,
+    2326,
+    2325
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:511",
+   "statement": "torch.arange(candidate_capacity, dtype=torch.int64, device=device)",
+   "origin": "candidate_tokens.numel()",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:466",
+   "evidence_path": [
+    2215,
+    2213,
+    2278
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:476",
+   "statement": "torch.full((candidate_capacity + 1,), self.token_layout.row_end, dtype=torch.int64, device=device)",
+   "origin": "candidate_tokens.numel()",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:466",
+   "evidence_path": [
+    2215,
+    2213,
+    2234,
+    2233
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:491",
+   "statement": "torch.zeros(candidate_capacity + 1, dtype=torch.int64, device=device)",
+   "origin": "candidate_tokens.numel()",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:466",
+   "evidence_path": [
+    2215,
+    2213,
+    2255,
+    2254
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:505",
+   "statement": "torch.full((total_token_capacity + 1,), self.token_layout.row_end, dtype=torch.int64, device=device)",
+   "origin": "candidate_tokens.numel()",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:466",
+   "evidence_path": [
+    2215,
+    2213,
+    2268,
+    2267,
+    2273,
+    2272
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.data.sparse_coefficient_statistics:selected_sparse_coefficient_statistics",
+   "py": "src/data/sparse_coefficient_statistics.py:108",
+   "statement": "_zero_selected_coefficient_statistics_kernel[triton.cdiv(max(statistic_count, document_count), 128),",
+   "origin": "coefficient_layout_geometry.shape[0]",
+   "origin_py": "src/data/sparse_coefficient_statistics.py:106",
+   "evidence_path": [
+    2355,
+    2354,
+    2361
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.data.sparse_coefficient_statistics:selected_sparse_coefficient_statistics",
+   "py": "src/data/sparse_coefficient_statistics.py:136",
+   "statement": "_finalize_selected_document_rms_kernel[triton.cdiv(document_count, 128),](coefficient_layout_geometr",
+   "origin": "coefficient_layout_geometry.shape[0]",
+   "origin_py": "src/data/sparse_coefficient_statistics.py:106",
+   "evidence_path": [
+    2355,
+    2354,
+    2379
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.data.sparse_coefficient_statistics:selected_sparse_coefficient_statistics",
+   "py": "src/data/sparse_coefficient_statistics.py:118",
+   "statement": "_accumulate_selected_coefficient_statistics_kernel[triton.cdiv(document_ids.shape[0], 128),](documen",
+   "origin": "_accumulate_selected_coefficient_statistics_kernel[triton.cdiv(document_ids.shape[0], 128),](documen",
+   "origin_py": "src/data/sparse_coefficient_statistics.py:118",
+   "evidence_path": [
+    2368,
+    2366
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.data.sparse_metadata_triton:_SparseScaleProgramDecode.backward",
+   "py": "src/data/sparse_metadata_triton.py:360",
+   "statement": "_decode_scale_program_backward_kernel[documents,](output, output_gradient, document_scale_counts, gr",
+   "origin": "output.shape[1]",
+   "origin_py": "src/data/sparse_metadata_triton.py:367",
+   "evidence_path": [
+    2401,
+    2396
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.data.sparse_metadata_triton:_SparseScaleProgramDecode.forward",
+   "py": "src/data/sparse_metadata_triton.py:332",
+   "statement": "_decode_scale_program_kernel[documents,](descriptors, document_scale_counts, output, DESCRIPTOR_DOCU",
+   "origin": "descriptors.shape[0]",
+   "origin_py": "src/data/sparse_metadata_triton.py:329",
+   "evidence_path": [
+    2420,
+    2419,
+    2428
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.data.sparse_ztc_field_statistics:measure_sparse_ztc_critical_edges",
+   "py": "src/data/sparse_ztc_field_statistics.py:198",
+   "statement": "_measure_sparse_ztc_critical_edges_kernel[triton.cdiv(link_capacity, 128),](coefficient_document_ids",
+   "origin": "coefficient_document_ids.shape[0]",
+   "origin_py": "src/data/sparse_ztc_field_statistics.py:192",
+   "evidence_path": [
+    2470,
+    2469,
+    2482
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.data.sparse_ztc_field_statistics:measure_sparse_ztc_critical_edges",
+   "py": "src/data/sparse_ztc_field_statistics.py:220",
+   "statement": "_normalize_sparse_ztc_critical_edges_kernel[triton.cdiv(route_document_ids.shape[0] * 4, 128),](rout",
+   "origin": "_normalize_sparse_ztc_critical_edges_kernel[triton.cdiv(route_document_ids.shape[0] * 4, 128),](rout",
+   "origin_py": "src/data/sparse_ztc_field_statistics.py:220",
+   "evidence_path": [
+    2491,
+    2489
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_coefficient_operands_triton:_CountedProjectionScatter.backward",
+   "py": "src/dnn/modules/counted_coefficient_operands_triton.py:556",
+   "statement": "_gather_projected_gradient_kernel[grid](output_gradient.contiguous(), source_to_sequence, coarse_cou",
+   "origin": "min(triton.cdiv(ctx.shape[0], 16), 128)",
+   "origin_py": "src/dnn/modules/counted_coefficient_operands_triton.py:547",
+   "evidence_path": [
+    2512,
+    2510,
+    2527
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_coefficient_operands_triton:_CountedProjectionScatter.forward",
+   "py": "src/dnn/modules/counted_coefficient_operands_triton.py:512",
+   "statement": "_scatter_projected_kernel[grid](coarse, detail, source_to_sequence, coarse_count, detail_count, outp",
+   "origin": "min(triton.cdiv(output.shape[0], 16), 128)",
+   "origin_py": "src/dnn/modules/counted_coefficient_operands_triton.py:506",
+   "evidence_path": [
+    2563,
+    2561,
+    2576
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.sparse_multilod_indices_triton:fill_route_embedding_ids",
+   "py": "src/dnn/modules/sparse_multilod_indices_triton.py:150",
+   "statement": "_route_embedding_ids_kernel[document_count,](token_ids, token_document_offsets, active_stage_counts,",
+   "origin": "active_stage_counts.shape[0]",
+   "origin_py": "src/dnn/modules/sparse_multilod_indices_triton.py:149",
+   "evidence_path": [
+    2727,
+    2726,
+    2731
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedLayerNorm.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1825",
+   "statement": "torch.empty((partial_rows, width), dtype=torch.float32, device=values.device)",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1820",
+   "evidence_path": [
+    2777,
+    2776,
+    2793
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedLayerNorm.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1833",
+   "statement": "_layer_norm_input_backward_kernel[rows,](values, gradient, weight, means, inverse_stds, terminal, in",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1820",
+   "evidence_path": [
+    2777,
+    2776,
+    2806
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedLayerNorm.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1846",
+   "statement": "_layer_norm_parameter_backward_kernel[partial_rows, triton.cdiv(width, parameter_block)](values, gra",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1820",
+   "evidence_path": [
+    2777,
+    2776,
+    2812
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedLayerNorm.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1863",
+   "statement": "_finalize_parameter_reduction_pair_kernel[reduction_grid](partial_weight_gradient, partial_bias_grad",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1820",
+   "evidence_path": [
+    2777,
+    2776,
+    2820
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedLayerNorm.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1799",
+   "statement": "torch.empty(rows, dtype=torch.float32, device=values.device)",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1794",
+   "evidence_path": [
+    2824,
+    2823,
+    2840
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedLayerNorm.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1801",
+   "statement": "_layer_norm_forward_kernel[rows,](values, weight, bias, terminal, output, means, inverse_stds, ROWS=",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1794",
+   "evidence_path": [
+    2824,
+    2823,
+    2847
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedPrefixInterleave.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2181",
+   "statement": "_prefix_interleave_kernel[grid](literal_rows, continuous_rows, literal_positions, continuous_positio",
+   "origin": "literal_rows.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2161",
+   "evidence_path": [
+    2893,
+    2892,
+    2921
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedPrefixInterleave.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2164",
+   "statement": "torch.empty(literals + continuous_capacity, width, dtype=continuous_rows.dtype, device=continuous_ro",
+   "origin": "literal_rows.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2161",
+   "evidence_path": [
+    2893,
+    2892,
+    2904,
+    2903
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedPrefixInterleave.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2174",
+   "statement": "_zero_physical_rows_kernel[grid](output, ROWS=output.shape[0], WIDTH=width, BM=16, BN=64)",
+   "origin": "literal_rows.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2161",
+   "evidence_path": [
+    2893,
+    2892,
+    2911,
+    2909,
+    2907,
+    2916
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ._learned_stages",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:252",
+   "statement": "torch.empty((row_count, 0), dtype=torch.int64, device=values.device)",
+   "origin": "values.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:211",
+   "evidence_path": [
+    2993,
+    2992,
+    3103
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_coefficient_outputs_triton:_CountedHiddenOperands.backward",
+   "py": "src/dnn/modules/counted_coefficient_outputs_triton.py:203",
+   "statement": "_scatter_hidden_gradient_kernel[grid](gradient, source_to_sequence, split, count, hidden_gradient, G",
+   "origin": "gradient.stride(0)",
+   "origin_py": "src/dnn/modules/counted_coefficient_outputs_triton.py:209",
+   "evidence_path": [
+    3176,
+    3174
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_coefficient_outputs_triton:_CountedHiddenOperands.forward",
+   "py": "src/dnn/modules/counted_coefficient_outputs_triton.py:165",
+   "statement": "_gather_hidden_kernel[grid](hidden, source_to_sequence, split, terminal, destination, detail_count, ",
+   "origin": "triton.cdiv(hidden.shape[1], 64)",
+   "origin_py": "src/dnn/modules/counted_coefficient_outputs_triton.py:159",
+   "evidence_path": [
+    3201,
+    3199,
+    3209
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_coefficient_outputs_triton:_PublishCountedDecoderValues.backward",
+   "py": "src/dnn/modules/counted_coefficient_outputs_triton.py:358",
+   "statement": "_publish_values_backward_kernel[row_programs,](output_gradient, split, logical_row_count, coarse_gra",
+   "origin": "coarse_gradient.shape[1]",
+   "origin_py": "src/dnn/modules/counted_coefficient_outputs_triton.py:366",
+   "evidence_path": [
+    3254,
+    3251
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_coefficient_outputs_triton:_PublishCountedDecoderValues.forward",
+   "py": "src/dnn/modules/counted_coefficient_outputs_triton.py:323",
+   "statement": "_publish_values_kernel[row_programs, triton.cdiv(width, 64)](coarse, detail, split, logical_row_coun",
+   "origin": "output.shape[0]",
+   "origin_py": "src/dnn/modules/counted_coefficient_outputs_triton.py:318",
+   "evidence_path": [
+    3268,
+    3267,
+    3290
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_rvq_documents:prepare_counted_epsilon_ztc_documents",
+   "py": "src/dnn/modules/counted_epsilon_ztc_rvq_documents.py:88",
+   "statement": "_bound_document_offsets_kernel[_rvq_program_count(document_count + 1, 128),](document_offsets, logic",
+   "origin": "document_offsets.shape[0] - 1",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_rvq_documents.py:83",
+   "evidence_path": [
+    3399,
+    3398,
+    3409
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_rvq_documents:prepare_counted_epsilon_ztc_documents",
+   "py": "src/dnn/modules/counted_epsilon_ztc_rvq_documents.py:98",
+   "statement": "_document_ids_kernel[_rvq_program_count(workspace.row_capacity, 128),](workspace.document_offsets, l",
+   "origin": "document_offsets.shape[0] - 1",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_rvq_documents.py:83",
+   "evidence_path": [
+    3399,
+    3398,
+    3414
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_rvq_program:publish_counted_epsilon_ztc_program_statistics",
+   "py": "src/dnn/modules/counted_epsilon_ztc_rvq_program.py:144",
+   "statement": "_initialize_program_statistics_kernel[_rvq_program_count(item_count, 128),](workspace.entropy_counts",
+   "origin": "stage_ids.shape[0]",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_rvq_program.py:139",
+   "evidence_path": [
+    3426,
+    3425,
+    3435
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_rvq_program:publish_counted_epsilon_ztc_program_statistics",
+   "py": "src/dnn/modules/counted_epsilon_ztc_rvq_program.py:154",
+   "statement": "_program_token_offsets_kernel[1,](active_stage_counts, workspace.token_document_offsets, DOCUMENTS=d",
+   "origin": "stage_ids.shape[0]",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_rvq_program.py:139",
+   "evidence_path": [
+    3426,
+    3425,
+    3439
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_rvq_program:publish_counted_epsilon_ztc_program_statistics",
+   "py": "src/dnn/modules/counted_epsilon_ztc_rvq_program.py:160",
+   "statement": "_pack_program_ids_kernel[document_count,](stage_ids, active_stage_counts, workspace.token_document_o",
+   "origin": "stage_ids.shape[0]",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_rvq_program.py:139",
+   "evidence_path": [
+    3426,
+    3425,
+    3445
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_rvq_program:publish_counted_epsilon_ztc_program_statistics",
+   "py": "src/dnn/modules/counted_epsilon_ztc_rvq_program.py:169",
+   "statement": "_count_program_ids_kernel[_rvq_program_count(document_count, 1), workspace.stage_count](stage_ids, a",
+   "origin": "stage_ids.shape[0]",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_rvq_program.py:139",
+   "evidence_path": [
+    3426,
+    3425,
+    3450
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_rvq_program:publish_counted_epsilon_ztc_program_statistics",
+   "py": "src/dnn/modules/counted_epsilon_ztc_rvq_program.py:182",
+   "statement": "_program_entropy_kernel[workspace.stage_count,](workspace.entropy_counts, workspace.entropy_bits_per",
+   "origin": "stage_ids.shape[0]",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_rvq_program.py:139",
+   "evidence_path": [
+    3426,
+    3425,
+    3454
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "src.dnn.modules.epsilon_ztc_field_rvq:EpsilonZTCFieldRVQ._quantize_document_latents",
+   "py": "src/dnn/modules/epsilon_ztc_field_rvq.py:468",
+   "statement": "torch.full((latents.shape[0],), self.stage_count, dtype=torch.int32, device=latents.device)",
+   "origin": "latents.shape[0]",
+   "origin_py": "src/dnn/modules/epsilon_ztc_field_rvq.py:469",
+   "evidence_path": [
+    3539,
+    3538
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "src.dnn.modules.epsilon_ztc_sparse_projection:sparse_epsilon_ztc_program_contributions",
+   "py": "src/dnn/modules/epsilon_ztc_sparse_projection.py:339",
+   "statement": "torch.empty((features.shape[0], 8), dtype=torch.float32, device=features.device)",
+   "origin": "features.shape[0]",
+   "origin_py": "src/dnn/modules/epsilon_ztc_sparse_projection.py:340",
+   "evidence_path": [
+    3701,
+    3700
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.sparse_route_target_join:_SparseRouteTargetJoin.forward",
+   "py": "src/dnn/modules/sparse_route_target_join.py:234",
+   "statement": "_target_join_kernel[row_programs,](query_documents, query_scales, query_ordinals, logical_query_coun",
+   "origin": "query_ordinals.shape[0]",
+   "origin_py": "src/dnn/modules/sparse_route_target_join.py:221",
+   "evidence_path": [
+    3724,
+    3723,
+    3758
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedSoftplus.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:224",
+   "statement": "_softplus_backward_kernel[_row_grid(values.shape[0], 16), triton.cdiv(values.shape[1], 64)](values, ",
+   "origin": "_softplus_backward_kernel[_row_grid(values.shape[0], 16), triton.cdiv(values.shape[1], 64)](values, ",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:224",
+   "evidence_path": [
+    3843,
+    3841
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedSoftplus.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:204",
+   "statement": "_softplus_forward_kernel[_row_grid(values.shape[0], 16), triton.cdiv(values.shape[1], 64)](values, t",
+   "origin": "_softplus_forward_kernel[_row_grid(values.shape[0], 16), triton.cdiv(values.shape[1], 64)](values, t",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:204",
+   "evidence_path": [
+    3866,
+    3864
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_field_fit:_CountedFieldFitLoss.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_field_fit.py:185",
+   "statement": "_fit_backward_kernel[_rvq_program_count(source.shape[0], 128),](source, reconstructed, logical_row_c",
+   "origin": "_fit_backward_kernel[_rvq_program_count(source.shape[0], 128),](source, reconstructed, logical_row_c",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_field_fit.py:185",
+   "evidence_path": [
+    4159,
+    4157
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_field_fit:_CountedFieldFitLoss.forward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_field_fit.py:148",
+   "statement": "_fit_statistics_kernel[statistic_blocks,](source, reconstructed, logical_row_count, statistics, ROW_",
+   "origin": "source.shape[0]",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_field_fit.py:147",
+   "evidence_path": [
+    4177,
+    4176,
+    4175,
+    4181
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_field_fit:_CountedFieldFitLoss.forward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_field_fit.py:156",
+   "statement": "_finalize_fit_kernel[1,](logical_row_count, statistics, output, ROW_CAPACITY=source.shape[0], STATIS",
+   "origin": "source.shape[0]",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_field_fit.py:147",
+   "evidence_path": [
+    4177,
+    4176,
+    4175,
+    4186
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_field_vectors:_CountedFieldVectors.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_field_vectors.py:138",
+   "statement": "_field_vectors_backward_kernel[_rvq_program_count(precision.shape[0], 128),](output_gradient, precis",
+   "origin": "_field_vectors_backward_kernel[_rvq_program_count(precision.shape[0], 128),](output_gradient, precis",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_field_vectors.py:138",
+   "evidence_path": [
+    4216,
+    4214
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_field_vectors:_CountedFieldVectors.forward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_field_vectors.py:114",
+   "statement": "_field_vectors_forward_kernel[_rvq_program_count(output.shape[0], 128),](location, precision, logica",
+   "origin": "_field_vectors_forward_kernel[_rvq_program_count(output.shape[0], 128),](location, precision, logica",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_field_vectors.py:114",
+   "evidence_path": [
+    4232,
+    4230
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_public_precision:_CountedPublicPrecision.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_public_precision.py:127",
+   "statement": "_public_precision_backward_kernel[_rvq_program_count(vectors.shape[0], 128),](vectors, output, outpu",
+   "origin": "_public_precision_backward_kernel[_rvq_program_count(vectors.shape[0], 128),](vectors, output, outpu",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_public_precision.py:127",
+   "evidence_path": [
+    4278,
+    4276
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_public_precision:_CountedPublicPrecision.forward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_public_precision.py:105",
+   "statement": "_public_precision_forward_kernel[_rvq_program_count(vectors.shape[0], 128),](vectors, logical_row_co",
+   "origin": "_public_precision_forward_kernel[_rvq_program_count(vectors.shape[0], 128),](vectors, logical_row_co",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_public_precision.py:105",
+   "evidence_path": [
+    4296,
+    4294
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_reconstruction:_CountedReconstruction.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_reconstruction.py:167",
+   "statement": "_reconstruction_backward_kernel[_rvq_program_count(ctx.shape[0], 32),](reconstructed_operand, public",
+   "origin": "_reconstruction_backward_kernel[_rvq_program_count(ctx.shape[0], 32),](reconstructed_operand, public",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_reconstruction.py:167",
+   "evidence_path": [
+    4343,
+    4341
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_reconstruction:_CountedReconstruction.forward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_reconstruction.py:129",
+   "statement": "_reconstruction_forward_kernel[_rvq_program_count(contributions.shape[0], 32),](contributions, base_",
+   "origin": "_reconstruction_forward_kernel[_rvq_program_count(contributions.shape[0], 32),](contributions, base_",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_reconstruction.py:129",
+   "evidence_path": [
+    4387,
+    4385
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_supervision:_CountedRouteSupervision.forward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_supervision.py:37",
+   "statement": "_invert_source_to_sequence_kernel[row_programs,](source_to_sequence, target_logical_count, workspace",
+   "origin": "triton.cdiv(location_gradient.shape[0], 128)",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_route_supervision.py:36",
+   "evidence_path": [
+    4467,
+    4465,
+    4472
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_supervision:_CountedRouteSupervision.forward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_supervision.py:44",
+   "statement": "_route_supervision_forward_kernel[row_programs,](locations, precisions, workspace.sequence_to_source",
+   "origin": "triton.cdiv(location_gradient.shape[0], 128)",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_route_supervision.py:36",
+   "evidence_path": [
+    4467,
+    4465,
+    4478
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.epsilon_ztc_sparse_projection:_SparseProgramProjection.backward",
+   "py": "src/dnn/modules/epsilon_ztc_sparse_projection.py:267",
+   "statement": "_program_feature_backward_kernel[row_count,](output_gradient, document_ids, row_base, stage_ids, tok",
+   "origin": "features.shape",
+   "origin_py": "src/dnn/modules/epsilon_ztc_sparse_projection.py:255",
+   "evidence_path": [
+    4532,
+    4531,
+    4555
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.epsilon_ztc_sparse_projection:_SparseProgramProjection.backward",
+   "py": "src/dnn/modules/epsilon_ztc_sparse_projection.py:283",
+   "statement": "_program_parameter_backward_kernel[document_offsets.shape[0] - 1, ctx.stage_count, 8](output_gradien",
+   "origin": "features.shape",
+   "origin_py": "src/dnn/modules/epsilon_ztc_sparse_projection.py:255",
+   "evidence_path": [
+    4532,
+    4531,
+    4560
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.epsilon_ztc_sparse_projection:_SparseProgramProjection.forward",
+   "py": "src/dnn/modules/epsilon_ztc_sparse_projection.py:210",
+   "statement": "_program_forward_kernel[row_count, 8](features, document_ids, row_base, stage_ids, token_document_of",
+   "origin": "features.shape",
+   "origin_py": "src/dnn/modules/epsilon_ztc_sparse_projection.py:208",
+   "evidence_path": [
+    4570,
+    4569,
+    4580
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedIndexSelect.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:114",
+   "statement": "_index_select_backward_kernel[_row_grid(indices.shape[0], 16), triton.cdiv(ctx.input_shape[1], 64)](",
+   "origin": "_index_select_backward_kernel[_row_grid(indices.shape[0], 16), triton.cdiv(ctx.input_shape[1], 64)](",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:114",
+   "evidence_path": [
+    4654,
+    4652
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedIndexSelect.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:88",
+   "statement": "_index_select_forward_kernel[_row_grid(output.shape[0], 16), triton.cdiv(output.shape[1], 64)](value",
+   "origin": "torch.empty(indices.shape[0], values.shape[1], dtype=values.dtype, device=values.device)",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:82",
+   "evidence_path": [
+    4676,
+    4674,
+    4685
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedIndexSelect.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:82",
+   "statement": "torch.empty(indices.shape[0], values.shape[1], dtype=values.dtype, device=values.device)",
+   "origin": "indices.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:83",
+   "evidence_path": [
+    4677,
+    4676
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedSilu.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2056",
+   "statement": "_silu_backward_kernel[_row_grid(rows, 16), triton.cdiv(width, 64)](values, gradient.contiguous(), te",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2054",
+   "evidence_path": [
+    4712,
+    4711,
+    4720
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedSilu.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2039",
+   "statement": "_silu_forward_kernel[grid](values, terminal, output, ROWS=rows, WIDTH=width, BM=16, BN=64)",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2036",
+   "evidence_path": [
+    4729,
+    4728,
+    4741
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_document_moments:_CountedDocumentMoments.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_document_moments.py:173",
+   "statement": "_document_moments_backward_kernel[triton.cdiv(source.shape[0], 8), triton.cdiv(width, 32)](output_gr",
+   "origin": "source.shape[1]",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_document_moments.py:172",
+   "evidence_path": [
+    4903,
+    4902,
+    4907
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_document_moments:_CountedDocumentMoments.forward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_document_moments.py:135",
+   "statement": "_document_moments_forward_kernel[document_count, triton.cdiv(width, 32)](source, features, workspace",
+   "origin": "source.shape[1]",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_document_moments.py:134",
+   "evidence_path": [
+    4930,
+    4929,
+    4934
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_feature_copy:_CopyCounted.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_feature_copy.py:120",
+   "statement": "_copy_counted_backward_kernel[_rvq_program_count(ctx.shape[0], 16), triton.cdiv(ctx.shape[1], 64)](o",
+   "origin": "_copy_counted_backward_kernel[_rvq_program_count(ctx.shape[0], 16), triton.cdiv(ctx.shape[1], 64)](o",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_feature_copy.py:120",
+   "evidence_path": [
+    4958,
+    4956
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "src.dnn.modules.counted_epsilon_ztc_feature_copy:_CopyCounted.forward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_feature_copy.py:102",
+   "statement": "_copy_counted_forward_kernel[grid](source, logical_row_count, destination, ROW_CAPACITY=source.shape",
+   "origin": "source.shape[0]",
+   "origin_py": "src/dnn/modules/counted_epsilon_ztc_feature_copy.py:99",
+   "evidence_path": [
+    4978,
+    4977,
+    4976,
+    4986
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedAdd.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1164",
+   "statement": "_copy_live_rows_pair_kernel[grid](gradient, terminal, left_gradient, right_gradient, ROWS=rows, WIDT",
+   "origin": "ctx.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1159",
+   "evidence_path": [
+    5084,
+    5083,
+    5102
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedAdd.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1142",
+   "statement": "_add_forward_kernel[_row_grid(rows, 16), triton.cdiv(width, 64)](left, right, terminal, output, ROWS",
+   "origin": "left.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1140",
+   "evidence_path": [
+    5113,
+    5112,
+    5121
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedAttentionMerge.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:376",
+   "statement": "_attention_merge_backward_kernel[_row_grid(ctx.attended_shape[0] * ctx.attended_shape[2], 16), trito",
+   "origin": "output_gradient.stride(0)",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:396",
+   "evidence_path": [
+    5179,
+    5145
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedAttentionMerge.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:338",
+   "statement": "torch.empty(rows, heads * head_dim, dtype=attended.dtype, device=attended.device)",
+   "origin": "attended.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:333",
+   "evidence_path": [
+    5185,
+    5184,
+    5191,
+    5190,
+    5200
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedAttentionMerge.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:344",
+   "statement": "_attention_merge_forward_kernel[_row_grid(rows, 16), triton.cdiv(output.shape[1], 64)](attended, ter",
+   "origin": "attended.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:333",
+   "evidence_path": [
+    5185,
+    5184,
+    5191,
+    5190,
+    5206
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedEmbeddingBag.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1928",
+   "statement": "torch.empty(rows, width, dtype=weight.dtype, device=weight.device)",
+   "origin": "indices.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1926",
+   "evidence_path": [
+    5256,
+    5255,
+    5265
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedEmbeddingBag.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1930",
+   "statement": "_embedding_bag_forward_kernel[rows, triton.cdiv(width, block)](indices, weight, terminal, output, RO",
+   "origin": "indices.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1926",
+   "evidence_path": [
+    5256,
+    5255,
+    5275
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedLinear.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:728",
+   "statement": "_linear_input_backward_kernel[triton.cdiv(rows, 16), triton.cdiv(inputs, 32)](output_gradient, weigh",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:724",
+   "evidence_path": [
+    5299,
+    5298,
+    5313
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedLinear.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:700",
+   "statement": "torch.empty(rows, outputs, dtype=values.dtype, device=values.device)",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:698",
+   "evidence_path": [
+    5326,
+    5325,
+    5334
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_CountedLinear.forward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:702",
+   "statement": "_linear_forward_kernel[_row_grid(rows, 16), triton.cdiv(outputs, 32)](values, weight, saved_bias, te",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:698",
+   "evidence_path": [
+    5326,
+    5325,
+    5344
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "dc_attention.rope:HouseholderRoPE._apply_literal",
+   "py": ".venv/lib/python3.12/site-packages/dc_attention/rope.py:278",
+   "statement": "torch.ones(B, T, half, device=x.device, dtype=x.dtype)",
+   "origin": "x.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/dc_attention/rope.py:271",
+   "evidence_path": [
+    5376,
+    5375,
+    5387
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "dc_attention.rope:HouseholderRoPE._apply_literal",
+   "py": ".venv/lib/python3.12/site-packages/dc_attention/rope.py:279",
+   "statement": "torch.zeros(B, T, half, device=x.device, dtype=x.dtype)",
+   "origin": "x.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/dc_attention/rope.py:271",
+   "evidence_path": [
+    5376,
+    5375,
+    5392
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_linear_parameter_backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:634",
+   "statement": "torch.empty(splits, outputs, inputs, dtype=torch.float32, device=values.device)",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:620",
+   "evidence_path": [
+    5460,
+    5459,
+    5487
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_linear_parameter_backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:646",
+   "statement": "torch.empty(outputs, inputs, dtype=values.dtype, device=values.device)",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:620",
+   "evidence_path": [
+    5460,
+    5459,
+    5496
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_linear_parameter_backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:657",
+   "statement": "_linear_parameter_backward_partial_kernel[triton.cdiv(outputs, 32), triton.cdiv(inputs, 32), splits]",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:620",
+   "evidence_path": [
+    5460,
+    5459,
+    5507
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "triton_launch",
+   "confidence": "path",
+   "function": "de_fault_transformer.counted_terminal:_linear_parameter_backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:677",
+   "statement": "_linear_parameter_backward_reduce_kernel[triton.cdiv(outputs, 32), triton.cdiv(inputs, 32)](weight_p",
+   "origin": "values.shape",
+   "origin_py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:620",
+   "evidence_path": [
+    5460,
+    5459,
+    5514
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "derived_grid",
+   "confidence": "pattern",
+   "function": "de_fault_transformer.counted_terminal:_CountedScatterRows.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1613",
+   "statement": "_zero_physical_rows_kernel[_row_grid(input_rows, 16), triton.cdiv(width, 64)](values_gradient, ROWS=",
+   "evidence_path": [
+    920
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "derived_grid",
+   "confidence": "pattern",
+   "function": "de_fault_transformer.counted_terminal:_CountedGatherRows.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:1527",
+   "statement": "_zero_physical_rows_kernel[_row_grid(source_rows, 16), triton.cdiv(width, 64)](values_gradient, ROWS",
+   "evidence_path": [
+    2001
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.data.sparse_metadata_triton:_SparseScaleProgramDecode.backward",
+   "py": "src/data/sparse_metadata_triton.py:359",
+   "statement": "gradient = ctx.descriptor_gradient[:documents]",
+   "evidence_path": [
+    2391
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.data.sparse_metadata_triton:_SparseScaleProgramDecode.forward",
+   "py": "src/data/sparse_metadata_triton.py:330",
+   "statement": "output = workspace.output[:documents, :scale_count]",
+   "evidence_path": [
+    2422
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "derived_grid",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_coefficient_operands_triton:_CountedProjectionScatter.forward",
+   "py": "src/dnn/modules/counted_coefficient_operands_triton.py:511",
+   "statement": "for is_detail in (False, True):",
+   "evidence_path": [
+    2573
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:sample_counted_epsilon_ztc_carrier",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:117",
+   "statement": "target_documents = target_route.document_ids[:carrier_capacity]",
+   "evidence_path": [
+    2681
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:sample_counted_epsilon_ztc_carrier",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:118",
+   "statement": "target_scales = target_route.scale_ids[:carrier_capacity]",
+   "evidence_path": [
+    2683
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:sample_counted_epsilon_ztc_carrier",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:119",
+   "statement": "target_ordinals = target_route.ordinals[:carrier_capacity]",
+   "evidence_path": [
+    2685
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:sample_counted_epsilon_ztc_carrier",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:120",
+   "statement": "target_successor_masks = target_route.successor_masks[:carrier_capacity]",
+   "evidence_path": [
+    2687
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:sample_counted_epsilon_ztc_carrier",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:121",
+   "statement": "target_source_to_sequence = target_execution.source_to_sequence[:carrier_capacity]",
+   "evidence_path": [
+    2689
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:sample_counted_epsilon_ztc_carrier",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:124",
+   "statement": "selected_successor_masks = workspace.selected_scale_major_masks[:carrier_capacity]",
+   "evidence_path": [
+    2691
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:sample_counted_epsilon_ztc_carrier",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:127",
+   "statement": "target_log_critical_epsilon = target_log_critical_epsilon[:carrier_capacity]",
+   "evidence_path": [
+    2693
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:sample_counted_epsilon_ztc_carrier",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:144",
+   "statement": "active_documents = workspace.publication.active_documents[:document_count]",
+   "evidence_path": [
+    2707
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:sample_counted_epsilon_ztc_carrier",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:147",
+   "statement": "published_budgets = workspace.publication.rejection_budget[:document_count]",
+   "evidence_path": [
+    2709
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.sparse_route_target_join:sparse_route_target_join",
+   "py": "src/dnn/modules/sparse_route_target_join.py:328",
+   "statement": "return SparseRouteTargetJoin(source_values, outputs[0], *outputs[1:], workspace.document_rms[:docume",
+   "evidence_path": [
+    2748
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.sparse_route_target_join:sparse_route_target_join",
+   "py": "src/dnn/modules/sparse_route_target_join.py:332",
+   "statement": "workspace.document_rms[:document_count]",
+   "evidence_path": [
+    2752
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.sparse_route_target_join:sparse_route_target_join",
+   "py": "src/dnn/modules/sparse_route_target_join.py:333",
+   "statement": "workspace.scale_squared_sums[:document_count, :scale_count]",
+   "evidence_path": [
+    2753
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.sparse_route_target_join:sparse_route_target_join",
+   "py": "src/dnn/modules/sparse_route_target_join.py:334",
+   "statement": "workspace.scale_nonzero_counts[:document_count, :scale_count]",
+   "evidence_path": [
+    2754
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "derived_grid",
+   "confidence": "pattern",
+   "function": "de_fault_transformer.counted_terminal:_CountedPrefixInterleave.backward",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/counted_terminal.py:2227",
+   "statement": "_prefix_deinterleave_gradient_kernel[triton.cdiv(shape[0], 16), triton.cdiv(shape[1], 64)](output_gr",
+   "evidence_path": [
+    2879
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "derived_grid",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_coefficient_outputs_triton:_CountedHiddenOperands.forward",
+   "py": "src/dnn/modules/counted_coefficient_outputs_triton.py:161",
+   "statement": "for detail, destination in ((False, coarse_hidden), (True, detail_hidden)):",
+   "evidence_path": [
+    3204
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "derived_grid",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_coefficient_outputs_triton:_PublishCountedDecoderValues.backward",
+   "py": "src/dnn/modules/counted_coefficient_outputs_triton.py:357",
+   "statement": "for detail_path in (False, True):",
+   "evidence_path": [
+    3248
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:70",
+   "statement": "workspace.scale_document_offsets[:scale_count, :document_count].copy_(exclusive_groups[:scale_count,",
+   "evidence_path": [
+    3360
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:72",
+   "statement": "exclusive_groups[:scale_count, :document_count]",
+   "evidence_path": [
+    3363
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:73",
+   "statement": "workspace.scale_document_offsets[:scale_count, document_count].copy_(inclusive_groups[:scale_count, ",
+   "evidence_path": [
+    3365
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:75",
+   "statement": "inclusive_groups[:scale_count, document_count - 1]",
+   "evidence_path": [
+    3368
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:76",
+   "statement": "workspace.scale_offsets[:scale_count].copy_(exclusive_groups[:scale_count, 0])",
+   "evidence_path": [
+    3371
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:77",
+   "statement": "exclusive_groups[:scale_count, 0]",
+   "evidence_path": [
+    3374
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:81",
+   "statement": "workspace.root_capacities[:document_count].copy_(counts[0, :document_count])",
+   "evidence_path": [
+    3384
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:42",
+   "statement": "route = SparseTreeRoute(successor_masks=workspace.route_successor_masks[:workspace.row_capacity], do",
+   "evidence_path": [
+    3640
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:43",
+   "statement": "workspace.route_successor_masks[:workspace.row_capacity]",
+   "evidence_path": [
+    3642
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:44",
+   "statement": "workspace.route_document_ids[:workspace.row_capacity]",
+   "evidence_path": [
+    3643
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:45",
+   "statement": "workspace.route_scale_ids[:workspace.row_capacity]",
+   "evidence_path": [
+    3644
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:46",
+   "statement": "workspace.route_ordinals[:workspace.row_capacity]",
+   "evidence_path": [
+    3645
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:49",
+   "statement": "workspace.scale_document_offsets[:scale_count, :document_count + 1]",
+   "evidence_path": [
+    3648
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:52",
+   "statement": "workspace.root_capacities[:document_count]",
+   "evidence_path": [
+    3650
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:54",
+   "statement": "execution = SparseTreeExecution(document_ids=workspace.route_document_ids[:workspace.row_capacity], ",
+   "evidence_path": [
+    3651
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:55",
+   "statement": "workspace.route_document_ids[:workspace.row_capacity]",
+   "evidence_path": [
+    3653
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:56",
+   "statement": "workspace.route_scale_ids[:workspace.row_capacity]",
+   "evidence_path": [
+    3654
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:57",
+   "statement": "workspace.route_ordinals[:workspace.row_capacity]",
+   "evidence_path": [
+    3655
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.epsilon_ztc_route:counted_route_from_workspace",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:60",
+   "statement": "workspace.scale_document_offsets[:scale_count, :document_count + 1]",
+   "evidence_path": [
+    3658
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "narrowing_slice",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_epsilon_ztc_document_moments:counted_epsilon_ztc_document_moments",
+   "py": "src/dnn/modules/counted_epsilon_ztc_document_moments.py:223",
+   "statement": "return moments[:document_count]",
+   "evidence_path": [
+    4128
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "derived_grid",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_epsilon_ztc_position_embedding:counted_epsilon_ztc_field_position_embedding",
+   "py": "src/dnn/modules/counted_epsilon_ztc_position_embedding.py:74",
+   "statement": "_position_embedding_indices_kernel[triton.cdiv(workspace.row_capacity + 1, _INDEX_ROWS_PER_PROGRAM),",
+   "evidence_path": [
+    4252
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "derived_grid",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_execution:finalize_counted_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_execution.py:24",
+   "statement": "_document_scale_prefixes_kernel[document_count,](scale_count, workspace.scale_document_offsets, work",
+   "evidence_path": [
+    4404
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "derived_grid",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_execution:finalize_counted_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_execution.py:40",
+   "statement": "_final_layout_kernel[row_programs,](workspace.route_document_ids, workspace.route_scale_ids, workspa",
+   "evidence_path": [
+    4417
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "derived_grid",
+   "confidence": "pattern",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_supervision:_CountedRouteSupervision.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_supervision.py:84",
+   "statement": "_route_supervision_backward_kernel[row_programs,](locations, precisions, source_to_sequence, *target",
+   "evidence_path": [
+    4435
+   ],
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "index_copy_",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:482",
+   "statement": "packed_row_tokens_with_sink.index_copy_(0, candidate_destinations, candidate_tokens.reshape(-1))",
+   "evidence_path": [
+    2242
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "index_copy_",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:496",
+   "statement": "packed_row_ids_with_sink.index_copy_(0, candidate_destinations, candidate_row_ids.reshape(-1))",
+   "evidence_path": [
+    2261
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "index_copy_",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:525",
+   "statement": "token_ids_with_sink.index_copy_(0, packed_row_destinations, packed_row_tokens)",
+   "evidence_path": [
+    2294
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "index_fill_",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:540",
+   "statement": "token_ids_with_sink.index_fill_(0, document_begin_positions, self.token_layout.document_begin)",
+   "evidence_path": [
+    2314
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "index_fill_",
+   "function": "de_fault_transformer.integer_metadata_rvq:IntegerMetadataRVQ.encode",
+   "py": ".venv/lib/python3.12/site-packages/de_fault_transformer/integer_metadata_rvq.py:545",
+   "statement": "token_ids_with_sink.index_fill_(0, document_end_positions, self.token_layout.document_end)",
+   "evidence_path": [
+    2319
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.data.sparse_ztc_field_statistics:measure_sparse_ztc_critical_edges",
+   "py": "src/data/sparse_ztc_field_statistics.py:191",
+   "statement": "log_critical_epsilon.zero_()",
+   "evidence_path": [
+    2468
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "fill_",
+   "function": "src.dnn.modules.epsilon_ztc_route:sample_counted_epsilon_ztc_carrier",
+   "py": "src/dnn/modules/epsilon_ztc_route.py:143",
+   "statement": "workspace.publication.active_document_count.fill_(document_count)",
+   "evidence_path": [
+    2706
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_coefficient_outputs_triton:_CountedHiddenOperands.backward",
+   "py": "src/dnn/modules/counted_coefficient_outputs_triton.py:193",
+   "statement": "hidden_gradient.zero_()",
+   "evidence_path": [
+    3155
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_coefficient_outputs_triton:_PublishCountedDecoderValues.backward",
+   "py": "src/dnn/modules/counted_coefficient_outputs_triton.py:353",
+   "statement": "coarse_gradient.zero_()",
+   "evidence_path": [
+    3235
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_coefficient_outputs_triton:_PublishCountedDecoderValues.backward",
+   "py": "src/dnn/modules/counted_coefficient_outputs_triton.py:354",
+   "statement": "detail_gradient.zero_()",
+   "evidence_path": [
+    3238
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "sub_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:41",
+   "statement": "workspace.publication_tile_offsets.sub_(workspace.publication_tile_counts)",
+   "evidence_path": [
+    3340
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:45",
+   "statement": "group_counts.zero_()",
+   "evidence_path": [
+    3344
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "copy_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:70",
+   "statement": "workspace.scale_document_offsets[:scale_count, :document_count].copy_(exclusive_groups[:scale_count,",
+   "evidence_path": [
+    3364
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "copy_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:73",
+   "statement": "workspace.scale_document_offsets[:scale_count, document_count].copy_(inclusive_groups[:scale_count, ",
+   "evidence_path": [
+    3370
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "copy_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:76",
+   "statement": "workspace.scale_offsets[:scale_count].copy_(exclusive_groups[:scale_count, 0])",
+   "evidence_path": [
+    3375
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "copy_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:80",
+   "statement": "workspace.scale_offsets[scale_count].copy_(terminal)",
+   "evidence_path": [
+    3383
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "copy_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_route_selected:publish_counted_selected_route",
+   "py": "src/dnn/modules/counted_epsilon_ztc_route_selected.py:81",
+   "statement": "workspace.root_capacities[:document_count].copy_(counts[0, :document_count])",
+   "evidence_path": [
+    3388
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "detach_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_feature_copy:copy_counted_epsilon_ztc_features",
+   "py": "src/dnn/modules/counted_epsilon_ztc_feature_copy.py:145",
+   "statement": "destination.detach_()",
+   "evidence_path": [
+    4134
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_field_fit:_CountedFieldFitLoss.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_field_fit.py:183",
+   "statement": "source_gradient.zero_()",
+   "evidence_path": [
+    4153
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_field_fit:_CountedFieldFitLoss.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_field_fit.py:184",
+   "statement": "reconstructed_gradient.zero_()",
+   "evidence_path": [
+    4156
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_field_vectors:_CountedFieldVectors.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_field_vectors.py:136",
+   "statement": "location_gradient.zero_()",
+   "evidence_path": [
+    4210
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_field_vectors:_CountedFieldVectors.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_field_vectors.py:137",
+   "statement": "precision_gradient.zero_()",
+   "evidence_path": [
+    4213
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_public_precision:_CountedPublicPrecision.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_public_precision.py:126",
+   "statement": "vectors_gradient.zero_()",
+   "evidence_path": [
+    4275
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_reconstruction:_CountedReconstruction.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_reconstruction.py:156",
+   "statement": "base_gradient.zero_()",
+   "evidence_path": [
+    4328
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_reconstruction:_CountedReconstruction.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_reconstruction.py:157",
+   "statement": "contribution_gradient.zero_()",
+   "evidence_path": [
+    4331
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_reconstruction:_CountedReconstruction.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_reconstruction.py:158",
+   "statement": "source_gradient.zero_()",
+   "evidence_path": [
+    4334
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "zero_",
+   "function": "src.dnn.modules.counted_epsilon_ztc_feature_copy:_CopyCounted.backward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_feature_copy.py:119",
+   "statement": "input_gradient.zero_()",
+   "evidence_path": [
+    4955
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "mark_dirty",
+   "function": "src.dnn.modules.counted_epsilon_ztc_feature_copy:_CopyCounted.forward",
+   "py": "src/dnn/modules/counted_epsilon_ztc_feature_copy.py:111",
+   "statement": "ctx.mark_dirty(destination)",
+   "evidence_path": [
+    4993
+   ],
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  },
+  {
+   "defect": "host_sync_in_network",
+   "consumer": "item",
+   "function": "src.terminal_host:terminal_host_scalar",
+   "py": "src/terminal_host.py:46",
+   "statement": "terminal_host_tensor(value).item()",
+   "evidence_path": [
+    299
+   ],
+   "transforms": [
+    "carry the count as a device tensor (counted terminal); sync only at the program boundary",
+    "restructure the retry loop around a device predicate (capacity-growth replay)"
+   ]
+  },
+  {
+   "defect": "host_sync_in_network",
+   "consumer": "tolist",
+   "function": "dc_attention.sm90_dispatch:lower_block_mask_to_csr",
+   "py": ".venv/lib/python3.12/site-packages/dc_attention/sm90_dispatch.py:337",
+   "statement": "counts[0, 0].tolist()",
+   "evidence_path": [
+    1854
+   ],
+   "transforms": [
+    "carry the count as a device tensor (counted terminal); sync only at the program boundary",
+    "restructure the retry loop around a device predicate (capacity-growth replay)"
+   ]
+  }
+ ]
+}
