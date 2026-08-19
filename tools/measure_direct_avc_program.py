@@ -91,13 +91,16 @@ def main() -> None:
     )
     print("lane_status", dict(zip(unique.tolist(), counts.tolist())))
     failed = statuses[:active] != 0
+    failed_slices = workspace.entropy.slice_ids[:active][failed]
     print(
         "lane_failures",
         terminal_host_array(torch.stack((
-            workspace.entropy.slice_ids[:active][failed],
+            failed_slices,
+            workspace.slices.values[failed_slices, 5],
             statuses[:active][failed].to(torch.int64),
             workspace.entropy.lane_error_addresses[:active][failed],
             workspace.entropy.lane_error_bits[:active][failed],
+            workspace.rbsp.byte_sizes[failed_slices] * 8,
         ), dim=1)),
     )
 
