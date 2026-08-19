@@ -13,11 +13,11 @@
    },
    "text": "for i, (name, module) in enumerate(self.items()):\n    if self.grad_checkpointing and (not torch.jit.is_scripting()):\n   ",
    "vine_lines": [
-    42,
-    44,
-    47,
-    49,
-    81
+    46,
+    48,
+    51,
+    53,
+    85
    ]
   },
   {
@@ -47,7 +47,7 @@
    },
    "text": "enumerate(self.items())",
    "vine_lines": [
-    41
+    45
    ]
   },
   {
@@ -77,7 +77,7 @@
    },
    "text": "self.items()",
    "vine_lines": [
-    40
+    44
    ]
   },
   {
@@ -93,7 +93,7 @@
    },
    "text": "i",
    "vine_lines": [
-    43
+    47
    ]
   },
   {
@@ -109,7 +109,7 @@
    },
    "text": "(name, module)",
    "vine_lines": [
-    45
+    49
    ]
   },
   {
@@ -125,7 +125,7 @@
    },
    "text": "name",
    "vine_lines": [
-    46
+    50
    ]
   },
   {
@@ -141,7 +141,7 @@
    },
    "text": "module",
    "vine_lines": [
-    48
+    52
    ]
   },
   {
@@ -157,9 +157,9 @@
    },
    "text": "if self.grad_checkpointing and (not torch.jit.is_scripting()):\n    first_or_last_module = i == 0 or i == max(len(self) -",
    "vine_lines": [
-    57,
-    77,
-    80
+    61,
+    81,
+    84
    ]
   },
   {
@@ -175,10 +175,10 @@
    },
    "text": "self.grad_checkpointing and (not torch.jit.is_scripting())",
    "vine_lines": [
-    51,
-    52,
     55,
-    56
+    56,
+    59,
+    60
    ]
   },
   {
@@ -194,7 +194,7 @@
    },
    "text": "self.grad_checkpointing",
    "vine_lines": [
-    50
+    54
    ]
   },
   {
@@ -210,7 +210,7 @@
    },
    "text": "not torch.jit.is_scripting()",
    "vine_lines": [
-    54
+    58
    ]
   },
   {
@@ -240,7 +240,7 @@
    },
    "text": "torch.jit.is_scripting()",
    "vine_lines": [
-    53
+    57
    ]
   },
   {
@@ -256,7 +256,7 @@
    },
    "text": "first_or_last_module = i == 0 or i == max(len(self) - 1, 0)",
    "vine_lines": [
-    67
+    71
    ]
   },
   {
@@ -272,10 +272,10 @@
    },
    "text": "i == 0 or i == max(len(self) - 1, 0)",
    "vine_lines": [
-    59,
-    60,
-    65,
-    66
+    63,
+    64,
+    69,
+    70
    ]
   },
   {
@@ -291,7 +291,7 @@
    },
    "text": "i == 0",
    "vine_lines": [
-    58
+    62
    ]
   },
   {
@@ -307,7 +307,7 @@
    },
    "text": "i == max(len(self) - 1, 0)",
    "vine_lines": [
-    64
+    68
    ]
   },
   {
@@ -337,7 +337,7 @@
    },
    "text": "max(len(self) - 1, 0)",
    "vine_lines": [
-    63
+    67
    ]
   },
   {
@@ -353,7 +353,7 @@
    },
    "text": "len(self) - 1",
    "vine_lines": [
-    62
+    66
    ]
   },
   {
@@ -383,7 +383,7 @@
    },
    "text": "len(self)",
    "vine_lines": [
-    61
+    65
    ]
   },
   {
@@ -399,7 +399,7 @@
    },
    "text": "x = module(x) if first_or_last_module else checkpoint(module, x)",
    "vine_lines": [
-    76
+    80
    ]
   },
   {
@@ -415,12 +415,12 @@
    },
    "text": "module(x) if first_or_last_module else checkpoint(module, x)",
    "vine_lines": [
-    68,
-    69,
-    71,
     72,
-    74,
-    75
+    73,
+    75,
+    76,
+    78,
+    79
    ]
   },
   {
@@ -450,7 +450,7 @@
    },
    "text": "module(x)",
    "vine_lines": [
-    70
+    74
    ]
   },
   {
@@ -466,7 +466,7 @@
    },
    "text": "checkpoint(module, x)",
    "vine_lines": [
-    73
+    77
    ]
   },
   {
@@ -482,7 +482,7 @@
    },
    "text": "x = module(x)",
    "vine_lines": [
-    79
+    83
    ]
   },
   {
@@ -512,7 +512,7 @@
    },
    "text": "module(x)",
    "vine_lines": [
-    78
+    82
    ]
   },
   {
@@ -528,7 +528,7 @@
    },
    "text": "out = self.hooks.get_output(x.device)",
    "vine_lines": [
-    85
+    89
    ]
   },
   {
@@ -544,7 +544,7 @@
    },
    "text": "self.hooks.get_output(x.device)",
    "vine_lines": [
-    84
+    88
    ]
   },
   {
@@ -560,7 +560,7 @@
    },
    "text": "x.device",
    "vine_lines": [
-    82
+    86
    ]
   },
   {
@@ -576,7 +576,7 @@
    },
    "text": "self.hooks",
    "vine_lines": [
-    83
+    87
    ]
   },
   {
@@ -592,7 +592,7 @@
    },
    "text": "return out if self.return_dict else list(out.values())",
    "vine_lines": [
-    95
+    99
    ]
   },
   {
@@ -608,12 +608,12 @@
    },
    "text": "out if self.return_dict else list(out.values())",
    "vine_lines": [
-    87,
-    88,
-    89,
-    90,
+    91,
+    92,
     93,
-    94
+    94,
+    97,
+    98
    ]
   },
   {
@@ -629,7 +629,7 @@
    },
    "text": "self.return_dict",
    "vine_lines": [
-    86
+    90
    ]
   },
   {
@@ -659,7 +659,7 @@
    },
    "text": "list(out.values())",
    "vine_lines": [
-    92
+    96
    ]
   },
   {
@@ -689,7 +689,7 @@
    },
    "text": "out.values()",
    "vine_lines": [
-    91
+    95
    ]
   },
   {
@@ -705,12 +705,12 @@
    },
    "text": "def forward(self, x):\n    for i, (name, module) in enumerate(self.items()):\n        if self.grad_checkpointing and (not ",
    "vine_lines": [
-    34,
-    35,
-    36,
-    37,
     38,
-    39
+    39,
+    40,
+    41,
+    42,
+    43
    ]
   },
   {
@@ -726,7 +726,7 @@
    },
    "text": "output = self._feature_outputs[device]",
    "vine_lines": [
-    103
+    107
    ]
   },
   {
@@ -742,7 +742,7 @@
    },
    "text": "self._feature_outputs[device]",
    "vine_lines": [
-    102
+    106
    ]
   },
   {
@@ -758,7 +758,7 @@
    },
    "text": "self._feature_outputs",
    "vine_lines": [
-    101
+    105
    ]
   },
   {
@@ -802,7 +802,7 @@
    },
    "text": "OrderedDict()",
    "vine_lines": [
-    104
+    108
    ]
   },
   {
@@ -818,7 +818,7 @@
    },
    "text": "self._feature_outputs",
    "vine_lines": [
-    105
+    109
    ]
   },
   {
@@ -834,7 +834,7 @@
    },
    "text": "self._feature_outputs[device]",
    "vine_lines": [
-    106
+    110
    ]
   },
   {
@@ -850,7 +850,7 @@
    },
    "text": "return output",
    "vine_lines": [
-    107
+    111
    ]
   },
   {
@@ -866,8 +866,8 @@
    },
    "text": "def get_output(self, device) -> Dict[str, torch.tensor]:\n    output = self._feature_outputs[device]\n    self._feature_ou",
    "vine_lines": [
-    99,
-    100
+    103,
+    104
    ]
   },
   {
@@ -897,8 +897,8 @@
    },
    "text": "if use_reentrant is None:\n    use_reentrant = use_reentrant_ckpt()",
    "vine_lines": [
-    117,
-    120
+    121,
+    124
    ]
   },
   {
@@ -914,7 +914,7 @@
    },
    "text": "use_reentrant is None",
    "vine_lines": [
-    116
+    120
    ]
   },
   {
@@ -930,7 +930,7 @@
    },
    "text": "use_reentrant = use_reentrant_ckpt()",
    "vine_lines": [
-    119
+    123
    ]
   },
   {
@@ -946,7 +946,7 @@
    },
    "text": "use_reentrant_ckpt()",
    "vine_lines": [
-    118
+    122
    ]
   },
   {
@@ -962,7 +962,7 @@
    },
    "text": "return torch.utils.checkpoint.checkpoint(function, *args, use_reentrant=use_reentrant, **kwargs)",
    "vine_lines": [
-    122
+    126
    ]
   },
   {
@@ -992,7 +992,7 @@
    },
    "text": "torch.utils.checkpoint.checkpoint(function, *args, use_reentrant=use_reentrant, **kwargs)",
    "vine_lines": [
-    121
+    125
    ]
   },
   {
@@ -1008,7 +1008,7 @@
    },
    "text": "def checkpoint(function, *args, use_reentrant: Optional[bool]=None, **kwargs):\n    \"\"\" checkpoint wrapper fn\n\n    A thin",
    "vine_lines": [
-    115
+    119
    ]
   },
   {
@@ -1024,7 +1024,7 @@
    },
    "text": "return _USE_REENTRANT_CKPT",
    "vine_lines": [
-    26
+    30
    ]
   },
   {
@@ -1040,7 +1040,7 @@
    },
    "text": "def use_reentrant_ckpt() -> bool:\n    return _USE_REENTRANT_CKPT",
    "vine_lines": [
-    25
+    29
    ]
   }
  ],

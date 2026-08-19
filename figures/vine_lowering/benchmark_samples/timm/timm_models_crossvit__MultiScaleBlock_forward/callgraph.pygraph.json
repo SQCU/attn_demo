@@ -1,0 +1,1567 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 267,
+    "col": 8,
+    "end_line": 267,
+    "end_col": 19
+   },
+   "text": "outs_b = []",
+   "vine_lines": [
+    32
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "for",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 268,
+    "col": 8,
+    "end_line": 269,
+    "end_col": 38
+   },
+   "text": "for i, block in enumerate(self.blocks):\n    outs_b.append(block(x[i]))",
+   "vine_lines": [
+    35,
+    37,
+    39,
+    43
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 268,
+    "col": 24,
+    "end_line": 268,
+    "end_col": 46
+   },
+   "text": "enumerate(self.blocks)",
+   "vine_lines": []
+  },
+  {
+   "id": 3,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 268,
+    "col": 24,
+    "end_line": 268,
+    "end_col": 46
+   },
+   "text": "enumerate(self.blocks)",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 268,
+    "col": 34,
+    "end_line": 268,
+    "end_col": 45
+   },
+   "text": "self.blocks",
+   "vine_lines": [
+    33
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 268,
+    "col": 12,
+    "end_line": 268,
+    "end_col": 13
+   },
+   "text": "i",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 268,
+    "col": 15,
+    "end_line": 268,
+    "end_col": 20
+   },
+   "text": "block",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "expr",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 269,
+    "col": 12,
+    "end_line": 269,
+    "end_col": 38
+   },
+   "text": "outs_b.append(block(x[i]))",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 269,
+    "col": 12,
+    "end_line": 269,
+    "end_col": 38
+   },
+   "text": "outs_b.append(block(x[i]))",
+   "vine_lines": []
+  },
+  {
+   "id": 9,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 269,
+    "col": 26,
+    "end_line": 269,
+    "end_col": 37
+   },
+   "text": "block(x[i])",
+   "vine_lines": []
+  },
+  {
+   "id": 10,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 269,
+    "col": 26,
+    "end_line": 269,
+    "end_col": 37
+   },
+   "text": "block(x[i])",
+   "vine_lines": [
+    41
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 269,
+    "col": 32,
+    "end_line": 269,
+    "end_col": 36
+   },
+   "text": "x[i]",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 269,
+    "col": 12,
+    "end_line": 269,
+    "end_col": 38
+   },
+   "text": "outs_b.append(block(x[i]))",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "assign",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 272,
+    "col": 8,
+    "end_line": 272,
+    "end_col": 67
+   },
+   "text": "proj_cls_token = torch.jit.annotate(List[torch.Tensor], [])",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 272,
+    "col": 25,
+    "end_line": 272,
+    "end_col": 67
+   },
+   "text": "torch.jit.annotate(List[torch.Tensor], [])",
+   "vine_lines": []
+  },
+  {
+   "id": 15,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 272,
+    "col": 25,
+    "end_line": 272,
+    "end_col": 67
+   },
+   "text": "torch.jit.annotate(List[torch.Tensor], [])",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 272,
+    "col": 44,
+    "end_line": 272,
+    "end_col": 62
+   },
+   "text": "List[torch.Tensor]",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "for",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 273,
+    "col": 8,
+    "end_line": 274,
+    "end_col": 63
+   },
+   "text": "for i, proj in enumerate(self.projs):\n    proj_cls_token.append(proj(outs_b[i][:, 0:1, ...]))",
+   "vine_lines": [
+    49,
+    51,
+    53,
+    58
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 273,
+    "col": 23,
+    "end_line": 273,
+    "end_col": 44
+   },
+   "text": "enumerate(self.projs)",
+   "vine_lines": []
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 273,
+    "col": 23,
+    "end_line": 273,
+    "end_col": 44
+   },
+   "text": "enumerate(self.projs)",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 273,
+    "col": 33,
+    "end_line": 273,
+    "end_col": 43
+   },
+   "text": "self.projs",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 273,
+    "col": 12,
+    "end_line": 273,
+    "end_col": 13
+   },
+   "text": "i",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 273,
+    "col": 15,
+    "end_line": 273,
+    "end_col": 19
+   },
+   "text": "proj",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "expr",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 274,
+    "col": 12,
+    "end_line": 274,
+    "end_col": 63
+   },
+   "text": "proj_cls_token.append(proj(outs_b[i][:, 0:1, ...]))",
+   "vine_lines": []
+  },
+  {
+   "id": 24,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 274,
+    "col": 12,
+    "end_line": 274,
+    "end_col": 63
+   },
+   "text": "proj_cls_token.append(proj(outs_b[i][:, 0:1, ...]))",
+   "vine_lines": []
+  },
+  {
+   "id": 25,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 274,
+    "col": 34,
+    "end_line": 274,
+    "end_col": 62
+   },
+   "text": "proj(outs_b[i][:, 0:1, ...])",
+   "vine_lines": []
+  },
+  {
+   "id": 26,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 274,
+    "col": 34,
+    "end_line": 274,
+    "end_col": 62
+   },
+   "text": "proj(outs_b[i][:, 0:1, ...])",
+   "vine_lines": [
+    56
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 274,
+    "col": 39,
+    "end_line": 274,
+    "end_col": 61
+   },
+   "text": "outs_b[i][:, 0:1, ...]",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 274,
+    "col": 39,
+    "end_line": 274,
+    "end_col": 48
+   },
+   "text": "outs_b[i]",
+   "vine_lines": [
+    54
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 274,
+    "col": 12,
+    "end_line": 274,
+    "end_col": 63
+   },
+   "text": "proj_cls_token.append(proj(outs_b[i][:, 0:1, ...]))",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "assign",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 277,
+    "col": 8,
+    "end_line": 277,
+    "end_col": 17
+   },
+   "text": "outs = []",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 31,
+   "kind": "for",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 278,
+    "col": 8,
+    "end_line": 283,
+    "end_col": 28
+   },
+   "text": "for i, (fusion, revert_proj) in enumerate(zip(self.fusion, self.revert_projs)):\n    tmp = torch.cat((proj_cls_token[i], ",
+   "vine_lines": [
+    64,
+    66,
+    69,
+    71,
+    90
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 278,
+    "col": 40,
+    "end_line": 278,
+    "end_col": 86
+   },
+   "text": "enumerate(zip(self.fusion, self.revert_projs))",
+   "vine_lines": []
+  },
+  {
+   "id": 33,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 278,
+    "col": 40,
+    "end_line": 278,
+    "end_col": 86
+   },
+   "text": "enumerate(zip(self.fusion, self.revert_projs))",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 278,
+    "col": 50,
+    "end_line": 278,
+    "end_col": 85
+   },
+   "text": "zip(self.fusion, self.revert_projs)",
+   "vine_lines": []
+  },
+  {
+   "id": 35,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 278,
+    "col": 50,
+    "end_line": 278,
+    "end_col": 85
+   },
+   "text": "zip(self.fusion, self.revert_projs)",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 278,
+    "col": 54,
+    "end_line": 278,
+    "end_col": 65
+   },
+   "text": "self.fusion",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 278,
+    "col": 67,
+    "end_line": 278,
+    "end_col": 84
+   },
+   "text": "self.revert_projs",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 38,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 278,
+    "col": 12,
+    "end_line": 278,
+    "end_col": 13
+   },
+   "text": "i",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 278,
+    "col": 15,
+    "end_line": 278,
+    "end_col": 36
+   },
+   "text": "(fusion, revert_proj)",
+   "vine_lines": [
+    67
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 278,
+    "col": 16,
+    "end_line": 278,
+    "end_col": 22
+   },
+   "text": "fusion",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 278,
+    "col": 24,
+    "end_line": 278,
+    "end_col": 35
+   },
+   "text": "revert_proj",
+   "vine_lines": [
+    70
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "assign",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 279,
+    "col": 12,
+    "end_line": 279,
+    "end_col": 104
+   },
+   "text": "tmp = torch.cat((proj_cls_token[i], outs_b[(i + 1) % self.num_branches][:, 1:, ...]), dim=1)",
+   "vine_lines": [
+    79
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 279,
+    "col": 18,
+    "end_line": 279,
+    "end_col": 104
+   },
+   "text": "torch.cat((proj_cls_token[i], outs_b[(i + 1) % self.num_branches][:, 1:, ...]), dim=1)",
+   "vine_lines": []
+  },
+  {
+   "id": 44,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 279,
+    "col": 18,
+    "end_line": 279,
+    "end_col": 104
+   },
+   "text": "torch.cat((proj_cls_token[i], outs_b[(i + 1) % self.num_branches][:, 1:, ...]), dim=1)",
+   "vine_lines": [
+    78
+   ]
+  },
+  {
+   "id": 45,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 279,
+    "col": 29,
+    "end_line": 279,
+    "end_col": 46
+   },
+   "text": "proj_cls_token[i]",
+   "vine_lines": [
+    72
+   ]
+  },
+  {
+   "id": 46,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 279,
+    "col": 48,
+    "end_line": 279,
+    "end_col": 95
+   },
+   "text": "outs_b[(i + 1) % self.num_branches][:, 1:, ...]",
+   "vine_lines": [
+    77
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 279,
+    "col": 48,
+    "end_line": 279,
+    "end_col": 83
+   },
+   "text": "outs_b[(i + 1) % self.num_branches]",
+   "vine_lines": [
+    76
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 279,
+    "col": 55,
+    "end_line": 279,
+    "end_col": 82
+   },
+   "text": "(i + 1) % self.num_branches",
+   "vine_lines": [
+    75
+   ]
+  },
+  {
+   "id": 49,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 279,
+    "col": 56,
+    "end_line": 279,
+    "end_col": 61
+   },
+   "text": "i + 1",
+   "vine_lines": [
+    73
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 279,
+    "col": 65,
+    "end_line": 279,
+    "end_col": 82
+   },
+   "text": "self.num_branches",
+   "vine_lines": [
+    74
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "assign",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 280,
+    "col": 12,
+    "end_line": 280,
+    "end_col": 29
+   },
+   "text": "tmp = fusion(tmp)",
+   "vine_lines": [
+    81
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 280,
+    "col": 18,
+    "end_line": 280,
+    "end_col": 29
+   },
+   "text": "fusion(tmp)",
+   "vine_lines": []
+  },
+  {
+   "id": 53,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 280,
+    "col": 18,
+    "end_line": 280,
+    "end_col": 29
+   },
+   "text": "fusion(tmp)",
+   "vine_lines": [
+    80
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "assign",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 281,
+    "col": 12,
+    "end_line": 281,
+    "end_col": 67
+   },
+   "text": "reverted_proj_cls_token = revert_proj(tmp[:, 0:1, ...])",
+   "vine_lines": [
+    84
+   ]
+  },
+  {
+   "id": 55,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 281,
+    "col": 38,
+    "end_line": 281,
+    "end_col": 67
+   },
+   "text": "revert_proj(tmp[:, 0:1, ...])",
+   "vine_lines": []
+  },
+  {
+   "id": 56,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 281,
+    "col": 38,
+    "end_line": 281,
+    "end_col": 67
+   },
+   "text": "revert_proj(tmp[:, 0:1, ...])",
+   "vine_lines": [
+    83
+   ]
+  },
+  {
+   "id": 57,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 281,
+    "col": 50,
+    "end_line": 281,
+    "end_col": 66
+   },
+   "text": "tmp[:, 0:1, ...]",
+   "vine_lines": [
+    82
+   ]
+  },
+  {
+   "id": 58,
+   "kind": "assign",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 282,
+    "col": 12,
+    "end_line": 282,
+    "end_col": 84
+   },
+   "text": "tmp = torch.cat((reverted_proj_cls_token, outs_b[i][:, 1:, ...]), dim=1)",
+   "vine_lines": [
+    88
+   ]
+  },
+  {
+   "id": 59,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 282,
+    "col": 18,
+    "end_line": 282,
+    "end_col": 84
+   },
+   "text": "torch.cat((reverted_proj_cls_token, outs_b[i][:, 1:, ...]), dim=1)",
+   "vine_lines": []
+  },
+  {
+   "id": 60,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 282,
+    "col": 18,
+    "end_line": 282,
+    "end_col": 84
+   },
+   "text": "torch.cat((reverted_proj_cls_token, outs_b[i][:, 1:, ...]), dim=1)",
+   "vine_lines": [
+    87
+   ]
+  },
+  {
+   "id": 61,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 282,
+    "col": 54,
+    "end_line": 282,
+    "end_col": 75
+   },
+   "text": "outs_b[i][:, 1:, ...]",
+   "vine_lines": [
+    86
+   ]
+  },
+  {
+   "id": 62,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 282,
+    "col": 54,
+    "end_line": 282,
+    "end_col": 63
+   },
+   "text": "outs_b[i]",
+   "vine_lines": [
+    85
+   ]
+  },
+  {
+   "id": 63,
+   "kind": "expr",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 283,
+    "col": 12,
+    "end_line": 283,
+    "end_col": 28
+   },
+   "text": "outs.append(tmp)",
+   "vine_lines": []
+  },
+  {
+   "id": 64,
+   "kind": "call",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 283,
+    "col": 12,
+    "end_line": 283,
+    "end_col": 28
+   },
+   "text": "outs.append(tmp)",
+   "vine_lines": []
+  },
+  {
+   "id": 65,
+   "kind": "leaf",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 283,
+    "col": 12,
+    "end_line": 283,
+    "end_col": 28
+   },
+   "text": "outs.append(tmp)",
+   "vine_lines": [
+    89
+   ]
+  },
+  {
+   "id": 66,
+   "kind": "return",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 284,
+    "col": 8,
+    "end_line": 284,
+    "end_col": 19
+   },
+   "text": "return outs",
+   "vine_lines": [
+    91
+   ]
+  },
+  {
+   "id": 67,
+   "kind": "function",
+   "function": "timm.models.crossvit:MultiScaleBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/crossvit.py",
+    "line": 265,
+    "col": 4,
+    "end_line": 284,
+    "end_col": 19
+   },
+   "text": "def forward(self, x: List[torch.Tensor]) -> List[torch.Tensor]:\n    outs_b = []\n    for i, block in enumerate(self.block",
+   "vine_lines": [
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 4,
+   "to": 3,
+   "value": "t_0"
+  },
+  {
+   "from": 3,
+   "to": 1,
+   "value": "t_1"
+  },
+  {
+   "from": 5,
+   "to": 1,
+   "value": "t_3"
+  },
+  {
+   "from": 6,
+   "to": 1,
+   "value": "t_4"
+  },
+  {
+   "from": 0,
+   "to": 8,
+   "value": "outs_b"
+  },
+  {
+   "from": 1,
+   "to": 11,
+   "value": "i"
+  },
+  {
+   "from": 11,
+   "to": 10,
+   "value": "t_5"
+  },
+  {
+   "from": 10,
+   "to": 8,
+   "value": "t_6"
+  },
+  {
+   "from": 12,
+   "to": 7,
+   "value": "t_7"
+  },
+  {
+   "from": 16,
+   "to": 15,
+   "value": "t_8"
+  },
+  {
+   "from": 15,
+   "to": 13,
+   "value": "t_9"
+  },
+  {
+   "from": 20,
+   "to": 19,
+   "value": "t_10"
+  },
+  {
+   "from": 19,
+   "to": 17,
+   "value": "t_11"
+  },
+  {
+   "from": 21,
+   "to": 17,
+   "value": "t_13"
+  },
+  {
+   "from": 22,
+   "to": 17,
+   "value": "t_14"
+  },
+  {
+   "from": 13,
+   "to": 24,
+   "value": "proj_cls_token"
+  },
+  {
+   "from": 0,
+   "to": 28,
+   "value": "outs_b"
+  },
+  {
+   "from": 17,
+   "to": 28,
+   "value": "i"
+  },
+  {
+   "from": 28,
+   "to": 27,
+   "value": "t_15"
+  },
+  {
+   "from": 27,
+   "to": 26,
+   "value": "t_16"
+  },
+  {
+   "from": 26,
+   "to": 24,
+   "value": "t_17"
+  },
+  {
+   "from": 29,
+   "to": 23,
+   "value": "t_18"
+  },
+  {
+   "from": 36,
+   "to": 35,
+   "value": "t_19"
+  },
+  {
+   "from": 37,
+   "to": 35,
+   "value": "t_20"
+  },
+  {
+   "from": 35,
+   "to": 33,
+   "value": "t_21"
+  },
+  {
+   "from": 33,
+   "to": 31,
+   "value": "t_22"
+  },
+  {
+   "from": 38,
+   "to": 31,
+   "value": "t_24"
+  },
+  {
+   "from": 39,
+   "to": 31,
+   "value": "t_25"
+  },
+  {
+   "from": 40,
+   "to": 31,
+   "value": "t_26"
+  },
+  {
+   "from": 41,
+   "to": 31,
+   "value": "t_27"
+  },
+  {
+   "from": 13,
+   "to": 45,
+   "value": "proj_cls_token"
+  },
+  {
+   "from": 31,
+   "to": 45,
+   "value": "i"
+  },
+  {
+   "from": 45,
+   "to": 44,
+   "value": "t_28"
+  },
+  {
+   "from": 0,
+   "to": 47,
+   "value": "outs_b"
+  },
+  {
+   "from": 31,
+   "to": 49,
+   "value": "i"
+  },
+  {
+   "from": 49,
+   "to": 48,
+   "value": "t_29"
+  },
+  {
+   "from": 50,
+   "to": 48,
+   "value": "t_30"
+  },
+  {
+   "from": 48,
+   "to": 47,
+   "value": "t_31"
+  },
+  {
+   "from": 47,
+   "to": 46,
+   "value": "t_32"
+  },
+  {
+   "from": 46,
+   "to": 44,
+   "value": "t_33"
+  },
+  {
+   "from": 44,
+   "to": 42,
+   "value": "t_34"
+  },
+  {
+   "from": 42,
+   "to": 53,
+   "value": "tmp"
+  },
+  {
+   "from": 53,
+   "to": 51,
+   "value": "t_35"
+  },
+  {
+   "from": 51,
+   "to": 57,
+   "value": "tmp"
+  },
+  {
+   "from": 57,
+   "to": 56,
+   "value": "t_36"
+  },
+  {
+   "from": 56,
+   "to": 54,
+   "value": "t_37"
+  },
+  {
+   "from": 54,
+   "to": 60,
+   "value": "reverted_proj_cls_token"
+  },
+  {
+   "from": 0,
+   "to": 62,
+   "value": "outs_b"
+  },
+  {
+   "from": 31,
+   "to": 62,
+   "value": "i"
+  },
+  {
+   "from": 62,
+   "to": 61,
+   "value": "t_38"
+  },
+  {
+   "from": 61,
+   "to": 60,
+   "value": "t_39"
+  },
+  {
+   "from": 60,
+   "to": 58,
+   "value": "t_40"
+  },
+  {
+   "from": 30,
+   "to": 64,
+   "value": "outs"
+  },
+  {
+   "from": 58,
+   "to": 64,
+   "value": "tmp"
+  },
+  {
+   "from": 65,
+   "to": 63,
+   "value": "t_41"
+  },
+  {
+   "from": 30,
+   "to": 66,
+   "value": "outs"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 1,
+   "child": 1
+  },
+  {
+   "parent": 1,
+   "child": 5
+  },
+  {
+   "parent": 1,
+   "child": 1
+  },
+  {
+   "parent": 1,
+   "child": 6
+  },
+  {
+   "parent": 1,
+   "child": 1
+  },
+  {
+   "parent": 1,
+   "child": 11
+  },
+  {
+   "parent": 1,
+   "child": 10
+  },
+  {
+   "parent": 1,
+   "child": 12
+  },
+  {
+   "parent": 1,
+   "child": 1
+  },
+  {
+   "parent": 17,
+   "child": 17
+  },
+  {
+   "parent": 17,
+   "child": 21
+  },
+  {
+   "parent": 17,
+   "child": 17
+  },
+  {
+   "parent": 17,
+   "child": 22
+  },
+  {
+   "parent": 17,
+   "child": 17
+  },
+  {
+   "parent": 17,
+   "child": 28
+  },
+  {
+   "parent": 17,
+   "child": 27
+  },
+  {
+   "parent": 17,
+   "child": 26
+  },
+  {
+   "parent": 17,
+   "child": 29
+  },
+  {
+   "parent": 17,
+   "child": 17
+  },
+  {
+   "parent": 31,
+   "child": 31
+  },
+  {
+   "parent": 31,
+   "child": 38
+  },
+  {
+   "parent": 31,
+   "child": 31
+  },
+  {
+   "parent": 31,
+   "child": 39
+  },
+  {
+   "parent": 31,
+   "child": 40
+  },
+  {
+   "parent": 31,
+   "child": 31
+  },
+  {
+   "parent": 31,
+   "child": 41
+  },
+  {
+   "parent": 31,
+   "child": 31
+  },
+  {
+   "parent": 31,
+   "child": 45
+  },
+  {
+   "parent": 31,
+   "child": 49
+  },
+  {
+   "parent": 31,
+   "child": 50
+  },
+  {
+   "parent": 31,
+   "child": 48
+  },
+  {
+   "parent": 31,
+   "child": 47
+  },
+  {
+   "parent": 31,
+   "child": 46
+  },
+  {
+   "parent": 31,
+   "child": 44
+  },
+  {
+   "parent": 31,
+   "child": 42
+  },
+  {
+   "parent": 31,
+   "child": 53
+  },
+  {
+   "parent": 31,
+   "child": 51
+  },
+  {
+   "parent": 31,
+   "child": 57
+  },
+  {
+   "parent": 31,
+   "child": 56
+  },
+  {
+   "parent": 31,
+   "child": 54
+  },
+  {
+   "parent": 31,
+   "child": 62
+  },
+  {
+   "parent": 31,
+   "child": 61
+  },
+  {
+   "parent": 31,
+   "child": 60
+  },
+  {
+   "parent": 31,
+   "child": 58
+  },
+  {
+   "parent": 31,
+   "child": 65
+  },
+  {
+   "parent": 31,
+   "child": 31
+  }
+ ],
+ "leaves": [
+  "k_block/1",
+  "k_enumerate/1",
+  "k_fusion/1",
+  "k_getattr_blocks/1",
+  "k_getattr_fusion/1",
+  "k_getattr_num_branches/1",
+  "k_getattr_projs/1",
+  "k_getattr_revert_projs/1",
+  "k_m_append/2",
+  "k_op_add/2",
+  "k_op_getitem/2",
+  "k_op_mod/2",
+  "k_op_unpack/2",
+  "k_proj/1",
+  "k_revert_proj/1",
+  "k_torch_cat/2",
+  "k_torch_jit_annotate/2",
+  "k_zip/2"
+ ],
+ "type_conflicts": []
+}

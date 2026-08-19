@@ -13,8 +13,8 @@
    },
    "text": "if self.pool is not None:\n    x = self.pool(x)",
    "vine_lines": [
-    89,
-    92
+    93,
+    96
    ]
   },
   {
@@ -30,7 +30,7 @@
    },
    "text": "self.pool is not None",
    "vine_lines": [
-    88
+    92
    ]
   },
   {
@@ -46,7 +46,7 @@
    },
    "text": "self.pool",
    "vine_lines": [
-    87
+    91
    ]
   },
   {
@@ -62,7 +62,7 @@
    },
    "text": "x = self.pool(x)",
    "vine_lines": [
-    91
+    95
    ]
   },
   {
@@ -92,7 +92,7 @@
    },
    "text": "self.pool(x)",
    "vine_lines": [
-    90
+    94
    ]
   },
   {
@@ -108,9 +108,9 @@
    },
    "text": "if self.grad_checkpointing and (not torch.jit.is_scripting()):\n    x = checkpoint_seq(self.blocks, x)\nelse:\n    x = self",
    "vine_lines": [
-    100,
     104,
-    107
+    108,
+    111
    ]
   },
   {
@@ -126,10 +126,10 @@
    },
    "text": "self.grad_checkpointing and (not torch.jit.is_scripting())",
    "vine_lines": [
-    94,
-    95,
     98,
-    99
+    99,
+    102,
+    103
    ]
   },
   {
@@ -145,7 +145,7 @@
    },
    "text": "self.grad_checkpointing",
    "vine_lines": [
-    93
+    97
    ]
   },
   {
@@ -161,7 +161,7 @@
    },
    "text": "not torch.jit.is_scripting()",
    "vine_lines": [
-    97
+    101
    ]
   },
   {
@@ -191,7 +191,7 @@
    },
    "text": "torch.jit.is_scripting()",
    "vine_lines": [
-    96
+    100
    ]
   },
   {
@@ -207,7 +207,7 @@
    },
    "text": "x = checkpoint_seq(self.blocks, x)",
    "vine_lines": [
-    103
+    107
    ]
   },
   {
@@ -223,7 +223,7 @@
    },
    "text": "checkpoint_seq(self.blocks, x)",
    "vine_lines": [
-    102
+    106
    ]
   },
   {
@@ -239,7 +239,7 @@
    },
    "text": "self.blocks",
    "vine_lines": [
-    101
+    105
    ]
   },
   {
@@ -255,7 +255,7 @@
    },
    "text": "x = self.blocks(x)",
    "vine_lines": [
-    106
+    110
    ]
   },
   {
@@ -285,7 +285,7 @@
    },
    "text": "self.blocks(x)",
    "vine_lines": [
-    105
+    109
    ]
   },
   {
@@ -301,7 +301,7 @@
    },
    "text": "return x",
    "vine_lines": [
-    108
+    112
    ]
   },
   {
@@ -317,7 +317,7 @@
    },
    "text": "def forward(self, x):\n    if self.pool is not None:\n        x = self.pool(x)\n    if self.grad_checkpointing and (not tor",
    "vine_lines": [
-    86
+    90
    ]
   },
   {
@@ -347,8 +347,8 @@
    },
    "text": "if use_reentrant is None:\n    use_reentrant = use_reentrant_ckpt()",
    "vine_lines": [
-    31,
-    34
+    35,
+    38
    ]
   },
   {
@@ -364,7 +364,7 @@
    },
    "text": "use_reentrant is None",
    "vine_lines": [
-    30
+    34
    ]
   },
   {
@@ -380,7 +380,7 @@
    },
    "text": "use_reentrant = use_reentrant_ckpt()",
    "vine_lines": [
-    33
+    37
    ]
   },
   {
@@ -396,7 +396,7 @@
    },
    "text": "use_reentrant_ckpt()",
    "vine_lines": [
-    32
+    36
    ]
   },
   {
@@ -412,8 +412,8 @@
    },
    "text": "if isinstance(functions, torch.nn.Sequential):\n    functions = functions.children()",
    "vine_lines": [
-    36,
-    39
+    40,
+    43
    ]
   },
   {
@@ -443,7 +443,7 @@
    },
    "text": "isinstance(functions, torch.nn.Sequential)",
    "vine_lines": [
-    35
+    39
    ]
   },
   {
@@ -459,7 +459,7 @@
    },
    "text": "functions = functions.children()",
    "vine_lines": [
-    38
+    42
    ]
   },
   {
@@ -489,7 +489,7 @@
    },
    "text": "functions.children()",
    "vine_lines": [
-    37
+    41
    ]
   },
   {
@@ -505,8 +505,8 @@
    },
    "text": "if flatten:\n    functions = chain.from_iterable(functions)",
    "vine_lines": [
-    40,
-    43
+    44,
+    47
    ]
   },
   {
@@ -522,7 +522,7 @@
    },
    "text": "functions = chain.from_iterable(functions)",
    "vine_lines": [
-    42
+    46
    ]
   },
   {
@@ -552,7 +552,7 @@
    },
    "text": "chain.from_iterable(functions)",
    "vine_lines": [
-    41
+    45
    ]
   },
   {
@@ -568,8 +568,8 @@
    },
    "text": "if not isinstance(functions, (tuple, list)):\n    functions = tuple(functions)",
    "vine_lines": [
-    46,
-    49
+    50,
+    53
    ]
   },
   {
@@ -585,7 +585,7 @@
    },
    "text": "not isinstance(functions, (tuple, list))",
    "vine_lines": [
-    45
+    49
    ]
   },
   {
@@ -615,7 +615,7 @@
    },
    "text": "isinstance(functions, (tuple, list))",
    "vine_lines": [
-    44
+    48
    ]
   },
   {
@@ -631,7 +631,7 @@
    },
    "text": "functions = tuple(functions)",
    "vine_lines": [
-    48
+    52
    ]
   },
   {
@@ -661,7 +661,7 @@
    },
    "text": "tuple(functions)",
    "vine_lines": [
-    47
+    51
    ]
   },
   {
@@ -677,7 +677,7 @@
    },
    "text": "num_checkpointed = len(functions)",
    "vine_lines": [
-    51
+    55
    ]
   },
   {
@@ -707,7 +707,7 @@
    },
    "text": "len(functions)",
    "vine_lines": [
-    50
+    54
    ]
   },
   {
@@ -723,8 +723,8 @@
    },
    "text": "if skip_last:\n    num_checkpointed -= 1",
    "vine_lines": [
-    52,
-    55
+    56,
+    59
    ]
   },
   {
@@ -740,7 +740,7 @@
    },
    "text": "num_checkpointed -= 1",
    "vine_lines": [
-    54
+    58
    ]
   },
   {
@@ -756,7 +756,7 @@
    },
    "text": "num_checkpointed -= 1",
    "vine_lines": [
-    53
+    57
    ]
   },
   {
@@ -772,7 +772,7 @@
    },
    "text": "end = -1",
    "vine_lines": [
-    57
+    61
    ]
   },
   {
@@ -788,7 +788,7 @@
    },
    "text": "-1",
    "vine_lines": [
-    56
+    60
    ]
   },
   {
@@ -804,9 +804,9 @@
    },
    "text": "for start in range(0, num_checkpointed, every):\n    end = min(start + every - 1, num_checkpointed - 1)\n    x = torch.uti",
    "vine_lines": [
-    59,
-    60,
-    69
+    63,
+    64,
+    73
    ]
   },
   {
@@ -836,7 +836,7 @@
    },
    "text": "range(0, num_checkpointed, every)",
    "vine_lines": [
-    58
+    62
    ]
   },
   {
@@ -852,7 +852,7 @@
    },
    "text": "end = min(start + every - 1, num_checkpointed - 1)",
    "vine_lines": [
-    65
+    69
    ]
   },
   {
@@ -882,7 +882,7 @@
    },
    "text": "min(start + every - 1, num_checkpointed - 1)",
    "vine_lines": [
-    64
+    68
    ]
   },
   {
@@ -898,7 +898,7 @@
    },
    "text": "start + every - 1",
    "vine_lines": [
-    62
+    66
    ]
   },
   {
@@ -914,7 +914,7 @@
    },
    "text": "start + every",
    "vine_lines": [
-    61
+    65
    ]
   },
   {
@@ -930,7 +930,7 @@
    },
    "text": "num_checkpointed - 1",
    "vine_lines": [
-    63
+    67
    ]
   },
   {
@@ -946,7 +946,7 @@
    },
    "text": "x = torch.utils.checkpoint.checkpoint(run_function(start, end, functions), x, use_reentrant=use_reentrant)",
    "vine_lines": [
-    68
+    72
    ]
   },
   {
@@ -976,7 +976,7 @@
    },
    "text": "torch.utils.checkpoint.checkpoint(run_function(start, end, functions), x, use_reentrant=use_reentrant)",
    "vine_lines": [
-    67
+    71
    ]
   },
   {
@@ -1006,7 +1006,7 @@
    },
    "text": "run_function(start, end, functions)",
    "vine_lines": [
-    66
+    70
    ]
   },
   {
@@ -1022,8 +1022,8 @@
    },
    "text": "if skip_last:\n    return run_function(end + 1, len(functions) - 1, functions)(x)",
    "vine_lines": [
-    70,
-    77
+    74,
+    81
    ]
   },
   {
@@ -1039,7 +1039,7 @@
    },
    "text": "return run_function(end + 1, len(functions) - 1, functions)(x)",
    "vine_lines": [
-    76
+    80
    ]
   },
   {
@@ -1083,7 +1083,7 @@
    },
    "text": "run_function(end + 1, len(functions) - 1, functions)",
    "vine_lines": [
-    74
+    78
    ]
   },
   {
@@ -1099,7 +1099,7 @@
    },
    "text": "end + 1",
    "vine_lines": [
-    71
+    75
    ]
   },
   {
@@ -1115,7 +1115,7 @@
    },
    "text": "len(functions) - 1",
    "vine_lines": [
-    73
+    77
    ]
   },
   {
@@ -1145,7 +1145,7 @@
    },
    "text": "len(functions)",
    "vine_lines": [
-    72
+    76
    ]
   },
   {
@@ -1161,7 +1161,7 @@
    },
    "text": "run_function(end + 1, len(functions) - 1, functions)(x)",
    "vine_lines": [
-    75
+    79
    ]
   },
   {
@@ -1177,7 +1177,7 @@
    },
    "text": "return x",
    "vine_lines": [
-    78
+    82
    ]
   },
   {
@@ -1193,10 +1193,10 @@
    },
    "text": "def checkpoint_seq(functions, x, every: int=1, flatten: bool=False, skip_last: bool=False, use_reentrant: Optional[bool]",
    "vine_lines": [
-    26,
-    27,
-    28,
-    29
+    30,
+    31,
+    32,
+    33
    ]
   },
   {
@@ -1212,7 +1212,7 @@
    },
    "text": "return _USE_REENTRANT_CKPT",
    "vine_lines": [
-    18
+    22
    ]
   },
   {
@@ -1228,7 +1228,7 @@
    },
    "text": "def use_reentrant_ckpt() -> bool:\n    return _USE_REENTRANT_CKPT",
    "vine_lines": [
-    17
+    21
    ]
   }
  ],

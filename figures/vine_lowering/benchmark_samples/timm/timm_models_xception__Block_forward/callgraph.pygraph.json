@@ -1,0 +1,369 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 113,
+    "col": 8,
+    "end_line": 113,
+    "end_col": 25
+   },
+   "text": "x = self.rep(inp)",
+   "vine_lines": [
+    25
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 113,
+    "col": 12,
+    "end_line": 113,
+    "end_col": 25
+   },
+   "text": "self.rep(inp)",
+   "vine_lines": []
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 113,
+    "col": 12,
+    "end_line": 113,
+    "end_col": 25
+   },
+   "text": "self.rep(inp)",
+   "vine_lines": [
+    24
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "if",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 115,
+    "col": 8,
+    "end_line": 119,
+    "end_col": 22
+   },
+   "text": "if self.skip is not None:\n    skip = self.skip(inp)\n    skip = self.skipbn(skip)\nelse:\n    skip = inp",
+   "vine_lines": [
+    28,
+    33,
+    35
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 115,
+    "col": 11,
+    "end_line": 115,
+    "end_col": 32
+   },
+   "text": "self.skip is not None",
+   "vine_lines": [
+    27
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 115,
+    "col": 11,
+    "end_line": 115,
+    "end_col": 20
+   },
+   "text": "self.skip",
+   "vine_lines": [
+    26
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "assign",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 116,
+    "col": 12,
+    "end_line": 116,
+    "end_col": 33
+   },
+   "text": "skip = self.skip(inp)",
+   "vine_lines": [
+    30
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "call",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 116,
+    "col": 19,
+    "end_line": 116,
+    "end_col": 33
+   },
+   "text": "self.skip(inp)",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 116,
+    "col": 19,
+    "end_line": 116,
+    "end_col": 33
+   },
+   "text": "self.skip(inp)",
+   "vine_lines": [
+    29
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "assign",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 117,
+    "col": 12,
+    "end_line": 117,
+    "end_col": 36
+   },
+   "text": "skip = self.skipbn(skip)",
+   "vine_lines": [
+    32
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "call",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 117,
+    "col": 19,
+    "end_line": 117,
+    "end_col": 36
+   },
+   "text": "self.skipbn(skip)",
+   "vine_lines": []
+  },
+  {
+   "id": 11,
+   "kind": "leaf",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 117,
+    "col": 19,
+    "end_line": 117,
+    "end_col": 36
+   },
+   "text": "self.skipbn(skip)",
+   "vine_lines": [
+    31
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "assign",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 119,
+    "col": 12,
+    "end_line": 119,
+    "end_col": 22
+   },
+   "text": "skip = inp",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "assign",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 121,
+    "col": 8,
+    "end_line": 121,
+    "end_col": 17
+   },
+   "text": "x += skip",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 121,
+    "col": 8,
+    "end_line": 121,
+    "end_col": 17
+   },
+   "text": "x += skip",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "return",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 122,
+    "col": 8,
+    "end_line": 122,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "function",
+   "function": "timm.models.xception:Block.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/xception.py",
+    "line": 112,
+    "col": 4,
+    "end_line": 122,
+    "end_col": 16
+   },
+   "text": "def forward(self, inp):\n    x = self.rep(inp)\n    if self.skip is not None:\n        skip = self.skip(inp)\n        skip =",
+   "vine_lines": [
+    21,
+    22,
+    23
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 5,
+   "to": 4,
+   "value": "t_1"
+  },
+  {
+   "from": 4,
+   "to": 3,
+   "value": "t_2"
+  },
+  {
+   "from": 8,
+   "to": 6,
+   "value": "t_3"
+  },
+  {
+   "from": 6,
+   "to": 10,
+   "value": "skip"
+  },
+  {
+   "from": 11,
+   "to": 9,
+   "value": "t_4"
+  },
+  {
+   "from": 0,
+   "to": 14,
+   "value": "x"
+  },
+  {
+   "from": 12,
+   "to": 14,
+   "value": "skip"
+  },
+  {
+   "from": 14,
+   "to": 13,
+   "value": "t_5"
+  },
+  {
+   "from": 13,
+   "to": 15,
+   "value": "x"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 3,
+   "child": 3
+  },
+  {
+   "parent": 3,
+   "child": 8
+  },
+  {
+   "parent": 3,
+   "child": 6
+  },
+  {
+   "parent": 3,
+   "child": 11
+  },
+  {
+   "parent": 3,
+   "child": 9
+  },
+  {
+   "parent": 3,
+   "child": 3
+  },
+  {
+   "parent": 3,
+   "child": 12
+  },
+  {
+   "parent": 3,
+   "child": 3
+  }
+ ],
+ "leaves": [
+  "k_getattr_skip/1",
+  "k_m_rep/2",
+  "k_m_skip/2",
+  "k_m_skipbn/2",
+  "k_op_iadd/2",
+  "k_op_isnot/2"
+ ],
+ "type_conflicts": []
+}

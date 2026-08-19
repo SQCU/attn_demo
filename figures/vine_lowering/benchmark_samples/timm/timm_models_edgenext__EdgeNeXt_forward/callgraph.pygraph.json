@@ -1,0 +1,1152 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.edgenext:EdgeNeXt.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 560,
+    "col": 8,
+    "end_line": 560,
+    "end_col": 36
+   },
+   "text": "x = self.forward_features(x)",
+   "vine_lines": [
+    81
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.models.edgenext:EdgeNeXt.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 560,
+    "col": 12,
+    "end_line": 560,
+    "end_col": 36
+   },
+   "text": "self.forward_features(x)",
+   "vine_lines": [
+    80
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "assign",
+   "function": "timm.models.edgenext:EdgeNeXt.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 561,
+    "col": 8,
+    "end_line": 561,
+    "end_col": 32
+   },
+   "text": "x = self.forward_head(x)",
+   "vine_lines": [
+    83
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "call",
+   "function": "timm.models.edgenext:EdgeNeXt.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 561,
+    "col": 12,
+    "end_line": 561,
+    "end_col": 32
+   },
+   "text": "self.forward_head(x)",
+   "vine_lines": [
+    82
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "return",
+   "function": "timm.models.edgenext:EdgeNeXt.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 562,
+    "col": 8,
+    "end_line": 562,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    84
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "function",
+   "function": "timm.models.edgenext:EdgeNeXt.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 559,
+    "col": 4,
+    "end_line": 562,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.forward_features(x)\n    x = self.forward_head(x)\n    return x",
+   "vine_lines": [
+    79
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "assign",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 551,
+    "col": 8,
+    "end_line": 551,
+    "end_col": 24
+   },
+   "text": "x = self.stem(x)",
+   "vine_lines": [
+    90
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "call",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 551,
+    "col": 12,
+    "end_line": 551,
+    "end_col": 24
+   },
+   "text": "self.stem(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 551,
+    "col": 12,
+    "end_line": 551,
+    "end_col": 24
+   },
+   "text": "self.stem(x)",
+   "vine_lines": [
+    89
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "assign",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 552,
+    "col": 8,
+    "end_line": 552,
+    "end_col": 26
+   },
+   "text": "x = self.stages(x)",
+   "vine_lines": [
+    92
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "call",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 552,
+    "col": 12,
+    "end_line": 552,
+    "end_col": 26
+   },
+   "text": "self.stages(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 11,
+   "kind": "leaf",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 552,
+    "col": 12,
+    "end_line": 552,
+    "end_col": 26
+   },
+   "text": "self.stages(x)",
+   "vine_lines": [
+    91
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "assign",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 553,
+    "col": 8,
+    "end_line": 553,
+    "end_col": 28
+   },
+   "text": "x = self.norm_pre(x)",
+   "vine_lines": [
+    94
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "call",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 553,
+    "col": 12,
+    "end_line": 553,
+    "end_col": 28
+   },
+   "text": "self.norm_pre(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 553,
+    "col": 12,
+    "end_line": 553,
+    "end_col": 28
+   },
+   "text": "self.norm_pre(x)",
+   "vine_lines": [
+    93
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "return",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 554,
+    "col": 8,
+    "end_line": 554,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    95
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "function",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 550,
+    "col": 4,
+    "end_line": 554,
+    "end_col": 16
+   },
+   "text": "def forward_features(self, x):\n    x = self.stem(x)\n    x = self.stages(x)\n    x = self.norm_pre(x)\n    return x",
+   "vine_lines": [
+    88
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "return",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 557,
+    "col": 8,
+    "end_line": 557,
+    "end_col": 76
+   },
+   "text": "return self.head(x, pre_logits=True) if pre_logits else self.head(x)",
+   "vine_lines": [
+    108
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "if_expression",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 557,
+    "col": 15,
+    "end_line": 557,
+    "end_col": 76
+   },
+   "text": "self.head(x, pre_logits=True) if pre_logits else self.head(x)",
+   "vine_lines": [
+    100,
+    101,
+    103,
+    104,
+    106,
+    107
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "call",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 557,
+    "col": 15,
+    "end_line": 557,
+    "end_col": 44
+   },
+   "text": "self.head(x, pre_logits=True)",
+   "vine_lines": [
+    102
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "call",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 557,
+    "col": 64,
+    "end_line": 557,
+    "end_col": 76
+   },
+   "text": "self.head(x)",
+   "vine_lines": [
+    105
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "function",
+   "function": "timm.models.edgenext:EdgeNeXt.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py",
+    "line": 556,
+    "col": 4,
+    "end_line": 557,
+    "end_col": 76
+   },
+   "text": "def forward_head(self, x, pre_logits: bool=False):\n    return self.head(x, pre_logits=True) if pre_logits else self.head",
+   "vine_lines": [
+    99
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "assign",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 212,
+    "col": 8,
+    "end_line": 212,
+    "end_col": 31
+   },
+   "text": "x = self.global_pool(x)",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "call",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 212,
+    "col": 12,
+    "end_line": 212,
+    "end_col": 31
+   },
+   "text": "self.global_pool(x)",
+   "vine_lines": [
+    56
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "assign",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 213,
+    "col": 8,
+    "end_line": 213,
+    "end_col": 24
+   },
+   "text": "x = self.norm(x)",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 25,
+   "kind": "call",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 213,
+    "col": 12,
+    "end_line": 213,
+    "end_col": 24
+   },
+   "text": "self.norm(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 26,
+   "kind": "leaf",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 213,
+    "col": 12,
+    "end_line": 213,
+    "end_col": 24
+   },
+   "text": "self.norm(x)",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "assign",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 214,
+    "col": 8,
+    "end_line": 214,
+    "end_col": 27
+   },
+   "text": "x = self.flatten(x)",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "call",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 214,
+    "col": 12,
+    "end_line": 214,
+    "end_col": 27
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 29,
+   "kind": "leaf",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 214,
+    "col": 12,
+    "end_line": 214,
+    "end_col": 27
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "assign",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 215,
+    "col": 8,
+    "end_line": 215,
+    "end_col": 30
+   },
+   "text": "x = self.pre_logits(x)",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 31,
+   "kind": "call",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 215,
+    "col": 12,
+    "end_line": 215,
+    "end_col": 30
+   },
+   "text": "self.pre_logits(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 32,
+   "kind": "leaf",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 215,
+    "col": 12,
+    "end_line": 215,
+    "end_col": 30
+   },
+   "text": "self.pre_logits(x)",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "assign",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 216,
+    "col": 8,
+    "end_line": 216,
+    "end_col": 24
+   },
+   "text": "x = self.drop(x)",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "call",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 216,
+    "col": 12,
+    "end_line": 216,
+    "end_col": 24
+   },
+   "text": "self.drop(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 35,
+   "kind": "leaf",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 216,
+    "col": 12,
+    "end_line": 216,
+    "end_col": 24
+   },
+   "text": "self.drop(x)",
+   "vine_lines": [
+    64
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "if",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 217,
+    "col": 8,
+    "end_line": 218,
+    "end_col": 20
+   },
+   "text": "if pre_logits:\n    return x",
+   "vine_lines": [
+    66,
+    68
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "return",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 218,
+    "col": 12,
+    "end_line": 218,
+    "end_col": 20
+   },
+   "text": "return x",
+   "vine_lines": [
+    67
+   ]
+  },
+  {
+   "id": 38,
+   "kind": "assign",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 219,
+    "col": 8,
+    "end_line": 219,
+    "end_col": 22
+   },
+   "text": "x = self.fc(x)",
+   "vine_lines": [
+    70
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "call",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 219,
+    "col": 12,
+    "end_line": 219,
+    "end_col": 22
+   },
+   "text": "self.fc(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 40,
+   "kind": "leaf",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 219,
+    "col": 12,
+    "end_line": 219,
+    "end_col": 22
+   },
+   "text": "self.fc(x)",
+   "vine_lines": [
+    69
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "return",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 220,
+    "col": 8,
+    "end_line": 220,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "function",
+   "function": "timm.layers.classifier:NormMlpClassifierHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+    "line": 211,
+    "col": 4,
+    "end_line": 220,
+    "end_col": 16
+   },
+   "text": "def forward(self, x, pre_logits: bool=False):\n    x = self.global_pool(x)\n    x = self.norm(x)\n    x = self.flatten(x)\n ",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "assign",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 172,
+    "col": 8,
+    "end_line": 172,
+    "end_col": 24
+   },
+   "text": "x = self.pool(x)",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 44,
+   "kind": "call",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 172,
+    "col": 12,
+    "end_line": 172,
+    "end_col": 24
+   },
+   "text": "self.pool(x)",
+   "vine_lines": [
+    43
+   ]
+  },
+  {
+   "id": 45,
+   "kind": "assign",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 173,
+    "col": 8,
+    "end_line": 173,
+    "end_col": 27
+   },
+   "text": "x = self.flatten(x)",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 46,
+   "kind": "call",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 173,
+    "col": 12,
+    "end_line": 173,
+    "end_col": 27
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 47,
+   "kind": "leaf",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 173,
+    "col": 12,
+    "end_line": 173,
+    "end_col": 27
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "return",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 174,
+    "col": 8,
+    "end_line": 174,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 49,
+   "kind": "function",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 171,
+    "col": 4,
+    "end_line": 174,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.pool(x)\n    x = self.flatten(x)\n    return x",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "return",
+   "function": "timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 65,
+    "col": 8,
+    "end_line": 65,
+    "end_col": 57
+   },
+   "text": "return x.mean(self.dim, keepdim=not self.flatten)",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "call",
+   "function": "timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 65,
+    "col": 15,
+    "end_line": 65,
+    "end_col": 57
+   },
+   "text": "x.mean(self.dim, keepdim=not self.flatten)",
+   "vine_lines": []
+  },
+  {
+   "id": 52,
+   "kind": "leaf",
+   "function": "timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 65,
+    "col": 22,
+    "end_line": 65,
+    "end_col": 30
+   },
+   "text": "self.dim",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 53,
+   "kind": "leaf",
+   "function": "timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 65,
+    "col": 40,
+    "end_line": 65,
+    "end_col": 56
+   },
+   "text": "not self.flatten",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "leaf",
+   "function": "timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 65,
+    "col": 44,
+    "end_line": 65,
+    "end_col": 56
+   },
+   "text": "self.flatten",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 55,
+   "kind": "leaf",
+   "function": "timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 65,
+    "col": 15,
+    "end_line": 65,
+    "end_col": 57
+   },
+   "text": "x.mean(self.dim, keepdim=not self.flatten)",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 56,
+   "kind": "function",
+   "function": "timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 64,
+    "col": 4,
+    "end_line": 65,
+    "end_col": 57
+   },
+   "text": "def forward(self, x):\n    return x.mean(self.dim, keepdim=not self.flatten)",
+   "vine_lines": [
+    33
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 0,
+   "to": 3,
+   "value": "x"
+  },
+  {
+   "from": 3,
+   "to": 2,
+   "value": "t_1"
+  },
+  {
+   "from": 2,
+   "to": 4,
+   "value": "x"
+  },
+  {
+   "from": 8,
+   "to": 6,
+   "value": "t_0"
+  },
+  {
+   "from": 6,
+   "to": 10,
+   "value": "x"
+  },
+  {
+   "from": 11,
+   "to": 9,
+   "value": "t_1"
+  },
+  {
+   "from": 9,
+   "to": 13,
+   "value": "x"
+  },
+  {
+   "from": 14,
+   "to": 12,
+   "value": "t_2"
+  },
+  {
+   "from": 12,
+   "to": 15,
+   "value": "x"
+  },
+  {
+   "from": 19,
+   "to": 18,
+   "value": "t_1"
+  },
+  {
+   "from": 20,
+   "to": 18,
+   "value": "t_2"
+  },
+  {
+   "from": 23,
+   "to": 22,
+   "value": "t_0"
+  },
+  {
+   "from": 22,
+   "to": 25,
+   "value": "x"
+  },
+  {
+   "from": 26,
+   "to": 24,
+   "value": "t_1"
+  },
+  {
+   "from": 24,
+   "to": 28,
+   "value": "x"
+  },
+  {
+   "from": 29,
+   "to": 27,
+   "value": "t_2"
+  },
+  {
+   "from": 27,
+   "to": 31,
+   "value": "x"
+  },
+  {
+   "from": 32,
+   "to": 30,
+   "value": "t_3"
+  },
+  {
+   "from": 30,
+   "to": 34,
+   "value": "x"
+  },
+  {
+   "from": 35,
+   "to": 33,
+   "value": "t_4"
+  },
+  {
+   "from": 33,
+   "to": 37,
+   "value": "x"
+  },
+  {
+   "from": 33,
+   "to": 39,
+   "value": "x"
+  },
+  {
+   "from": 40,
+   "to": 38,
+   "value": "t_5"
+  },
+  {
+   "from": 38,
+   "to": 41,
+   "value": "x"
+  },
+  {
+   "from": 44,
+   "to": 43,
+   "value": "t_0"
+  },
+  {
+   "from": 43,
+   "to": 46,
+   "value": "x"
+  },
+  {
+   "from": 47,
+   "to": 45,
+   "value": "t_1"
+  },
+  {
+   "from": 45,
+   "to": 48,
+   "value": "x"
+  },
+  {
+   "from": 52,
+   "to": 51,
+   "value": "t_0"
+  },
+  {
+   "from": 54,
+   "to": 53,
+   "value": "t_1"
+  },
+  {
+   "from": 53,
+   "to": 51,
+   "value": "t_2"
+  },
+  {
+   "from": 55,
+   "to": 50,
+   "value": "t_3"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 18,
+   "child": 18
+  },
+  {
+   "parent": 18,
+   "child": 19
+  },
+  {
+   "parent": 18,
+   "child": 18
+  },
+  {
+   "parent": 18,
+   "child": 18
+  },
+  {
+   "parent": 18,
+   "child": 20
+  },
+  {
+   "parent": 18,
+   "child": 18
+  },
+  {
+   "parent": 18,
+   "child": 18
+  },
+  {
+   "parent": 36,
+   "child": 36
+  },
+  {
+   "parent": 36,
+   "child": 37
+  },
+  {
+   "parent": 36,
+   "child": 36
+  }
+ ],
+ "leaves": [
+  "k_getattr_dim/1",
+  "k_getattr_flatten/1",
+  "k_m_drop/2",
+  "k_m_fc/2",
+  "k_m_flatten/2",
+  "k_m_mean/3",
+  "k_m_norm/2",
+  "k_m_norm_pre/2",
+  "k_m_pre_logits/2",
+  "k_m_stages/2",
+  "k_m_stem/2",
+  "k_op_not/1"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py:557",
+   "a": "T_EdgeNeXt",
+   "b": "T_NormMlpClassifierHead"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/edgenext.py:557",
+   "a": "T_EdgeNeXt",
+   "b": "T_NormMlpClassifierHead"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py:212",
+   "a": "T_NormMlpClassifierHead",
+   "b": "T_SelectAdaptivePool2d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py:172",
+   "a": "T_SelectAdaptivePool2d",
+   "b": "T_FastAdaptiveAvgPool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py:65",
+   "a": "T_Any",
+   "b": "Bool"
+  }
+ ]
+}

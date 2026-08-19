@@ -1,0 +1,511 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 108,
+    "col": 8,
+    "end_line": 108,
+    "end_col": 25
+   },
+   "text": "x = self.act_1(x)",
+   "vine_lines": [
+    27
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 108,
+    "col": 12,
+    "end_line": 108,
+    "end_col": 25
+   },
+   "text": "self.act_1(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 108,
+    "col": 12,
+    "end_line": 108,
+    "end_col": 25
+   },
+   "text": "self.act_1(x)",
+   "vine_lines": [
+    26
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "assign",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 109,
+    "col": 8,
+    "end_line": 109,
+    "end_col": 31
+   },
+   "text": "x = self.separable_1(x)",
+   "vine_lines": [
+    29
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "call",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 109,
+    "col": 12,
+    "end_line": 109,
+    "end_col": 31
+   },
+   "text": "self.separable_1(x)",
+   "vine_lines": [
+    28
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "assign",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 110,
+    "col": 8,
+    "end_line": 110,
+    "end_col": 28
+   },
+   "text": "x = self.bn_sep_1(x)",
+   "vine_lines": [
+    31
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "call",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 110,
+    "col": 12,
+    "end_line": 110,
+    "end_col": 28
+   },
+   "text": "self.bn_sep_1(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 7,
+   "kind": "leaf",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 110,
+    "col": 12,
+    "end_line": 110,
+    "end_col": 28
+   },
+   "text": "self.bn_sep_1(x)",
+   "vine_lines": [
+    30
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "assign",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 111,
+    "col": 8,
+    "end_line": 111,
+    "end_col": 25
+   },
+   "text": "x = self.act_2(x)",
+   "vine_lines": [
+    33
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "call",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 111,
+    "col": 12,
+    "end_line": 111,
+    "end_col": 25
+   },
+   "text": "self.act_2(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 10,
+   "kind": "leaf",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 111,
+    "col": 12,
+    "end_line": 111,
+    "end_col": 25
+   },
+   "text": "self.act_2(x)",
+   "vine_lines": [
+    32
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "assign",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 112,
+    "col": 8,
+    "end_line": 112,
+    "end_col": 31
+   },
+   "text": "x = self.separable_2(x)",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "call",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 112,
+    "col": 12,
+    "end_line": 112,
+    "end_col": 31
+   },
+   "text": "self.separable_2(x)",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "assign",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 113,
+    "col": 8,
+    "end_line": 113,
+    "end_col": 28
+   },
+   "text": "x = self.bn_sep_2(x)",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "call",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 113,
+    "col": 12,
+    "end_line": 113,
+    "end_col": 28
+   },
+   "text": "self.bn_sep_2(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 15,
+   "kind": "leaf",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 113,
+    "col": 12,
+    "end_line": 113,
+    "end_col": 28
+   },
+   "text": "self.bn_sep_2(x)",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "return",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 114,
+    "col": 8,
+    "end_line": 114,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "function",
+   "function": "timm.models.nasnet:BranchSeparables.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 107,
+    "col": 4,
+    "end_line": 114,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.act_1(x)\n    x = self.separable_1(x)\n    x = self.bn_sep_1(x)\n    x = self.act_2(x)\n ",
+   "vine_lines": [
+    25
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "assign",
+   "function": "timm.models.nasnet:SeparableConv2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 77,
+    "col": 8,
+    "end_line": 77,
+    "end_col": 36
+   },
+   "text": "x = self.depthwise_conv2d(x)",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "call",
+   "function": "timm.models.nasnet:SeparableConv2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 77,
+    "col": 12,
+    "end_line": 77,
+    "end_col": 36
+   },
+   "text": "self.depthwise_conv2d(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 20,
+   "kind": "leaf",
+   "function": "timm.models.nasnet:SeparableConv2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 77,
+    "col": 12,
+    "end_line": 77,
+    "end_col": 36
+   },
+   "text": "self.depthwise_conv2d(x)",
+   "vine_lines": [
+    43
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "assign",
+   "function": "timm.models.nasnet:SeparableConv2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 78,
+    "col": 8,
+    "end_line": 78,
+    "end_col": 36
+   },
+   "text": "x = self.pointwise_conv2d(x)",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "call",
+   "function": "timm.models.nasnet:SeparableConv2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 78,
+    "col": 12,
+    "end_line": 78,
+    "end_col": 36
+   },
+   "text": "self.pointwise_conv2d(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 23,
+   "kind": "leaf",
+   "function": "timm.models.nasnet:SeparableConv2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 78,
+    "col": 12,
+    "end_line": 78,
+    "end_col": 36
+   },
+   "text": "self.pointwise_conv2d(x)",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "return",
+   "function": "timm.models.nasnet:SeparableConv2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 79,
+    "col": 8,
+    "end_line": 79,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 25,
+   "kind": "function",
+   "function": "timm.models.nasnet:SeparableConv2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py",
+    "line": 76,
+    "col": 4,
+    "end_line": 79,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.depthwise_conv2d(x)\n    x = self.pointwise_conv2d(x)\n    return x",
+   "vine_lines": [
+    42
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 0,
+   "to": 4,
+   "value": "x"
+  },
+  {
+   "from": 4,
+   "to": 3,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 6,
+   "value": "x"
+  },
+  {
+   "from": 7,
+   "to": 5,
+   "value": "t_2"
+  },
+  {
+   "from": 5,
+   "to": 9,
+   "value": "x"
+  },
+  {
+   "from": 10,
+   "to": 8,
+   "value": "t_3"
+  },
+  {
+   "from": 8,
+   "to": 12,
+   "value": "x"
+  },
+  {
+   "from": 12,
+   "to": 11,
+   "value": "t_4"
+  },
+  {
+   "from": 11,
+   "to": 14,
+   "value": "x"
+  },
+  {
+   "from": 15,
+   "to": 13,
+   "value": "t_5"
+  },
+  {
+   "from": 13,
+   "to": 16,
+   "value": "x"
+  },
+  {
+   "from": 20,
+   "to": 18,
+   "value": "t_0"
+  },
+  {
+   "from": 18,
+   "to": 22,
+   "value": "x"
+  },
+  {
+   "from": 23,
+   "to": 21,
+   "value": "t_1"
+  },
+  {
+   "from": 21,
+   "to": 24,
+   "value": "x"
+  }
+ ],
+ "control_edges": [],
+ "leaves": [
+  "k_m_act_1/2",
+  "k_m_act_2/2",
+  "k_m_bn_sep_1/2",
+  "k_m_bn_sep_2/2",
+  "k_m_depthwise_conv2d/2",
+  "k_m_pointwise_conv2d/2"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py:109",
+   "a": "T_BranchSeparables",
+   "b": "T_SeparableConv2d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/nasnet.py:112",
+   "a": "T_BranchSeparables",
+   "b": "T_SeparableConv2d"
+  }
+ ]
+}

@@ -1,0 +1,929 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.fastvit:PatchEmbed.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 628,
+    "col": 8,
+    "end_line": 628,
+    "end_col": 24
+   },
+   "text": "x = self.proj(x)",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.models.fastvit:PatchEmbed.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 628,
+    "col": 12,
+    "end_line": 628,
+    "end_col": 24
+   },
+   "text": "self.proj(x)",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "return",
+   "function": "timm.models.fastvit:PatchEmbed.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 629,
+    "col": 8,
+    "end_line": 629,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    53
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "function",
+   "function": "timm.models.fastvit:PatchEmbed.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 627,
+    "col": 4,
+    "end_line": 629,
+    "end_col": 16
+   },
+   "text": "def forward(self, x: torch.Tensor) -> torch.Tensor:\n    x = self.proj(x)\n    return x",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "if",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 375,
+    "col": 8,
+    "end_line": 380,
+    "end_col": 46
+   },
+   "text": "if self.reparam_conv is not None:\n    out = self.reparam_conv(x)\nelse:\n    out = self.large_conv(x)\n    if self.small_co",
+   "vine_lines": [
+    61,
+    64,
+    74
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 375,
+    "col": 11,
+    "end_line": 375,
+    "end_col": 40
+   },
+   "text": "self.reparam_conv is not None",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "leaf",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 375,
+    "col": 11,
+    "end_line": 375,
+    "end_col": 28
+   },
+   "text": "self.reparam_conv",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "assign",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 376,
+    "col": 12,
+    "end_line": 376,
+    "end_col": 38
+   },
+   "text": "out = self.reparam_conv(x)",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "call",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 376,
+    "col": 18,
+    "end_line": 376,
+    "end_col": 38
+   },
+   "text": "self.reparam_conv(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 9,
+   "kind": "leaf",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 376,
+    "col": 18,
+    "end_line": 376,
+    "end_col": 38
+   },
+   "text": "self.reparam_conv(x)",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "assign",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 378,
+    "col": 12,
+    "end_line": 378,
+    "end_col": 36
+   },
+   "text": "out = self.large_conv(x)",
+   "vine_lines": [
+    66
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "call",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 378,
+    "col": 18,
+    "end_line": 378,
+    "end_col": 36
+   },
+   "text": "self.large_conv(x)",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "if",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 379,
+    "col": 12,
+    "end_line": 380,
+    "end_col": 46
+   },
+   "text": "if self.small_conv is not None:\n    out = out + self.small_conv(x)",
+   "vine_lines": [
+    69,
+    73
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 379,
+    "col": 15,
+    "end_line": 379,
+    "end_col": 42
+   },
+   "text": "self.small_conv is not None",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 379,
+    "col": 15,
+    "end_line": 379,
+    "end_col": 30
+   },
+   "text": "self.small_conv",
+   "vine_lines": [
+    67
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "assign",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 380,
+    "col": 16,
+    "end_line": 380,
+    "end_col": 46
+   },
+   "text": "out = out + self.small_conv(x)",
+   "vine_lines": [
+    72
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "leaf",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 380,
+    "col": 22,
+    "end_line": 380,
+    "end_col": 46
+   },
+   "text": "out + self.small_conv(x)",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "call",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 380,
+    "col": 28,
+    "end_line": 380,
+    "end_col": 46
+   },
+   "text": "self.small_conv(x)",
+   "vine_lines": [
+    70
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "assign",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 381,
+    "col": 8,
+    "end_line": 381,
+    "end_col": 26
+   },
+   "text": "out = self.se(out)",
+   "vine_lines": [
+    76
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "call",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 381,
+    "col": 14,
+    "end_line": 381,
+    "end_col": 26
+   },
+   "text": "self.se(out)",
+   "vine_lines": []
+  },
+  {
+   "id": 20,
+   "kind": "leaf",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 381,
+    "col": 14,
+    "end_line": 381,
+    "end_col": 26
+   },
+   "text": "self.se(out)",
+   "vine_lines": [
+    75
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "assign",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 382,
+    "col": 8,
+    "end_line": 382,
+    "end_col": 27
+   },
+   "text": "out = self.act(out)",
+   "vine_lines": [
+    78
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "call",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 382,
+    "col": 14,
+    "end_line": 382,
+    "end_col": 27
+   },
+   "text": "self.act(out)",
+   "vine_lines": []
+  },
+  {
+   "id": 23,
+   "kind": "leaf",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 382,
+    "col": 14,
+    "end_line": 382,
+    "end_col": 27
+   },
+   "text": "self.act(out)",
+   "vine_lines": [
+    77
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "return",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 383,
+    "col": 8,
+    "end_line": 383,
+    "end_col": 18
+   },
+   "text": "return out",
+   "vine_lines": [
+    79
+   ]
+  },
+  {
+   "id": 25,
+   "kind": "function",
+   "function": "timm.models.fastvit:ReparamLargeKernelConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py",
+    "line": 374,
+    "col": 4,
+    "end_line": 383,
+    "end_col": 18
+   },
+   "text": "def forward(self, x: torch.Tensor) -> torch.Tensor:\n    if self.reparam_conv is not None:\n        out = self.reparam_con",
+   "vine_lines": [
+    57,
+    58
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "assign",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 93,
+    "col": 8,
+    "end_line": 93,
+    "end_col": 24
+   },
+   "text": "x = self.conv(x)",
+   "vine_lines": [
+    32
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "call",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 93,
+    "col": 12,
+    "end_line": 93,
+    "end_col": 24
+   },
+   "text": "self.conv(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 28,
+   "kind": "leaf",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 93,
+    "col": 12,
+    "end_line": 93,
+    "end_col": 24
+   },
+   "text": "self.conv(x)",
+   "vine_lines": [
+    31
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "assign",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 94,
+    "col": 8,
+    "end_line": 94,
+    "end_col": 22
+   },
+   "text": "x = self.bn(x)",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "call",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 94,
+    "col": 12,
+    "end_line": 94,
+    "end_col": 22
+   },
+   "text": "self.bn(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 94,
+    "col": 12,
+    "end_line": 94,
+    "end_col": 22
+   },
+   "text": "self.bn(x)",
+   "vine_lines": [
+    33
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "assign",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 95,
+    "col": 8,
+    "end_line": 95,
+    "end_col": 38
+   },
+   "text": "aa = getattr(self, 'aa', None)",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "call",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 95,
+    "col": 13,
+    "end_line": 95,
+    "end_col": 38
+   },
+   "text": "getattr(self, 'aa', None)",
+   "vine_lines": []
+  },
+  {
+   "id": 34,
+   "kind": "leaf",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 95,
+    "col": 13,
+    "end_line": 95,
+    "end_col": 38
+   },
+   "text": "getattr(self, 'aa', None)",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "if",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 96,
+    "col": 8,
+    "end_line": 97,
+    "end_col": 26
+   },
+   "text": "if aa is not None:\n    x = self.aa(x)",
+   "vine_lines": [
+    38,
+    41
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "leaf",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 96,
+    "col": 11,
+    "end_line": 96,
+    "end_col": 25
+   },
+   "text": "aa is not None",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "assign",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 97,
+    "col": 12,
+    "end_line": 97,
+    "end_col": 26
+   },
+   "text": "x = self.aa(x)",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 38,
+   "kind": "call",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 97,
+    "col": 16,
+    "end_line": 97,
+    "end_col": 26
+   },
+   "text": "self.aa(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 39,
+   "kind": "leaf",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 97,
+    "col": 16,
+    "end_line": 97,
+    "end_col": 26
+   },
+   "text": "self.aa(x)",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "return",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 98,
+    "col": 8,
+    "end_line": 98,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "function",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 92,
+    "col": 4,
+    "end_line": 98,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.conv(x)\n    x = self.bn(x)\n    aa = getattr(self, 'aa', None)\n    if aa is not None:\n",
+   "vine_lines": [
+    29,
+    30
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 0,
+   "to": 2,
+   "value": "x"
+  },
+  {
+   "from": 6,
+   "to": 5,
+   "value": "t_0"
+  },
+  {
+   "from": 5,
+   "to": 4,
+   "value": "t_1"
+  },
+  {
+   "from": 9,
+   "to": 7,
+   "value": "t_2"
+  },
+  {
+   "from": 11,
+   "to": 10,
+   "value": "t_3"
+  },
+  {
+   "from": 14,
+   "to": 13,
+   "value": "t_4"
+  },
+  {
+   "from": 13,
+   "to": 12,
+   "value": "t_5"
+  },
+  {
+   "from": 10,
+   "to": 16,
+   "value": "out"
+  },
+  {
+   "from": 17,
+   "to": 16,
+   "value": "t_6"
+  },
+  {
+   "from": 16,
+   "to": 15,
+   "value": "t_7"
+  },
+  {
+   "from": 15,
+   "to": 19,
+   "value": "out"
+  },
+  {
+   "from": 20,
+   "to": 18,
+   "value": "t_8"
+  },
+  {
+   "from": 18,
+   "to": 22,
+   "value": "out"
+  },
+  {
+   "from": 23,
+   "to": 21,
+   "value": "t_9"
+  },
+  {
+   "from": 21,
+   "to": 24,
+   "value": "out"
+  },
+  {
+   "from": 28,
+   "to": 26,
+   "value": "t_0"
+  },
+  {
+   "from": 26,
+   "to": 30,
+   "value": "x"
+  },
+  {
+   "from": 31,
+   "to": 29,
+   "value": "t_1"
+  },
+  {
+   "from": 34,
+   "to": 32,
+   "value": "t_2"
+  },
+  {
+   "from": 32,
+   "to": 36,
+   "value": "aa"
+  },
+  {
+   "from": 36,
+   "to": 35,
+   "value": "t_3"
+  },
+  {
+   "from": 29,
+   "to": 38,
+   "value": "x"
+  },
+  {
+   "from": 39,
+   "to": 37,
+   "value": "t_4"
+  },
+  {
+   "from": 37,
+   "to": 40,
+   "value": "x"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 4,
+   "child": 4
+  },
+  {
+   "parent": 4,
+   "child": 9
+  },
+  {
+   "parent": 4,
+   "child": 7
+  },
+  {
+   "parent": 4,
+   "child": 4
+  },
+  {
+   "parent": 4,
+   "child": 11
+  },
+  {
+   "parent": 4,
+   "child": 10
+  },
+  {
+   "parent": 4,
+   "child": 14
+  },
+  {
+   "parent": 4,
+   "child": 13
+  },
+  {
+   "parent": 12,
+   "child": 12
+  },
+  {
+   "parent": 12,
+   "child": 17
+  },
+  {
+   "parent": 12,
+   "child": 16
+  },
+  {
+   "parent": 12,
+   "child": 15
+  },
+  {
+   "parent": 12,
+   "child": 12
+  },
+  {
+   "parent": 4,
+   "child": 4
+  },
+  {
+   "parent": 35,
+   "child": 35
+  },
+  {
+   "parent": 35,
+   "child": 39
+  },
+  {
+   "parent": 35,
+   "child": 37
+  },
+  {
+   "parent": 35,
+   "child": 35
+  }
+ ],
+ "leaves": [
+  "k_getattr/3",
+  "k_getattr_reparam_conv/1",
+  "k_getattr_small_conv/1",
+  "k_m_aa/2",
+  "k_m_act/2",
+  "k_m_bn/2",
+  "k_m_conv/2",
+  "k_m_reparam_conv/2",
+  "k_m_se/2",
+  "k_op_add/2",
+  "k_op_isnot/2"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py:628",
+   "a": "T_PatchEmbed",
+   "b": "T_ReparamLargeKernelConv"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py:378",
+   "a": "T_ReparamLargeKernelConv",
+   "b": "T_ConvNormAct"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py:378",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py:380",
+   "a": "T_ReparamLargeKernelConv",
+   "b": "T_ConvNormAct"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py:380",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/fastvit.py:383",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py:94",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py:94",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py:94",
+   "a": "Bool",
+   "b": "T_Any"
+  }
+ ]
+}

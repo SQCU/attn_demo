@@ -1,0 +1,1567 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 324,
+    "col": 8,
+    "end_line": 324,
+    "end_col": 58
+   },
+   "text": "inv_freq = getattr(self, f'{layer_type}_inv_freq')",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 324,
+    "col": 19,
+    "end_line": 324,
+    "end_col": 58
+   },
+   "text": "getattr(self, f'{layer_type}_inv_freq')",
+   "vine_lines": []
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 324,
+    "col": 19,
+    "end_line": 324,
+    "end_col": 58
+   },
+   "text": "getattr(self, f'{layer_type}_inv_freq')",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "assign",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 325,
+    "col": 8,
+    "end_line": 325,
+    "end_col": 76
+   },
+   "text": "attention_scaling = getattr(self, f'{layer_type}_attention_scaling')",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "call",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 325,
+    "col": 28,
+    "end_line": 325,
+    "end_col": 76
+   },
+   "text": "getattr(self, f'{layer_type}_attention_scaling')",
+   "vine_lines": []
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 325,
+    "col": 28,
+    "end_line": 325,
+    "end_col": 76
+   },
+   "text": "getattr(self, f'{layer_type}_attention_scaling')",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "assign",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 327,
+    "col": 8,
+    "end_line": 329,
+    "end_col": 9
+   },
+   "text": "inv_freq_expanded = inv_freq[None, :, None].expand(position_ids.shape[0], -1, 1).to(dtype=torch.float, device=x.device)",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "call",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 328,
+    "col": 12,
+    "end_line": 328,
+    "end_col": 111
+   },
+   "text": "inv_freq[None, :, None].expand(position_ids.shape[0], -1, 1).to(dtype=torch.float, device=x.device)",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "call",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 328,
+    "col": 12,
+    "end_line": 328,
+    "end_col": 72
+   },
+   "text": "inv_freq[None, :, None].expand(position_ids.shape[0], -1, 1)",
+   "vine_lines": []
+  },
+  {
+   "id": 9,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 328,
+    "col": 12,
+    "end_line": 328,
+    "end_col": 35
+   },
+   "text": "inv_freq[None, :, None]",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 328,
+    "col": 43,
+    "end_line": 328,
+    "end_col": 64
+   },
+   "text": "position_ids.shape[0]",
+   "vine_lines": [
+    41
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 328,
+    "col": 43,
+    "end_line": 328,
+    "end_col": 61
+   },
+   "text": "position_ids.shape",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 328,
+    "col": 66,
+    "end_line": 328,
+    "end_col": 68
+   },
+   "text": "-1",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 328,
+    "col": 12,
+    "end_line": 328,
+    "end_col": 72
+   },
+   "text": "inv_freq[None, :, None].expand(position_ids.shape[0], -1, 1)",
+   "vine_lines": [
+    43
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 328,
+    "col": 102,
+    "end_line": 328,
+    "end_col": 110
+   },
+   "text": "x.device",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 328,
+    "col": 12,
+    "end_line": 328,
+    "end_col": 111
+   },
+   "text": "inv_freq[None, :, None].expand(position_ids.shape[0], -1, 1).to(dtype=torch.float, device=x.device)",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "assign",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 330,
+    "col": 8,
+    "end_line": 330,
+    "end_col": 64
+   },
+   "text": "position_ids_expanded = position_ids[:, None, :].float()",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "call",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 330,
+    "col": 32,
+    "end_line": 330,
+    "end_col": 64
+   },
+   "text": "position_ids[:, None, :].float()",
+   "vine_lines": []
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 330,
+    "col": 32,
+    "end_line": 330,
+    "end_col": 56
+   },
+   "text": "position_ids[:, None, :]",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 330,
+    "col": 32,
+    "end_line": 330,
+    "end_col": 64
+   },
+   "text": "position_ids[:, None, :].float()",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "assign",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 332,
+    "col": 8,
+    "end_line": 332,
+    "end_col": 107
+   },
+   "text": "device_type = x.device.type if isinstance(x.device.type, str) and x.device.type != 'mps' else 'cpu'",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "if_expression",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 332,
+    "col": 22,
+    "end_line": 332,
+    "end_col": 107
+   },
+   "text": "x.device.type if isinstance(x.device.type, str) and x.device.type != 'mps' else 'cpu'",
+   "vine_lines": [
+    60,
+    61,
+    64,
+    65,
+    66,
+    67
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "short_circuit",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 332,
+    "col": 39,
+    "end_line": 332,
+    "end_col": 96
+   },
+   "text": "isinstance(x.device.type, str) and x.device.type != 'mps'",
+   "vine_lines": [
+    53,
+    54,
+    58,
+    59
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "call",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 332,
+    "col": 39,
+    "end_line": 332,
+    "end_col": 69
+   },
+   "text": "isinstance(x.device.type, str)",
+   "vine_lines": []
+  },
+  {
+   "id": 24,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 332,
+    "col": 39,
+    "end_line": 332,
+    "end_col": 69
+   },
+   "text": "isinstance(x.device.type, str)",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 25,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 332,
+    "col": 50,
+    "end_line": 332,
+    "end_col": 58
+   },
+   "text": "x.device",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 332,
+    "col": 50,
+    "end_line": 332,
+    "end_col": 63
+   },
+   "text": "x.device.type",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 332,
+    "col": 74,
+    "end_line": 332,
+    "end_col": 96
+   },
+   "text": "x.device.type != 'mps'",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 332,
+    "col": 74,
+    "end_line": 332,
+    "end_col": 82
+   },
+   "text": "x.device",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 332,
+    "col": 74,
+    "end_line": 332,
+    "end_col": 87
+   },
+   "text": "x.device.type",
+   "vine_lines": [
+    56
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 332,
+    "col": 22,
+    "end_line": 332,
+    "end_col": 30
+   },
+   "text": "x.device",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 332,
+    "col": 22,
+    "end_line": 332,
+    "end_col": 35
+   },
+   "text": "x.device.type",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "with",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 333,
+    "col": 8,
+    "end_line": 337,
+    "end_col": 47
+   },
+   "text": "with maybe_autocast(device_type=device_type, enabled=False):\n    freqs = (inv_freq_expanded @ position_ids_expanded).tra",
+   "vine_lines": []
+  },
+  {
+   "id": 33,
+   "kind": "call",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 333,
+    "col": 13,
+    "end_line": 333,
+    "end_col": 67
+   },
+   "text": "maybe_autocast(device_type=device_type, enabled=False)",
+   "vine_lines": [
+    69
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "assign",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 334,
+    "col": 12,
+    "end_line": 334,
+    "end_col": 79
+   },
+   "text": "freqs = (inv_freq_expanded @ position_ids_expanded).transpose(1, 2)",
+   "vine_lines": [
+    72
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "call",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 334,
+    "col": 20,
+    "end_line": 334,
+    "end_col": 79
+   },
+   "text": "(inv_freq_expanded @ position_ids_expanded).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 36,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 334,
+    "col": 21,
+    "end_line": 334,
+    "end_col": 62
+   },
+   "text": "inv_freq_expanded @ position_ids_expanded",
+   "vine_lines": [
+    70
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 334,
+    "col": 20,
+    "end_line": 334,
+    "end_col": 79
+   },
+   "text": "(inv_freq_expanded @ position_ids_expanded).transpose(1, 2)",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 38,
+   "kind": "assign",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 335,
+    "col": 12,
+    "end_line": 335,
+    "end_col": 51
+   },
+   "text": "emb = torch.cat((freqs, freqs), dim=-1)",
+   "vine_lines": [
+    75
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "call",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 335,
+    "col": 18,
+    "end_line": 335,
+    "end_col": 51
+   },
+   "text": "torch.cat((freqs, freqs), dim=-1)",
+   "vine_lines": []
+  },
+  {
+   "id": 40,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 335,
+    "col": 18,
+    "end_line": 335,
+    "end_col": 51
+   },
+   "text": "torch.cat((freqs, freqs), dim=-1)",
+   "vine_lines": [
+    74
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 335,
+    "col": 48,
+    "end_line": 335,
+    "end_col": 50
+   },
+   "text": "-1",
+   "vine_lines": [
+    73
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "assign",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 336,
+    "col": 12,
+    "end_line": 336,
+    "end_col": 47
+   },
+   "text": "cos = emb.cos() * attention_scaling",
+   "vine_lines": [
+    78
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 336,
+    "col": 18,
+    "end_line": 336,
+    "end_col": 47
+   },
+   "text": "emb.cos() * attention_scaling",
+   "vine_lines": [
+    77
+   ]
+  },
+  {
+   "id": 44,
+   "kind": "call",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 336,
+    "col": 18,
+    "end_line": 336,
+    "end_col": 27
+   },
+   "text": "emb.cos()",
+   "vine_lines": []
+  },
+  {
+   "id": 45,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 336,
+    "col": 18,
+    "end_line": 336,
+    "end_col": 27
+   },
+   "text": "emb.cos()",
+   "vine_lines": [
+    76
+   ]
+  },
+  {
+   "id": 46,
+   "kind": "assign",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 337,
+    "col": 12,
+    "end_line": 337,
+    "end_col": 47
+   },
+   "text": "sin = emb.sin() * attention_scaling",
+   "vine_lines": [
+    81
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 337,
+    "col": 18,
+    "end_line": 337,
+    "end_col": 47
+   },
+   "text": "emb.sin() * attention_scaling",
+   "vine_lines": [
+    80
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "call",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 337,
+    "col": 18,
+    "end_line": 337,
+    "end_col": 27
+   },
+   "text": "emb.sin()",
+   "vine_lines": []
+  },
+  {
+   "id": 49,
+   "kind": "leaf",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 337,
+    "col": 18,
+    "end_line": 337,
+    "end_col": 27
+   },
+   "text": "emb.sin()",
+   "vine_lines": [
+    79
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "return",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 339,
+    "col": 8,
+    "end_line": 339,
+    "end_col": 23
+   },
+   "text": "return (cos, sin)",
+   "vine_lines": [
+    82
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "function",
+   "function": "transformers.models.olmo3.modeling_olmo3:Olmo3RotaryEmbedding.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo3/modeling_olmo3.py",
+    "line": 322,
+    "col": 4,
+    "end_line": 339,
+    "end_col": 23
+   },
+   "text": "@torch.no_grad()\n@dynamic_rope_update\ndef forward(self, x, position_ids, layer_type):\n    inv_freq = getattr(self, f'{la",
+   "vine_lines": [
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33,
+    34
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "expr",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 233,
+    "col": 4,
+    "end_line": 242,
+    "end_col": 7
+   },
+   "text": "'\\n    Context manager that only autocasts if:\\n\\n    - `autocast` is already enabled in this context\\n    - Or this cal",
+   "vine_lines": []
+  },
+  {
+   "id": 53,
+   "kind": "if",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 243,
+    "col": 4,
+    "end_line": 244,
+    "end_col": 79
+   },
+   "text": "if not _is_torch_available:\n    raise ImportError('`maybe_autocast` requires PyTorch to be installed.')",
+   "vine_lines": [
+    92,
+    95
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 243,
+    "col": 7,
+    "end_line": 243,
+    "end_col": 30
+   },
+   "text": "not _is_torch_available",
+   "vine_lines": [
+    91
+   ]
+  },
+  {
+   "id": 55,
+   "kind": "raise",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 244,
+    "col": 8,
+    "end_line": 244,
+    "end_col": 79
+   },
+   "text": "raise ImportError('`maybe_autocast` requires PyTorch to be installed.')",
+   "vine_lines": [
+    94
+   ]
+  },
+  {
+   "id": 56,
+   "kind": "call",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 244,
+    "col": 14,
+    "end_line": 244,
+    "end_col": 79
+   },
+   "text": "ImportError('`maybe_autocast` requires PyTorch to be installed.')",
+   "vine_lines": []
+  },
+  {
+   "id": 57,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 244,
+    "col": 14,
+    "end_line": 244,
+    "end_col": 79
+   },
+   "text": "ImportError('`maybe_autocast` requires PyTorch to be installed.')",
+   "vine_lines": [
+    93
+   ]
+  },
+  {
+   "id": 58,
+   "kind": "if",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 248,
+    "col": 4,
+    "end_line": 249,
+    "end_col": 28
+   },
+   "text": "if device_type == 'meta':\n    return nullcontext()",
+   "vine_lines": [
+    97,
+    100
+   ]
+  },
+  {
+   "id": 59,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 248,
+    "col": 7,
+    "end_line": 248,
+    "end_col": 28
+   },
+   "text": "device_type == 'meta'",
+   "vine_lines": [
+    96
+   ]
+  },
+  {
+   "id": 60,
+   "kind": "return",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 249,
+    "col": 8,
+    "end_line": 249,
+    "end_col": 28
+   },
+   "text": "return nullcontext()",
+   "vine_lines": [
+    99
+   ]
+  },
+  {
+   "id": 61,
+   "kind": "call",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 249,
+    "col": 15,
+    "end_line": 249,
+    "end_col": 28
+   },
+   "text": "nullcontext()",
+   "vine_lines": []
+  },
+  {
+   "id": 62,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 249,
+    "col": 15,
+    "end_line": 249,
+    "end_col": 28
+   },
+   "text": "nullcontext()",
+   "vine_lines": [
+    98
+   ]
+  },
+  {
+   "id": 63,
+   "kind": "if",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 250,
+    "col": 4,
+    "end_line": 253,
+    "end_col": 28
+   },
+   "text": "if torch.is_autocast_enabled(device_type) or enabled:\n    return torch.autocast(device_type, dtype=dtype, enabled=enable",
+   "vine_lines": [
+    106,
+    109,
+    112
+   ]
+  },
+  {
+   "id": 64,
+   "kind": "short_circuit",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 250,
+    "col": 7,
+    "end_line": 250,
+    "end_col": 56
+   },
+   "text": "torch.is_autocast_enabled(device_type) or enabled",
+   "vine_lines": [
+    102,
+    103,
+    104,
+    105
+   ]
+  },
+  {
+   "id": 65,
+   "kind": "call",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 250,
+    "col": 7,
+    "end_line": 250,
+    "end_col": 45
+   },
+   "text": "torch.is_autocast_enabled(device_type)",
+   "vine_lines": []
+  },
+  {
+   "id": 66,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 250,
+    "col": 7,
+    "end_line": 250,
+    "end_col": 45
+   },
+   "text": "torch.is_autocast_enabled(device_type)",
+   "vine_lines": [
+    101
+   ]
+  },
+  {
+   "id": 67,
+   "kind": "return",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 251,
+    "col": 8,
+    "end_line": 251,
+    "end_col": 101
+   },
+   "text": "return torch.autocast(device_type, dtype=dtype, enabled=enabled, cache_enabled=cache_enabled)",
+   "vine_lines": [
+    108
+   ]
+  },
+  {
+   "id": 68,
+   "kind": "call",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 251,
+    "col": 15,
+    "end_line": 251,
+    "end_col": 101
+   },
+   "text": "torch.autocast(device_type, dtype=dtype, enabled=enabled, cache_enabled=cache_enabled)",
+   "vine_lines": []
+  },
+  {
+   "id": 69,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 251,
+    "col": 15,
+    "end_line": 251,
+    "end_col": 101
+   },
+   "text": "torch.autocast(device_type, dtype=dtype, enabled=enabled, cache_enabled=cache_enabled)",
+   "vine_lines": [
+    107
+   ]
+  },
+  {
+   "id": 70,
+   "kind": "return",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 253,
+    "col": 8,
+    "end_line": 253,
+    "end_col": 28
+   },
+   "text": "return nullcontext()",
+   "vine_lines": [
+    111
+   ]
+  },
+  {
+   "id": 71,
+   "kind": "call",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 253,
+    "col": 15,
+    "end_line": 253,
+    "end_col": 28
+   },
+   "text": "nullcontext()",
+   "vine_lines": []
+  },
+  {
+   "id": 72,
+   "kind": "leaf",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 253,
+    "col": 15,
+    "end_line": 253,
+    "end_col": 28
+   },
+   "text": "nullcontext()",
+   "vine_lines": [
+    110
+   ]
+  },
+  {
+   "id": 73,
+   "kind": "function",
+   "function": "transformers.utils.generic:maybe_autocast",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+    "line": 227,
+    "col": 0,
+    "end_line": 253,
+    "end_col": 28
+   },
+   "text": "def maybe_autocast(device_type: str, dtype: torch.dtype | None=None, enabled: bool=True, cache_enabled: bool | None=None",
+   "vine_lines": [
+    90
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 5,
+   "to": 3,
+   "value": "t_1"
+  },
+  {
+   "from": 0,
+   "to": 9,
+   "value": "inv_freq"
+  },
+  {
+   "from": 9,
+   "to": 8,
+   "value": "t_2"
+  },
+  {
+   "from": 11,
+   "to": 10,
+   "value": "t_3"
+  },
+  {
+   "from": 10,
+   "to": 8,
+   "value": "t_4"
+  },
+  {
+   "from": 12,
+   "to": 8,
+   "value": "t_5"
+  },
+  {
+   "from": 13,
+   "to": 7,
+   "value": "t_6"
+  },
+  {
+   "from": 14,
+   "to": 7,
+   "value": "t_7"
+  },
+  {
+   "from": 15,
+   "to": 6,
+   "value": "t_8"
+  },
+  {
+   "from": 18,
+   "to": 17,
+   "value": "t_9"
+  },
+  {
+   "from": 19,
+   "to": 16,
+   "value": "t_10"
+  },
+  {
+   "from": 25,
+   "to": 24,
+   "value": "t_11"
+  },
+  {
+   "from": 26,
+   "to": 24,
+   "value": "t_12"
+  },
+  {
+   "from": 24,
+   "to": 22,
+   "value": "t_13"
+  },
+  {
+   "from": 28,
+   "to": 27,
+   "value": "t_15"
+  },
+  {
+   "from": 29,
+   "to": 27,
+   "value": "t_16"
+  },
+  {
+   "from": 27,
+   "to": 22,
+   "value": "t_17"
+  },
+  {
+   "from": 30,
+   "to": 21,
+   "value": "t_19"
+  },
+  {
+   "from": 31,
+   "to": 21,
+   "value": "t_20"
+  },
+  {
+   "from": 20,
+   "to": 33,
+   "value": "device_type"
+  },
+  {
+   "from": 33,
+   "to": 32,
+   "value": "t_21"
+  },
+  {
+   "from": 6,
+   "to": 36,
+   "value": "inv_freq_expanded"
+  },
+  {
+   "from": 16,
+   "to": 36,
+   "value": "position_ids_expanded"
+  },
+  {
+   "from": 36,
+   "to": 35,
+   "value": "t_22"
+  },
+  {
+   "from": 37,
+   "to": 34,
+   "value": "t_23"
+  },
+  {
+   "from": 34,
+   "to": 40,
+   "value": "freqs"
+  },
+  {
+   "from": 34,
+   "to": 40,
+   "value": "freqs"
+  },
+  {
+   "from": 41,
+   "to": 40,
+   "value": "t_24"
+  },
+  {
+   "from": 40,
+   "to": 38,
+   "value": "t_25"
+  },
+  {
+   "from": 38,
+   "to": 44,
+   "value": "emb"
+  },
+  {
+   "from": 45,
+   "to": 43,
+   "value": "t_26"
+  },
+  {
+   "from": 3,
+   "to": 43,
+   "value": "attention_scaling"
+  },
+  {
+   "from": 43,
+   "to": 42,
+   "value": "t_27"
+  },
+  {
+   "from": 38,
+   "to": 48,
+   "value": "emb"
+  },
+  {
+   "from": 49,
+   "to": 47,
+   "value": "t_28"
+  },
+  {
+   "from": 3,
+   "to": 47,
+   "value": "attention_scaling"
+  },
+  {
+   "from": 47,
+   "to": 46,
+   "value": "t_29"
+  },
+  {
+   "from": 42,
+   "to": 50,
+   "value": "cos"
+  },
+  {
+   "from": 46,
+   "to": 50,
+   "value": "sin"
+  },
+  {
+   "from": 54,
+   "to": 53,
+   "value": "t_0"
+  },
+  {
+   "from": 57,
+   "to": 55,
+   "value": "t_1"
+  },
+  {
+   "from": 59,
+   "to": 58,
+   "value": "t_2"
+  },
+  {
+   "from": 62,
+   "to": 60,
+   "value": "t_3"
+  },
+  {
+   "from": 66,
+   "to": 64,
+   "value": "t_4"
+  },
+  {
+   "from": 69,
+   "to": 67,
+   "value": "t_6"
+  },
+  {
+   "from": 72,
+   "to": 70,
+   "value": "t_7"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 22,
+   "child": 22
+  },
+  {
+   "parent": 22,
+   "child": 28
+  },
+  {
+   "parent": 22,
+   "child": 29
+  },
+  {
+   "parent": 22,
+   "child": 27
+  },
+  {
+   "parent": 22,
+   "child": 22
+  },
+  {
+   "parent": 22,
+   "child": 22
+  },
+  {
+   "parent": 21,
+   "child": 21
+  },
+  {
+   "parent": 21,
+   "child": 30
+  },
+  {
+   "parent": 21,
+   "child": 31
+  },
+  {
+   "parent": 21,
+   "child": 21
+  },
+  {
+   "parent": 21,
+   "child": 21
+  },
+  {
+   "parent": 21,
+   "child": 21
+  },
+  {
+   "parent": 21,
+   "child": 21
+  },
+  {
+   "parent": 53,
+   "child": 53
+  },
+  {
+   "parent": 53,
+   "child": 57
+  },
+  {
+   "parent": 53,
+   "child": 55
+  },
+  {
+   "parent": 53,
+   "child": 53
+  },
+  {
+   "parent": 58,
+   "child": 58
+  },
+  {
+   "parent": 58,
+   "child": 62
+  },
+  {
+   "parent": 58,
+   "child": 60
+  },
+  {
+   "parent": 58,
+   "child": 58
+  },
+  {
+   "parent": 64,
+   "child": 64
+  },
+  {
+   "parent": 64,
+   "child": 64
+  },
+  {
+   "parent": 64,
+   "child": 64
+  },
+  {
+   "parent": 63,
+   "child": 63
+  },
+  {
+   "parent": 63,
+   "child": 69
+  },
+  {
+   "parent": 63,
+   "child": 67
+  },
+  {
+   "parent": 63,
+   "child": 63
+  },
+  {
+   "parent": 63,
+   "child": 72
+  },
+  {
+   "parent": 63,
+   "child": 70
+  },
+  {
+   "parent": 63,
+   "child": 63
+  }
+ ],
+ "leaves": [
+  "k_ImportError/1",
+  "k_getattr/2",
+  "k_getattr_device/1",
+  "k_getattr_shape/1",
+  "k_getattr_type_/1",
+  "k_isinstance/2",
+  "k_m_cos/1",
+  "k_m_expand/4",
+  "k_m_float/1",
+  "k_m_sin/1",
+  "k_m_to/3",
+  "k_m_transpose/3",
+  "k_nullcontext/0",
+  "k_op_eq/2",
+  "k_op_getitem/2",
+  "k_op_matmult/2",
+  "k_op_mult/2",
+  "k_op_not/1",
+  "k_op_noteq/2",
+  "k_op_usub/1",
+  "k_torch_autocast/4",
+  "k_torch_cat/2",
+  "k_torch_is_autocast_enabled/1"
+ ],
+ "type_conflicts": []
+}

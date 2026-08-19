@@ -203,3 +203,27 @@ class of model is known to hit dynamically under ``torch.compile``:
 ``repeat_interleave``/allocations in a multimodal rope-index block;
 in-place LayerScale mutation in a vision transformer block. Detector
 classes generalize beyond the program family they were first observed in.
+
+### Failure shakeout (ledger rounds 0–5, 104 fresh draws)
+
+Not-full-pipeline per round: 4/4 → 2/4 → 1/6 → 8/30 → **0/30 → 0/30**.
+Every failure class the uniform population surfaced was a general defect,
+fixed once:
+
+* harness: module naming relative to the site root; unresolvable relative
+  imports degrade to unresolved instead of aborting the walk;
+* emitter: fallback opaque structs (``T_Any``/``T_Tensor``) now always
+  declared; ``a, b = x, y`` binds element-wise instead of materializing a
+  composite literal and projecting (Vine's form system rejects
+  mixed-form composites in polyformic position).
+
+All five round-3 lowering failures re-verify clean after the fixes. The
+last 60 consecutive fresh draws (seeds 392274000, 1810277955) ran emit →
+lower → pair → roster → bundle without a single failure, up to
+1149-node forwards.
+
+Population statistics over the 89 full-pipeline samples so far — what the
+type metadata cashes out to across ML programs in general: typed-locals
+fraction median 0.77 (IQR 0.60–0.91, range 0.23–1.00); unification-conflict
+density median 0.086 conflicts/node (max 0.41). The low-typed tail and
+high-conflict tail are the standing audit queues.

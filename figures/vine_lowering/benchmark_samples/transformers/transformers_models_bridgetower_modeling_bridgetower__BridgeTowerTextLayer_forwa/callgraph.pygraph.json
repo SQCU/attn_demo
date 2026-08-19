@@ -1,0 +1,2831 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 698,
+    "col": 8,
+    "end_line": 703,
+    "end_col": 9
+   },
+   "text": "self_attention_output, _ = self.attention(hidden_states, attention_mask, past_key_values=past_key_values, **kwargs)",
+   "vine_lines": [
+    84,
+    86
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 698,
+    "col": 35,
+    "end_line": 703,
+    "end_col": 9
+   },
+   "text": "self.attention(hidden_states, attention_mask, past_key_values=past_key_values, **kwargs)",
+   "vine_lines": [
+    82
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 698,
+    "col": 8,
+    "end_line": 698,
+    "end_col": 29
+   },
+   "text": "self_attention_output",
+   "vine_lines": [
+    83
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 698,
+    "col": 31,
+    "end_line": 698,
+    "end_col": 32
+   },
+   "text": "_",
+   "vine_lines": [
+    85
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "assign",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 704,
+    "col": 8,
+    "end_line": 704,
+    "end_col": 48
+   },
+   "text": "attention_output = self_attention_output",
+   "vine_lines": [
+    87
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "if",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 706,
+    "col": 8,
+    "end_line": 721,
+    "end_col": 53
+   },
+   "text": "if self.is_decoder and encoder_hidden_states is not None:\n    if not hasattr(self, 'crossattention'):\n        raise Valu",
+   "vine_lines": [
+    94,
+    107
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "short_circuit",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 706,
+    "col": 11,
+    "end_line": 706,
+    "end_col": 64
+   },
+   "text": "self.is_decoder and encoder_hidden_states is not None",
+   "vine_lines": [
+    89,
+    90,
+    92,
+    93
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 706,
+    "col": 11,
+    "end_line": 706,
+    "end_col": 26
+   },
+   "text": "self.is_decoder",
+   "vine_lines": [
+    88
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 706,
+    "col": 31,
+    "end_line": 706,
+    "end_col": 64
+   },
+   "text": "encoder_hidden_states is not None",
+   "vine_lines": [
+    91
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "if",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 707,
+    "col": 12,
+    "end_line": 711,
+    "end_col": 17
+   },
+   "text": "if not hasattr(self, 'crossattention'):\n    raise ValueError(f'If `encoder_hidden_states` are passed, {self} has to be i",
+   "vine_lines": [
+    97,
+    100
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 707,
+    "col": 15,
+    "end_line": 707,
+    "end_col": 50
+   },
+   "text": "not hasattr(self, 'crossattention')",
+   "vine_lines": [
+    96
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "call",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 707,
+    "col": 19,
+    "end_line": 707,
+    "end_col": 50
+   },
+   "text": "hasattr(self, 'crossattention')",
+   "vine_lines": []
+  },
+  {
+   "id": 12,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 707,
+    "col": 19,
+    "end_line": 707,
+    "end_col": 50
+   },
+   "text": "hasattr(self, 'crossattention')",
+   "vine_lines": [
+    95
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "raise",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 708,
+    "col": 16,
+    "end_line": 711,
+    "end_col": 17
+   },
+   "text": "raise ValueError(f'If `encoder_hidden_states` are passed, {self} has to be instantiated with cross-attention layers by s",
+   "vine_lines": [
+    99
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "call",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 708,
+    "col": 22,
+    "end_line": 711,
+    "end_col": 17
+   },
+   "text": "ValueError(f'If `encoder_hidden_states` are passed, {self} has to be instantiated with cross-attention layers by setting",
+   "vine_lines": []
+  },
+  {
+   "id": 15,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 708,
+    "col": 22,
+    "end_line": 711,
+    "end_col": 17
+   },
+   "text": "ValueError(f'If `encoder_hidden_states` are passed, {self} has to be instantiated with cross-attention layers by setting",
+   "vine_lines": [
+    98
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "assign",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 713,
+    "col": 12,
+    "end_line": 720,
+    "end_col": 13
+   },
+   "text": "cross_attention_output, _ = self.crossattention(self_attention_output, None, encoder_hidden_states, encoder_attention_ma",
+   "vine_lines": [
+    103,
+    105
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "call",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 713,
+    "col": 40,
+    "end_line": 720,
+    "end_col": 13
+   },
+   "text": "self.crossattention(self_attention_output, None, encoder_hidden_states, encoder_attention_mask, past_key_values=past_key",
+   "vine_lines": [
+    101
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 713,
+    "col": 12,
+    "end_line": 713,
+    "end_col": 34
+   },
+   "text": "cross_attention_output",
+   "vine_lines": [
+    102
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 713,
+    "col": 36,
+    "end_line": 713,
+    "end_col": 37
+   },
+   "text": "_",
+   "vine_lines": [
+    104
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "assign",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 721,
+    "col": 12,
+    "end_line": 721,
+    "end_col": 53
+   },
+   "text": "attention_output = cross_attention_output",
+   "vine_lines": [
+    106
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "assign",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 723,
+    "col": 8,
+    "end_line": 725,
+    "end_col": 9
+   },
+   "text": "layer_output = apply_chunking_to_forward(self.feed_forward_chunk, self.chunk_size_feed_forward, self.seq_len_dim, attent",
+   "vine_lines": [
+    112
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "call",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 723,
+    "col": 23,
+    "end_line": 725,
+    "end_col": 9
+   },
+   "text": "apply_chunking_to_forward(self.feed_forward_chunk, self.chunk_size_feed_forward, self.seq_len_dim, attention_output)",
+   "vine_lines": [
+    111
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 724,
+    "col": 12,
+    "end_line": 724,
+    "end_col": 35
+   },
+   "text": "self.feed_forward_chunk",
+   "vine_lines": [
+    108
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 724,
+    "col": 37,
+    "end_line": 724,
+    "end_col": 65
+   },
+   "text": "self.chunk_size_feed_forward",
+   "vine_lines": [
+    109
+   ]
+  },
+  {
+   "id": 25,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 724,
+    "col": 67,
+    "end_line": 724,
+    "end_col": 83
+   },
+   "text": "self.seq_len_dim",
+   "vine_lines": [
+    110
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "return",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 726,
+    "col": 8,
+    "end_line": 726,
+    "end_col": 27
+   },
+   "text": "return layer_output",
+   "vine_lines": [
+    113
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "function",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerTextLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 689,
+    "col": 4,
+    "end_line": 726,
+    "end_col": 27
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor, attention_mask: torch.FloatTensor | None=None, encoder_hidden_states: tor",
+   "vine_lines": [
+    76,
+    77,
+    78,
+    79,
+    80,
+    81
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "assign",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 597,
+    "col": 8,
+    "end_line": 597,
+    "end_col": 98
+   },
+   "text": "attention_mask = attention_mask if not self.is_cross_attention else encoder_attention_mask",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "if_expression",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 597,
+    "col": 25,
+    "end_line": 597,
+    "end_col": 98
+   },
+   "text": "attention_mask if not self.is_cross_attention else encoder_attention_mask",
+   "vine_lines": [
+    46,
+    47,
+    48,
+    49,
+    50,
+    51
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 597,
+    "col": 43,
+    "end_line": 597,
+    "end_col": 70
+   },
+   "text": "not self.is_cross_attention",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 597,
+    "col": 47,
+    "end_line": 597,
+    "end_col": 70
+   },
+   "text": "self.is_cross_attention",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "assign",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 598,
+    "col": 8,
+    "end_line": 604,
+    "end_col": 9
+   },
+   "text": "attention_output, attn_weights = self.self(hidden_states, encoder_hidden_states=encoder_hidden_states, attention_mask=at",
+   "vine_lines": [
+    55,
+    57
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "call",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 598,
+    "col": 41,
+    "end_line": 604,
+    "end_col": 9
+   },
+   "text": "self.self(hidden_states, encoder_hidden_states=encoder_hidden_states, attention_mask=attention_mask, past_key_values=pas",
+   "vine_lines": []
+  },
+  {
+   "id": 34,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 598,
+    "col": 41,
+    "end_line": 604,
+    "end_col": 9
+   },
+   "text": "self.self(hidden_states, encoder_hidden_states=encoder_hidden_states, attention_mask=attention_mask, past_key_values=pas",
+   "vine_lines": [
+    53
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 598,
+    "col": 8,
+    "end_line": 598,
+    "end_col": 24
+   },
+   "text": "attention_output",
+   "vine_lines": [
+    54
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 598,
+    "col": 26,
+    "end_line": 598,
+    "end_col": 38
+   },
+   "text": "attn_weights",
+   "vine_lines": [
+    56
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "assign",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 605,
+    "col": 8,
+    "end_line": 605,
+    "end_col": 71
+   },
+   "text": "attention_output = self.output(attention_output, hidden_states)",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 38,
+   "kind": "call",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 605,
+    "col": 27,
+    "end_line": 605,
+    "end_col": 71
+   },
+   "text": "self.output(attention_output, hidden_states)",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "return",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 606,
+    "col": 8,
+    "end_line": 606,
+    "end_col": 45
+   },
+   "text": "return (attention_output, attn_weights)",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "function",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 588,
+    "col": 4,
+    "end_line": 606,
+    "end_col": 45
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor, attention_mask: torch.FloatTensor | None=None, encoder_hidden_states: tor",
+   "vine_lines": [
+    41,
+    42,
+    43
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "expr",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 130,
+    "col": 4,
+    "end_line": 163,
+    "end_col": 10
+   },
+   "text": "'\\n    This function chunks the `input_tensors` into smaller input tensor parts of size `chunk_size` over the dimension\\",
+   "vine_lines": []
+  },
+  {
+   "id": 42,
+   "kind": "assign",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 168,
+    "col": 4,
+    "end_line": 168,
+    "end_col": 80
+   },
+   "text": "num_args_in_forward_chunk_fn = len(inspect.signature(forward_fn).parameters)",
+   "vine_lines": [
+    132
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 168,
+    "col": 35,
+    "end_line": 168,
+    "end_col": 80
+   },
+   "text": "len(inspect.signature(forward_fn).parameters)",
+   "vine_lines": []
+  },
+  {
+   "id": 44,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 168,
+    "col": 35,
+    "end_line": 168,
+    "end_col": 80
+   },
+   "text": "len(inspect.signature(forward_fn).parameters)",
+   "vine_lines": [
+    131
+   ]
+  },
+  {
+   "id": 45,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 168,
+    "col": 39,
+    "end_line": 168,
+    "end_col": 68
+   },
+   "text": "inspect.signature(forward_fn)",
+   "vine_lines": []
+  },
+  {
+   "id": 46,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 168,
+    "col": 39,
+    "end_line": 168,
+    "end_col": 68
+   },
+   "text": "inspect.signature(forward_fn)",
+   "vine_lines": [
+    129
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 168,
+    "col": 39,
+    "end_line": 168,
+    "end_col": 79
+   },
+   "text": "inspect.signature(forward_fn).parameters",
+   "vine_lines": [
+    130
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "if",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 169,
+    "col": 4,
+    "end_line": 173,
+    "end_col": 9
+   },
+   "text": "if num_args_in_forward_chunk_fn != len(input_tensors):\n    raise ValueError(f'forward_chunk_fn expects {num_args_in_forw",
+   "vine_lines": [
+    135,
+    139
+   ]
+  },
+  {
+   "id": 49,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 169,
+    "col": 7,
+    "end_line": 169,
+    "end_col": 57
+   },
+   "text": "num_args_in_forward_chunk_fn != len(input_tensors)",
+   "vine_lines": [
+    134
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 169,
+    "col": 39,
+    "end_line": 169,
+    "end_col": 57
+   },
+   "text": "len(input_tensors)",
+   "vine_lines": []
+  },
+  {
+   "id": 51,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 169,
+    "col": 39,
+    "end_line": 169,
+    "end_col": 57
+   },
+   "text": "len(input_tensors)",
+   "vine_lines": [
+    133
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "raise",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 170,
+    "col": 8,
+    "end_line": 173,
+    "end_col": 9
+   },
+   "text": "raise ValueError(f'forward_chunk_fn expects {num_args_in_forward_chunk_fn} arguments, but only {len(input_tensors)} inpu",
+   "vine_lines": [
+    138
+   ]
+  },
+  {
+   "id": 53,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 170,
+    "col": 14,
+    "end_line": 173,
+    "end_col": 9
+   },
+   "text": "ValueError(f'forward_chunk_fn expects {num_args_in_forward_chunk_fn} arguments, but only {len(input_tensors)} input tens",
+   "vine_lines": []
+  },
+  {
+   "id": 54,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 170,
+    "col": 14,
+    "end_line": 173,
+    "end_col": 9
+   },
+   "text": "ValueError(f'forward_chunk_fn expects {num_args_in_forward_chunk_fn} arguments, but only {len(input_tensors)} input tens",
+   "vine_lines": [
+    137
+   ]
+  },
+  {
+   "id": 55,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 171,
+    "col": 91,
+    "end_line": 171,
+    "end_col": 109
+   },
+   "text": "len(input_tensors)",
+   "vine_lines": []
+  },
+  {
+   "id": 56,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 171,
+    "col": 91,
+    "end_line": 171,
+    "end_col": 109
+   },
+   "text": "len(input_tensors)",
+   "vine_lines": [
+    136
+   ]
+  },
+  {
+   "id": 57,
+   "kind": "if",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 175,
+    "col": 4,
+    "end_line": 197,
+    "end_col": 54
+   },
+   "text": "if chunk_size > 0:\n    tensor_shape = input_tensors[0].shape[chunk_dim]\n    for input_tensor in input_tensors:\n        i",
+   "vine_lines": [
+    141,
+    192
+   ]
+  },
+  {
+   "id": 58,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 175,
+    "col": 7,
+    "end_line": 175,
+    "end_col": 21
+   },
+   "text": "chunk_size > 0",
+   "vine_lines": [
+    140
+   ]
+  },
+  {
+   "id": 59,
+   "kind": "assign",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 176,
+    "col": 8,
+    "end_line": 176,
+    "end_col": 56
+   },
+   "text": "tensor_shape = input_tensors[0].shape[chunk_dim]",
+   "vine_lines": [
+    145
+   ]
+  },
+  {
+   "id": 60,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 176,
+    "col": 23,
+    "end_line": 176,
+    "end_col": 56
+   },
+   "text": "input_tensors[0].shape[chunk_dim]",
+   "vine_lines": [
+    144
+   ]
+  },
+  {
+   "id": 61,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 176,
+    "col": 23,
+    "end_line": 176,
+    "end_col": 39
+   },
+   "text": "input_tensors[0]",
+   "vine_lines": [
+    142
+   ]
+  },
+  {
+   "id": 62,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 176,
+    "col": 23,
+    "end_line": 176,
+    "end_col": 45
+   },
+   "text": "input_tensors[0].shape",
+   "vine_lines": [
+    143
+   ]
+  },
+  {
+   "id": 63,
+   "kind": "for",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 177,
+    "col": 8,
+    "end_line": 182,
+    "end_col": 17
+   },
+   "text": "for input_tensor in input_tensors:\n    if input_tensor.shape[chunk_dim] != tensor_shape:\n        raise ValueError(f'All ",
+   "vine_lines": [
+    146,
+    147,
+    157
+   ]
+  },
+  {
+   "id": 64,
+   "kind": "if",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 178,
+    "col": 12,
+    "end_line": 182,
+    "end_col": 17
+   },
+   "text": "if input_tensor.shape[chunk_dim] != tensor_shape:\n    raise ValueError(f'All input tenors have to be of the same shape: ",
+   "vine_lines": [
+    151,
+    156
+   ]
+  },
+  {
+   "id": 65,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 178,
+    "col": 15,
+    "end_line": 178,
+    "end_col": 60
+   },
+   "text": "input_tensor.shape[chunk_dim] != tensor_shape",
+   "vine_lines": [
+    150
+   ]
+  },
+  {
+   "id": 66,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 178,
+    "col": 15,
+    "end_line": 178,
+    "end_col": 44
+   },
+   "text": "input_tensor.shape[chunk_dim]",
+   "vine_lines": [
+    149
+   ]
+  },
+  {
+   "id": 67,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 178,
+    "col": 15,
+    "end_line": 178,
+    "end_col": 33
+   },
+   "text": "input_tensor.shape",
+   "vine_lines": [
+    148
+   ]
+  },
+  {
+   "id": 68,
+   "kind": "raise",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 179,
+    "col": 16,
+    "end_line": 182,
+    "end_col": 17
+   },
+   "text": "raise ValueError(f'All input tenors have to be of the same shape: {tensor_shape}, found shape {input_tensor.shape[chunk_",
+   "vine_lines": [
+    155
+   ]
+  },
+  {
+   "id": 69,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 179,
+    "col": 22,
+    "end_line": 182,
+    "end_col": 17
+   },
+   "text": "ValueError(f'All input tenors have to be of the same shape: {tensor_shape}, found shape {input_tensor.shape[chunk_dim]}'",
+   "vine_lines": []
+  },
+  {
+   "id": 70,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 179,
+    "col": 22,
+    "end_line": 182,
+    "end_col": 17
+   },
+   "text": "ValueError(f'All input tenors have to be of the same shape: {tensor_shape}, found shape {input_tensor.shape[chunk_dim]}'",
+   "vine_lines": [
+    154
+   ]
+  },
+  {
+   "id": 71,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 181,
+    "col": 35,
+    "end_line": 181,
+    "end_col": 64
+   },
+   "text": "input_tensor.shape[chunk_dim]",
+   "vine_lines": [
+    153
+   ]
+  },
+  {
+   "id": 72,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 181,
+    "col": 35,
+    "end_line": 181,
+    "end_col": 53
+   },
+   "text": "input_tensor.shape",
+   "vine_lines": [
+    152
+   ]
+  },
+  {
+   "id": 73,
+   "kind": "if",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 184,
+    "col": 8,
+    "end_line": 188,
+    "end_col": 13
+   },
+   "text": "if input_tensors[0].shape[chunk_dim] % chunk_size != 0:\n    raise ValueError(f'The dimension to be chunked {input_tensor",
+   "vine_lines": [
+    163,
+    169
+   ]
+  },
+  {
+   "id": 74,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 184,
+    "col": 11,
+    "end_line": 184,
+    "end_col": 62
+   },
+   "text": "input_tensors[0].shape[chunk_dim] % chunk_size != 0",
+   "vine_lines": [
+    162
+   ]
+  },
+  {
+   "id": 75,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 184,
+    "col": 11,
+    "end_line": 184,
+    "end_col": 57
+   },
+   "text": "input_tensors[0].shape[chunk_dim] % chunk_size",
+   "vine_lines": [
+    161
+   ]
+  },
+  {
+   "id": 76,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 184,
+    "col": 11,
+    "end_line": 184,
+    "end_col": 44
+   },
+   "text": "input_tensors[0].shape[chunk_dim]",
+   "vine_lines": [
+    160
+   ]
+  },
+  {
+   "id": 77,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 184,
+    "col": 11,
+    "end_line": 184,
+    "end_col": 27
+   },
+   "text": "input_tensors[0]",
+   "vine_lines": [
+    158
+   ]
+  },
+  {
+   "id": 78,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 184,
+    "col": 11,
+    "end_line": 184,
+    "end_col": 33
+   },
+   "text": "input_tensors[0].shape",
+   "vine_lines": [
+    159
+   ]
+  },
+  {
+   "id": 79,
+   "kind": "raise",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 185,
+    "col": 12,
+    "end_line": 188,
+    "end_col": 13
+   },
+   "text": "raise ValueError(f'The dimension to be chunked {input_tensors[0].shape[chunk_dim]} has to be a multiple of the chunk siz",
+   "vine_lines": [
+    168
+   ]
+  },
+  {
+   "id": 80,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 185,
+    "col": 18,
+    "end_line": 188,
+    "end_col": 13
+   },
+   "text": "ValueError(f'The dimension to be chunked {input_tensors[0].shape[chunk_dim]} has to be a multiple of the chunk size {chu",
+   "vine_lines": []
+  },
+  {
+   "id": 81,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 185,
+    "col": 18,
+    "end_line": 188,
+    "end_col": 13
+   },
+   "text": "ValueError(f'The dimension to be chunked {input_tensors[0].shape[chunk_dim]} has to be a multiple of the chunk size {chu",
+   "vine_lines": [
+    167
+   ]
+  },
+  {
+   "id": 82,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 186,
+    "col": 47,
+    "end_line": 186,
+    "end_col": 80
+   },
+   "text": "input_tensors[0].shape[chunk_dim]",
+   "vine_lines": [
+    166
+   ]
+  },
+  {
+   "id": 83,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 186,
+    "col": 47,
+    "end_line": 186,
+    "end_col": 63
+   },
+   "text": "input_tensors[0]",
+   "vine_lines": [
+    164
+   ]
+  },
+  {
+   "id": 84,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 186,
+    "col": 47,
+    "end_line": 186,
+    "end_col": 69
+   },
+   "text": "input_tensors[0].shape",
+   "vine_lines": [
+    165
+   ]
+  },
+  {
+   "id": 85,
+   "kind": "assign",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 190,
+    "col": 8,
+    "end_line": 190,
+    "end_col": 68
+   },
+   "text": "num_chunks = input_tensors[0].shape[chunk_dim] // chunk_size",
+   "vine_lines": [
+    174
+   ]
+  },
+  {
+   "id": 86,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 190,
+    "col": 21,
+    "end_line": 190,
+    "end_col": 68
+   },
+   "text": "input_tensors[0].shape[chunk_dim] // chunk_size",
+   "vine_lines": [
+    173
+   ]
+  },
+  {
+   "id": 87,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 190,
+    "col": 21,
+    "end_line": 190,
+    "end_col": 54
+   },
+   "text": "input_tensors[0].shape[chunk_dim]",
+   "vine_lines": [
+    172
+   ]
+  },
+  {
+   "id": 88,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 190,
+    "col": 21,
+    "end_line": 190,
+    "end_col": 37
+   },
+   "text": "input_tensors[0]",
+   "vine_lines": [
+    170
+   ]
+  },
+  {
+   "id": 89,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 190,
+    "col": 21,
+    "end_line": 190,
+    "end_col": 43
+   },
+   "text": "input_tensors[0].shape",
+   "vine_lines": [
+    171
+   ]
+  },
+  {
+   "id": 90,
+   "kind": "assign",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 193,
+    "col": 8,
+    "end_line": 193,
+    "end_col": 117
+   },
+   "text": "input_tensors_chunks = tuple((input_tensor.chunk(num_chunks, dim=chunk_dim) for input_tensor in input_tensors))",
+   "vine_lines": [
+    181
+   ]
+  },
+  {
+   "id": 91,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 193,
+    "col": 31,
+    "end_line": 193,
+    "end_col": 117
+   },
+   "text": "tuple((input_tensor.chunk(num_chunks, dim=chunk_dim) for input_tensor in input_tensors))",
+   "vine_lines": []
+  },
+  {
+   "id": 92,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 193,
+    "col": 31,
+    "end_line": 193,
+    "end_col": 117
+   },
+   "text": "tuple((input_tensor.chunk(num_chunks, dim=chunk_dim) for input_tensor in input_tensors))",
+   "vine_lines": [
+    180
+   ]
+  },
+  {
+   "id": 93,
+   "kind": "comprehension",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 193,
+    "col": 36,
+    "end_line": 193,
+    "end_col": 117
+   },
+   "text": "(input_tensor.chunk(num_chunks, dim=chunk_dim) for input_tensor in input_tensors)",
+   "vine_lines": [
+    175,
+    176,
+    177,
+    179
+   ]
+  },
+  {
+   "id": 94,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 193,
+    "col": 37,
+    "end_line": 193,
+    "end_col": 82
+   },
+   "text": "input_tensor.chunk(num_chunks, dim=chunk_dim)",
+   "vine_lines": []
+  },
+  {
+   "id": 95,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 193,
+    "col": 37,
+    "end_line": 193,
+    "end_col": 82
+   },
+   "text": "input_tensor.chunk(num_chunks, dim=chunk_dim)",
+   "vine_lines": [
+    178
+   ]
+  },
+  {
+   "id": 96,
+   "kind": "assign",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 195,
+    "col": 8,
+    "end_line": 195,
+    "end_col": 117
+   },
+   "text": "output_chunks = tuple((forward_fn(*input_tensors_chunk) for input_tensors_chunk in zip(*input_tensors_chunks)))",
+   "vine_lines": [
+    189
+   ]
+  },
+  {
+   "id": 97,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 195,
+    "col": 24,
+    "end_line": 195,
+    "end_col": 117
+   },
+   "text": "tuple((forward_fn(*input_tensors_chunk) for input_tensors_chunk in zip(*input_tensors_chunks)))",
+   "vine_lines": []
+  },
+  {
+   "id": 98,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 195,
+    "col": 24,
+    "end_line": 195,
+    "end_col": 117
+   },
+   "text": "tuple((forward_fn(*input_tensors_chunk) for input_tensors_chunk in zip(*input_tensors_chunks)))",
+   "vine_lines": [
+    188
+   ]
+  },
+  {
+   "id": 99,
+   "kind": "comprehension",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 195,
+    "col": 29,
+    "end_line": 195,
+    "end_col": 117
+   },
+   "text": "(forward_fn(*input_tensors_chunk) for input_tensors_chunk in zip(*input_tensors_chunks))",
+   "vine_lines": [
+    183,
+    184,
+    185,
+    187
+   ]
+  },
+  {
+   "id": 100,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 195,
+    "col": 90,
+    "end_line": 195,
+    "end_col": 116
+   },
+   "text": "zip(*input_tensors_chunks)",
+   "vine_lines": []
+  },
+  {
+   "id": 101,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 195,
+    "col": 90,
+    "end_line": 195,
+    "end_col": 116
+   },
+   "text": "zip(*input_tensors_chunks)",
+   "vine_lines": [
+    182
+   ]
+  },
+  {
+   "id": 102,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 195,
+    "col": 30,
+    "end_line": 195,
+    "end_col": 62
+   },
+   "text": "forward_fn(*input_tensors_chunk)",
+   "vine_lines": []
+  },
+  {
+   "id": 103,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 195,
+    "col": 30,
+    "end_line": 195,
+    "end_col": 62
+   },
+   "text": "forward_fn(*input_tensors_chunk)",
+   "vine_lines": [
+    186
+   ]
+  },
+  {
+   "id": 104,
+   "kind": "return",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 197,
+    "col": 8,
+    "end_line": 197,
+    "end_col": 54
+   },
+   "text": "return torch.cat(output_chunks, dim=chunk_dim)",
+   "vine_lines": [
+    191
+   ]
+  },
+  {
+   "id": 105,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 197,
+    "col": 15,
+    "end_line": 197,
+    "end_col": 54
+   },
+   "text": "torch.cat(output_chunks, dim=chunk_dim)",
+   "vine_lines": []
+  },
+  {
+   "id": 106,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 197,
+    "col": 15,
+    "end_line": 197,
+    "end_col": 54
+   },
+   "text": "torch.cat(output_chunks, dim=chunk_dim)",
+   "vine_lines": [
+    190
+   ]
+  },
+  {
+   "id": 107,
+   "kind": "return",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 199,
+    "col": 4,
+    "end_line": 199,
+    "end_col": 37
+   },
+   "text": "return forward_fn(*input_tensors)",
+   "vine_lines": [
+    194
+   ]
+  },
+  {
+   "id": 108,
+   "kind": "call",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 199,
+    "col": 11,
+    "end_line": 199,
+    "end_col": 37
+   },
+   "text": "forward_fn(*input_tensors)",
+   "vine_lines": []
+  },
+  {
+   "id": 109,
+   "kind": "leaf",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 199,
+    "col": 11,
+    "end_line": 199,
+    "end_col": 37
+   },
+   "text": "forward_fn(*input_tensors)",
+   "vine_lines": [
+    193
+   ]
+  },
+  {
+   "id": 110,
+   "kind": "function",
+   "function": "transformers.pytorch_utils:apply_chunking_to_forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py",
+    "line": 124,
+    "col": 0,
+    "end_line": 199,
+    "end_col": 37
+   },
+   "text": "def apply_chunking_to_forward(forward_fn: Callable[..., torch.Tensor], chunk_size: int, chunk_dim: int, *input_tensors) ",
+   "vine_lines": [
+    121,
+    122,
+    123,
+    124,
+    125,
+    126,
+    127,
+    128
+   ]
+  },
+  {
+   "id": 111,
+   "kind": "assign",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 352,
+    "col": 8,
+    "end_line": 352,
+    "end_col": 49
+   },
+   "text": "hidden_states = self.dense(hidden_states)",
+   "vine_lines": [
+    66
+   ]
+  },
+  {
+   "id": 112,
+   "kind": "call",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 352,
+    "col": 24,
+    "end_line": 352,
+    "end_col": 49
+   },
+   "text": "self.dense(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 113,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 352,
+    "col": 24,
+    "end_line": 352,
+    "end_col": 49
+   },
+   "text": "self.dense(hidden_states)",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 114,
+   "kind": "assign",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 353,
+    "col": 8,
+    "end_line": 353,
+    "end_col": 51
+   },
+   "text": "hidden_states = self.dropout(hidden_states)",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 115,
+   "kind": "call",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 353,
+    "col": 24,
+    "end_line": 353,
+    "end_col": 51
+   },
+   "text": "self.dropout(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 116,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 353,
+    "col": 24,
+    "end_line": 353,
+    "end_col": 51
+   },
+   "text": "self.dropout(hidden_states)",
+   "vine_lines": [
+    67
+   ]
+  },
+  {
+   "id": 117,
+   "kind": "assign",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 354,
+    "col": 8,
+    "end_line": 354,
+    "end_col": 68
+   },
+   "text": "hidden_states = self.LayerNorm(hidden_states + input_tensor)",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 118,
+   "kind": "call",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 354,
+    "col": 24,
+    "end_line": 354,
+    "end_col": 68
+   },
+   "text": "self.LayerNorm(hidden_states + input_tensor)",
+   "vine_lines": []
+  },
+  {
+   "id": 119,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 354,
+    "col": 39,
+    "end_line": 354,
+    "end_col": 67
+   },
+   "text": "hidden_states + input_tensor",
+   "vine_lines": [
+    69
+   ]
+  },
+  {
+   "id": 120,
+   "kind": "leaf",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 354,
+    "col": 24,
+    "end_line": 354,
+    "end_col": 68
+   },
+   "text": "self.LayerNorm(hidden_states + input_tensor)",
+   "vine_lines": [
+    70
+   ]
+  },
+  {
+   "id": 121,
+   "kind": "return",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 355,
+    "col": 8,
+    "end_line": 355,
+    "end_col": 28
+   },
+   "text": "return hidden_states",
+   "vine_lines": [
+    72
+   ]
+  },
+  {
+   "id": 122,
+   "kind": "function",
+   "function": "transformers.models.bridgetower.modeling_bridgetower:BridgeTowerSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py",
+    "line": 351,
+    "col": 4,
+    "end_line": 355,
+    "end_col": 28
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor, input_tensor: torch.Tensor) -> torch.Tensor:\n    hidden_states = self.den",
+   "vine_lines": [
+    64
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 0,
+   "value": "t_2"
+  },
+  {
+   "from": 0,
+   "to": 4,
+   "value": "self_attention_output"
+  },
+  {
+   "from": 7,
+   "to": 6,
+   "value": "t_3"
+  },
+  {
+   "from": 8,
+   "to": 6,
+   "value": "t_5"
+  },
+  {
+   "from": 12,
+   "to": 10,
+   "value": "t_6"
+  },
+  {
+   "from": 10,
+   "to": 9,
+   "value": "t_7"
+  },
+  {
+   "from": 15,
+   "to": 13,
+   "value": "t_8"
+  },
+  {
+   "from": 0,
+   "to": 17,
+   "value": "self_attention_output"
+  },
+  {
+   "from": 17,
+   "to": 16,
+   "value": "t_9"
+  },
+  {
+   "from": 18,
+   "to": 16,
+   "value": "t_10"
+  },
+  {
+   "from": 19,
+   "to": 16,
+   "value": "t_11"
+  },
+  {
+   "from": 16,
+   "to": 20,
+   "value": "cross_attention_output"
+  },
+  {
+   "from": 23,
+   "to": 22,
+   "value": "t_12"
+  },
+  {
+   "from": 24,
+   "to": 22,
+   "value": "t_13"
+  },
+  {
+   "from": 25,
+   "to": 22,
+   "value": "t_14"
+  },
+  {
+   "from": 20,
+   "to": 22,
+   "value": "attention_output"
+  },
+  {
+   "from": 22,
+   "to": 21,
+   "value": "t_15"
+  },
+  {
+   "from": 21,
+   "to": 26,
+   "value": "layer_output"
+  },
+  {
+   "from": 31,
+   "to": 30,
+   "value": "t_0"
+  },
+  {
+   "from": 30,
+   "to": 29,
+   "value": "t_1"
+  },
+  {
+   "from": 28,
+   "to": 33,
+   "value": "attention_mask"
+  },
+  {
+   "from": 34,
+   "to": 32,
+   "value": "t_3"
+  },
+  {
+   "from": 35,
+   "to": 32,
+   "value": "t_4"
+  },
+  {
+   "from": 36,
+   "to": 32,
+   "value": "t_5"
+  },
+  {
+   "from": 32,
+   "to": 38,
+   "value": "attention_output"
+  },
+  {
+   "from": 38,
+   "to": 37,
+   "value": "t_6"
+  },
+  {
+   "from": 37,
+   "to": 39,
+   "value": "attention_output"
+  },
+  {
+   "from": 32,
+   "to": 39,
+   "value": "attn_weights"
+  },
+  {
+   "from": 46,
+   "to": 44,
+   "value": "t_0"
+  },
+  {
+   "from": 47,
+   "to": 44,
+   "value": "t_1"
+  },
+  {
+   "from": 44,
+   "to": 42,
+   "value": "t_2"
+  },
+  {
+   "from": 42,
+   "to": 49,
+   "value": "num_args_in_forward_chunk_fn"
+  },
+  {
+   "from": 51,
+   "to": 49,
+   "value": "t_3"
+  },
+  {
+   "from": 49,
+   "to": 48,
+   "value": "t_4"
+  },
+  {
+   "from": 42,
+   "to": 54,
+   "value": "num_args_in_forward_chunk_fn"
+  },
+  {
+   "from": 56,
+   "to": 54,
+   "value": "t_5"
+  },
+  {
+   "from": 54,
+   "to": 52,
+   "value": "t_6"
+  },
+  {
+   "from": 58,
+   "to": 57,
+   "value": "t_7"
+  },
+  {
+   "from": 61,
+   "to": 60,
+   "value": "t_8"
+  },
+  {
+   "from": 62,
+   "to": 60,
+   "value": "t_9"
+  },
+  {
+   "from": 60,
+   "to": 59,
+   "value": "t_10"
+  },
+  {
+   "from": 63,
+   "to": 66,
+   "value": "input_tensor"
+  },
+  {
+   "from": 67,
+   "to": 66,
+   "value": "t_12"
+  },
+  {
+   "from": 66,
+   "to": 65,
+   "value": "t_13"
+  },
+  {
+   "from": 59,
+   "to": 65,
+   "value": "tensor_shape"
+  },
+  {
+   "from": 65,
+   "to": 64,
+   "value": "t_14"
+  },
+  {
+   "from": 59,
+   "to": 70,
+   "value": "tensor_shape"
+  },
+  {
+   "from": 63,
+   "to": 71,
+   "value": "input_tensor"
+  },
+  {
+   "from": 72,
+   "to": 71,
+   "value": "t_15"
+  },
+  {
+   "from": 71,
+   "to": 70,
+   "value": "t_16"
+  },
+  {
+   "from": 70,
+   "to": 68,
+   "value": "t_17"
+  },
+  {
+   "from": 77,
+   "to": 76,
+   "value": "t_18"
+  },
+  {
+   "from": 78,
+   "to": 76,
+   "value": "t_19"
+  },
+  {
+   "from": 76,
+   "to": 75,
+   "value": "t_20"
+  },
+  {
+   "from": 75,
+   "to": 74,
+   "value": "t_21"
+  },
+  {
+   "from": 74,
+   "to": 73,
+   "value": "t_22"
+  },
+  {
+   "from": 83,
+   "to": 82,
+   "value": "t_23"
+  },
+  {
+   "from": 84,
+   "to": 82,
+   "value": "t_24"
+  },
+  {
+   "from": 82,
+   "to": 81,
+   "value": "t_25"
+  },
+  {
+   "from": 81,
+   "to": 79,
+   "value": "t_26"
+  },
+  {
+   "from": 88,
+   "to": 87,
+   "value": "t_27"
+  },
+  {
+   "from": 89,
+   "to": 87,
+   "value": "t_28"
+  },
+  {
+   "from": 87,
+   "to": 86,
+   "value": "t_29"
+  },
+  {
+   "from": 86,
+   "to": 85,
+   "value": "t_30"
+  },
+  {
+   "from": 93,
+   "to": 94,
+   "value": "input_tensor"
+  },
+  {
+   "from": 85,
+   "to": 94,
+   "value": "num_chunks"
+  },
+  {
+   "from": 95,
+   "to": 93,
+   "value": "t_33"
+  },
+  {
+   "from": 92,
+   "to": 90,
+   "value": "t_34"
+  },
+  {
+   "from": 90,
+   "to": 101,
+   "value": "input_tensors_chunks"
+  },
+  {
+   "from": 101,
+   "to": 99,
+   "value": "t_35"
+  },
+  {
+   "from": 99,
+   "to": 103,
+   "value": "input_tensors_chunk"
+  },
+  {
+   "from": 103,
+   "to": 99,
+   "value": "t_38"
+  },
+  {
+   "from": 98,
+   "to": 96,
+   "value": "t_39"
+  },
+  {
+   "from": 96,
+   "to": 106,
+   "value": "output_chunks"
+  },
+  {
+   "from": 106,
+   "to": 104,
+   "value": "t_40"
+  },
+  {
+   "from": 109,
+   "to": 107,
+   "value": "t_41"
+  },
+  {
+   "from": 113,
+   "to": 111,
+   "value": "t_0"
+  },
+  {
+   "from": 111,
+   "to": 115,
+   "value": "hidden_states"
+  },
+  {
+   "from": 116,
+   "to": 114,
+   "value": "t_1"
+  },
+  {
+   "from": 114,
+   "to": 119,
+   "value": "hidden_states"
+  },
+  {
+   "from": 119,
+   "to": 118,
+   "value": "t_2"
+  },
+  {
+   "from": 120,
+   "to": 117,
+   "value": "t_3"
+  },
+  {
+   "from": 117,
+   "to": 121,
+   "value": "hidden_states"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 6,
+   "child": 6
+  },
+  {
+   "parent": 6,
+   "child": 8
+  },
+  {
+   "parent": 6,
+   "child": 6
+  },
+  {
+   "parent": 6,
+   "child": 6
+  },
+  {
+   "parent": 5,
+   "child": 5
+  },
+  {
+   "parent": 5,
+   "child": 12
+  },
+  {
+   "parent": 5,
+   "child": 10
+  },
+  {
+   "parent": 9,
+   "child": 9
+  },
+  {
+   "parent": 9,
+   "child": 15
+  },
+  {
+   "parent": 9,
+   "child": 13
+  },
+  {
+   "parent": 9,
+   "child": 9
+  },
+  {
+   "parent": 5,
+   "child": 17
+  },
+  {
+   "parent": 5,
+   "child": 18
+  },
+  {
+   "parent": 5,
+   "child": 16
+  },
+  {
+   "parent": 5,
+   "child": 19
+  },
+  {
+   "parent": 5,
+   "child": 16
+  },
+  {
+   "parent": 5,
+   "child": 20
+  },
+  {
+   "parent": 5,
+   "child": 5
+  },
+  {
+   "parent": 29,
+   "child": 29
+  },
+  {
+   "parent": 29,
+   "child": 29
+  },
+  {
+   "parent": 29,
+   "child": 29
+  },
+  {
+   "parent": 29,
+   "child": 29
+  },
+  {
+   "parent": 29,
+   "child": 29
+  },
+  {
+   "parent": 48,
+   "child": 48
+  },
+  {
+   "parent": 48,
+   "child": 56
+  },
+  {
+   "parent": 48,
+   "child": 54
+  },
+  {
+   "parent": 48,
+   "child": 52
+  },
+  {
+   "parent": 48,
+   "child": 48
+  },
+  {
+   "parent": 57,
+   "child": 57
+  },
+  {
+   "parent": 57,
+   "child": 61
+  },
+  {
+   "parent": 57,
+   "child": 62
+  },
+  {
+   "parent": 57,
+   "child": 60
+  },
+  {
+   "parent": 57,
+   "child": 59
+  },
+  {
+   "parent": 63,
+   "child": 63
+  },
+  {
+   "parent": 63,
+   "child": 63
+  },
+  {
+   "parent": 63,
+   "child": 67
+  },
+  {
+   "parent": 63,
+   "child": 66
+  },
+  {
+   "parent": 63,
+   "child": 65
+  },
+  {
+   "parent": 64,
+   "child": 64
+  },
+  {
+   "parent": 64,
+   "child": 72
+  },
+  {
+   "parent": 64,
+   "child": 71
+  },
+  {
+   "parent": 64,
+   "child": 70
+  },
+  {
+   "parent": 64,
+   "child": 68
+  },
+  {
+   "parent": 64,
+   "child": 64
+  },
+  {
+   "parent": 63,
+   "child": 63
+  },
+  {
+   "parent": 57,
+   "child": 77
+  },
+  {
+   "parent": 57,
+   "child": 78
+  },
+  {
+   "parent": 57,
+   "child": 76
+  },
+  {
+   "parent": 57,
+   "child": 75
+  },
+  {
+   "parent": 57,
+   "child": 74
+  },
+  {
+   "parent": 73,
+   "child": 73
+  },
+  {
+   "parent": 73,
+   "child": 83
+  },
+  {
+   "parent": 73,
+   "child": 84
+  },
+  {
+   "parent": 73,
+   "child": 82
+  },
+  {
+   "parent": 73,
+   "child": 81
+  },
+  {
+   "parent": 73,
+   "child": 79
+  },
+  {
+   "parent": 73,
+   "child": 73
+  },
+  {
+   "parent": 57,
+   "child": 88
+  },
+  {
+   "parent": 57,
+   "child": 89
+  },
+  {
+   "parent": 57,
+   "child": 87
+  },
+  {
+   "parent": 57,
+   "child": 86
+  },
+  {
+   "parent": 57,
+   "child": 85
+  },
+  {
+   "parent": 57,
+   "child": 93
+  },
+  {
+   "parent": 93,
+   "child": 93
+  },
+  {
+   "parent": 93,
+   "child": 93
+  },
+  {
+   "parent": 93,
+   "child": 95
+  },
+  {
+   "parent": 93,
+   "child": 93
+  },
+  {
+   "parent": 57,
+   "child": 92
+  },
+  {
+   "parent": 57,
+   "child": 90
+  },
+  {
+   "parent": 57,
+   "child": 101
+  },
+  {
+   "parent": 57,
+   "child": 99
+  },
+  {
+   "parent": 99,
+   "child": 99
+  },
+  {
+   "parent": 99,
+   "child": 99
+  },
+  {
+   "parent": 99,
+   "child": 103
+  },
+  {
+   "parent": 99,
+   "child": 99
+  },
+  {
+   "parent": 57,
+   "child": 98
+  },
+  {
+   "parent": 57,
+   "child": 96
+  },
+  {
+   "parent": 57,
+   "child": 106
+  },
+  {
+   "parent": 57,
+   "child": 104
+  },
+  {
+   "parent": 57,
+   "child": 57
+  }
+ ],
+ "leaves": [
+  "k_ValueError/1",
+  "k_forward_fn/1",
+  "k_getattr_chunk_size_feed_forward/1",
+  "k_getattr_feed_forward_chunk/1",
+  "k_getattr_is_cross_attention/1",
+  "k_getattr_is_decoder/1",
+  "k_getattr_parameters/1",
+  "k_getattr_seq_len_dim/1",
+  "k_getattr_shape/1",
+  "k_hasattr/2",
+  "k_inspect_signature/1",
+  "k_len/1",
+  "k_m_LayerNorm/2",
+  "k_m_chunk/3",
+  "k_m_dense/2",
+  "k_m_dropout/2",
+  "k_m_self/6",
+  "k_op_add/2",
+  "k_op_floordiv/2",
+  "k_op_getitem/2",
+  "k_op_gt/2",
+  "k_op_isnot/2",
+  "k_op_mod/2",
+  "k_op_not/1",
+  "k_op_noteq/2",
+  "k_op_unpack/2",
+  "k_torch_cat/2",
+  "k_tuple/1",
+  "k_zip/1"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py:698",
+   "a": "T_BridgeTowerTextLayer",
+   "b": "T_BridgeTowerAttention"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py:713",
+   "a": "T_BridgeTowerTextLayer",
+   "b": "T_BridgeTowerAttention"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py:597",
+   "a": "T_Tensor",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py:597",
+   "a": "T_Tensor",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py:605",
+   "a": "T_BridgeTowerAttention",
+   "b": "T_BridgeTowerSelfOutput"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py:168",
+   "a": "Option[T_FloatTensor]",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py:169",
+   "a": "Bool",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py:169",
+   "a": "T_Tensor",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py:169",
+   "a": "T_Tensor",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py:171",
+   "a": "Bool",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py:178",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/pytorch_utils.py:178",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py:354",
+   "a": "Option[T_FloatTensor]",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py:354",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py:354",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/bridgetower/modeling_bridgetower.py:354",
+   "a": "Bool",
+   "b": "T_Tensor"
+  }
+ ]
+}

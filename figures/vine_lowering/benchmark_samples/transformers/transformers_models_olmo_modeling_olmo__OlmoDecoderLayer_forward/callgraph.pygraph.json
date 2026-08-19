@@ -1,0 +1,5860 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 300,
+    "col": 8,
+    "end_line": 300,
+    "end_col": 32
+   },
+   "text": "residual = hidden_states",
+   "vine_lines": [
+    258
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 301,
+    "col": 8,
+    "end_line": 301,
+    "end_col": 59
+   },
+   "text": "hidden_states = self.input_layernorm(hidden_states)",
+   "vine_lines": [
+    260
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 301,
+    "col": 24,
+    "end_line": 301,
+    "end_col": 59
+   },
+   "text": "self.input_layernorm(hidden_states)",
+   "vine_lines": [
+    259
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 303,
+    "col": 8,
+    "end_line": 311,
+    "end_col": 9
+   },
+   "text": "hidden_states, _ = self.self_attn(hidden_states=hidden_states, attention_mask=attention_mask, position_ids=position_ids,",
+   "vine_lines": [
+    262,
+    263
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 303,
+    "col": 27,
+    "end_line": 311,
+    "end_col": 9
+   },
+   "text": "self.self_attn(hidden_states=hidden_states, attention_mask=attention_mask, position_ids=position_ids, past_key_values=pa",
+   "vine_lines": [
+    261
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 312,
+    "col": 8,
+    "end_line": 312,
+    "end_col": 48
+   },
+   "text": "hidden_states = residual + hidden_states",
+   "vine_lines": [
+    265
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 312,
+    "col": 24,
+    "end_line": 312,
+    "end_col": 48
+   },
+   "text": "residual + hidden_states",
+   "vine_lines": [
+    264
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 315,
+    "col": 8,
+    "end_line": 315,
+    "end_col": 32
+   },
+   "text": "residual = hidden_states",
+   "vine_lines": [
+    266
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 316,
+    "col": 8,
+    "end_line": 316,
+    "end_col": 68
+   },
+   "text": "hidden_states = self.post_attention_layernorm(hidden_states)",
+   "vine_lines": [
+    268
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 316,
+    "col": 24,
+    "end_line": 316,
+    "end_col": 68
+   },
+   "text": "self.post_attention_layernorm(hidden_states)",
+   "vine_lines": [
+    267
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 317,
+    "col": 8,
+    "end_line": 317,
+    "end_col": 47
+   },
+   "text": "hidden_states = self.mlp(hidden_states)",
+   "vine_lines": [
+    270
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 317,
+    "col": 24,
+    "end_line": 317,
+    "end_col": 47
+   },
+   "text": "self.mlp(hidden_states)",
+   "vine_lines": [
+    269
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 318,
+    "col": 8,
+    "end_line": 318,
+    "end_col": 48
+   },
+   "text": "hidden_states = residual + hidden_states",
+   "vine_lines": [
+    272
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 318,
+    "col": 24,
+    "end_line": 318,
+    "end_col": 48
+   },
+   "text": "residual + hidden_states",
+   "vine_lines": [
+    271
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "return",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 319,
+    "col": 8,
+    "end_line": 319,
+    "end_col": 28
+   },
+   "text": "return hidden_states",
+   "vine_lines": [
+    273
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "function",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoDecoderLayer.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 290,
+    "col": 4,
+    "end_line": 319,
+    "end_col": 28
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor, attention_mask: torch.Tensor | None=None, position_ids: torch.LongTensor ",
+   "vine_lines": [
+    255,
+    256,
+    257
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 238,
+    "col": 8,
+    "end_line": 238,
+    "end_col": 46
+   },
+   "text": "input_shape = hidden_states.shape[:-1]",
+   "vine_lines": [
+    170
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 238,
+    "col": 22,
+    "end_line": 238,
+    "end_col": 46
+   },
+   "text": "hidden_states.shape[:-1]",
+   "vine_lines": [
+    169
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 238,
+    "col": 22,
+    "end_line": 238,
+    "end_col": 41
+   },
+   "text": "hidden_states.shape",
+   "vine_lines": [
+    167
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 238,
+    "col": 43,
+    "end_line": 238,
+    "end_col": 45
+   },
+   "text": "-1",
+   "vine_lines": [
+    168
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 239,
+    "col": 8,
+    "end_line": 239,
+    "end_col": 56
+   },
+   "text": "hidden_shape = (*input_shape, -1, self.head_dim)",
+   "vine_lines": [
+    173
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 239,
+    "col": 38,
+    "end_line": 239,
+    "end_col": 40
+   },
+   "text": "-1",
+   "vine_lines": [
+    171
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 239,
+    "col": 42,
+    "end_line": 239,
+    "end_col": 55
+   },
+   "text": "self.head_dim",
+   "vine_lines": [
+    172
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 241,
+    "col": 8,
+    "end_line": 241,
+    "end_col": 49
+   },
+   "text": "query_states = self.q_proj(hidden_states)",
+   "vine_lines": [
+    175
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 241,
+    "col": 23,
+    "end_line": 241,
+    "end_col": 49
+   },
+   "text": "self.q_proj(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 25,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 241,
+    "col": 23,
+    "end_line": 241,
+    "end_col": 49
+   },
+   "text": "self.q_proj(hidden_states)",
+   "vine_lines": [
+    174
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 242,
+    "col": 8,
+    "end_line": 242,
+    "end_col": 47
+   },
+   "text": "key_states = self.k_proj(hidden_states)",
+   "vine_lines": [
+    177
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 242,
+    "col": 21,
+    "end_line": 242,
+    "end_col": 47
+   },
+   "text": "self.k_proj(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 28,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 242,
+    "col": 21,
+    "end_line": 242,
+    "end_col": 47
+   },
+   "text": "self.k_proj(hidden_states)",
+   "vine_lines": [
+    176
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 243,
+    "col": 8,
+    "end_line": 243,
+    "end_col": 49
+   },
+   "text": "value_states = self.v_proj(hidden_states)",
+   "vine_lines": [
+    179
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 243,
+    "col": 23,
+    "end_line": 243,
+    "end_col": 49
+   },
+   "text": "self.v_proj(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 243,
+    "col": 23,
+    "end_line": 243,
+    "end_col": 49
+   },
+   "text": "self.v_proj(hidden_states)",
+   "vine_lines": [
+    178
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "if",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 245,
+    "col": 8,
+    "end_line": 248,
+    "end_col": 84
+   },
+   "text": "if self.config.clip_qkv is not None:\n    query_states.clamp_(min=-self.config.clip_qkv, max=self.config.clip_qkv)\n    ke",
+   "vine_lines": [
+    183,
+    202
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 245,
+    "col": 11,
+    "end_line": 245,
+    "end_col": 43
+   },
+   "text": "self.config.clip_qkv is not None",
+   "vine_lines": [
+    182
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 245,
+    "col": 11,
+    "end_line": 245,
+    "end_col": 22
+   },
+   "text": "self.config",
+   "vine_lines": [
+    180
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 245,
+    "col": 11,
+    "end_line": 245,
+    "end_col": 31
+   },
+   "text": "self.config.clip_qkv",
+   "vine_lines": [
+    181
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "expr",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 246,
+    "col": 12,
+    "end_line": 246,
+    "end_col": 84
+   },
+   "text": "query_states.clamp_(min=-self.config.clip_qkv, max=self.config.clip_qkv)",
+   "vine_lines": []
+  },
+  {
+   "id": 37,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 246,
+    "col": 12,
+    "end_line": 246,
+    "end_col": 84
+   },
+   "text": "query_states.clamp_(min=-self.config.clip_qkv, max=self.config.clip_qkv)",
+   "vine_lines": []
+  },
+  {
+   "id": 38,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 246,
+    "col": 36,
+    "end_line": 246,
+    "end_col": 57
+   },
+   "text": "-self.config.clip_qkv",
+   "vine_lines": [
+    186
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 246,
+    "col": 37,
+    "end_line": 246,
+    "end_col": 48
+   },
+   "text": "self.config",
+   "vine_lines": [
+    184
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 246,
+    "col": 37,
+    "end_line": 246,
+    "end_col": 57
+   },
+   "text": "self.config.clip_qkv",
+   "vine_lines": [
+    185
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 246,
+    "col": 63,
+    "end_line": 246,
+    "end_col": 74
+   },
+   "text": "self.config",
+   "vine_lines": [
+    187
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 246,
+    "col": 63,
+    "end_line": 246,
+    "end_col": 83
+   },
+   "text": "self.config.clip_qkv",
+   "vine_lines": [
+    188
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 246,
+    "col": 12,
+    "end_line": 246,
+    "end_col": 84
+   },
+   "text": "query_states.clamp_(min=-self.config.clip_qkv, max=self.config.clip_qkv)",
+   "vine_lines": [
+    189
+   ]
+  },
+  {
+   "id": 44,
+   "kind": "expr",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 247,
+    "col": 12,
+    "end_line": 247,
+    "end_col": 82
+   },
+   "text": "key_states.clamp_(min=-self.config.clip_qkv, max=self.config.clip_qkv)",
+   "vine_lines": []
+  },
+  {
+   "id": 45,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 247,
+    "col": 12,
+    "end_line": 247,
+    "end_col": 82
+   },
+   "text": "key_states.clamp_(min=-self.config.clip_qkv, max=self.config.clip_qkv)",
+   "vine_lines": []
+  },
+  {
+   "id": 46,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 247,
+    "col": 34,
+    "end_line": 247,
+    "end_col": 55
+   },
+   "text": "-self.config.clip_qkv",
+   "vine_lines": [
+    192
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 247,
+    "col": 35,
+    "end_line": 247,
+    "end_col": 46
+   },
+   "text": "self.config",
+   "vine_lines": [
+    190
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 247,
+    "col": 35,
+    "end_line": 247,
+    "end_col": 55
+   },
+   "text": "self.config.clip_qkv",
+   "vine_lines": [
+    191
+   ]
+  },
+  {
+   "id": 49,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 247,
+    "col": 61,
+    "end_line": 247,
+    "end_col": 72
+   },
+   "text": "self.config",
+   "vine_lines": [
+    193
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 247,
+    "col": 61,
+    "end_line": 247,
+    "end_col": 81
+   },
+   "text": "self.config.clip_qkv",
+   "vine_lines": [
+    194
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 247,
+    "col": 12,
+    "end_line": 247,
+    "end_col": 82
+   },
+   "text": "key_states.clamp_(min=-self.config.clip_qkv, max=self.config.clip_qkv)",
+   "vine_lines": [
+    195
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "expr",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 248,
+    "col": 12,
+    "end_line": 248,
+    "end_col": 84
+   },
+   "text": "value_states.clamp_(min=-self.config.clip_qkv, max=self.config.clip_qkv)",
+   "vine_lines": []
+  },
+  {
+   "id": 53,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 248,
+    "col": 12,
+    "end_line": 248,
+    "end_col": 84
+   },
+   "text": "value_states.clamp_(min=-self.config.clip_qkv, max=self.config.clip_qkv)",
+   "vine_lines": []
+  },
+  {
+   "id": 54,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 248,
+    "col": 36,
+    "end_line": 248,
+    "end_col": 57
+   },
+   "text": "-self.config.clip_qkv",
+   "vine_lines": [
+    198
+   ]
+  },
+  {
+   "id": 55,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 248,
+    "col": 37,
+    "end_line": 248,
+    "end_col": 48
+   },
+   "text": "self.config",
+   "vine_lines": [
+    196
+   ]
+  },
+  {
+   "id": 56,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 248,
+    "col": 37,
+    "end_line": 248,
+    "end_col": 57
+   },
+   "text": "self.config.clip_qkv",
+   "vine_lines": [
+    197
+   ]
+  },
+  {
+   "id": 57,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 248,
+    "col": 63,
+    "end_line": 248,
+    "end_col": 74
+   },
+   "text": "self.config",
+   "vine_lines": [
+    199
+   ]
+  },
+  {
+   "id": 58,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 248,
+    "col": 63,
+    "end_line": 248,
+    "end_col": 83
+   },
+   "text": "self.config.clip_qkv",
+   "vine_lines": [
+    200
+   ]
+  },
+  {
+   "id": 59,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 248,
+    "col": 12,
+    "end_line": 248,
+    "end_col": 84
+   },
+   "text": "value_states.clamp_(min=-self.config.clip_qkv, max=self.config.clip_qkv)",
+   "vine_lines": [
+    201
+   ]
+  },
+  {
+   "id": 60,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 250,
+    "col": 8,
+    "end_line": 250,
+    "end_col": 70
+   },
+   "text": "query_states = query_states.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    205
+   ]
+  },
+  {
+   "id": 61,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 250,
+    "col": 23,
+    "end_line": 250,
+    "end_col": 70
+   },
+   "text": "query_states.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 62,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 250,
+    "col": 23,
+    "end_line": 250,
+    "end_col": 54
+   },
+   "text": "query_states.view(hidden_shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 63,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 250,
+    "col": 23,
+    "end_line": 250,
+    "end_col": 54
+   },
+   "text": "query_states.view(hidden_shape)",
+   "vine_lines": [
+    203
+   ]
+  },
+  {
+   "id": 64,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 250,
+    "col": 23,
+    "end_line": 250,
+    "end_col": 70
+   },
+   "text": "query_states.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    204
+   ]
+  },
+  {
+   "id": 65,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 251,
+    "col": 8,
+    "end_line": 251,
+    "end_col": 66
+   },
+   "text": "key_states = key_states.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    208
+   ]
+  },
+  {
+   "id": 66,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 251,
+    "col": 21,
+    "end_line": 251,
+    "end_col": 66
+   },
+   "text": "key_states.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 67,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 251,
+    "col": 21,
+    "end_line": 251,
+    "end_col": 50
+   },
+   "text": "key_states.view(hidden_shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 68,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 251,
+    "col": 21,
+    "end_line": 251,
+    "end_col": 50
+   },
+   "text": "key_states.view(hidden_shape)",
+   "vine_lines": [
+    206
+   ]
+  },
+  {
+   "id": 69,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 251,
+    "col": 21,
+    "end_line": 251,
+    "end_col": 66
+   },
+   "text": "key_states.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    207
+   ]
+  },
+  {
+   "id": 70,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 252,
+    "col": 8,
+    "end_line": 252,
+    "end_col": 70
+   },
+   "text": "value_states = value_states.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    211
+   ]
+  },
+  {
+   "id": 71,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 252,
+    "col": 23,
+    "end_line": 252,
+    "end_col": 70
+   },
+   "text": "value_states.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 72,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 252,
+    "col": 23,
+    "end_line": 252,
+    "end_col": 54
+   },
+   "text": "value_states.view(hidden_shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 73,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 252,
+    "col": 23,
+    "end_line": 252,
+    "end_col": 54
+   },
+   "text": "value_states.view(hidden_shape)",
+   "vine_lines": [
+    209
+   ]
+  },
+  {
+   "id": 74,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 252,
+    "col": 23,
+    "end_line": 252,
+    "end_col": 70
+   },
+   "text": "value_states.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    210
+   ]
+  },
+  {
+   "id": 75,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 254,
+    "col": 8,
+    "end_line": 254,
+    "end_col": 38
+   },
+   "text": "cos, sin = position_embeddings",
+   "vine_lines": [
+    212,
+    213
+   ]
+  },
+  {
+   "id": 76,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 255,
+    "col": 8,
+    "end_line": 255,
+    "end_col": 91
+   },
+   "text": "query_states, key_states = apply_rotary_pos_emb(query_states, key_states, cos, sin)",
+   "vine_lines": [
+    216,
+    218
+   ]
+  },
+  {
+   "id": 77,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 255,
+    "col": 35,
+    "end_line": 255,
+    "end_col": 91
+   },
+   "text": "apply_rotary_pos_emb(query_states, key_states, cos, sin)",
+   "vine_lines": [
+    214
+   ]
+  },
+  {
+   "id": 78,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 255,
+    "col": 8,
+    "end_line": 255,
+    "end_col": 20
+   },
+   "text": "query_states",
+   "vine_lines": [
+    215
+   ]
+  },
+  {
+   "id": 79,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 255,
+    "col": 22,
+    "end_line": 255,
+    "end_col": 32
+   },
+   "text": "key_states",
+   "vine_lines": [
+    217
+   ]
+  },
+  {
+   "id": 80,
+   "kind": "if",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 257,
+    "col": 8,
+    "end_line": 258,
+    "end_col": 103
+   },
+   "text": "if past_key_values is not None:\n    key_states, value_states = past_key_values.update(key_states, value_states, self.lay",
+   "vine_lines": [
+    220,
+    225
+   ]
+  },
+  {
+   "id": 81,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 257,
+    "col": 11,
+    "end_line": 257,
+    "end_col": 38
+   },
+   "text": "past_key_values is not None",
+   "vine_lines": [
+    219
+   ]
+  },
+  {
+   "id": 82,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 258,
+    "col": 12,
+    "end_line": 258,
+    "end_col": 103
+   },
+   "text": "key_states, value_states = past_key_values.update(key_states, value_states, self.layer_idx)",
+   "vine_lines": [
+    223,
+    224
+   ]
+  },
+  {
+   "id": 83,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 258,
+    "col": 39,
+    "end_line": 258,
+    "end_col": 103
+   },
+   "text": "past_key_values.update(key_states, value_states, self.layer_idx)",
+   "vine_lines": [
+    222
+   ]
+  },
+  {
+   "id": 84,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 258,
+    "col": 88,
+    "end_line": 258,
+    "end_col": 102
+   },
+   "text": "self.layer_idx",
+   "vine_lines": [
+    221
+   ]
+  },
+  {
+   "id": 85,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 260,
+    "col": 8,
+    "end_line": 262,
+    "end_col": 9
+   },
+   "text": "attention_interface: Callable = ALL_ATTENTION_FUNCTIONS.get_interface(self.config._attn_implementation, eager_attention_",
+   "vine_lines": [
+    229
+   ]
+  },
+  {
+   "id": 86,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 260,
+    "col": 40,
+    "end_line": 262,
+    "end_col": 9
+   },
+   "text": "ALL_ATTENTION_FUNCTIONS.get_interface(self.config._attn_implementation, eager_attention_forward)",
+   "vine_lines": []
+  },
+  {
+   "id": 87,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 260,
+    "col": 40,
+    "end_line": 262,
+    "end_col": 9
+   },
+   "text": "ALL_ATTENTION_FUNCTIONS.get_interface(self.config._attn_implementation, eager_attention_forward)",
+   "vine_lines": [
+    228
+   ]
+  },
+  {
+   "id": 88,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 261,
+    "col": 12,
+    "end_line": 261,
+    "end_col": 23
+   },
+   "text": "self.config",
+   "vine_lines": [
+    226
+   ]
+  },
+  {
+   "id": 89,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 261,
+    "col": 12,
+    "end_line": 261,
+    "end_col": 44
+   },
+   "text": "self.config._attn_implementation",
+   "vine_lines": [
+    227
+   ]
+  },
+  {
+   "id": 90,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 264,
+    "col": 8,
+    "end_line": 273,
+    "end_col": 9
+   },
+   "text": "attn_output, attn_weights = attention_interface(self, query_states, key_states, value_states, attention_mask, dropout=0.",
+   "vine_lines": [
+    242,
+    244
+   ]
+  },
+  {
+   "id": 91,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 264,
+    "col": 36,
+    "end_line": 273,
+    "end_col": 9
+   },
+   "text": "attention_interface(self, query_states, key_states, value_states, attention_mask, dropout=0.0 if not self.training else ",
+   "vine_lines": []
+  },
+  {
+   "id": 92,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 264,
+    "col": 36,
+    "end_line": 273,
+    "end_col": 9
+   },
+   "text": "attention_interface(self, query_states, key_states, value_states, attention_mask, dropout=0.0 if not self.training else ",
+   "vine_lines": [
+    240
+   ]
+  },
+  {
+   "id": 93,
+   "kind": "if_expression",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 270,
+    "col": 20,
+    "end_line": 270,
+    "end_col": 72
+   },
+   "text": "0.0 if not self.training else self.attention_dropout",
+   "vine_lines": [
+    232,
+    233,
+    234,
+    235,
+    237,
+    238
+   ]
+  },
+  {
+   "id": 94,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 270,
+    "col": 27,
+    "end_line": 270,
+    "end_col": 44
+   },
+   "text": "not self.training",
+   "vine_lines": [
+    231
+   ]
+  },
+  {
+   "id": 95,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 270,
+    "col": 31,
+    "end_line": 270,
+    "end_col": 44
+   },
+   "text": "self.training",
+   "vine_lines": [
+    230
+   ]
+  },
+  {
+   "id": 96,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 270,
+    "col": 50,
+    "end_line": 270,
+    "end_col": 72
+   },
+   "text": "self.attention_dropout",
+   "vine_lines": [
+    236
+   ]
+  },
+  {
+   "id": 97,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 271,
+    "col": 20,
+    "end_line": 271,
+    "end_col": 32
+   },
+   "text": "self.scaling",
+   "vine_lines": [
+    239
+   ]
+  },
+  {
+   "id": 98,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 264,
+    "col": 8,
+    "end_line": 264,
+    "end_col": 19
+   },
+   "text": "attn_output",
+   "vine_lines": [
+    241
+   ]
+  },
+  {
+   "id": 99,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 264,
+    "col": 21,
+    "end_line": 264,
+    "end_col": 33
+   },
+   "text": "attn_weights",
+   "vine_lines": [
+    243
+   ]
+  },
+  {
+   "id": 100,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 275,
+    "col": 8,
+    "end_line": 275,
+    "end_col": 72
+   },
+   "text": "attn_output = attn_output.reshape(*input_shape, -1).contiguous()",
+   "vine_lines": [
+    248
+   ]
+  },
+  {
+   "id": 101,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 275,
+    "col": 22,
+    "end_line": 275,
+    "end_col": 72
+   },
+   "text": "attn_output.reshape(*input_shape, -1).contiguous()",
+   "vine_lines": []
+  },
+  {
+   "id": 102,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 275,
+    "col": 22,
+    "end_line": 275,
+    "end_col": 59
+   },
+   "text": "attn_output.reshape(*input_shape, -1)",
+   "vine_lines": []
+  },
+  {
+   "id": 103,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 275,
+    "col": 56,
+    "end_line": 275,
+    "end_col": 58
+   },
+   "text": "-1",
+   "vine_lines": [
+    245
+   ]
+  },
+  {
+   "id": 104,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 275,
+    "col": 22,
+    "end_line": 275,
+    "end_col": 59
+   },
+   "text": "attn_output.reshape(*input_shape, -1)",
+   "vine_lines": [
+    246
+   ]
+  },
+  {
+   "id": 105,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 275,
+    "col": 22,
+    "end_line": 275,
+    "end_col": 72
+   },
+   "text": "attn_output.reshape(*input_shape, -1).contiguous()",
+   "vine_lines": [
+    247
+   ]
+  },
+  {
+   "id": 106,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 276,
+    "col": 8,
+    "end_line": 276,
+    "end_col": 46
+   },
+   "text": "attn_output = self.o_proj(attn_output)",
+   "vine_lines": [
+    250
+   ]
+  },
+  {
+   "id": 107,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 276,
+    "col": 22,
+    "end_line": 276,
+    "end_col": 46
+   },
+   "text": "self.o_proj(attn_output)",
+   "vine_lines": []
+  },
+  {
+   "id": 108,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 276,
+    "col": 22,
+    "end_line": 276,
+    "end_col": 46
+   },
+   "text": "self.o_proj(attn_output)",
+   "vine_lines": [
+    249
+   ]
+  },
+  {
+   "id": 109,
+   "kind": "return",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 277,
+    "col": 8,
+    "end_line": 277,
+    "end_col": 40
+   },
+   "text": "return (attn_output, attn_weights)",
+   "vine_lines": [
+    251
+   ]
+  },
+  {
+   "id": 110,
+   "kind": "function",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 230,
+    "col": 4,
+    "end_line": 277,
+    "end_col": 40
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor], attention_mask: t",
+   "vine_lines": [
+    156,
+    157,
+    158,
+    159,
+    160,
+    161,
+    162,
+    163,
+    164,
+    165,
+    166
+   ]
+  },
+  {
+   "id": 111,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 57,
+    "col": 8,
+    "end_line": 57,
+    "end_col": 40
+   },
+   "text": "orig_dtype = hidden_states.dtype",
+   "vine_lines": [
+    280
+   ]
+  },
+  {
+   "id": 112,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 57,
+    "col": 21,
+    "end_line": 57,
+    "end_col": 40
+   },
+   "text": "hidden_states.dtype",
+   "vine_lines": [
+    279
+   ]
+  },
+  {
+   "id": 113,
+   "kind": "return",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 58,
+    "col": 8,
+    "end_line": 60,
+    "end_col": 9
+   },
+   "text": "return F.layer_norm(hidden_states.to(dtype=torch.float32), self.normalized_shape, None, None, eps=1e-05).to(orig_dtype)",
+   "vine_lines": [
+    285
+   ]
+  },
+  {
+   "id": 114,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 58,
+    "col": 15,
+    "end_line": 60,
+    "end_col": 9
+   },
+   "text": "F.layer_norm(hidden_states.to(dtype=torch.float32), self.normalized_shape, None, None, eps=1e-05).to(orig_dtype)",
+   "vine_lines": []
+  },
+  {
+   "id": 115,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 58,
+    "col": 15,
+    "end_line": 58,
+    "end_col": 111
+   },
+   "text": "F.layer_norm(hidden_states.to(dtype=torch.float32), self.normalized_shape, None, None, eps=1e-05)",
+   "vine_lines": []
+  },
+  {
+   "id": 116,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 58,
+    "col": 15,
+    "end_line": 58,
+    "end_col": 111
+   },
+   "text": "F.layer_norm(hidden_states.to(dtype=torch.float32), self.normalized_shape, None, None, eps=1e-05)",
+   "vine_lines": [
+    283
+   ]
+  },
+  {
+   "id": 117,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 58,
+    "col": 28,
+    "end_line": 58,
+    "end_col": 65
+   },
+   "text": "hidden_states.to(dtype=torch.float32)",
+   "vine_lines": []
+  },
+  {
+   "id": 118,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 58,
+    "col": 28,
+    "end_line": 58,
+    "end_col": 65
+   },
+   "text": "hidden_states.to(dtype=torch.float32)",
+   "vine_lines": [
+    281
+   ]
+  },
+  {
+   "id": 119,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 58,
+    "col": 67,
+    "end_line": 58,
+    "end_col": 88
+   },
+   "text": "self.normalized_shape",
+   "vine_lines": [
+    282
+   ]
+  },
+  {
+   "id": 120,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 58,
+    "col": 15,
+    "end_line": 60,
+    "end_col": 9
+   },
+   "text": "F.layer_norm(hidden_states.to(dtype=torch.float32), self.normalized_shape, None, None, eps=1e-05).to(orig_dtype)",
+   "vine_lines": [
+    284
+   ]
+  },
+  {
+   "id": 121,
+   "kind": "function",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 56,
+    "col": 4,
+    "end_line": 60,
+    "end_col": 9
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:\n    orig_dtype = hidden_states.dtype\n    return F.layer_",
+   "vine_lines": [
+    277,
+    278
+   ]
+  },
+  {
+   "id": 122,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoMLP.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 75,
+    "col": 8,
+    "end_line": 75,
+    "end_col": 84
+   },
+   "text": "down_proj = self.down_proj(self.act_fn(self.gate_proj(x)) * self.up_proj(x))",
+   "vine_lines": [
+    296
+   ]
+  },
+  {
+   "id": 123,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoMLP.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 75,
+    "col": 20,
+    "end_line": 75,
+    "end_col": 84
+   },
+   "text": "self.down_proj(self.act_fn(self.gate_proj(x)) * self.up_proj(x))",
+   "vine_lines": []
+  },
+  {
+   "id": 124,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoMLP.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 75,
+    "col": 35,
+    "end_line": 75,
+    "end_col": 83
+   },
+   "text": "self.act_fn(self.gate_proj(x)) * self.up_proj(x)",
+   "vine_lines": [
+    294
+   ]
+  },
+  {
+   "id": 125,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoMLP.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 75,
+    "col": 35,
+    "end_line": 75,
+    "end_col": 65
+   },
+   "text": "self.act_fn(self.gate_proj(x))",
+   "vine_lines": []
+  },
+  {
+   "id": 126,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoMLP.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 75,
+    "col": 47,
+    "end_line": 75,
+    "end_col": 64
+   },
+   "text": "self.gate_proj(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 127,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoMLP.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 75,
+    "col": 47,
+    "end_line": 75,
+    "end_col": 64
+   },
+   "text": "self.gate_proj(x)",
+   "vine_lines": [
+    291
+   ]
+  },
+  {
+   "id": 128,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoMLP.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 75,
+    "col": 35,
+    "end_line": 75,
+    "end_col": 65
+   },
+   "text": "self.act_fn(self.gate_proj(x))",
+   "vine_lines": [
+    292
+   ]
+  },
+  {
+   "id": 129,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoMLP.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 75,
+    "col": 68,
+    "end_line": 75,
+    "end_col": 83
+   },
+   "text": "self.up_proj(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 130,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoMLP.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 75,
+    "col": 68,
+    "end_line": 75,
+    "end_col": 83
+   },
+   "text": "self.up_proj(x)",
+   "vine_lines": [
+    293
+   ]
+  },
+  {
+   "id": 131,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoMLP.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 75,
+    "col": 20,
+    "end_line": 75,
+    "end_col": 84
+   },
+   "text": "self.down_proj(self.act_fn(self.gate_proj(x)) * self.up_proj(x))",
+   "vine_lines": [
+    295
+   ]
+  },
+  {
+   "id": 132,
+   "kind": "return",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoMLP.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 76,
+    "col": 8,
+    "end_line": 76,
+    "end_col": 24
+   },
+   "text": "return down_proj",
+   "vine_lines": [
+    297
+   ]
+  },
+  {
+   "id": 133,
+   "kind": "function",
+   "function": "transformers.models.olmo.modeling_olmo:OlmoMLP.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 74,
+    "col": 4,
+    "end_line": 76,
+    "end_col": 24
+   },
+   "text": "def forward(self, x):\n    down_proj = self.down_proj(self.act_fn(self.gate_proj(x)) * self.up_proj(x))\n    return down_p",
+   "vine_lines": [
+    289,
+    290
+   ]
+  },
+  {
+   "id": 134,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1352,
+    "col": 8,
+    "end_line": 1365,
+    "end_col": 11
+   },
+   "text": "'\\n        Updates the cache with the new `key_states` and `value_states` for the layer `layer_idx`.\\n\\n        Paramete",
+   "vine_lines": []
+  },
+  {
+   "id": 135,
+   "kind": "if",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1367,
+    "col": 8,
+    "end_line": 1369,
+    "end_col": 67
+   },
+   "text": "if self.layer_class_to_replicate is not None:\n    while len(self.layers) <= layer_idx:\n        self.layers.append(self.l",
+   "vine_lines": [
+    116,
+    125
+   ]
+  },
+  {
+   "id": 136,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1367,
+    "col": 11,
+    "end_line": 1367,
+    "end_col": 52
+   },
+   "text": "self.layer_class_to_replicate is not None",
+   "vine_lines": [
+    115
+   ]
+  },
+  {
+   "id": 137,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1367,
+    "col": 11,
+    "end_line": 1367,
+    "end_col": 40
+   },
+   "text": "self.layer_class_to_replicate",
+   "vine_lines": [
+    114
+   ]
+  },
+  {
+   "id": 138,
+   "kind": "while",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1368,
+    "col": 12,
+    "end_line": 1369,
+    "end_col": 67
+   },
+   "text": "while len(self.layers) <= layer_idx:\n    self.layers.append(self.layer_class_to_replicate())",
+   "vine_lines": [
+    120,
+    124
+   ]
+  },
+  {
+   "id": 139,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1368,
+    "col": 18,
+    "end_line": 1368,
+    "end_col": 47
+   },
+   "text": "len(self.layers) <= layer_idx",
+   "vine_lines": [
+    119
+   ]
+  },
+  {
+   "id": 140,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1368,
+    "col": 18,
+    "end_line": 1368,
+    "end_col": 34
+   },
+   "text": "len(self.layers)",
+   "vine_lines": []
+  },
+  {
+   "id": 141,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1368,
+    "col": 18,
+    "end_line": 1368,
+    "end_col": 34
+   },
+   "text": "len(self.layers)",
+   "vine_lines": [
+    118
+   ]
+  },
+  {
+   "id": 142,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1368,
+    "col": 22,
+    "end_line": 1368,
+    "end_col": 33
+   },
+   "text": "self.layers",
+   "vine_lines": [
+    117
+   ]
+  },
+  {
+   "id": 143,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1369,
+    "col": 16,
+    "end_line": 1369,
+    "end_col": 67
+   },
+   "text": "self.layers.append(self.layer_class_to_replicate())",
+   "vine_lines": []
+  },
+  {
+   "id": 144,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1369,
+    "col": 16,
+    "end_line": 1369,
+    "end_col": 67
+   },
+   "text": "self.layers.append(self.layer_class_to_replicate())",
+   "vine_lines": []
+  },
+  {
+   "id": 145,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1369,
+    "col": 16,
+    "end_line": 1369,
+    "end_col": 27
+   },
+   "text": "self.layers",
+   "vine_lines": [
+    121
+   ]
+  },
+  {
+   "id": 146,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1369,
+    "col": 35,
+    "end_line": 1369,
+    "end_col": 66
+   },
+   "text": "self.layer_class_to_replicate()",
+   "vine_lines": []
+  },
+  {
+   "id": 147,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1369,
+    "col": 35,
+    "end_line": 1369,
+    "end_col": 66
+   },
+   "text": "self.layer_class_to_replicate()",
+   "vine_lines": [
+    122
+   ]
+  },
+  {
+   "id": 148,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1369,
+    "col": 16,
+    "end_line": 1369,
+    "end_col": 67
+   },
+   "text": "self.layers.append(self.layer_class_to_replicate())",
+   "vine_lines": [
+    123
+   ]
+  },
+  {
+   "id": 149,
+   "kind": "if",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1371,
+    "col": 8,
+    "end_line": 1374,
+    "end_col": 63
+   },
+   "text": "if self.offloading:\n    torch.cuda.default_stream(key_states.device).wait_stream(self.prefetch_stream)\n    self.prefetch",
+   "vine_lines": [
+    127,
+    135
+   ]
+  },
+  {
+   "id": 150,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1371,
+    "col": 11,
+    "end_line": 1371,
+    "end_col": 26
+   },
+   "text": "self.offloading",
+   "vine_lines": [
+    126
+   ]
+  },
+  {
+   "id": 151,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 12,
+    "end_line": 1373,
+    "end_col": 90
+   },
+   "text": "torch.cuda.default_stream(key_states.device).wait_stream(self.prefetch_stream)",
+   "vine_lines": []
+  },
+  {
+   "id": 152,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 12,
+    "end_line": 1373,
+    "end_col": 90
+   },
+   "text": "torch.cuda.default_stream(key_states.device).wait_stream(self.prefetch_stream)",
+   "vine_lines": []
+  },
+  {
+   "id": 153,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 12,
+    "end_line": 1373,
+    "end_col": 56
+   },
+   "text": "torch.cuda.default_stream(key_states.device)",
+   "vine_lines": []
+  },
+  {
+   "id": 154,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 12,
+    "end_line": 1373,
+    "end_col": 56
+   },
+   "text": "torch.cuda.default_stream(key_states.device)",
+   "vine_lines": [
+    129
+   ]
+  },
+  {
+   "id": 155,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 38,
+    "end_line": 1373,
+    "end_col": 55
+   },
+   "text": "key_states.device",
+   "vine_lines": [
+    128
+   ]
+  },
+  {
+   "id": 156,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 69,
+    "end_line": 1373,
+    "end_col": 89
+   },
+   "text": "self.prefetch_stream",
+   "vine_lines": [
+    130
+   ]
+  },
+  {
+   "id": 157,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 12,
+    "end_line": 1373,
+    "end_col": 90
+   },
+   "text": "torch.cuda.default_stream(key_states.device).wait_stream(self.prefetch_stream)",
+   "vine_lines": [
+    131
+   ]
+  },
+  {
+   "id": 158,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1374,
+    "col": 12,
+    "end_line": 1374,
+    "end_col": 63
+   },
+   "text": "self.prefetch(layer_idx + 1, self.only_non_sliding)",
+   "vine_lines": []
+  },
+  {
+   "id": 159,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1374,
+    "col": 12,
+    "end_line": 1374,
+    "end_col": 63
+   },
+   "text": "self.prefetch(layer_idx + 1, self.only_non_sliding)",
+   "vine_lines": [
+    134
+   ]
+  },
+  {
+   "id": 160,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1374,
+    "col": 26,
+    "end_line": 1374,
+    "end_col": 39
+   },
+   "text": "layer_idx + 1",
+   "vine_lines": [
+    132
+   ]
+  },
+  {
+   "id": 161,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1374,
+    "col": 41,
+    "end_line": 1374,
+    "end_col": 62
+   },
+   "text": "self.only_non_sliding",
+   "vine_lines": [
+    133
+   ]
+  },
+  {
+   "id": 162,
+   "kind": "assign",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 8,
+    "end_line": 1376,
+    "end_col": 95
+   },
+   "text": "keys, values = self.layers[layer_idx].update(key_states, value_states, *args, **kwargs)",
+   "vine_lines": [
+    140,
+    142
+   ]
+  },
+  {
+   "id": 163,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 23,
+    "end_line": 1376,
+    "end_col": 95
+   },
+   "text": "self.layers[layer_idx].update(key_states, value_states, *args, **kwargs)",
+   "vine_lines": []
+  },
+  {
+   "id": 164,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 23,
+    "end_line": 1376,
+    "end_col": 45
+   },
+   "text": "self.layers[layer_idx]",
+   "vine_lines": [
+    137
+   ]
+  },
+  {
+   "id": 165,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 23,
+    "end_line": 1376,
+    "end_col": 34
+   },
+   "text": "self.layers",
+   "vine_lines": [
+    136
+   ]
+  },
+  {
+   "id": 166,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 23,
+    "end_line": 1376,
+    "end_col": 95
+   },
+   "text": "self.layers[layer_idx].update(key_states, value_states, *args, **kwargs)",
+   "vine_lines": [
+    138
+   ]
+  },
+  {
+   "id": 167,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 8,
+    "end_line": 1376,
+    "end_col": 12
+   },
+   "text": "keys",
+   "vine_lines": [
+    139
+   ]
+  },
+  {
+   "id": 168,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 14,
+    "end_line": 1376,
+    "end_col": 20
+   },
+   "text": "values",
+   "vine_lines": [
+    141
+   ]
+  },
+  {
+   "id": 169,
+   "kind": "if",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1378,
+    "col": 8,
+    "end_line": 1379,
+    "end_col": 58
+   },
+   "text": "if self.offloading:\n    self.offload(layer_idx, self.only_non_sliding)",
+   "vine_lines": [
+    144,
+    147
+   ]
+  },
+  {
+   "id": 170,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1378,
+    "col": 11,
+    "end_line": 1378,
+    "end_col": 26
+   },
+   "text": "self.offloading",
+   "vine_lines": [
+    143
+   ]
+  },
+  {
+   "id": 171,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1379,
+    "col": 12,
+    "end_line": 1379,
+    "end_col": 58
+   },
+   "text": "self.offload(layer_idx, self.only_non_sliding)",
+   "vine_lines": []
+  },
+  {
+   "id": 172,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1379,
+    "col": 12,
+    "end_line": 1379,
+    "end_col": 58
+   },
+   "text": "self.offload(layer_idx, self.only_non_sliding)",
+   "vine_lines": [
+    146
+   ]
+  },
+  {
+   "id": 173,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1379,
+    "col": 36,
+    "end_line": 1379,
+    "end_col": 57
+   },
+   "text": "self.only_non_sliding",
+   "vine_lines": [
+    145
+   ]
+  },
+  {
+   "id": 174,
+   "kind": "return",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1381,
+    "col": 8,
+    "end_line": 1381,
+    "end_col": 27
+   },
+   "text": "return (keys, values)",
+   "vine_lines": [
+    148
+   ]
+  },
+  {
+   "id": 175,
+   "kind": "function",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1349,
+    "col": 4,
+    "end_line": 1381,
+    "end_col": 27
+   },
+   "text": "def update(self, key_states: torch.Tensor, value_states: torch.Tensor, layer_idx: int, *args, **kwargs) -> tuple[torch.T",
+   "vine_lines": [
+    111,
+    112,
+    113
+   ]
+  },
+  {
+   "id": 176,
+   "kind": "expr",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 178,
+    "col": 4,
+    "end_line": 194,
+    "end_col": 7
+   },
+   "text": "\"Applies Rotary Position Embedding to the query and key tensors.\\n\\n    Args:\\n        q (`torch.Tensor`): The query ten",
+   "vine_lines": []
+  },
+  {
+   "id": 177,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 195,
+    "col": 4,
+    "end_line": 195,
+    "end_col": 37
+   },
+   "text": "q_type, k_type = (q.dtype, k.dtype)",
+   "vine_lines": [
+    308,
+    309
+   ]
+  },
+  {
+   "id": 178,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 195,
+    "col": 21,
+    "end_line": 195,
+    "end_col": 28
+   },
+   "text": "q.dtype",
+   "vine_lines": [
+    306
+   ]
+  },
+  {
+   "id": 179,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 195,
+    "col": 30,
+    "end_line": 195,
+    "end_col": 37
+   },
+   "text": "k.dtype",
+   "vine_lines": [
+    307
+   ]
+  },
+  {
+   "id": 180,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 196,
+    "col": 4,
+    "end_line": 196,
+    "end_col": 38
+   },
+   "text": "cos = cos.unsqueeze(unsqueeze_dim)",
+   "vine_lines": [
+    311
+   ]
+  },
+  {
+   "id": 181,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 196,
+    "col": 10,
+    "end_line": 196,
+    "end_col": 38
+   },
+   "text": "cos.unsqueeze(unsqueeze_dim)",
+   "vine_lines": []
+  },
+  {
+   "id": 182,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 196,
+    "col": 10,
+    "end_line": 196,
+    "end_col": 38
+   },
+   "text": "cos.unsqueeze(unsqueeze_dim)",
+   "vine_lines": [
+    310
+   ]
+  },
+  {
+   "id": 183,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 197,
+    "col": 4,
+    "end_line": 197,
+    "end_col": 38
+   },
+   "text": "sin = sin.unsqueeze(unsqueeze_dim)",
+   "vine_lines": [
+    313
+   ]
+  },
+  {
+   "id": 184,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 197,
+    "col": 10,
+    "end_line": 197,
+    "end_col": 38
+   },
+   "text": "sin.unsqueeze(unsqueeze_dim)",
+   "vine_lines": []
+  },
+  {
+   "id": 185,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 197,
+    "col": 10,
+    "end_line": 197,
+    "end_col": 38
+   },
+   "text": "sin.unsqueeze(unsqueeze_dim)",
+   "vine_lines": [
+    312
+   ]
+  },
+  {
+   "id": 186,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 198,
+    "col": 4,
+    "end_line": 198,
+    "end_col": 48
+   },
+   "text": "q_embed = q * cos + rotate_half(q) * sin",
+   "vine_lines": [
+    318
+   ]
+  },
+  {
+   "id": 187,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 198,
+    "col": 14,
+    "end_line": 198,
+    "end_col": 48
+   },
+   "text": "q * cos + rotate_half(q) * sin",
+   "vine_lines": [
+    317
+   ]
+  },
+  {
+   "id": 188,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 198,
+    "col": 15,
+    "end_line": 198,
+    "end_col": 22
+   },
+   "text": "q * cos",
+   "vine_lines": [
+    314
+   ]
+  },
+  {
+   "id": 189,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 198,
+    "col": 27,
+    "end_line": 198,
+    "end_col": 47
+   },
+   "text": "rotate_half(q) * sin",
+   "vine_lines": [
+    316
+   ]
+  },
+  {
+   "id": 190,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 198,
+    "col": 27,
+    "end_line": 198,
+    "end_col": 41
+   },
+   "text": "rotate_half(q)",
+   "vine_lines": [
+    315
+   ]
+  },
+  {
+   "id": 191,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 199,
+    "col": 4,
+    "end_line": 199,
+    "end_col": 48
+   },
+   "text": "k_embed = k * cos + rotate_half(k) * sin",
+   "vine_lines": [
+    323
+   ]
+  },
+  {
+   "id": 192,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 199,
+    "col": 14,
+    "end_line": 199,
+    "end_col": 48
+   },
+   "text": "k * cos + rotate_half(k) * sin",
+   "vine_lines": [
+    322
+   ]
+  },
+  {
+   "id": 193,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 199,
+    "col": 15,
+    "end_line": 199,
+    "end_col": 22
+   },
+   "text": "k * cos",
+   "vine_lines": [
+    319
+   ]
+  },
+  {
+   "id": 194,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 199,
+    "col": 27,
+    "end_line": 199,
+    "end_col": 47
+   },
+   "text": "rotate_half(k) * sin",
+   "vine_lines": [
+    321
+   ]
+  },
+  {
+   "id": 195,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 199,
+    "col": 27,
+    "end_line": 199,
+    "end_col": 41
+   },
+   "text": "rotate_half(k)",
+   "vine_lines": [
+    320
+   ]
+  },
+  {
+   "id": 196,
+   "kind": "return",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 200,
+    "col": 4,
+    "end_line": 200,
+    "end_col": 49
+   },
+   "text": "return (q_embed.to(q_type), k_embed.to(k_type))",
+   "vine_lines": [
+    326
+   ]
+  },
+  {
+   "id": 197,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 200,
+    "col": 11,
+    "end_line": 200,
+    "end_col": 29
+   },
+   "text": "q_embed.to(q_type)",
+   "vine_lines": []
+  },
+  {
+   "id": 198,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 200,
+    "col": 11,
+    "end_line": 200,
+    "end_col": 29
+   },
+   "text": "q_embed.to(q_type)",
+   "vine_lines": [
+    324
+   ]
+  },
+  {
+   "id": 199,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 200,
+    "col": 31,
+    "end_line": 200,
+    "end_col": 49
+   },
+   "text": "k_embed.to(k_type)",
+   "vine_lines": []
+  },
+  {
+   "id": 200,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 200,
+    "col": 31,
+    "end_line": 200,
+    "end_col": 49
+   },
+   "text": "k_embed.to(k_type)",
+   "vine_lines": [
+    325
+   ]
+  },
+  {
+   "id": 201,
+   "kind": "function",
+   "function": "transformers.models.olmo.modeling_olmo:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 177,
+    "col": 0,
+    "end_line": 200,
+    "end_col": 49
+   },
+   "text": "@use_kernel_forward_from_hub('rotary_pos_emb')\ndef apply_rotary_pos_emb(q, k, cos, sin, unsqueeze_dim=1):\n    \"\"\"Applies",
+   "vine_lines": [
+    301,
+    302,
+    303,
+    304,
+    305
+   ]
+  },
+  {
+   "id": 202,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1341,
+    "col": 8,
+    "end_line": 1345,
+    "end_col": 11
+   },
+   "text": "\"\\n        Offload a given `layer_idx`. If `only_non_sliding` is True, it will offload `layer_idx` only if it is a\\n    ",
+   "vine_lines": []
+  },
+  {
+   "id": 203,
+   "kind": "if",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1346,
+    "col": 8,
+    "end_line": 1347,
+    "end_col": 44
+   },
+   "text": "if not (only_non_sliding and self.is_sliding[layer_idx]):\n    self.layers[layer_idx].offload()",
+   "vine_lines": [
+    53,
+    57
+   ]
+  },
+  {
+   "id": 204,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1346,
+    "col": 11,
+    "end_line": 1346,
+    "end_col": 64
+   },
+   "text": "not (only_non_sliding and self.is_sliding[layer_idx])",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 205,
+   "kind": "short_circuit",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1346,
+    "col": 16,
+    "end_line": 1346,
+    "end_col": 63
+   },
+   "text": "only_non_sliding and self.is_sliding[layer_idx]",
+   "vine_lines": [
+    46,
+    47,
+    50,
+    51
+   ]
+  },
+  {
+   "id": 206,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1346,
+    "col": 37,
+    "end_line": 1346,
+    "end_col": 63
+   },
+   "text": "self.is_sliding[layer_idx]",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 207,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1346,
+    "col": 37,
+    "end_line": 1346,
+    "end_col": 52
+   },
+   "text": "self.is_sliding",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 208,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1347,
+    "col": 12,
+    "end_line": 1347,
+    "end_col": 44
+   },
+   "text": "self.layers[layer_idx].offload()",
+   "vine_lines": []
+  },
+  {
+   "id": 209,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1347,
+    "col": 12,
+    "end_line": 1347,
+    "end_col": 44
+   },
+   "text": "self.layers[layer_idx].offload()",
+   "vine_lines": []
+  },
+  {
+   "id": 210,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1347,
+    "col": 12,
+    "end_line": 1347,
+    "end_col": 34
+   },
+   "text": "self.layers[layer_idx]",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 211,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1347,
+    "col": 12,
+    "end_line": 1347,
+    "end_col": 23
+   },
+   "text": "self.layers",
+   "vine_lines": [
+    54
+   ]
+  },
+  {
+   "id": 212,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1347,
+    "col": 12,
+    "end_line": 1347,
+    "end_col": 44
+   },
+   "text": "self.layers[layer_idx].offload()",
+   "vine_lines": [
+    56
+   ]
+  },
+  {
+   "id": 213,
+   "kind": "function",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1340,
+    "col": 4,
+    "end_line": 1347,
+    "end_col": 44
+   },
+   "text": "def offload(self, layer_idx: int, only_non_sliding: bool=True):\n    \"\"\"\n        Offload a given `layer_idx`. If `only_no",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 214,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1318,
+    "col": 8,
+    "end_line": 1322,
+    "end_col": 11
+   },
+   "text": "'\\n        Prefetch the next offloaded layer on its device, starting at `layer_idx` and circling back to the beginning\\n",
+   "vine_lines": []
+  },
+  {
+   "id": 215,
+   "kind": "assign",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1325,
+    "col": 8,
+    "end_line": 1328,
+    "end_col": 9
+   },
+   "text": "is_offloaded = [not is_linear and (not (only_non_sliding and is_sliding)) for is_linear, is_sliding in zip(self.is_linea",
+   "vine_lines": [
+    86
+   ]
+  },
+  {
+   "id": 216,
+   "kind": "comprehension",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1325,
+    "col": 23,
+    "end_line": 1328,
+    "end_col": 9
+   },
+   "text": "[not is_linear and (not (only_non_sliding and is_sliding)) for is_linear, is_sliding in zip(self.is_linear, self.is_slid",
+   "vine_lines": [
+    69,
+    70,
+    72,
+    74,
+    85
+   ]
+  },
+  {
+   "id": 217,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1327,
+    "col": 41,
+    "end_line": 1327,
+    "end_col": 77
+   },
+   "text": "zip(self.is_linear, self.is_sliding)",
+   "vine_lines": []
+  },
+  {
+   "id": 218,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1327,
+    "col": 41,
+    "end_line": 1327,
+    "end_col": 77
+   },
+   "text": "zip(self.is_linear, self.is_sliding)",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 219,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1327,
+    "col": 45,
+    "end_line": 1327,
+    "end_col": 59
+   },
+   "text": "self.is_linear",
+   "vine_lines": [
+    66
+   ]
+  },
+  {
+   "id": 220,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1327,
+    "col": 61,
+    "end_line": 1327,
+    "end_col": 76
+   },
+   "text": "self.is_sliding",
+   "vine_lines": [
+    67
+   ]
+  },
+  {
+   "id": 221,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1327,
+    "col": 16,
+    "end_line": 1327,
+    "end_col": 25
+   },
+   "text": "is_linear",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 222,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1327,
+    "col": 27,
+    "end_line": 1327,
+    "end_col": 37
+   },
+   "text": "is_sliding",
+   "vine_lines": [
+    73
+   ]
+  },
+  {
+   "id": 223,
+   "kind": "short_circuit",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1326,
+    "col": 12,
+    "end_line": 1326,
+    "end_col": 67
+   },
+   "text": "not is_linear and (not (only_non_sliding and is_sliding))",
+   "vine_lines": [
+    76,
+    77,
+    83,
+    84
+   ]
+  },
+  {
+   "id": 224,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1326,
+    "col": 12,
+    "end_line": 1326,
+    "end_col": 25
+   },
+   "text": "not is_linear",
+   "vine_lines": [
+    75
+   ]
+  },
+  {
+   "id": 225,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1326,
+    "col": 30,
+    "end_line": 1326,
+    "end_col": 67
+   },
+   "text": "not (only_non_sliding and is_sliding)",
+   "vine_lines": [
+    82
+   ]
+  },
+  {
+   "id": 226,
+   "kind": "short_circuit",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1326,
+    "col": 35,
+    "end_line": 1326,
+    "end_col": 66
+   },
+   "text": "only_non_sliding and is_sliding",
+   "vine_lines": [
+    78,
+    79,
+    80,
+    81
+   ]
+  },
+  {
+   "id": 227,
+   "kind": "try",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1329,
+    "col": 8,
+    "end_line": 1334,
+    "end_col": 48
+   },
+   "text": "try:\n    layer_idx = layer_idx + is_offloaded[layer_idx:].index(True)\nexcept ValueError:\n    layer_idx = is_offloaded.in",
+   "vine_lines": [
+    91,
+    94
+   ]
+  },
+  {
+   "id": 228,
+   "kind": "assign",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1331,
+    "col": 12,
+    "end_line": 1331,
+    "end_col": 72
+   },
+   "text": "layer_idx = layer_idx + is_offloaded[layer_idx:].index(True)",
+   "vine_lines": [
+    90
+   ]
+  },
+  {
+   "id": 229,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1331,
+    "col": 24,
+    "end_line": 1331,
+    "end_col": 72
+   },
+   "text": "layer_idx + is_offloaded[layer_idx:].index(True)",
+   "vine_lines": [
+    89
+   ]
+  },
+  {
+   "id": 230,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1331,
+    "col": 36,
+    "end_line": 1331,
+    "end_col": 72
+   },
+   "text": "is_offloaded[layer_idx:].index(True)",
+   "vine_lines": []
+  },
+  {
+   "id": 231,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1331,
+    "col": 36,
+    "end_line": 1331,
+    "end_col": 60
+   },
+   "text": "is_offloaded[layer_idx:]",
+   "vine_lines": [
+    87
+   ]
+  },
+  {
+   "id": 232,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1331,
+    "col": 36,
+    "end_line": 1331,
+    "end_col": 72
+   },
+   "text": "is_offloaded[layer_idx:].index(True)",
+   "vine_lines": [
+    88
+   ]
+  },
+  {
+   "id": 233,
+   "kind": "assign",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1334,
+    "col": 12,
+    "end_line": 1334,
+    "end_col": 48
+   },
+   "text": "layer_idx = is_offloaded.index(True)",
+   "vine_lines": [
+    93
+   ]
+  },
+  {
+   "id": 234,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1334,
+    "col": 24,
+    "end_line": 1334,
+    "end_col": 48
+   },
+   "text": "is_offloaded.index(True)",
+   "vine_lines": []
+  },
+  {
+   "id": 235,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1334,
+    "col": 24,
+    "end_line": 1334,
+    "end_col": 48
+   },
+   "text": "is_offloaded.index(True)",
+   "vine_lines": [
+    92
+   ]
+  },
+  {
+   "id": 236,
+   "kind": "with",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1337,
+    "col": 8,
+    "end_line": 1338,
+    "end_col": 45
+   },
+   "text": "with self.prefetch_stream if _is_torch_greater_or_equal_than_2_7 else torch.cuda.stream(self.prefetch_stream):\n    self.",
+   "vine_lines": []
+  },
+  {
+   "id": 237,
+   "kind": "if_expression",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1337,
+    "col": 13,
+    "end_line": 1337,
+    "end_col": 117
+   },
+   "text": "self.prefetch_stream if _is_torch_greater_or_equal_than_2_7 else torch.cuda.stream(self.prefetch_stream)",
+   "vine_lines": [
+    95,
+    96,
+    98,
+    99,
+    102,
+    103
+   ]
+  },
+  {
+   "id": 238,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1337,
+    "col": 13,
+    "end_line": 1337,
+    "end_col": 33
+   },
+   "text": "self.prefetch_stream",
+   "vine_lines": [
+    97
+   ]
+  },
+  {
+   "id": 239,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1337,
+    "col": 78,
+    "end_line": 1337,
+    "end_col": 117
+   },
+   "text": "torch.cuda.stream(self.prefetch_stream)",
+   "vine_lines": []
+  },
+  {
+   "id": 240,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1337,
+    "col": 78,
+    "end_line": 1337,
+    "end_col": 117
+   },
+   "text": "torch.cuda.stream(self.prefetch_stream)",
+   "vine_lines": [
+    101
+   ]
+  },
+  {
+   "id": 241,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1337,
+    "col": 96,
+    "end_line": 1337,
+    "end_col": 116
+   },
+   "text": "self.prefetch_stream",
+   "vine_lines": [
+    100
+   ]
+  },
+  {
+   "id": 242,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1338,
+    "col": 12,
+    "end_line": 1338,
+    "end_col": 45
+   },
+   "text": "self.layers[layer_idx].prefetch()",
+   "vine_lines": []
+  },
+  {
+   "id": 243,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1338,
+    "col": 12,
+    "end_line": 1338,
+    "end_col": 45
+   },
+   "text": "self.layers[layer_idx].prefetch()",
+   "vine_lines": []
+  },
+  {
+   "id": 244,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1338,
+    "col": 12,
+    "end_line": 1338,
+    "end_col": 34
+   },
+   "text": "self.layers[layer_idx]",
+   "vine_lines": [
+    105
+   ]
+  },
+  {
+   "id": 245,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1338,
+    "col": 12,
+    "end_line": 1338,
+    "end_col": 23
+   },
+   "text": "self.layers",
+   "vine_lines": [
+    104
+   ]
+  },
+  {
+   "id": 246,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1338,
+    "col": 12,
+    "end_line": 1338,
+    "end_col": 45
+   },
+   "text": "self.layers[layer_idx].prefetch()",
+   "vine_lines": [
+    106
+   ]
+  },
+  {
+   "id": 247,
+   "kind": "function",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1317,
+    "col": 4,
+    "end_line": 1338,
+    "end_col": 45
+   },
+   "text": "def prefetch(self, layer_idx: int, only_non_sliding: bool=True):\n    \"\"\"\n        Prefetch the next offloaded layer on it",
+   "vine_lines": [
+    62,
+    63,
+    64,
+    65
+   ]
+  },
+  {
+   "id": 248,
+   "kind": "expr",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 133,
+    "col": 4,
+    "end_line": 133,
+    "end_col": 52
+   },
+   "text": "'Rotates half the hidden dims of the input.'",
+   "vine_lines": []
+  },
+  {
+   "id": 249,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 134,
+    "col": 4,
+    "end_line": 134,
+    "end_col": 35
+   },
+   "text": "x1 = x[..., :x.shape[-1] // 2]",
+   "vine_lines": [
+    338
+   ]
+  },
+  {
+   "id": 250,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 134,
+    "col": 9,
+    "end_line": 134,
+    "end_col": 35
+   },
+   "text": "x[..., :x.shape[-1] // 2]",
+   "vine_lines": [
+    337
+   ]
+  },
+  {
+   "id": 251,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 134,
+    "col": 18,
+    "end_line": 134,
+    "end_col": 34
+   },
+   "text": "x.shape[-1] // 2",
+   "vine_lines": [
+    336
+   ]
+  },
+  {
+   "id": 252,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 134,
+    "col": 18,
+    "end_line": 134,
+    "end_col": 29
+   },
+   "text": "x.shape[-1]",
+   "vine_lines": [
+    335
+   ]
+  },
+  {
+   "id": 253,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 134,
+    "col": 18,
+    "end_line": 134,
+    "end_col": 25
+   },
+   "text": "x.shape",
+   "vine_lines": [
+    333
+   ]
+  },
+  {
+   "id": 254,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 134,
+    "col": 26,
+    "end_line": 134,
+    "end_col": 28
+   },
+   "text": "-1",
+   "vine_lines": [
+    334
+   ]
+  },
+  {
+   "id": 255,
+   "kind": "assign",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 135,
+    "col": 4,
+    "end_line": 135,
+    "end_col": 35
+   },
+   "text": "x2 = x[..., x.shape[-1] // 2:]",
+   "vine_lines": [
+    344
+   ]
+  },
+  {
+   "id": 256,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 135,
+    "col": 9,
+    "end_line": 135,
+    "end_col": 35
+   },
+   "text": "x[..., x.shape[-1] // 2:]",
+   "vine_lines": [
+    343
+   ]
+  },
+  {
+   "id": 257,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 135,
+    "col": 16,
+    "end_line": 135,
+    "end_col": 32
+   },
+   "text": "x.shape[-1] // 2",
+   "vine_lines": [
+    342
+   ]
+  },
+  {
+   "id": 258,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 135,
+    "col": 16,
+    "end_line": 135,
+    "end_col": 27
+   },
+   "text": "x.shape[-1]",
+   "vine_lines": [
+    341
+   ]
+  },
+  {
+   "id": 259,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 135,
+    "col": 16,
+    "end_line": 135,
+    "end_col": 23
+   },
+   "text": "x.shape",
+   "vine_lines": [
+    339
+   ]
+  },
+  {
+   "id": 260,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 135,
+    "col": 24,
+    "end_line": 135,
+    "end_col": 26
+   },
+   "text": "-1",
+   "vine_lines": [
+    340
+   ]
+  },
+  {
+   "id": 261,
+   "kind": "return",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 136,
+    "col": 4,
+    "end_line": 136,
+    "end_col": 39
+   },
+   "text": "return torch.cat((-x2, x1), dim=-1)",
+   "vine_lines": [
+    348
+   ]
+  },
+  {
+   "id": 262,
+   "kind": "call",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 136,
+    "col": 11,
+    "end_line": 136,
+    "end_col": 39
+   },
+   "text": "torch.cat((-x2, x1), dim=-1)",
+   "vine_lines": []
+  },
+  {
+   "id": 263,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 136,
+    "col": 11,
+    "end_line": 136,
+    "end_col": 39
+   },
+   "text": "torch.cat((-x2, x1), dim=-1)",
+   "vine_lines": [
+    347
+   ]
+  },
+  {
+   "id": 264,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 136,
+    "col": 22,
+    "end_line": 136,
+    "end_col": 25
+   },
+   "text": "-x2",
+   "vine_lines": [
+    345
+   ]
+  },
+  {
+   "id": 265,
+   "kind": "leaf",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 136,
+    "col": 36,
+    "end_line": 136,
+    "end_col": 38
+   },
+   "text": "-1",
+   "vine_lines": [
+    346
+   ]
+  },
+  {
+   "id": 266,
+   "kind": "function",
+   "function": "transformers.models.olmo.modeling_olmo:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py",
+    "line": 132,
+    "col": 0,
+    "end_line": 136,
+    "end_col": 39
+   },
+   "text": "def rotate_half(x):\n    \"\"\"Rotates half the hidden dims of the input.\"\"\"\n    x1 = x[..., :x.shape[-1] // 2]\n    x2 = x[.",
+   "vine_lines": [
+    330,
+    331,
+    332
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 2,
+   "to": 1,
+   "value": "t_0"
+  },
+  {
+   "from": 1,
+   "to": 4,
+   "value": "hidden_states"
+  },
+  {
+   "from": 4,
+   "to": 3,
+   "value": "t_1"
+  },
+  {
+   "from": 0,
+   "to": 6,
+   "value": "residual"
+  },
+  {
+   "from": 3,
+   "to": 6,
+   "value": "hidden_states"
+  },
+  {
+   "from": 6,
+   "to": 5,
+   "value": "t_2"
+  },
+  {
+   "from": 5,
+   "to": 7,
+   "value": "hidden_states"
+  },
+  {
+   "from": 5,
+   "to": 9,
+   "value": "hidden_states"
+  },
+  {
+   "from": 9,
+   "to": 8,
+   "value": "t_3"
+  },
+  {
+   "from": 8,
+   "to": 11,
+   "value": "hidden_states"
+  },
+  {
+   "from": 11,
+   "to": 10,
+   "value": "t_4"
+  },
+  {
+   "from": 7,
+   "to": 13,
+   "value": "residual"
+  },
+  {
+   "from": 10,
+   "to": 13,
+   "value": "hidden_states"
+  },
+  {
+   "from": 13,
+   "to": 12,
+   "value": "t_5"
+  },
+  {
+   "from": 12,
+   "to": 14,
+   "value": "hidden_states"
+  },
+  {
+   "from": 18,
+   "to": 17,
+   "value": "t_0"
+  },
+  {
+   "from": 19,
+   "to": 17,
+   "value": "t_1"
+  },
+  {
+   "from": 17,
+   "to": 16,
+   "value": "t_2"
+  },
+  {
+   "from": 16,
+   "to": 20,
+   "value": "input_shape"
+  },
+  {
+   "from": 21,
+   "to": 20,
+   "value": "t_3"
+  },
+  {
+   "from": 22,
+   "to": 20,
+   "value": "t_4"
+  },
+  {
+   "from": 25,
+   "to": 23,
+   "value": "t_5"
+  },
+  {
+   "from": 28,
+   "to": 26,
+   "value": "t_6"
+  },
+  {
+   "from": 31,
+   "to": 29,
+   "value": "t_7"
+  },
+  {
+   "from": 34,
+   "to": 33,
+   "value": "t_8"
+  },
+  {
+   "from": 35,
+   "to": 33,
+   "value": "t_9"
+  },
+  {
+   "from": 33,
+   "to": 32,
+   "value": "t_10"
+  },
+  {
+   "from": 23,
+   "to": 37,
+   "value": "query_states"
+  },
+  {
+   "from": 39,
+   "to": 38,
+   "value": "t_11"
+  },
+  {
+   "from": 40,
+   "to": 38,
+   "value": "t_12"
+  },
+  {
+   "from": 38,
+   "to": 37,
+   "value": "t_13"
+  },
+  {
+   "from": 41,
+   "to": 37,
+   "value": "t_14"
+  },
+  {
+   "from": 42,
+   "to": 37,
+   "value": "t_15"
+  },
+  {
+   "from": 43,
+   "to": 36,
+   "value": "t_16"
+  },
+  {
+   "from": 26,
+   "to": 45,
+   "value": "key_states"
+  },
+  {
+   "from": 47,
+   "to": 46,
+   "value": "t_17"
+  },
+  {
+   "from": 48,
+   "to": 46,
+   "value": "t_18"
+  },
+  {
+   "from": 46,
+   "to": 45,
+   "value": "t_19"
+  },
+  {
+   "from": 49,
+   "to": 45,
+   "value": "t_20"
+  },
+  {
+   "from": 50,
+   "to": 45,
+   "value": "t_21"
+  },
+  {
+   "from": 51,
+   "to": 44,
+   "value": "t_22"
+  },
+  {
+   "from": 29,
+   "to": 53,
+   "value": "value_states"
+  },
+  {
+   "from": 55,
+   "to": 54,
+   "value": "t_23"
+  },
+  {
+   "from": 56,
+   "to": 54,
+   "value": "t_24"
+  },
+  {
+   "from": 54,
+   "to": 53,
+   "value": "t_25"
+  },
+  {
+   "from": 57,
+   "to": 53,
+   "value": "t_26"
+  },
+  {
+   "from": 58,
+   "to": 53,
+   "value": "t_27"
+  },
+  {
+   "from": 59,
+   "to": 52,
+   "value": "t_28"
+  },
+  {
+   "from": 23,
+   "to": 62,
+   "value": "query_states"
+  },
+  {
+   "from": 20,
+   "to": 62,
+   "value": "hidden_shape"
+  },
+  {
+   "from": 63,
+   "to": 61,
+   "value": "t_29"
+  },
+  {
+   "from": 64,
+   "to": 60,
+   "value": "t_30"
+  },
+  {
+   "from": 26,
+   "to": 67,
+   "value": "key_states"
+  },
+  {
+   "from": 20,
+   "to": 67,
+   "value": "hidden_shape"
+  },
+  {
+   "from": 68,
+   "to": 66,
+   "value": "t_31"
+  },
+  {
+   "from": 69,
+   "to": 65,
+   "value": "t_32"
+  },
+  {
+   "from": 29,
+   "to": 72,
+   "value": "value_states"
+  },
+  {
+   "from": 20,
+   "to": 72,
+   "value": "hidden_shape"
+  },
+  {
+   "from": 73,
+   "to": 71,
+   "value": "t_33"
+  },
+  {
+   "from": 74,
+   "to": 70,
+   "value": "t_34"
+  },
+  {
+   "from": 60,
+   "to": 77,
+   "value": "query_states"
+  },
+  {
+   "from": 65,
+   "to": 77,
+   "value": "key_states"
+  },
+  {
+   "from": 75,
+   "to": 77,
+   "value": "cos"
+  },
+  {
+   "from": 75,
+   "to": 77,
+   "value": "sin"
+  },
+  {
+   "from": 77,
+   "to": 76,
+   "value": "t_35"
+  },
+  {
+   "from": 78,
+   "to": 76,
+   "value": "t_36"
+  },
+  {
+   "from": 79,
+   "to": 76,
+   "value": "t_37"
+  },
+  {
+   "from": 81,
+   "to": 80,
+   "value": "t_38"
+  },
+  {
+   "from": 76,
+   "to": 83,
+   "value": "key_states"
+  },
+  {
+   "from": 70,
+   "to": 83,
+   "value": "value_states"
+  },
+  {
+   "from": 84,
+   "to": 83,
+   "value": "t_39"
+  },
+  {
+   "from": 83,
+   "to": 82,
+   "value": "t_40"
+  },
+  {
+   "from": 88,
+   "to": 87,
+   "value": "t_41"
+  },
+  {
+   "from": 89,
+   "to": 87,
+   "value": "t_42"
+  },
+  {
+   "from": 87,
+   "to": 85,
+   "value": "t_43"
+  },
+  {
+   "from": 76,
+   "to": 92,
+   "value": "query_states"
+  },
+  {
+   "from": 82,
+   "to": 92,
+   "value": "key_states"
+  },
+  {
+   "from": 82,
+   "to": 92,
+   "value": "value_states"
+  },
+  {
+   "from": 95,
+   "to": 94,
+   "value": "t_44"
+  },
+  {
+   "from": 94,
+   "to": 93,
+   "value": "t_45"
+  },
+  {
+   "from": 96,
+   "to": 93,
+   "value": "t_47"
+  },
+  {
+   "from": 97,
+   "to": 92,
+   "value": "t_48"
+  },
+  {
+   "from": 92,
+   "to": 90,
+   "value": "t_49"
+  },
+  {
+   "from": 98,
+   "to": 90,
+   "value": "t_50"
+  },
+  {
+   "from": 99,
+   "to": 90,
+   "value": "t_51"
+  },
+  {
+   "from": 90,
+   "to": 102,
+   "value": "attn_output"
+  },
+  {
+   "from": 16,
+   "to": 102,
+   "value": "input_shape"
+  },
+  {
+   "from": 103,
+   "to": 102,
+   "value": "t_52"
+  },
+  {
+   "from": 104,
+   "to": 101,
+   "value": "t_53"
+  },
+  {
+   "from": 105,
+   "to": 100,
+   "value": "t_54"
+  },
+  {
+   "from": 100,
+   "to": 107,
+   "value": "attn_output"
+  },
+  {
+   "from": 108,
+   "to": 106,
+   "value": "t_55"
+  },
+  {
+   "from": 106,
+   "to": 109,
+   "value": "attn_output"
+  },
+  {
+   "from": 90,
+   "to": 109,
+   "value": "attn_weights"
+  },
+  {
+   "from": 112,
+   "to": 111,
+   "value": "t_0"
+  },
+  {
+   "from": 118,
+   "to": 116,
+   "value": "t_1"
+  },
+  {
+   "from": 119,
+   "to": 116,
+   "value": "t_2"
+  },
+  {
+   "from": 116,
+   "to": 114,
+   "value": "t_3"
+  },
+  {
+   "from": 111,
+   "to": 114,
+   "value": "orig_dtype"
+  },
+  {
+   "from": 120,
+   "to": 113,
+   "value": "t_4"
+  },
+  {
+   "from": 127,
+   "to": 125,
+   "value": "t_0"
+  },
+  {
+   "from": 128,
+   "to": 124,
+   "value": "t_1"
+  },
+  {
+   "from": 130,
+   "to": 124,
+   "value": "t_2"
+  },
+  {
+   "from": 124,
+   "to": 123,
+   "value": "t_3"
+  },
+  {
+   "from": 131,
+   "to": 122,
+   "value": "t_4"
+  },
+  {
+   "from": 122,
+   "to": 132,
+   "value": "down_proj"
+  },
+  {
+   "from": 137,
+   "to": 136,
+   "value": "t_0"
+  },
+  {
+   "from": 136,
+   "to": 135,
+   "value": "t_1"
+  },
+  {
+   "from": 142,
+   "to": 141,
+   "value": "t_2"
+  },
+  {
+   "from": 141,
+   "to": 139,
+   "value": "t_3"
+  },
+  {
+   "from": 139,
+   "to": 138,
+   "value": "t_4"
+  },
+  {
+   "from": 145,
+   "to": 144,
+   "value": "t_5"
+  },
+  {
+   "from": 147,
+   "to": 144,
+   "value": "t_6"
+  },
+  {
+   "from": 148,
+   "to": 143,
+   "value": "t_7"
+  },
+  {
+   "from": 150,
+   "to": 149,
+   "value": "t_8"
+  },
+  {
+   "from": 155,
+   "to": 154,
+   "value": "t_9"
+  },
+  {
+   "from": 154,
+   "to": 152,
+   "value": "t_10"
+  },
+  {
+   "from": 156,
+   "to": 152,
+   "value": "t_11"
+  },
+  {
+   "from": 157,
+   "to": 151,
+   "value": "t_12"
+  },
+  {
+   "from": 160,
+   "to": 159,
+   "value": "t_13"
+  },
+  {
+   "from": 161,
+   "to": 159,
+   "value": "t_14"
+  },
+  {
+   "from": 159,
+   "to": 158,
+   "value": "t_15"
+  },
+  {
+   "from": 165,
+   "to": 164,
+   "value": "t_16"
+  },
+  {
+   "from": 164,
+   "to": 163,
+   "value": "t_17"
+  },
+  {
+   "from": 166,
+   "to": 162,
+   "value": "t_18"
+  },
+  {
+   "from": 167,
+   "to": 162,
+   "value": "t_19"
+  },
+  {
+   "from": 168,
+   "to": 162,
+   "value": "t_20"
+  },
+  {
+   "from": 170,
+   "to": 169,
+   "value": "t_21"
+  },
+  {
+   "from": 173,
+   "to": 172,
+   "value": "t_22"
+  },
+  {
+   "from": 172,
+   "to": 171,
+   "value": "t_23"
+  },
+  {
+   "from": 162,
+   "to": 174,
+   "value": "keys"
+  },
+  {
+   "from": 162,
+   "to": 174,
+   "value": "values"
+  },
+  {
+   "from": 178,
+   "to": 177,
+   "value": "t_0"
+  },
+  {
+   "from": 179,
+   "to": 177,
+   "value": "t_1"
+  },
+  {
+   "from": 182,
+   "to": 180,
+   "value": "t_2"
+  },
+  {
+   "from": 185,
+   "to": 183,
+   "value": "t_3"
+  },
+  {
+   "from": 180,
+   "to": 188,
+   "value": "cos"
+  },
+  {
+   "from": 188,
+   "to": 187,
+   "value": "t_4"
+  },
+  {
+   "from": 190,
+   "to": 189,
+   "value": "t_5"
+  },
+  {
+   "from": 183,
+   "to": 189,
+   "value": "sin"
+  },
+  {
+   "from": 189,
+   "to": 187,
+   "value": "t_6"
+  },
+  {
+   "from": 187,
+   "to": 186,
+   "value": "t_7"
+  },
+  {
+   "from": 180,
+   "to": 193,
+   "value": "cos"
+  },
+  {
+   "from": 193,
+   "to": 192,
+   "value": "t_8"
+  },
+  {
+   "from": 195,
+   "to": 194,
+   "value": "t_9"
+  },
+  {
+   "from": 183,
+   "to": 194,
+   "value": "sin"
+  },
+  {
+   "from": 194,
+   "to": 192,
+   "value": "t_10"
+  },
+  {
+   "from": 192,
+   "to": 191,
+   "value": "t_11"
+  },
+  {
+   "from": 186,
+   "to": 197,
+   "value": "q_embed"
+  },
+  {
+   "from": 177,
+   "to": 197,
+   "value": "q_type"
+  },
+  {
+   "from": 198,
+   "to": 196,
+   "value": "t_12"
+  },
+  {
+   "from": 191,
+   "to": 199,
+   "value": "k_embed"
+  },
+  {
+   "from": 177,
+   "to": 199,
+   "value": "k_type"
+  },
+  {
+   "from": 200,
+   "to": 196,
+   "value": "t_13"
+  },
+  {
+   "from": 207,
+   "to": 206,
+   "value": "t_1"
+  },
+  {
+   "from": 206,
+   "to": 205,
+   "value": "t_2"
+  },
+  {
+   "from": 204,
+   "to": 203,
+   "value": "t_3"
+  },
+  {
+   "from": 211,
+   "to": 210,
+   "value": "t_4"
+  },
+  {
+   "from": 210,
+   "to": 209,
+   "value": "t_5"
+  },
+  {
+   "from": 212,
+   "to": 208,
+   "value": "t_6"
+  },
+  {
+   "from": 219,
+   "to": 218,
+   "value": "t_0"
+  },
+  {
+   "from": 220,
+   "to": 218,
+   "value": "t_1"
+  },
+  {
+   "from": 218,
+   "to": 216,
+   "value": "t_2"
+  },
+  {
+   "from": 221,
+   "to": 216,
+   "value": "t_5"
+  },
+  {
+   "from": 222,
+   "to": 216,
+   "value": "t_6"
+  },
+  {
+   "from": 216,
+   "to": 224,
+   "value": "is_linear"
+  },
+  {
+   "from": 224,
+   "to": 223,
+   "value": "t_7"
+  },
+  {
+   "from": 216,
+   "to": 226,
+   "value": "is_sliding"
+  },
+  {
+   "from": 225,
+   "to": 223,
+   "value": "t_10"
+  },
+  {
+   "from": 215,
+   "to": 231,
+   "value": "is_offloaded"
+  },
+  {
+   "from": 231,
+   "to": 230,
+   "value": "t_11"
+  },
+  {
+   "from": 232,
+   "to": 229,
+   "value": "t_12"
+  },
+  {
+   "from": 229,
+   "to": 228,
+   "value": "t_13"
+  },
+  {
+   "from": 215,
+   "to": 234,
+   "value": "is_offloaded"
+  },
+  {
+   "from": 235,
+   "to": 233,
+   "value": "t_14"
+  },
+  {
+   "from": 238,
+   "to": 237,
+   "value": "t_16"
+  },
+  {
+   "from": 241,
+   "to": 240,
+   "value": "t_17"
+  },
+  {
+   "from": 240,
+   "to": 237,
+   "value": "t_18"
+  },
+  {
+   "from": 245,
+   "to": 244,
+   "value": "t_19"
+  },
+  {
+   "from": 233,
+   "to": 244,
+   "value": "layer_idx"
+  },
+  {
+   "from": 244,
+   "to": 243,
+   "value": "t_20"
+  },
+  {
+   "from": 246,
+   "to": 242,
+   "value": "t_21"
+  },
+  {
+   "from": 253,
+   "to": 252,
+   "value": "t_0"
+  },
+  {
+   "from": 254,
+   "to": 252,
+   "value": "t_1"
+  },
+  {
+   "from": 252,
+   "to": 251,
+   "value": "t_2"
+  },
+  {
+   "from": 251,
+   "to": 250,
+   "value": "t_3"
+  },
+  {
+   "from": 250,
+   "to": 249,
+   "value": "t_4"
+  },
+  {
+   "from": 259,
+   "to": 258,
+   "value": "t_5"
+  },
+  {
+   "from": 260,
+   "to": 258,
+   "value": "t_6"
+  },
+  {
+   "from": 258,
+   "to": 257,
+   "value": "t_7"
+  },
+  {
+   "from": 257,
+   "to": 256,
+   "value": "t_8"
+  },
+  {
+   "from": 256,
+   "to": 255,
+   "value": "t_9"
+  },
+  {
+   "from": 255,
+   "to": 264,
+   "value": "x2"
+  },
+  {
+   "from": 264,
+   "to": 263,
+   "value": "t_10"
+  },
+  {
+   "from": 249,
+   "to": 263,
+   "value": "x1"
+  },
+  {
+   "from": 265,
+   "to": 263,
+   "value": "t_11"
+  },
+  {
+   "from": 263,
+   "to": 261,
+   "value": "t_12"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 32,
+   "child": 32
+  },
+  {
+   "parent": 32,
+   "child": 39
+  },
+  {
+   "parent": 32,
+   "child": 40
+  },
+  {
+   "parent": 32,
+   "child": 38
+  },
+  {
+   "parent": 32,
+   "child": 41
+  },
+  {
+   "parent": 32,
+   "child": 42
+  },
+  {
+   "parent": 32,
+   "child": 43
+  },
+  {
+   "parent": 32,
+   "child": 47
+  },
+  {
+   "parent": 32,
+   "child": 48
+  },
+  {
+   "parent": 32,
+   "child": 46
+  },
+  {
+   "parent": 32,
+   "child": 49
+  },
+  {
+   "parent": 32,
+   "child": 50
+  },
+  {
+   "parent": 32,
+   "child": 51
+  },
+  {
+   "parent": 32,
+   "child": 55
+  },
+  {
+   "parent": 32,
+   "child": 56
+  },
+  {
+   "parent": 32,
+   "child": 54
+  },
+  {
+   "parent": 32,
+   "child": 57
+  },
+  {
+   "parent": 32,
+   "child": 58
+  },
+  {
+   "parent": 32,
+   "child": 59
+  },
+  {
+   "parent": 32,
+   "child": 32
+  },
+  {
+   "parent": 80,
+   "child": 80
+  },
+  {
+   "parent": 80,
+   "child": 84
+  },
+  {
+   "parent": 80,
+   "child": 83
+  },
+  {
+   "parent": 80,
+   "child": 82
+  },
+  {
+   "parent": 80,
+   "child": 82
+  },
+  {
+   "parent": 80,
+   "child": 80
+  },
+  {
+   "parent": 93,
+   "child": 93
+  },
+  {
+   "parent": 93,
+   "child": 93
+  },
+  {
+   "parent": 93,
+   "child": 93
+  },
+  {
+   "parent": 93,
+   "child": 96
+  },
+  {
+   "parent": 93,
+   "child": 93
+  },
+  {
+   "parent": 93,
+   "child": 93
+  },
+  {
+   "parent": 135,
+   "child": 135
+  },
+  {
+   "parent": 135,
+   "child": 142
+  },
+  {
+   "parent": 135,
+   "child": 141
+  },
+  {
+   "parent": 135,
+   "child": 139
+  },
+  {
+   "parent": 138,
+   "child": 138
+  },
+  {
+   "parent": 138,
+   "child": 145
+  },
+  {
+   "parent": 138,
+   "child": 147
+  },
+  {
+   "parent": 138,
+   "child": 148
+  },
+  {
+   "parent": 138,
+   "child": 138
+  },
+  {
+   "parent": 135,
+   "child": 135
+  },
+  {
+   "parent": 149,
+   "child": 149
+  },
+  {
+   "parent": 149,
+   "child": 155
+  },
+  {
+   "parent": 149,
+   "child": 154
+  },
+  {
+   "parent": 149,
+   "child": 156
+  },
+  {
+   "parent": 149,
+   "child": 157
+  },
+  {
+   "parent": 149,
+   "child": 160
+  },
+  {
+   "parent": 149,
+   "child": 161
+  },
+  {
+   "parent": 149,
+   "child": 159
+  },
+  {
+   "parent": 149,
+   "child": 149
+  },
+  {
+   "parent": 169,
+   "child": 169
+  },
+  {
+   "parent": 169,
+   "child": 173
+  },
+  {
+   "parent": 169,
+   "child": 172
+  },
+  {
+   "parent": 169,
+   "child": 169
+  },
+  {
+   "parent": 205,
+   "child": 205
+  },
+  {
+   "parent": 205,
+   "child": 207
+  },
+  {
+   "parent": 205,
+   "child": 206
+  },
+  {
+   "parent": 205,
+   "child": 205
+  },
+  {
+   "parent": 205,
+   "child": 205
+  },
+  {
+   "parent": 203,
+   "child": 203
+  },
+  {
+   "parent": 203,
+   "child": 211
+  },
+  {
+   "parent": 203,
+   "child": 210
+  },
+  {
+   "parent": 203,
+   "child": 212
+  },
+  {
+   "parent": 203,
+   "child": 203
+  },
+  {
+   "parent": 216,
+   "child": 216
+  },
+  {
+   "parent": 216,
+   "child": 221
+  },
+  {
+   "parent": 216,
+   "child": 216
+  },
+  {
+   "parent": 216,
+   "child": 222
+  },
+  {
+   "parent": 216,
+   "child": 216
+  },
+  {
+   "parent": 216,
+   "child": 224
+  },
+  {
+   "parent": 216,
+   "child": 223
+  },
+  {
+   "parent": 223,
+   "child": 223
+  },
+  {
+   "parent": 223,
+   "child": 226
+  },
+  {
+   "parent": 226,
+   "child": 226
+  },
+  {
+   "parent": 226,
+   "child": 226
+  },
+  {
+   "parent": 226,
+   "child": 226
+  },
+  {
+   "parent": 223,
+   "child": 225
+  },
+  {
+   "parent": 223,
+   "child": 223
+  },
+  {
+   "parent": 223,
+   "child": 223
+  },
+  {
+   "parent": 216,
+   "child": 216
+  },
+  {
+   "parent": 227,
+   "child": 227
+  },
+  {
+   "parent": 227,
+   "child": 235
+  },
+  {
+   "parent": 227,
+   "child": 233
+  },
+  {
+   "parent": 227,
+   "child": 227
+  },
+  {
+   "parent": 237,
+   "child": 237
+  },
+  {
+   "parent": 237,
+   "child": 238
+  },
+  {
+   "parent": 237,
+   "child": 237
+  },
+  {
+   "parent": 237,
+   "child": 237
+  },
+  {
+   "parent": 237,
+   "child": 241
+  },
+  {
+   "parent": 237,
+   "child": 240
+  },
+  {
+   "parent": 237,
+   "child": 237
+  },
+  {
+   "parent": 237,
+   "child": 237
+  }
+ ],
+ "leaves": [
+  "k_ALL_ATTENTION_FUNCTIONS_get_interface/2",
+  "k_F_layer_norm/5",
+  "k_attention_interface/8",
+  "k_getattr__attn_implementation/1",
+  "k_getattr_attention_dropout/1",
+  "k_getattr_clip_qkv/1",
+  "k_getattr_config/1",
+  "k_getattr_device/1",
+  "k_getattr_dtype/1",
+  "k_getattr_head_dim/1",
+  "k_getattr_is_linear/1",
+  "k_getattr_is_sliding/1",
+  "k_getattr_layer_class_to_replicate/1",
+  "k_getattr_layer_idx/1",
+  "k_getattr_layers/1",
+  "k_getattr_normalized_shape/1",
+  "k_getattr_offloading/1",
+  "k_getattr_only_non_sliding/1",
+  "k_getattr_prefetch_stream/1",
+  "k_getattr_scaling/1",
+  "k_getattr_shape/1",
+  "k_getattr_training/1",
+  "k_len/1",
+  "k_m_act_fn/2",
+  "k_m_append/2",
+  "k_m_clamp_/3",
+  "k_m_contiguous/1",
+  "k_m_down_proj/2",
+  "k_m_gate_proj/2",
+  "k_m_index/2",
+  "k_m_k_proj/2",
+  "k_m_layer_class_to_replicate/1",
+  "k_m_o_proj/2",
+  "k_m_offload/1",
+  "k_m_prefetch/1",
+  "k_m_q_proj/2",
+  "k_m_reshape/3",
+  "k_m_to/2",
+  "k_m_transpose/3",
+  "k_m_unsqueeze/2",
+  "k_m_up_proj/2",
+  "k_m_update/5",
+  "k_m_v_proj/2",
+  "k_m_view/2",
+  "k_m_wait_stream/2",
+  "k_op_add/2",
+  "k_op_floordiv/2",
+  "k_op_getitem/2",
+  "k_op_isnot/2",
+  "k_op_lte/2",
+  "k_op_mult/2",
+  "k_op_not/1",
+  "k_op_unpack/2",
+  "k_op_usub/1",
+  "k_torch_cat/2",
+  "k_torch_cuda_default_stream/1",
+  "k_torch_cuda_stream/1",
+  "k_zip/2"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:301",
+   "a": "T_OlmoDecoderLayer",
+   "b": "T_OlmoLayerNorm"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:303",
+   "a": "T_OlmoDecoderLayer",
+   "b": "T_OlmoAttention"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:303",
+   "a": "Option[(T_Tensor, T_Tensor)]",
+   "b": "(T_Tensor, T_Tensor)"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:316",
+   "a": "T_OlmoDecoderLayer",
+   "b": "T_OlmoLayerNorm"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:317",
+   "a": "T_OlmoDecoderLayer",
+   "b": "T_OlmoMLP"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:317",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:317",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:317",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:317",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:255",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:255",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:255",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:258",
+   "a": "Option[T_Cache]",
+   "b": "T_Cache"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:258",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:258",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:258",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:258",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:76",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1367",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1367",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1368",
+   "a": "T_Tensor",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1368",
+   "a": "T_Tensor",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:196",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:196",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:197",
+   "a": "N32",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:197",
+   "a": "N32",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:198",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:199",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:199",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:196",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:197",
+   "a": "N32",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1346",
+   "a": "T_Tensor",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1346",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1346",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1326",
+   "a": "T_Tensor",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1326",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1326",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1334",
+   "a": "Bool",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1334",
+   "a": "Bool",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1334",
+   "a": "Bool",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:135",
+   "a": "T_Any",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/olmo/modeling_olmo.py:136",
+   "a": "N32",
+   "b": "T_Any"
+  }
+ ]
+}
