@@ -427,8 +427,9 @@ AvcIntraSliceBlockProgram decode_avc_intra_cabac_slice(
       picture[pps_num_slice_groups] != 1) {
     throw std::runtime_error("native AVC block decoder admits progressive 4:2:0 pictures");
   }
-  const std::vector<std::uint8_t> rbsp = remove_emulation_prevention(
+  std::vector<std::uint8_t> rbsp = remove_emulation_prevention(
       nal + 1, nal_size - 1);
+  rbsp.resize(rbsp.size() + 16, 0);
   AvcCabacDecoder decoder(
       rbsp.data(), rbsp.size(),
       static_cast<std::size_t>(slice[slice_data_bit_offset]));
