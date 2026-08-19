@@ -16,43 +16,33 @@ struct AvcCabacDeviceDecoder {
   const std::uint8_t* bytes;
   std::int64_t byte_size;
   std::int64_t bit;
-  std::int64_t cached_byte_index;
-  std::uint8_t cached_byte;
   std::uint32_t range;
   std::uint32_t offset;
   std::int32_t error;
 
-  __device__ __forceinline__ void initialize(
+  __device__ void initialize(
       const std::uint8_t* input,
       std::int64_t size,
       std::int64_t bit_offset) {
     bytes = input;
     byte_size = size;
     bit = bit_offset;
-    cached_byte_index = -1;
-    cached_byte = 0;
-    error = 0;
     range = 510;
     offset = read_bits(9);
   }
 
-  __device__ __forceinline__ std::uint8_t read_bit() {
+  __device__ std::uint8_t read_bit() {
     if (bit >= byte_size * 8) {
       error = 1;
       return 0;
     }
-    const std::int64_t byte_index = bit >> 3;
-    if (byte_index != cached_byte_index) {
-      cached_byte = bytes[byte_index];
-      cached_byte_index = byte_index;
-    }
     const std::uint8_t value =
-        (cached_byte >> (7 - (bit & 7))) & 1;
+        (bytes[bit >> 3] >> (7 - (bit & 7))) & 1;
     ++bit;
     return value;
   }
 
-  __device__ __forceinline__ std::uint32_t read_bits(unsigned count) {
+  __device__ std::uint32_t read_bits(unsigned count) {
     std::uint32_t value = 0;
     for (unsigned index = 0; index < count; ++index) {
       value = (value << 1) | read_bit();
@@ -60,15 +50,14 @@ struct AvcCabacDeviceDecoder {
     return value;
   }
 
-  __device__ __forceinline__ void renormalize() {
+  __device__ void renormalize() {
     while (range < 256 && error == 0) {
       range <<= 1;
       offset = (offset << 1) | read_bit();
     }
   }
 
-  __device__ __forceinline__ std::uint8_t decode_bin(
-      AvcCabacDeviceContext* context) {
+  __device__ std::uint8_t decode_bin(AvcCabacDeviceContext* context) {
     const std::uint32_t range_lps = kAvcCabacRangeLps[
         context->probability_state][(range >> 6) & 3];
     range -= range_lps;
@@ -90,7 +79,7 @@ struct AvcCabacDeviceDecoder {
     return symbol;
   }
 
-  __device__ __forceinline__ std::uint8_t decode_bypass() {
+  __device__ std::uint8_t decode_bypass() {
     offset = (offset << 1) | read_bit();
     if (offset < range) {
       return 0;
@@ -99,7 +88,7 @@ struct AvcCabacDeviceDecoder {
     return 1;
   }
 
-  __device__ __forceinline__ std::uint8_t decode_terminate() {
+  __device__ std::uint8_t decode_terminate() {
     range -= 2;
     if (offset >= range) {
       return 1;
