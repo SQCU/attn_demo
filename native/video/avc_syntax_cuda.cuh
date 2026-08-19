@@ -453,21 +453,21 @@ __device__ inline int avc_build_inter_partitions(
   *no_small_subpart = true;
   if (slice_type == 0 && macroblock_type < 3) {
     if (macroblock_type == 0) {
-      parts[0] = {0,0,4,4,0,1,0,macroblock_type};
+      parts[0] = {0,0,4,4,0,1,0,static_cast<std::int8_t>(macroblock_type)};
       return 1;
     }
     if (macroblock_type == 1) {
-      parts[0] = {0,0,4,2,0,1,0,macroblock_type};
-      parts[1] = {0,2,4,2,1,1,0,macroblock_type};
+      parts[0] = {0,0,4,2,0,1,0,static_cast<std::int8_t>(macroblock_type)};
+      parts[1] = {0,2,4,2,1,1,0,static_cast<std::int8_t>(macroblock_type)};
       return 2;
     }
-    parts[0] = {0,0,2,4,0,1,0,macroblock_type};
-    parts[1] = {2,0,2,4,1,1,0,macroblock_type};
+    parts[0] = {0,0,2,4,0,1,0,static_cast<std::int8_t>(macroblock_type)};
+    parts[1] = {2,0,2,4,1,1,0,static_cast<std::int8_t>(macroblock_type)};
     return 2;
   }
   if (slice_type == 1 && macroblock_type < 22) {
     if (macroblock_type == 0) {
-      parts[0] = {0,0,4,4,0,0,1,macroblock_type};
+      parts[0] = {0,0,4,4,0,0,1,static_cast<std::int8_t>(macroblock_type)};
       return 1;
     }
     if (macroblock_type <= 3) {
