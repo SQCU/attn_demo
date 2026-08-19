@@ -156,6 +156,39 @@ The committed reproducer is
 `tools/benchmark_sparse_source_distribution.py` and accepts source spans as
 configuration operands rather than carrying a video-specific branch.
 
+### Counted-carrier repair and repeated 100,608-document receipt
+
+The raw text sample relation, coefficient-tree work relation, and reduced text
+point relation are three different physical carriers.  Sharing the tree arena
+with unreduced glyph samples made one high-detail text batch request a 9.49 GB
+tree-work growth even though the published relation averaged fewer than one
+hundred rows per document.  Revision `603dacb55` assigns raw samples their own
+measured high-water carrier; the tree and reduced-point capacities no longer
+grow when only that intermediate relation overflows.  The coefficient values,
+reduction, source distribution, and caller-visible packed publication are
+unchanged by this storage correction.
+
+The same equal-document-PDF experiment was then repeated over 100,608 fresh
+documents at batch size 128 and four admitted scales.  Every frame publication
+remained below the configured 768-row bound.  Text and Dragon publications were
+substantially smaller:
+
+```text
+source          documents        seconds      documents/s     rows/document
+video              33,536         20.352          1,647.79         765.68
+Dragon             33,536          0.713         47,006.62          29.48
+text               33,536          5.027          6,670.57          97.60
+uniform total     100,608         26.093          3,855.75              --
+```
+
+Against the preceding 673.51-document/s uniform receipt, this is 5.72 times
+the aggregate source bandwidth, or 0.758 decimal orders of magnitude.  The
+text producer is stable at 1.15% batch-latency CV.  Video is now the only
+macroscopic source limit: its 1,647.79-document/s mean is accompanied by a
+38.64 ms median, 150.86 ms p95, and 62.85% CV.  That tail belongs to planned
+video decode/seek scheduling rather than coefficient publication and remains
+the next source-side pipeline target.
+
 The same receipt rejects the current decoded-PNG frame source as the acceptance
 implementation: it spends about 577 ms per 128 documents in CPU PNG
 decode/packing and 107--117 ms in full-raster coefficient discovery, for about
