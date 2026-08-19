@@ -1,0 +1,22 @@
+paired 98 fragments; 310 py-node attachments
+loops: 2 (Counter({'for': 2}))
+loops with kernel calls: 2
+loops whose iterations are independent (no reassigned local live across the loop): 2
+  INDEP for           timm/models/xcit.py:617 depth 2 kernels 3 carried=[] borrowed=['p_x'] compute=['k_torch_jit_is_scripting_a0', 'k_op_not_a1']
+  INDEP for           timm/models/xcit.py:625 depth 2 kernels 3 carried=[] borrowed=['p_x'] compute=['k_torch_jit_is_scripting_a0', 'k_op_not_a1']
+repeated loop kernel sequences: 1
+   ['k_getattr_grad_checkpointing_a1', 'k_torch_jit_is_scripting_a0', 'k_op_not_a1'] ['.venv/lib/python3.12/site-packages/timm/models/xcit.py:617', '.venv/lib/python3.12/site-packages/timm/models/xcit.py:625']
+repeated 3-kernel windows across distinct sites: 16
+    3x k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_unpack_a2
+    3x k_getattr_num_heads_a1 -> k_getattr_num_heads_a1 -> k_op_floordiv_a2
+    3x k_getattr_num_heads_a1 -> k_op_floordiv_a2 -> k_m_reshape_a5
+    3x k_op_floordiv_a2 -> k_m_reshape_a5 -> k_m_permute_a5
+    2x k_getattr_scale_a1 -> k_op_mult_a2 -> k_op_usub_a1
+    2x k_op_add_a2 -> k_torch_arange_a3 -> k_m_to_a2
+    2x k_op_usub_a1 -> k_op_getitem_a2 -> k_getattr_eps_a1
+    2x k_op_getitem_a2 -> k_getattr_eps_a1 -> k_op_add_a2
+    2x k_getattr_eps_a1 -> k_op_add_a2 -> k_op_div_a2
+    2x k_op_add_a2 -> k_op_div_a2 -> k_getattr_scale_a1
+python locals: 57; forked (read >1): 39; dropped unread: 2
+type conflicts recorded: 67
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic/timm_models_xcit__Xcit_forward/callgraph.paired.json

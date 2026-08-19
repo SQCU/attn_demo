@@ -4365,5 +4365,60 @@
     }
    ]
   }
+ ],
+ "dynamic_rounds": [
+  {
+   "seed": 791173513,
+   "samples": [
+    {
+     "suite": "timm-dynamic",
+     "entry": "hgnetv2_b1"
+    },
+    {
+     "suite": "timm-dynamic",
+     "entry": "tresnet_xl"
+    },
+    {
+     "suite": "timm-dynamic",
+     "entry": "mobilenetv4_hybrid_medium"
+    },
+    {
+     "suite": "timm-dynamic",
+     "entry": "test_efficientnet_ln"
+    },
+    {
+     "suite": "timm-dynamic",
+     "entry": "vit_pe_core_large_patch14_336"
+    },
+    {
+     "suite": "timm-dynamic",
+     "entry": "vit_huge_patch14_clip_336"
+    },
+    {
+     "suite": "timm-dynamic",
+     "entry": "vit_so400m_patch14_reg1_tipsv2"
+    },
+    {
+     "suite": "timm-dynamic",
+     "entry": "dpn68b"
+    },
+    {
+     "suite": "timm-dynamic",
+     "entry": "resnext101_32x32d"
+    },
+    {
+     "suite": "timm-dynamic",
+     "entry": "resnext101_32x16d"
+    },
+    {
+     "suite": "timm-dynamic",
+     "entry": "xcit_tiny_24_p16_384"
+    },
+    {
+     "suite": "timm-dynamic",
+     "entry": "tf_efficientnet_b2"
+    }
+   ]
+  }
  ]
 }

@@ -1,0 +1,610 @@
+{
+  "entries": [
+    "timm.models.eva:Eva.forward"
+  ],
+  "bodies": {
+    "timm.models.eva:Eva.forward": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.models.eva:Eva.forward_features": {
+      "constructs": {
+        "call": 4,
+        "for": 2,
+        "if": 3,
+        "leaf_call": 19,
+        "short_circuit": 3
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 3,
+      "python_locals": 3
+    },
+    "timm.models.eva:Eva.forward_head": {
+      "constructs": {
+        "call": 1,
+        "if_expression": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.patch_embed:PatchEmbed.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 6,
+        "leaf_call": 64
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 6
+    },
+    "timm.models._manipulate:checkpoint": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.eva:Eva._pos_embed": {
+      "constructs": {
+        "call": 3,
+        "if": 12,
+        "if_expression": 3,
+        "leaf_call": 59,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 16,
+      "static_edges": 3,
+      "python_locals": 9
+    },
+    "timm.models.eva:Eva.pool": {
+      "constructs": {
+        "call": 2,
+        "if": 1,
+        "if_expression": 1,
+        "leaf_call": 5,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.layers.attention_pool:AttentionPoolLatent.forward": {
+      "constructs": {
+        "call": 2,
+        "if": 5,
+        "leaf_call": 57
+      },
+      "holes_at_type_conflicts": 10,
+      "static_edges": 2,
+      "python_locals": 9
+    },
+    "timm.layers.config:use_reentrant_ckpt": {
+      "constructs": {},
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.format:nchw_to": {
+      "constructs": {
+        "if": 3,
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.patch_dropout:PatchDropoutWithIndices.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 4
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.pool1d:global_pool_nlc": {
+      "constructs": {
+        "if": 5,
+        "if_expression": 1,
+        "leaf_call": 13,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.pos_embed:resample_abs_pos_embed": {
+      "constructs": {
+        "if": 5,
+        "leaf_call": 36,
+        "return": 1,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 11,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "timm.layers.pos_embed_sincos:apply_keep_indices_nlc": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 32
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "timm.layers.attention:maybe_add_mask": {
+      "constructs": {
+        "if_expression": 1,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.mlp:Mlp.forward": {
+      "constructs": {
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.patch_dropout:patch_dropout_forward": {
+      "constructs": {
+        "if": 4,
+        "leaf_call": 31,
+        "return": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 0,
+      "python_locals": 5
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.eva:Eva.forward",
+      "vine": "m_timm_models_eva::f_Eva_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Eva"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_attn_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_is_causal",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.eva:Eva.forward_features",
+        "timm.models.eva:Eva.forward_head"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/eva.py",
+      "line": 1077
+    },
+    {
+      "key": "timm.models.eva:Eva.forward_features",
+      "vine": "m_timm_models_eva::f_Eva_forward_features",
+      "params": [
+        [
+          "p_self",
+          "T_Eva"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_attn_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_is_causal",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.patch_embed:PatchEmbed.forward",
+        "timm.models._manipulate:checkpoint",
+        "timm.models.eva:Eva._pos_embed"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/eva.py",
+      "line": 1023
+    },
+    {
+      "key": "timm.models.eva:Eva.forward_head",
+      "vine": "m_timm_models_eva::f_Eva_forward_head",
+      "params": [
+        [
+          "p_self",
+          "T_Eva"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.eva:Eva.pool"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/eva.py",
+      "line": 1062
+    },
+    {
+      "key": "timm.layers.patch_embed:PatchEmbed.forward",
+      "vine": "m_timm_layers_patch_embed::f_PatchEmbed_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PatchEmbed"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.format:nchw_to"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/patch_embed.py",
+      "line": 117
+    },
+    {
+      "key": "timm.models._manipulate:checkpoint",
+      "vine": "m_timm_models__manipulate::f_checkpoint",
+      "params": [
+        [
+          "p_function",
+          "T_Any"
+        ],
+        [
+          "p_use_reentrant",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.config:use_reentrant_ckpt"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+      "line": 191
+    },
+    {
+      "key": "timm.models.eva:Eva._pos_embed",
+      "vine": "m_timm_models_eva::f_Eva__pos_embed",
+      "params": [
+        [
+          "p_self",
+          "T_Eva"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "(T_Tensor, Option[T_Tensor])",
+      "callees": [
+        "timm.layers.patch_dropout:PatchDropoutWithIndices.forward",
+        "timm.layers.pos_embed:resample_abs_pos_embed",
+        "timm.layers.pos_embed_sincos:apply_keep_indices_nlc"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/eva.py",
+      "line": 865
+    },
+    {
+      "key": "timm.models.eva:Eva.pool",
+      "vine": "m_timm_models_eva::f_Eva_pool",
+      "params": [
+        [
+          "p_self",
+          "T_Eva"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pool_type",
+          "Option[String]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.attention_pool:AttentionPoolLatent.forward",
+        "timm.layers.pool1d:global_pool_nlc"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/eva.py",
+      "line": 1015
+    },
+    {
+      "key": "timm.layers.attention_pool:AttentionPoolLatent.forward",
+      "vine": "m_timm_layers_attention_pool::f_AttentionPoolLatent_forward",
+      "params": [
+        [
+          "p_self",
+          "T_AttentionPoolLatent"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_attn_mask",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.attention:maybe_add_mask",
+        "timm.layers.mlp:Mlp.forward"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/attention_pool.py",
+      "line": 102
+    },
+    {
+      "key": "timm.layers.config:use_reentrant_ckpt",
+      "vine": "m_timm_layers_config::f_use_reentrant_ckpt",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+      "line": 159
+    },
+    {
+      "key": "timm.layers.format:nchw_to",
+      "vine": "m_timm_layers_format::f_nchw_to",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_fmt",
+          "T_Format"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/format.py",
+      "line": 57
+    },
+    {
+      "key": "timm.layers.patch_dropout:PatchDropoutWithIndices.forward",
+      "vine": "m_timm_layers_patch_dropout::f_PatchDropoutWithIndices_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PatchDropoutWithIndices"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "(T_Tensor, Option[T_Tensor])",
+      "callees": [
+        "timm.layers.patch_dropout:patch_dropout_forward"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/patch_dropout.py",
+      "line": 100
+    },
+    {
+      "key": "timm.layers.pool1d:global_pool_nlc",
+      "vine": "m_timm_layers_pool1d::f_global_pool_nlc",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pool_type",
+          "String"
+        ],
+        [
+          "p_num_prefix_tokens",
+          "N32"
+        ],
+        [
+          "p_reduce_include_prefix",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/pool1d.py",
+      "line": 4
+    },
+    {
+      "key": "timm.layers.pos_embed:resample_abs_pos_embed",
+      "vine": "m_timm_layers_pos_embed::f_resample_abs_pos_embed",
+      "params": [
+        [
+          "p_posemb",
+          "T_Tensor"
+        ],
+        [
+          "p_new_size",
+          "List[N32]"
+        ],
+        [
+          "p_old_size",
+          "Option[List[N32]]"
+        ],
+        [
+          "p_num_prefix_tokens",
+          "N32"
+        ],
+        [
+          "p_interpolation",
+          "String"
+        ],
+        [
+          "p_antialias",
+          "Bool"
+        ],
+        [
+          "p_verbose",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/pos_embed.py",
+      "line": 19
+    },
+    {
+      "key": "timm.layers.pos_embed_sincos:apply_keep_indices_nlc",
+      "vine": "m_timm_layers_pos_embed_sincos::f_apply_keep_indices_nlc",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pos_embed",
+          "T_Tensor"
+        ],
+        [
+          "p_keep_indices",
+          "T_Tensor"
+        ],
+        [
+          "p_pos_embed_has_batch",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/pos_embed_sincos.py",
+      "line": 300
+    },
+    {
+      "key": "timm.layers.attention:maybe_add_mask",
+      "vine": "m_timm_layers_attention::f_maybe_add_mask",
+      "params": [
+        [
+          "p_scores",
+          "T_Tensor"
+        ],
+        [
+          "p_attn_mask",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/attention.py",
+      "line": 17
+    },
+    {
+      "key": "timm.layers.mlp:Mlp.forward",
+      "vine": "m_timm_layers_mlp::f_Mlp_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Mlp"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/mlp.py",
+      "line": 47
+    },
+    {
+      "key": "timm.layers.patch_dropout:patch_dropout_forward",
+      "vine": "m_timm_layers_patch_dropout::f_patch_dropout_forward",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_prob",
+          "F32"
+        ],
+        [
+          "p_num_prefix_tokens",
+          "N32"
+        ],
+        [
+          "p_ordered",
+          "Bool"
+        ],
+        [
+          "p_training",
+          "Bool"
+        ]
+      ],
+      "ret": "(T_Tensor, Option[T_Tensor])",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/patch_dropout.py",
+      "line": 7
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_AttentionPoolLatent": "opaque: class timm.layers.attention_pool:AttentionPoolLatent",
+    "T_Eva": "opaque: class timm.models.eva:Eva",
+    "T_Format": "opaque: class timm.layers.format:Format",
+    "T_Mlp": "opaque: class timm.layers.mlp:Mlp",
+    "T_PatchDropoutWithIndices": "opaque: class timm.layers.patch_dropout:PatchDropoutWithIndices",
+    "T_PatchEmbed": "opaque: class timm.layers.patch_embed:PatchEmbed",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.layers.attention_pool:AttentionPoolLatent": "opaque struct T_AttentionPoolLatent",
+    "timm.layers.format:Format": "opaque struct T_Format",
+    "timm.layers.mlp:Mlp": "opaque struct T_Mlp",
+    "timm.layers.patch_dropout:PatchDropoutWithIndices": "opaque struct T_PatchDropoutWithIndices",
+    "timm.layers.patch_embed:PatchEmbed": "opaque struct T_PatchEmbed",
+    "timm.models.eva:Eva": "opaque struct T_Eva"
+  },
+  "unmapped_annotations": {}
+}

@@ -1,0 +1,179 @@
+{
+  "entries": [
+    "timm.models.resnet:ResNet.forward"
+  ],
+  "bodies": {
+    "timm.models.resnet:ResNet.forward": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.models.resnet:ResNet.forward_features": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 15,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.resnet:ResNet.forward_head": {
+      "constructs": {
+        "if": 1,
+        "if_expression": 1,
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models._manipulate:checkpoint_seq": {
+      "constructs": {
+        "call": 1,
+        "for": 1,
+        "if": 6,
+        "leaf_call": 22,
+        "nested_definition_skipped": 1,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "timm.layers.config:use_reentrant_ckpt": {
+      "constructs": {},
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.resnet:ResNet.forward",
+      "vine": "m_timm_models_resnet::f_ResNet_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ResNet"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.resnet:ResNet.forward_features",
+        "timm.models.resnet:ResNet.forward_head"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/resnet.py",
+      "line": 774
+    },
+    {
+      "key": "timm.models.resnet:ResNet.forward_features",
+      "vine": "m_timm_models_resnet::f_ResNet_forward_features",
+      "params": [
+        [
+          "p_self",
+          "T_ResNet"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models._manipulate:checkpoint_seq"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/resnet.py",
+      "line": 743
+    },
+    {
+      "key": "timm.models.resnet:ResNet.forward_head",
+      "vine": "m_timm_models_resnet::f_ResNet_forward_head",
+      "params": [
+        [
+          "p_self",
+          "T_ResNet"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/resnet.py",
+      "line": 759
+    },
+    {
+      "key": "timm.models._manipulate:checkpoint_seq",
+      "vine": "m_timm_models__manipulate::f_checkpoint_seq",
+      "params": [
+        [
+          "p_functions",
+          "T_Any"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_every",
+          "N32"
+        ],
+        [
+          "p_flatten",
+          "Bool"
+        ],
+        [
+          "p_skip_last",
+          "Bool"
+        ],
+        [
+          "p_use_reentrant",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.config:use_reentrant_ckpt"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+      "line": 213
+    },
+    {
+      "key": "timm.layers.config:use_reentrant_ckpt",
+      "vine": "m_timm_layers_config::f_use_reentrant_ckpt",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+      "line": 159
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_ResNet": "opaque: class timm.models.resnet:ResNet",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.models.resnet:ResNet": "opaque struct T_ResNet"
+  },
+  "unmapped_annotations": {}
+}

@@ -1,0 +1,2452 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "expr",
+   "function": "timm.models.efficientnet:EfficientNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 347,
+    "col": 8,
+    "end_line": 347,
+    "end_col": 27
+   },
+   "text": "'Forward pass.'",
+   "vine_lines": []
+  },
+  {
+   "id": 1,
+   "kind": "assign",
+   "function": "timm.models.efficientnet:EfficientNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 348,
+    "col": 8,
+    "end_line": 348,
+    "end_col": 36
+   },
+   "text": "x = self.forward_features(x)",
+   "vine_lines": [
+    92
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "call",
+   "function": "timm.models.efficientnet:EfficientNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 348,
+    "col": 12,
+    "end_line": 348,
+    "end_col": 36
+   },
+   "text": "self.forward_features(x)",
+   "vine_lines": [
+    91
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "assign",
+   "function": "timm.models.efficientnet:EfficientNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 349,
+    "col": 8,
+    "end_line": 349,
+    "end_col": 32
+   },
+   "text": "x = self.forward_head(x)",
+   "vine_lines": [
+    94
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "call",
+   "function": "timm.models.efficientnet:EfficientNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 349,
+    "col": 12,
+    "end_line": 349,
+    "end_col": 32
+   },
+   "text": "self.forward_head(x)",
+   "vine_lines": [
+    93
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "return",
+   "function": "timm.models.efficientnet:EfficientNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 350,
+    "col": 8,
+    "end_line": 350,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    95
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "function",
+   "function": "timm.models.efficientnet:EfficientNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 346,
+    "col": 4,
+    "end_line": 350,
+    "end_col": 16
+   },
+   "text": "def forward(self, x: torch.Tensor) -> torch.Tensor:\n    \"\"\"Forward pass.\"\"\"\n    x = self.forward_features(x)\n    x = sel",
+   "vine_lines": [
+    90
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "expr",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 320,
+    "col": 8,
+    "end_line": 320,
+    "end_col": 61
+   },
+   "text": "'Forward pass through feature extraction layers.'",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "assign",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 321,
+    "col": 8,
+    "end_line": 321,
+    "end_col": 29
+   },
+   "text": "x = self.conv_stem(x)",
+   "vine_lines": [
+    101
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "call",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 321,
+    "col": 12,
+    "end_line": 321,
+    "end_col": 29
+   },
+   "text": "self.conv_stem(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 10,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 321,
+    "col": 12,
+    "end_line": 321,
+    "end_col": 29
+   },
+   "text": "self.conv_stem(x)",
+   "vine_lines": [
+    100
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "assign",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 322,
+    "col": 8,
+    "end_line": 322,
+    "end_col": 23
+   },
+   "text": "x = self.bn1(x)",
+   "vine_lines": [
+    103
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "call",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 322,
+    "col": 12,
+    "end_line": 322,
+    "end_col": 23
+   },
+   "text": "self.bn1(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 322,
+    "col": 12,
+    "end_line": 322,
+    "end_col": 23
+   },
+   "text": "self.bn1(x)",
+   "vine_lines": [
+    102
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "if",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 323,
+    "col": 8,
+    "end_line": 326,
+    "end_col": 30
+   },
+   "text": "if self.grad_checkpointing and (not torch.jit.is_scripting()):\n    x = checkpoint_seq(self.blocks, x, flatten=True)\nelse",
+   "vine_lines": [
+    111,
+    115,
+    118
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "short_circuit",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 323,
+    "col": 11,
+    "end_line": 323,
+    "end_col": 67
+   },
+   "text": "self.grad_checkpointing and (not torch.jit.is_scripting())",
+   "vine_lines": [
+    105,
+    106,
+    109,
+    110
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 323,
+    "col": 11,
+    "end_line": 323,
+    "end_col": 34
+   },
+   "text": "self.grad_checkpointing",
+   "vine_lines": [
+    104
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 323,
+    "col": 39,
+    "end_line": 323,
+    "end_col": 67
+   },
+   "text": "not torch.jit.is_scripting()",
+   "vine_lines": [
+    108
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "call",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 323,
+    "col": 43,
+    "end_line": 323,
+    "end_col": 67
+   },
+   "text": "torch.jit.is_scripting()",
+   "vine_lines": []
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 323,
+    "col": 43,
+    "end_line": 323,
+    "end_col": 67
+   },
+   "text": "torch.jit.is_scripting()",
+   "vine_lines": [
+    107
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "assign",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 324,
+    "col": 12,
+    "end_line": 324,
+    "end_col": 60
+   },
+   "text": "x = checkpoint_seq(self.blocks, x, flatten=True)",
+   "vine_lines": [
+    114
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "call",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 324,
+    "col": 16,
+    "end_line": 324,
+    "end_col": 60
+   },
+   "text": "checkpoint_seq(self.blocks, x, flatten=True)",
+   "vine_lines": [
+    113
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 324,
+    "col": 31,
+    "end_line": 324,
+    "end_col": 42
+   },
+   "text": "self.blocks",
+   "vine_lines": [
+    112
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "assign",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 326,
+    "col": 12,
+    "end_line": 326,
+    "end_col": 30
+   },
+   "text": "x = self.blocks(x)",
+   "vine_lines": [
+    117
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "call",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 326,
+    "col": 16,
+    "end_line": 326,
+    "end_col": 30
+   },
+   "text": "self.blocks(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 25,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 326,
+    "col": 16,
+    "end_line": 326,
+    "end_col": 30
+   },
+   "text": "self.blocks(x)",
+   "vine_lines": [
+    116
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "assign",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 327,
+    "col": 8,
+    "end_line": 327,
+    "end_col": 29
+   },
+   "text": "x = self.conv_head(x)",
+   "vine_lines": [
+    120
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "call",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 327,
+    "col": 12,
+    "end_line": 327,
+    "end_col": 29
+   },
+   "text": "self.conv_head(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 28,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 327,
+    "col": 12,
+    "end_line": 327,
+    "end_col": 29
+   },
+   "text": "self.conv_head(x)",
+   "vine_lines": [
+    119
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "assign",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 328,
+    "col": 8,
+    "end_line": 328,
+    "end_col": 23
+   },
+   "text": "x = self.bn2(x)",
+   "vine_lines": [
+    122
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "call",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 328,
+    "col": 12,
+    "end_line": 328,
+    "end_col": 23
+   },
+   "text": "self.bn2(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 328,
+    "col": 12,
+    "end_line": 328,
+    "end_col": 23
+   },
+   "text": "self.bn2(x)",
+   "vine_lines": [
+    121
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "return",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 329,
+    "col": 8,
+    "end_line": 329,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    123
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "function",
+   "function": "timm.models.efficientnet:EfficientNet.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 319,
+    "col": 4,
+    "end_line": 329,
+    "end_col": 16
+   },
+   "text": "def forward_features(self, x: torch.Tensor) -> torch.Tensor:\n    \"\"\"Forward pass through feature extraction layers.\"\"\"\n ",
+   "vine_lines": [
+    99
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "expr",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 332,
+    "col": 8,
+    "end_line": 340,
+    "end_col": 11
+   },
+   "text": "'Forward pass through classifier head.\\n\\n        Args:\\n            x: Feature tensor.\\n            pre_logits: Return ",
+   "vine_lines": []
+  },
+  {
+   "id": 35,
+   "kind": "assign",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 341,
+    "col": 8,
+    "end_line": 341,
+    "end_col": 31
+   },
+   "text": "x = self.global_pool(x)",
+   "vine_lines": [
+    129
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "call",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 341,
+    "col": 12,
+    "end_line": 341,
+    "end_col": 31
+   },
+   "text": "self.global_pool(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 37,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 341,
+    "col": 12,
+    "end_line": 341,
+    "end_col": 31
+   },
+   "text": "self.global_pool(x)",
+   "vine_lines": [
+    128
+   ]
+  },
+  {
+   "id": 38,
+   "kind": "if",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 342,
+    "col": 8,
+    "end_line": 343,
+    "end_col": 70
+   },
+   "text": "if self.drop_rate > 0.0:\n    x = F.dropout(x, p=self.drop_rate, training=self.training)",
+   "vine_lines": [
+    132,
+    137
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 342,
+    "col": 11,
+    "end_line": 342,
+    "end_col": 30
+   },
+   "text": "self.drop_rate > 0.0",
+   "vine_lines": [
+    131
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 342,
+    "col": 11,
+    "end_line": 342,
+    "end_col": 25
+   },
+   "text": "self.drop_rate",
+   "vine_lines": [
+    130
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "assign",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 343,
+    "col": 12,
+    "end_line": 343,
+    "end_col": 70
+   },
+   "text": "x = F.dropout(x, p=self.drop_rate, training=self.training)",
+   "vine_lines": [
+    136
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "call",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 343,
+    "col": 16,
+    "end_line": 343,
+    "end_col": 70
+   },
+   "text": "F.dropout(x, p=self.drop_rate, training=self.training)",
+   "vine_lines": []
+  },
+  {
+   "id": 43,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 343,
+    "col": 16,
+    "end_line": 343,
+    "end_col": 70
+   },
+   "text": "F.dropout(x, p=self.drop_rate, training=self.training)",
+   "vine_lines": [
+    135
+   ]
+  },
+  {
+   "id": 44,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 343,
+    "col": 31,
+    "end_line": 343,
+    "end_col": 45
+   },
+   "text": "self.drop_rate",
+   "vine_lines": [
+    133
+   ]
+  },
+  {
+   "id": 45,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 343,
+    "col": 56,
+    "end_line": 343,
+    "end_col": 69
+   },
+   "text": "self.training",
+   "vine_lines": [
+    134
+   ]
+  },
+  {
+   "id": 46,
+   "kind": "return",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 344,
+    "col": 8,
+    "end_line": 344,
+    "end_col": 54
+   },
+   "text": "return x if pre_logits else self.classifier(x)",
+   "vine_lines": [
+    145
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "if_expression",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 344,
+    "col": 15,
+    "end_line": 344,
+    "end_col": 54
+   },
+   "text": "x if pre_logits else self.classifier(x)",
+   "vine_lines": [
+    138,
+    139,
+    140,
+    141,
+    143,
+    144
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "call",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 344,
+    "col": 36,
+    "end_line": 344,
+    "end_col": 54
+   },
+   "text": "self.classifier(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 49,
+   "kind": "leaf",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 344,
+    "col": 36,
+    "end_line": 344,
+    "end_col": 54
+   },
+   "text": "self.classifier(x)",
+   "vine_lines": [
+    142
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "function",
+   "function": "timm.models.efficientnet:EfficientNet.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py",
+    "line": 331,
+    "col": 4,
+    "end_line": 344,
+    "end_col": 54
+   },
+   "text": "def forward_head(self, x: torch.Tensor, pre_logits: bool=False) -> torch.Tensor:\n    \"\"\"Forward pass through classifier ",
+   "vine_lines": [
+    127
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "expr",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 221,
+    "col": 4,
+    "end_line": 255,
+    "end_col": 7
+   },
+   "text": "\"A helper function for checkpointing sequential models.\\n\\n    Sequential models execute a list of modules/functions in ",
+   "vine_lines": []
+  },
+  {
+   "id": 52,
+   "kind": "if",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 256,
+    "col": 4,
+    "end_line": 257,
+    "end_col": 44
+   },
+   "text": "if use_reentrant is None:\n    use_reentrant = use_reentrant_ckpt()",
+   "vine_lines": [
+    35,
+    38
+   ]
+  },
+  {
+   "id": 53,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 256,
+    "col": 7,
+    "end_line": 256,
+    "end_col": 28
+   },
+   "text": "use_reentrant is None",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 257,
+    "col": 8,
+    "end_line": 257,
+    "end_col": 44
+   },
+   "text": "use_reentrant = use_reentrant_ckpt()",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 55,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 257,
+    "col": 24,
+    "end_line": 257,
+    "end_col": 44
+   },
+   "text": "use_reentrant_ckpt()",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 56,
+   "kind": "if",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 266,
+    "col": 4,
+    "end_line": 267,
+    "end_col": 40
+   },
+   "text": "if isinstance(functions, torch.nn.Sequential):\n    functions = functions.children()",
+   "vine_lines": [
+    40,
+    43
+   ]
+  },
+  {
+   "id": 57,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 266,
+    "col": 7,
+    "end_line": 266,
+    "end_col": 49
+   },
+   "text": "isinstance(functions, torch.nn.Sequential)",
+   "vine_lines": []
+  },
+  {
+   "id": 58,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 266,
+    "col": 7,
+    "end_line": 266,
+    "end_col": 49
+   },
+   "text": "isinstance(functions, torch.nn.Sequential)",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 59,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 267,
+    "col": 8,
+    "end_line": 267,
+    "end_col": 40
+   },
+   "text": "functions = functions.children()",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 60,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 267,
+    "col": 20,
+    "end_line": 267,
+    "end_col": 40
+   },
+   "text": "functions.children()",
+   "vine_lines": []
+  },
+  {
+   "id": 61,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 267,
+    "col": 20,
+    "end_line": 267,
+    "end_col": 40
+   },
+   "text": "functions.children()",
+   "vine_lines": [
+    41
+   ]
+  },
+  {
+   "id": 62,
+   "kind": "if",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 268,
+    "col": 4,
+    "end_line": 269,
+    "end_col": 50
+   },
+   "text": "if flatten:\n    functions = chain.from_iterable(functions)",
+   "vine_lines": [
+    44,
+    47
+   ]
+  },
+  {
+   "id": 63,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 269,
+    "col": 8,
+    "end_line": 269,
+    "end_col": 50
+   },
+   "text": "functions = chain.from_iterable(functions)",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 64,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 269,
+    "col": 20,
+    "end_line": 269,
+    "end_col": 50
+   },
+   "text": "chain.from_iterable(functions)",
+   "vine_lines": []
+  },
+  {
+   "id": 65,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 269,
+    "col": 20,
+    "end_line": 269,
+    "end_col": 50
+   },
+   "text": "chain.from_iterable(functions)",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 66,
+   "kind": "if",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 270,
+    "col": 4,
+    "end_line": 271,
+    "end_col": 36
+   },
+   "text": "if not isinstance(functions, (tuple, list)):\n    functions = tuple(functions)",
+   "vine_lines": [
+    50,
+    53
+   ]
+  },
+  {
+   "id": 67,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 270,
+    "col": 7,
+    "end_line": 270,
+    "end_col": 47
+   },
+   "text": "not isinstance(functions, (tuple, list))",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 68,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 270,
+    "col": 11,
+    "end_line": 270,
+    "end_col": 47
+   },
+   "text": "isinstance(functions, (tuple, list))",
+   "vine_lines": []
+  },
+  {
+   "id": 69,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 270,
+    "col": 11,
+    "end_line": 270,
+    "end_col": 47
+   },
+   "text": "isinstance(functions, (tuple, list))",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 70,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 271,
+    "col": 8,
+    "end_line": 271,
+    "end_col": 36
+   },
+   "text": "functions = tuple(functions)",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 71,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 271,
+    "col": 20,
+    "end_line": 271,
+    "end_col": 36
+   },
+   "text": "tuple(functions)",
+   "vine_lines": []
+  },
+  {
+   "id": 72,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 271,
+    "col": 20,
+    "end_line": 271,
+    "end_col": 36
+   },
+   "text": "tuple(functions)",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 73,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 273,
+    "col": 4,
+    "end_line": 273,
+    "end_col": 37
+   },
+   "text": "num_checkpointed = len(functions)",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 74,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 273,
+    "col": 23,
+    "end_line": 273,
+    "end_col": 37
+   },
+   "text": "len(functions)",
+   "vine_lines": []
+  },
+  {
+   "id": 75,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 273,
+    "col": 23,
+    "end_line": 273,
+    "end_col": 37
+   },
+   "text": "len(functions)",
+   "vine_lines": [
+    54
+   ]
+  },
+  {
+   "id": 76,
+   "kind": "if",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 274,
+    "col": 4,
+    "end_line": 275,
+    "end_col": 29
+   },
+   "text": "if skip_last:\n    num_checkpointed -= 1",
+   "vine_lines": [
+    56,
+    59
+   ]
+  },
+  {
+   "id": 77,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 275,
+    "col": 8,
+    "end_line": 275,
+    "end_col": 29
+   },
+   "text": "num_checkpointed -= 1",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 78,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 275,
+    "col": 8,
+    "end_line": 275,
+    "end_col": 29
+   },
+   "text": "num_checkpointed -= 1",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 79,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 276,
+    "col": 4,
+    "end_line": 276,
+    "end_col": 12
+   },
+   "text": "end = -1",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 80,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 276,
+    "col": 10,
+    "end_line": 276,
+    "end_col": 12
+   },
+   "text": "-1",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 81,
+   "kind": "for",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 277,
+    "col": 4,
+    "end_line": 283,
+    "end_col": 9
+   },
+   "text": "for start in range(0, num_checkpointed, every):\n    end = min(start + every - 1, num_checkpointed - 1)\n    x = torch.uti",
+   "vine_lines": [
+    63,
+    64,
+    73
+   ]
+  },
+  {
+   "id": 82,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 277,
+    "col": 17,
+    "end_line": 277,
+    "end_col": 50
+   },
+   "text": "range(0, num_checkpointed, every)",
+   "vine_lines": []
+  },
+  {
+   "id": 83,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 277,
+    "col": 17,
+    "end_line": 277,
+    "end_col": 50
+   },
+   "text": "range(0, num_checkpointed, every)",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 84,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 278,
+    "col": 8,
+    "end_line": 278,
+    "end_col": 58
+   },
+   "text": "end = min(start + every - 1, num_checkpointed - 1)",
+   "vine_lines": [
+    69
+   ]
+  },
+  {
+   "id": 85,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 278,
+    "col": 14,
+    "end_line": 278,
+    "end_col": 58
+   },
+   "text": "min(start + every - 1, num_checkpointed - 1)",
+   "vine_lines": []
+  },
+  {
+   "id": 86,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 278,
+    "col": 14,
+    "end_line": 278,
+    "end_col": 58
+   },
+   "text": "min(start + every - 1, num_checkpointed - 1)",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 87,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 278,
+    "col": 18,
+    "end_line": 278,
+    "end_col": 35
+   },
+   "text": "start + every - 1",
+   "vine_lines": [
+    66
+   ]
+  },
+  {
+   "id": 88,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 278,
+    "col": 18,
+    "end_line": 278,
+    "end_col": 31
+   },
+   "text": "start + every",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 89,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 278,
+    "col": 37,
+    "end_line": 278,
+    "end_col": 57
+   },
+   "text": "num_checkpointed - 1",
+   "vine_lines": [
+    67
+   ]
+  },
+  {
+   "id": 90,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 279,
+    "col": 8,
+    "end_line": 283,
+    "end_col": 9
+   },
+   "text": "x = torch.utils.checkpoint.checkpoint(run_function(start, end, functions), x, use_reentrant=use_reentrant)",
+   "vine_lines": [
+    72
+   ]
+  },
+  {
+   "id": 91,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 279,
+    "col": 12,
+    "end_line": 283,
+    "end_col": 9
+   },
+   "text": "torch.utils.checkpoint.checkpoint(run_function(start, end, functions), x, use_reentrant=use_reentrant)",
+   "vine_lines": []
+  },
+  {
+   "id": 92,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 279,
+    "col": 12,
+    "end_line": 283,
+    "end_col": 9
+   },
+   "text": "torch.utils.checkpoint.checkpoint(run_function(start, end, functions), x, use_reentrant=use_reentrant)",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 93,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 280,
+    "col": 12,
+    "end_line": 280,
+    "end_col": 47
+   },
+   "text": "run_function(start, end, functions)",
+   "vine_lines": []
+  },
+  {
+   "id": 94,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 280,
+    "col": 12,
+    "end_line": 280,
+    "end_col": 47
+   },
+   "text": "run_function(start, end, functions)",
+   "vine_lines": [
+    70
+   ]
+  },
+  {
+   "id": 95,
+   "kind": "if",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 284,
+    "col": 4,
+    "end_line": 285,
+    "end_col": 70
+   },
+   "text": "if skip_last:\n    return run_function(end + 1, len(functions) - 1, functions)(x)",
+   "vine_lines": [
+    74,
+    81
+   ]
+  },
+  {
+   "id": 96,
+   "kind": "return",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 8,
+    "end_line": 285,
+    "end_col": 70
+   },
+   "text": "return run_function(end + 1, len(functions) - 1, functions)(x)",
+   "vine_lines": [
+    80
+   ]
+  },
+  {
+   "id": 97,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 15,
+    "end_line": 285,
+    "end_col": 70
+   },
+   "text": "run_function(end + 1, len(functions) - 1, functions)(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 98,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 15,
+    "end_line": 285,
+    "end_col": 67
+   },
+   "text": "run_function(end + 1, len(functions) - 1, functions)",
+   "vine_lines": []
+  },
+  {
+   "id": 99,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 15,
+    "end_line": 285,
+    "end_col": 67
+   },
+   "text": "run_function(end + 1, len(functions) - 1, functions)",
+   "vine_lines": [
+    78
+   ]
+  },
+  {
+   "id": 100,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 28,
+    "end_line": 285,
+    "end_col": 35
+   },
+   "text": "end + 1",
+   "vine_lines": [
+    75
+   ]
+  },
+  {
+   "id": 101,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 37,
+    "end_line": 285,
+    "end_col": 55
+   },
+   "text": "len(functions) - 1",
+   "vine_lines": [
+    77
+   ]
+  },
+  {
+   "id": 102,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 37,
+    "end_line": 285,
+    "end_col": 51
+   },
+   "text": "len(functions)",
+   "vine_lines": []
+  },
+  {
+   "id": 103,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 37,
+    "end_line": 285,
+    "end_col": 51
+   },
+   "text": "len(functions)",
+   "vine_lines": [
+    76
+   ]
+  },
+  {
+   "id": 104,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 15,
+    "end_line": 285,
+    "end_col": 70
+   },
+   "text": "run_function(end + 1, len(functions) - 1, functions)(x)",
+   "vine_lines": [
+    79
+   ]
+  },
+  {
+   "id": 105,
+   "kind": "return",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 286,
+    "col": 4,
+    "end_line": 286,
+    "end_col": 12
+   },
+   "text": "return x",
+   "vine_lines": [
+    82
+   ]
+  },
+  {
+   "id": 106,
+   "kind": "function",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 213,
+    "col": 0,
+    "end_line": 286,
+    "end_col": 12
+   },
+   "text": "def checkpoint_seq(functions, x, every: int=1, flatten: bool=False, skip_last: bool=False, use_reentrant: Optional[bool]",
+   "vine_lines": [
+    30,
+    31,
+    32,
+    33
+   ]
+  },
+  {
+   "id": 107,
+   "kind": "return",
+   "function": "timm.layers.config:use_reentrant_ckpt",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+    "line": 160,
+    "col": 4,
+    "end_line": 160,
+    "end_col": 30
+   },
+   "text": "return _USE_REENTRANT_CKPT",
+   "vine_lines": [
+    22
+   ]
+  },
+  {
+   "id": 108,
+   "kind": "function",
+   "function": "timm.layers.config:use_reentrant_ckpt",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+    "line": 159,
+    "col": 0,
+    "end_line": 160,
+    "end_col": 30
+   },
+   "text": "def use_reentrant_ckpt() -> bool:\n    return _USE_REENTRANT_CKPT",
+   "vine_lines": [
+    21
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 2,
+   "to": 1,
+   "value": "t_0"
+  },
+  {
+   "from": 1,
+   "to": 4,
+   "value": "x"
+  },
+  {
+   "from": 4,
+   "to": 3,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 5,
+   "value": "x"
+  },
+  {
+   "from": 10,
+   "to": 8,
+   "value": "t_0"
+  },
+  {
+   "from": 8,
+   "to": 12,
+   "value": "x"
+  },
+  {
+   "from": 13,
+   "to": 11,
+   "value": "t_1"
+  },
+  {
+   "from": 16,
+   "to": 15,
+   "value": "t_2"
+  },
+  {
+   "from": 19,
+   "to": 17,
+   "value": "t_4"
+  },
+  {
+   "from": 17,
+   "to": 15,
+   "value": "t_5"
+  },
+  {
+   "from": 22,
+   "to": 21,
+   "value": "t_6"
+  },
+  {
+   "from": 11,
+   "to": 21,
+   "value": "x"
+  },
+  {
+   "from": 21,
+   "to": 20,
+   "value": "t_7"
+  },
+  {
+   "from": 20,
+   "to": 24,
+   "value": "x"
+  },
+  {
+   "from": 25,
+   "to": 23,
+   "value": "t_8"
+  },
+  {
+   "from": 23,
+   "to": 27,
+   "value": "x"
+  },
+  {
+   "from": 28,
+   "to": 26,
+   "value": "t_9"
+  },
+  {
+   "from": 26,
+   "to": 30,
+   "value": "x"
+  },
+  {
+   "from": 31,
+   "to": 29,
+   "value": "t_10"
+  },
+  {
+   "from": 29,
+   "to": 32,
+   "value": "x"
+  },
+  {
+   "from": 37,
+   "to": 35,
+   "value": "t_0"
+  },
+  {
+   "from": 40,
+   "to": 39,
+   "value": "t_1"
+  },
+  {
+   "from": 39,
+   "to": 38,
+   "value": "t_2"
+  },
+  {
+   "from": 35,
+   "to": 43,
+   "value": "x"
+  },
+  {
+   "from": 44,
+   "to": 43,
+   "value": "t_3"
+  },
+  {
+   "from": 45,
+   "to": 43,
+   "value": "t_4"
+  },
+  {
+   "from": 43,
+   "to": 41,
+   "value": "t_5"
+  },
+  {
+   "from": 41,
+   "to": 47,
+   "value": "x"
+  },
+  {
+   "from": 41,
+   "to": 48,
+   "value": "x"
+  },
+  {
+   "from": 49,
+   "to": 47,
+   "value": "t_7"
+  },
+  {
+   "from": 53,
+   "to": 52,
+   "value": "t_0"
+  },
+  {
+   "from": 55,
+   "to": 54,
+   "value": "t_1"
+  },
+  {
+   "from": 58,
+   "to": 56,
+   "value": "t_2"
+  },
+  {
+   "from": 61,
+   "to": 59,
+   "value": "t_3"
+  },
+  {
+   "from": 59,
+   "to": 65,
+   "value": "functions"
+  },
+  {
+   "from": 65,
+   "to": 63,
+   "value": "t_4"
+  },
+  {
+   "from": 63,
+   "to": 69,
+   "value": "functions"
+  },
+  {
+   "from": 69,
+   "to": 67,
+   "value": "t_5"
+  },
+  {
+   "from": 67,
+   "to": 66,
+   "value": "t_6"
+  },
+  {
+   "from": 63,
+   "to": 72,
+   "value": "functions"
+  },
+  {
+   "from": 72,
+   "to": 70,
+   "value": "t_7"
+  },
+  {
+   "from": 70,
+   "to": 75,
+   "value": "functions"
+  },
+  {
+   "from": 75,
+   "to": 73,
+   "value": "t_8"
+  },
+  {
+   "from": 73,
+   "to": 78,
+   "value": "num_checkpointed"
+  },
+  {
+   "from": 78,
+   "to": 77,
+   "value": "t_9"
+  },
+  {
+   "from": 80,
+   "to": 79,
+   "value": "t_10"
+  },
+  {
+   "from": 77,
+   "to": 83,
+   "value": "num_checkpointed"
+  },
+  {
+   "from": 83,
+   "to": 81,
+   "value": "t_11"
+  },
+  {
+   "from": 81,
+   "to": 88,
+   "value": "start"
+  },
+  {
+   "from": 88,
+   "to": 87,
+   "value": "t_13"
+  },
+  {
+   "from": 87,
+   "to": 86,
+   "value": "t_14"
+  },
+  {
+   "from": 77,
+   "to": 89,
+   "value": "num_checkpointed"
+  },
+  {
+   "from": 89,
+   "to": 86,
+   "value": "t_15"
+  },
+  {
+   "from": 86,
+   "to": 84,
+   "value": "t_16"
+  },
+  {
+   "from": 81,
+   "to": 94,
+   "value": "start"
+  },
+  {
+   "from": 84,
+   "to": 94,
+   "value": "end"
+  },
+  {
+   "from": 70,
+   "to": 94,
+   "value": "functions"
+  },
+  {
+   "from": 94,
+   "to": 92,
+   "value": "t_17"
+  },
+  {
+   "from": 54,
+   "to": 92,
+   "value": "use_reentrant"
+  },
+  {
+   "from": 92,
+   "to": 90,
+   "value": "t_18"
+  },
+  {
+   "from": 84,
+   "to": 100,
+   "value": "end"
+  },
+  {
+   "from": 100,
+   "to": 99,
+   "value": "t_19"
+  },
+  {
+   "from": 70,
+   "to": 103,
+   "value": "functions"
+  },
+  {
+   "from": 103,
+   "to": 101,
+   "value": "t_20"
+  },
+  {
+   "from": 101,
+   "to": 99,
+   "value": "t_21"
+  },
+  {
+   "from": 70,
+   "to": 99,
+   "value": "functions"
+  },
+  {
+   "from": 99,
+   "to": 97,
+   "value": "t_22"
+  },
+  {
+   "from": 90,
+   "to": 104,
+   "value": "x"
+  },
+  {
+   "from": 104,
+   "to": 96,
+   "value": "t_23"
+  },
+  {
+   "from": 90,
+   "to": 105,
+   "value": "x"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 15,
+   "child": 15
+  },
+  {
+   "parent": 15,
+   "child": 19
+  },
+  {
+   "parent": 15,
+   "child": 17
+  },
+  {
+   "parent": 15,
+   "child": 15
+  },
+  {
+   "parent": 15,
+   "child": 15
+  },
+  {
+   "parent": 14,
+   "child": 14
+  },
+  {
+   "parent": 14,
+   "child": 22
+  },
+  {
+   "parent": 14,
+   "child": 21
+  },
+  {
+   "parent": 14,
+   "child": 20
+  },
+  {
+   "parent": 14,
+   "child": 14
+  },
+  {
+   "parent": 14,
+   "child": 25
+  },
+  {
+   "parent": 14,
+   "child": 23
+  },
+  {
+   "parent": 14,
+   "child": 14
+  },
+  {
+   "parent": 38,
+   "child": 38
+  },
+  {
+   "parent": 38,
+   "child": 44
+  },
+  {
+   "parent": 38,
+   "child": 45
+  },
+  {
+   "parent": 38,
+   "child": 43
+  },
+  {
+   "parent": 38,
+   "child": 41
+  },
+  {
+   "parent": 38,
+   "child": 38
+  },
+  {
+   "parent": 47,
+   "child": 47
+  },
+  {
+   "parent": 47,
+   "child": 47
+  },
+  {
+   "parent": 47,
+   "child": 47
+  },
+  {
+   "parent": 47,
+   "child": 49
+  },
+  {
+   "parent": 47,
+   "child": 47
+  },
+  {
+   "parent": 47,
+   "child": 47
+  },
+  {
+   "parent": 52,
+   "child": 52
+  },
+  {
+   "parent": 52,
+   "child": 55
+  },
+  {
+   "parent": 52,
+   "child": 54
+  },
+  {
+   "parent": 52,
+   "child": 52
+  },
+  {
+   "parent": 56,
+   "child": 56
+  },
+  {
+   "parent": 56,
+   "child": 61
+  },
+  {
+   "parent": 56,
+   "child": 59
+  },
+  {
+   "parent": 56,
+   "child": 56
+  },
+  {
+   "parent": 62,
+   "child": 62
+  },
+  {
+   "parent": 62,
+   "child": 65
+  },
+  {
+   "parent": 62,
+   "child": 63
+  },
+  {
+   "parent": 62,
+   "child": 62
+  },
+  {
+   "parent": 66,
+   "child": 66
+  },
+  {
+   "parent": 66,
+   "child": 72
+  },
+  {
+   "parent": 66,
+   "child": 70
+  },
+  {
+   "parent": 66,
+   "child": 66
+  },
+  {
+   "parent": 76,
+   "child": 76
+  },
+  {
+   "parent": 76,
+   "child": 78
+  },
+  {
+   "parent": 76,
+   "child": 77
+  },
+  {
+   "parent": 76,
+   "child": 76
+  },
+  {
+   "parent": 81,
+   "child": 81
+  },
+  {
+   "parent": 81,
+   "child": 81
+  },
+  {
+   "parent": 81,
+   "child": 88
+  },
+  {
+   "parent": 81,
+   "child": 87
+  },
+  {
+   "parent": 81,
+   "child": 89
+  },
+  {
+   "parent": 81,
+   "child": 86
+  },
+  {
+   "parent": 81,
+   "child": 84
+  },
+  {
+   "parent": 81,
+   "child": 94
+  },
+  {
+   "parent": 81,
+   "child": 92
+  },
+  {
+   "parent": 81,
+   "child": 90
+  },
+  {
+   "parent": 81,
+   "child": 81
+  },
+  {
+   "parent": 95,
+   "child": 95
+  },
+  {
+   "parent": 95,
+   "child": 100
+  },
+  {
+   "parent": 95,
+   "child": 103
+  },
+  {
+   "parent": 95,
+   "child": 101
+  },
+  {
+   "parent": 95,
+   "child": 99
+  },
+  {
+   "parent": 95,
+   "child": 104
+  },
+  {
+   "parent": 95,
+   "child": 96
+  },
+  {
+   "parent": 95,
+   "child": 95
+  }
+ ],
+ "leaves": [
+  "k_F_dropout/3",
+  "k_chain_from_iterable/1",
+  "k_dynamic/1",
+  "k_getattr_blocks/1",
+  "k_getattr_drop_rate/1",
+  "k_getattr_grad_checkpointing/1",
+  "k_getattr_training/1",
+  "k_isinstance/2",
+  "k_len/1",
+  "k_m_blocks/2",
+  "k_m_bn1/2",
+  "k_m_bn2/2",
+  "k_m_children/1",
+  "k_m_classifier/2",
+  "k_m_conv_head/2",
+  "k_m_conv_stem/2",
+  "k_m_global_pool/2",
+  "k_min/2",
+  "k_op_add/2",
+  "k_op_gt/2",
+  "k_op_is/2",
+  "k_op_isub/2",
+  "k_op_not/1",
+  "k_op_sub/2",
+  "k_op_usub/1",
+  "k_range/3",
+  "k_run_function/3",
+  "k_torch_jit_is_scripting/0",
+  "k_torch_utils_checkpoint_checkpoint/3",
+  "k_tuple/1"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py:324",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py:324",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py:324",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py:324",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py:343",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py:343",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py:344",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py:344",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py:344",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/efficientnet.py:343",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:256",
+   "a": "T_Tensor",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:256",
+   "a": "T_Tensor",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:257",
+   "a": "Option[Bool]",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:270",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:270",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:273",
+   "a": "T_Tensor",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:276",
+   "a": "T_Tensor",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:257",
+   "a": "Option[Bool]",
+   "b": "Bool"
+  }
+ ]
+}

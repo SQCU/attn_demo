@@ -1,0 +1,3 @@
+leaf surfaces: {'python_plumbing': 17}
+roster counts: {}
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic/timm_models_hgnet__HighPerfGpuNet_forward/callgraph.transform_roster.json

@@ -1,0 +1,651 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.dpn:DPN.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 294,
+    "col": 8,
+    "end_line": 294,
+    "end_col": 36
+   },
+   "text": "x = self.forward_features(x)",
+   "vine_lines": [
+    23
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.models.dpn:DPN.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 294,
+    "col": 12,
+    "end_line": 294,
+    "end_col": 36
+   },
+   "text": "self.forward_features(x)",
+   "vine_lines": [
+    22
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "assign",
+   "function": "timm.models.dpn:DPN.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 295,
+    "col": 8,
+    "end_line": 295,
+    "end_col": 32
+   },
+   "text": "x = self.forward_head(x)",
+   "vine_lines": [
+    25
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "call",
+   "function": "timm.models.dpn:DPN.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 295,
+    "col": 12,
+    "end_line": 295,
+    "end_col": 32
+   },
+   "text": "self.forward_head(x)",
+   "vine_lines": [
+    24
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "return",
+   "function": "timm.models.dpn:DPN.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 296,
+    "col": 8,
+    "end_line": 296,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    26
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "function",
+   "function": "timm.models.dpn:DPN.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 293,
+    "col": 4,
+    "end_line": 296,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.forward_features(x)\n    x = self.forward_head(x)\n    return x",
+   "vine_lines": [
+    21
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "return",
+   "function": "timm.models.dpn:DPN.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 282,
+    "col": 8,
+    "end_line": 282,
+    "end_col": 31
+   },
+   "text": "return self.features(x)",
+   "vine_lines": [
+    32
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "call",
+   "function": "timm.models.dpn:DPN.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 282,
+    "col": 15,
+    "end_line": 282,
+    "end_col": 31
+   },
+   "text": "self.features(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "timm.models.dpn:DPN.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 282,
+    "col": 15,
+    "end_line": 282,
+    "end_col": 31
+   },
+   "text": "self.features(x)",
+   "vine_lines": [
+    31
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "function",
+   "function": "timm.models.dpn:DPN.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 281,
+    "col": 4,
+    "end_line": 282,
+    "end_col": 31
+   },
+   "text": "def forward_features(self, x):\n    return self.features(x)",
+   "vine_lines": [
+    30
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "assign",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 285,
+    "col": 8,
+    "end_line": 285,
+    "end_col": 31
+   },
+   "text": "x = self.global_pool(x)",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "call",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 285,
+    "col": 12,
+    "end_line": 285,
+    "end_col": 31
+   },
+   "text": "self.global_pool(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 12,
+   "kind": "leaf",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 285,
+    "col": 12,
+    "end_line": 285,
+    "end_col": 31
+   },
+   "text": "self.global_pool(x)",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "if",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 286,
+    "col": 8,
+    "end_line": 287,
+    "end_col": 70
+   },
+   "text": "if self.drop_rate > 0.0:\n    x = F.dropout(x, p=self.drop_rate, training=self.training)",
+   "vine_lines": [
+    41,
+    46
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 286,
+    "col": 11,
+    "end_line": 286,
+    "end_col": 30
+   },
+   "text": "self.drop_rate > 0.0",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "leaf",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 286,
+    "col": 11,
+    "end_line": 286,
+    "end_col": 25
+   },
+   "text": "self.drop_rate",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "assign",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 287,
+    "col": 12,
+    "end_line": 287,
+    "end_col": 70
+   },
+   "text": "x = F.dropout(x, p=self.drop_rate, training=self.training)",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "call",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 287,
+    "col": 16,
+    "end_line": 287,
+    "end_col": 70
+   },
+   "text": "F.dropout(x, p=self.drop_rate, training=self.training)",
+   "vine_lines": []
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 287,
+    "col": 16,
+    "end_line": 287,
+    "end_col": 70
+   },
+   "text": "F.dropout(x, p=self.drop_rate, training=self.training)",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 287,
+    "col": 31,
+    "end_line": 287,
+    "end_col": 45
+   },
+   "text": "self.drop_rate",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "leaf",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 287,
+    "col": 56,
+    "end_line": 287,
+    "end_col": 69
+   },
+   "text": "self.training",
+   "vine_lines": [
+    43
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "if",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 288,
+    "col": 8,
+    "end_line": 289,
+    "end_col": 34
+   },
+   "text": "if pre_logits:\n    return self.flatten(x)",
+   "vine_lines": [
+    47,
+    50
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "return",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 289,
+    "col": 12,
+    "end_line": 289,
+    "end_col": 34
+   },
+   "text": "return self.flatten(x)",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "call",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 289,
+    "col": 19,
+    "end_line": 289,
+    "end_col": 34
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 24,
+   "kind": "leaf",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 289,
+    "col": 19,
+    "end_line": 289,
+    "end_col": 34
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 25,
+   "kind": "assign",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 290,
+    "col": 8,
+    "end_line": 290,
+    "end_col": 30
+   },
+   "text": "x = self.classifier(x)",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "call",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 290,
+    "col": 12,
+    "end_line": 290,
+    "end_col": 30
+   },
+   "text": "self.classifier(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 27,
+   "kind": "leaf",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 290,
+    "col": 12,
+    "end_line": 290,
+    "end_col": 30
+   },
+   "text": "self.classifier(x)",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "return",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 291,
+    "col": 8,
+    "end_line": 291,
+    "end_col": 30
+   },
+   "text": "return self.flatten(x)",
+   "vine_lines": [
+    54
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "call",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 291,
+    "col": 15,
+    "end_line": 291,
+    "end_col": 30
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 30,
+   "kind": "leaf",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 291,
+    "col": 15,
+    "end_line": 291,
+    "end_col": 30
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": [
+    53
+   ]
+  },
+  {
+   "id": 31,
+   "kind": "function",
+   "function": "timm.models.dpn:DPN.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/dpn.py",
+    "line": 284,
+    "col": 4,
+    "end_line": 291,
+    "end_col": 30
+   },
+   "text": "def forward_head(self, x, pre_logits: bool=False):\n    x = self.global_pool(x)\n    if self.drop_rate > 0.0:\n        x = ",
+   "vine_lines": [
+    36
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 0,
+   "to": 3,
+   "value": "x"
+  },
+  {
+   "from": 3,
+   "to": 2,
+   "value": "t_1"
+  },
+  {
+   "from": 2,
+   "to": 4,
+   "value": "x"
+  },
+  {
+   "from": 8,
+   "to": 6,
+   "value": "t_0"
+  },
+  {
+   "from": 12,
+   "to": 10,
+   "value": "t_0"
+  },
+  {
+   "from": 15,
+   "to": 14,
+   "value": "t_1"
+  },
+  {
+   "from": 14,
+   "to": 13,
+   "value": "t_2"
+  },
+  {
+   "from": 10,
+   "to": 18,
+   "value": "x"
+  },
+  {
+   "from": 19,
+   "to": 18,
+   "value": "t_3"
+  },
+  {
+   "from": 20,
+   "to": 18,
+   "value": "t_4"
+  },
+  {
+   "from": 18,
+   "to": 16,
+   "value": "t_5"
+  },
+  {
+   "from": 16,
+   "to": 23,
+   "value": "x"
+  },
+  {
+   "from": 24,
+   "to": 22,
+   "value": "t_6"
+  },
+  {
+   "from": 16,
+   "to": 26,
+   "value": "x"
+  },
+  {
+   "from": 27,
+   "to": 25,
+   "value": "t_7"
+  },
+  {
+   "from": 25,
+   "to": 29,
+   "value": "x"
+  },
+  {
+   "from": 30,
+   "to": 28,
+   "value": "t_8"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 13,
+   "child": 13
+  },
+  {
+   "parent": 13,
+   "child": 19
+  },
+  {
+   "parent": 13,
+   "child": 20
+  },
+  {
+   "parent": 13,
+   "child": 18
+  },
+  {
+   "parent": 13,
+   "child": 16
+  },
+  {
+   "parent": 13,
+   "child": 13
+  },
+  {
+   "parent": 21,
+   "child": 21
+  },
+  {
+   "parent": 21,
+   "child": 24
+  },
+  {
+   "parent": 21,
+   "child": 22
+  },
+  {
+   "parent": 21,
+   "child": 21
+  }
+ ],
+ "leaves": [
+  "k_F_dropout/3",
+  "k_getattr_drop_rate/1",
+  "k_getattr_training/1",
+  "k_m_classifier/2",
+  "k_m_features/2",
+  "k_m_flatten/2",
+  "k_m_global_pool/2",
+  "k_op_gt/2"
+ ],
+ "type_conflicts": []
+}
