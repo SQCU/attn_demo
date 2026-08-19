@@ -518,6 +518,7 @@ def _evaluate_text_points_kernel(
     point_rows,
     point_columns,
     point_densities,
+    point_corrections,
     point_count,
     required_row_capacity,
     status,
@@ -579,11 +580,57 @@ def _evaluate_text_points_kernel(
     tl.store(point_densities + point * 3, delta0, mask=live)
     tl.store(point_densities + point * 3 + 1, delta1, mask=live)
     tl.store(point_densities + point * 3 + 2, delta2, mask=live)
-    tl.atomic_add(document_energy + document, correction, mask=live)
+    tl.store(point_corrections + point, correction, mask=live)
     leader = tl.program_id(0) == 0
     required = logical_count * coefficient_scale_count
     tl.atomic_max(required_row_capacity, required, mask=leader)
     tl.atomic_or(status, 16, mask=leader & (logical_count > point_capacity))
+
+
+@triton.jit(
+    do_not_specialize=["point_capacity", "documents"],
+    do_not_specialize_on_alignment=["point_capacity"],
+)
+def _count_text_points_by_document_kernel(
+    point_documents,
+    point_count,
+    document_counts,
+    point_capacity,
+    documents,
+    BLOCK: tl.constexpr,
+):
+    point = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = point < tl.minimum(tl.load(point_count), point_capacity)
+    document = tl.load(point_documents + point, mask=live, other=0)
+    live &= (document >= 0) & (document < documents)
+    tl.atomic_add(document_counts + document, 1, mask=live)
+
+
+@triton.jit(do_not_specialize=["documents"])
+def _reduce_text_document_corrections_kernel(
+    document_offsets,
+    point_corrections,
+    document_energy,
+    documents,
+    BLOCK: tl.constexpr,
+):
+    document = tl.program_id(0)
+    lane = tl.arange(0, BLOCK)
+    live = document < documents
+    begin = tl.load(document_offsets + document, mask=live, other=0)
+    end = tl.load(document_offsets + document + 1, mask=live, other=0)
+    point = begin + lane
+    partial = tl.zeros((BLOCK,), tl.float32)
+    while tl.sum((live & (point < end)).to(tl.int32), axis=0) > 0:
+        active = live & (point < end)
+        partial += tl.load(point_corrections + point, mask=active, other=0.0)
+        point += BLOCK
+    total = tl.sum(partial, axis=0)
+    tl.store(
+        document_energy + document,
+        tl.load(document_energy + document, mask=live, other=0.0) + total,
+        mask=live & (lane == 0),
+    )
 
 
 def compile_sparse_text_points(
@@ -600,8 +647,8 @@ def compile_sparse_text_points(
     document_producer_ids: torch.Tensor,
     text_coefficient_functionals: tuple[tuple[int, object], ...],
     document_energy: torch.Tensor,
-    document_glyph_counts: torch.Tensor,
-    document_glyph_offsets: torch.Tensor,
+    document_counts: torch.Tensor,
+    document_offsets: torch.Tensor,
     glyph_candidate_counts: torch.Tensor,
     glyph_candidate_prefix: torch.Tensor,
     reduced_documents: torch.Tensor,
@@ -612,6 +659,7 @@ def compile_sparse_text_points(
     point_rows: torch.Tensor,
     point_columns: torch.Tensor,
     point_densities: torch.Tensor,
+    point_corrections: torch.Tensor,
     point_count: torch.Tensor,
     radix_workspace: torch.Tensor,
     required_text_tile_capacity: torch.Tensor,
@@ -630,19 +678,19 @@ def compile_sparse_text_points(
     point_capacity = point_documents.shape[0]
     tile_capacity = candidate_tile_capacity
     sentinel = 0x7FFFFFFFFFFFFFFF
-    document_glyph_offsets[0].zero_()
+    document_offsets[0].zero_()
     _count_document_glyphs_kernel[(triton.cdiv(documents, 128),)](
         document_kind_ids,
         document_integer_values,
         document_integer_offsets,
-        document_glyph_counts,
+        document_counts,
         documents,
         BLOCK=128,
     )
     torch.cumsum(
-        document_glyph_counts[:documents],
+        document_counts[:documents],
         dim=0,
-        out=document_glyph_offsets[1 : documents + 1],
+        out=document_offsets[1 : documents + 1],
     )
     _count_text_sample_candidates_kernel[
         (triton.cdiv(point_capacity, 128),)
@@ -652,7 +700,7 @@ def compile_sparse_text_points(
         artifact_integer_values,
         descriptors,
         image_sizes,
-        document_glyph_offsets,
+        document_offsets,
         glyph_candidate_counts,
         required_text_point_capacity,
         status,
@@ -676,7 +724,7 @@ def compile_sparse_text_points(
         artifact_integer_values,
         descriptors,
         image_sizes,
-        document_glyph_offsets,
+        document_offsets,
         glyph_candidate_prefix,
         point_documents,
         point_rows,
@@ -704,6 +752,7 @@ def compile_sparse_text_points(
         point_count,
         radix_workspace,
     )
+    point_corrections[:output_point_capacity].zero_()
     for producer, background in text_coefficient_functionals:
         _evaluate_text_points_kernel[
             (triton.cdiv(output_point_capacity, 128),)
@@ -723,6 +772,7 @@ def compile_sparse_text_points(
             reduced_rows,
             reduced_columns,
             reduced_densities,
+            point_corrections,
             point_count,
             required_row_capacity,
             status,
@@ -734,6 +784,30 @@ def compile_sparse_text_points(
             BACKGROUND=background,
             BLOCK=128,
         )
+    document_counts[:documents].zero_()
+    _count_text_points_by_document_kernel[
+        (triton.cdiv(output_point_capacity, 128),)
+    ](
+        reduced_documents,
+        point_count,
+        document_counts,
+        output_point_capacity,
+        documents,
+        BLOCK=128,
+    )
+    document_offsets[0].zero_()
+    torch.cumsum(
+        document_counts[:documents],
+        dim=0,
+        out=document_offsets[1 : documents + 1],
+    )
+    _reduce_text_document_corrections_kernel[(documents,)](
+        document_offsets,
+        point_corrections,
+        document_energy,
+        documents,
+        BLOCK=256,
+    )
     return (
         reduced_documents[:output_point_capacity],
         reduced_rows[:output_point_capacity],

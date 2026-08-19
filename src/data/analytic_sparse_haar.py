@@ -131,12 +131,13 @@ class PackedSparseHaarWorkspace(NamedTuple):
     region_first_children: torch.Tensor
     region_wave_offsets: torch.Tensor
     region_count: torch.Tensor
-    text_glyph_counts: torch.Tensor
-    text_glyph_offsets: torch.Tensor
+    text_document_counts: torch.Tensor
+    text_document_offsets: torch.Tensor
     text_point_document_ids: torch.Tensor
     text_point_rows: torch.Tensor
     text_point_columns: torch.Tensor
     text_point_values: torch.Tensor
+    text_point_corrections: torch.Tensor
     text_point_count: torch.Tensor
     text_spatial_radix_workspace: torch.Tensor
     contribution_document_ids: torch.Tensor
@@ -304,16 +305,19 @@ def allocate_sparse_haar_workspace(
             maximum_scale_count + 2, dtype=torch.int64, device=device
         ),
         region_count=torch.zeros((), dtype=torch.int64, device=device),
-        text_glyph_counts=torch.empty(
+        text_document_counts=torch.empty(
             document_capacity, dtype=torch.int64, device=device
         ),
-        text_glyph_offsets=torch.empty(
+        text_document_offsets=torch.empty(
             document_capacity + 1, dtype=torch.int64, device=device
         ),
         text_point_document_ids=text_point_document_ids,
         text_point_rows=torch.empty_like(text_point_document_ids),
         text_point_columns=torch.empty_like(text_point_document_ids),
         text_point_values=text_point_values,
+        text_point_corrections=torch.empty(
+            text_point_capacity, dtype=f32, device=device
+        ),
         text_point_count=torch.zeros((), dtype=torch.int64, device=device),
         text_spatial_radix_workspace=text_spatial_radix_workspace,
         contribution_document_ids=contribution_document_ids,
