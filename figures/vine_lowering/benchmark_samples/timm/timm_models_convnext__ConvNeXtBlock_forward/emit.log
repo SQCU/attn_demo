@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_convnext__ConvNeXtBlock_forward/callgraph.vi (4 fns, 27 leaf kernels, 85 py nodes, 55 dataflow edges, 5 structs); 7 holes at type conflicts, 11 unification conflicts
+constructs: call=3, if=4, leaf_call=34, return=1, short_circuit=2
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_convnext__ConvNeXtBlock_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_convnext__ConvNeXtBlock_forward/callgraph.pygraph.json

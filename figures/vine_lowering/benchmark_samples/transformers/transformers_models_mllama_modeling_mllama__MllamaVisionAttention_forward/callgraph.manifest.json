@@ -1,0 +1,124 @@
+{
+  "entries": [
+    "transformers.models.mllama.modeling_mllama:MllamaVisionAttention.forward"
+  ],
+  "bodies": {
+    "transformers.models.mllama.modeling_mllama:MllamaVisionAttention.forward": {
+      "constructs": {
+        "leaf_call": 34
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 10
+    },
+    "transformers.utils.deprecation:deprecate_kwarg": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 3,
+        "nested_definition_skipped": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 4
+    },
+    "transformers.utils.import_utils:is_torchdynamo_compiling": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 2,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.mllama.modeling_mllama:MllamaVisionAttention.forward",
+      "vine": "m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_MllamaVisionAttention"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "(T_Tensor, Option[T_Tensor])",
+      "callees": [
+        "transformers.utils.deprecation:deprecate_kwarg"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/mllama/modeling_mllama.py",
+      "line": 234
+    },
+    {
+      "key": "transformers.utils.deprecation:deprecate_kwarg",
+      "vine": "m_transformers_utils_deprecation::f_deprecate_kwarg",
+      "params": [
+        [
+          "p_old_name",
+          "String"
+        ],
+        [
+          "p_version",
+          "String"
+        ],
+        [
+          "p_new_name",
+          "Option[String]"
+        ],
+        [
+          "p_warn_if_greater_or_equal_version",
+          "Bool"
+        ],
+        [
+          "p_raise_if_greater_or_equal_version",
+          "Bool"
+        ],
+        [
+          "p_raise_if_both_names",
+          "Bool"
+        ],
+        [
+          "p_additional_message",
+          "Option[String]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.utils.import_utils:is_torchdynamo_compiling"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/deprecation.py",
+      "line": 36
+    },
+    {
+      "key": "transformers.utils.import_utils:is_torchdynamo_compiling",
+      "vine": "m_transformers_utils_import_utils::f_is_torchdynamo_compiling",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1699
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_Callable": "opaque: external collections.abc.Callable",
+    "T_MllamaVisionAttention": "opaque: class transformers.models.mllama.modeling_mllama:MllamaVisionAttention",
+    "T_Tensor": "opaque: external torch.Tensor"
+  },
+  "class_decisions": {
+    "transformers.models.mllama.modeling_mllama:MllamaVisionAttention": "opaque struct T_MllamaVisionAttention"
+  },
+  "unmapped_annotations": {}
+}

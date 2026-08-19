@@ -1,0 +1,114 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "return",
+   "function": "timm.models.levit:ConvNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 78,
+    "col": 8,
+    "end_line": 78,
+    "end_col": 38
+   },
+   "text": "return self.bn(self.linear(x))",
+   "vine_lines": [
+    24
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.models.levit:ConvNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 78,
+    "col": 15,
+    "end_line": 78,
+    "end_col": 38
+   },
+   "text": "self.bn(self.linear(x))",
+   "vine_lines": []
+  },
+  {
+   "id": 2,
+   "kind": "call",
+   "function": "timm.models.levit:ConvNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 78,
+    "col": 23,
+    "end_line": 78,
+    "end_col": 37
+   },
+   "text": "self.linear(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 3,
+   "kind": "leaf",
+   "function": "timm.models.levit:ConvNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 78,
+    "col": 23,
+    "end_line": 78,
+    "end_col": 37
+   },
+   "text": "self.linear(x)",
+   "vine_lines": [
+    22
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "timm.models.levit:ConvNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 78,
+    "col": 15,
+    "end_line": 78,
+    "end_col": 38
+   },
+   "text": "self.bn(self.linear(x))",
+   "vine_lines": [
+    23
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "function",
+   "function": "timm.models.levit:ConvNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+    "line": 77,
+    "col": 4,
+    "end_line": 78,
+    "end_col": 38
+   },
+   "text": "def forward(self, x):\n    return self.bn(self.linear(x))",
+   "vine_lines": [
+    21
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 3,
+   "to": 1,
+   "value": "t_0"
+  },
+  {
+   "from": 4,
+   "to": 0,
+   "value": "t_1"
+  }
+ ],
+ "control_edges": [],
+ "leaves": [
+  "k_m_bn/2",
+  "k_m_linear/2"
+ ],
+ "type_conflicts": []
+}

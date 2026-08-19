@@ -1,0 +1,116 @@
+ variable
+     @ callgraph.vi:225:124
+ 225 |   pub fn k_m_reshape_a7[A0*, A1*, A2*, A3*, A4*, A5*, A6*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3, a4: A4, a5: A5, a6: A6) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:226:51
+ 226 |   pub fn k_m_softmax_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:226:59
+ 226 |   pub fn k_m_softmax_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:227:58
+ 227 |   pub fn k_m_transpose_a3[A0*, A1*, A2*, R*; Default[R]](a0: A0, a1: A1, a2: A2) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:227:66
+ 227 |   pub fn k_m_transpose_a3[A0*, A1*, A2*, R*; Default[R]](a0: A0, a1: A1, a2: A2) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:227:74
+ 227 |   pub fn k_m_transpose_a3[A0*, A1*, A2*, R*; Default[R]](a0: A0, a1: A1, a2: A2) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:228:50
+ 228 |   pub fn k_m_unbind_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:228:58
+ 228 |   pub fn k_m_unbind_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:229:48
+ 229 |   pub fn k_op_add_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:229:56
+ 229 |   pub fn k_op_add_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:230:47
+ 230 |   pub fn k_op_eq_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:230:55
+ 230 |   pub fn k_op_eq_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:231:53
+ 231 |   pub fn k_op_floordiv_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:231:61
+ 231 |   pub fn k_op_floordiv_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:232:52
+ 232 |   pub fn k_op_getitem_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:232:60
+ 232 |   pub fn k_op_getitem_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:233:47
+ 233 |   pub fn k_op_gt_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:233:55
+ 233 |   pub fn k_op_gt_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:234:52
+ 234 |   pub fn k_op_matmult_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:234:60
+ 234 |   pub fn k_op_matmult_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:235:49
+ 235 |   pub fn k_op_mult_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:235:57
+ 235 |   pub fn k_op_mult_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:236:43
+ 236 |   pub fn k_op_not_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:237:48
+ 237 |   pub fn k_op_sub_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:237:56
+ 237 |   pub fn k_op_sub_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:238:51
+ 238 |   pub fn k_op_unpack_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:238:59
+ 238 |   pub fn k_op_unpack_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:239:44
+ 239 |   pub fn k_op_usub_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:243:7
+ 243 |   let r_0 = m_timm_models_nest::f_TransformerLayer_forward(_, _);
+

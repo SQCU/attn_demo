@@ -1,0 +1,455 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "if",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 184,
+    "col": 8,
+    "end_line": 185,
+    "end_col": 30
+   },
+   "text": "if self.pool_type == 'avg':\n    x = x.mean((1, 2))",
+   "vine_lines": [
+    20,
+    23
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "leaf",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 184,
+    "col": 11,
+    "end_line": 184,
+    "end_col": 34
+   },
+   "text": "self.pool_type == 'avg'",
+   "vine_lines": [
+    19
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 184,
+    "col": 11,
+    "end_line": 184,
+    "end_col": 25
+   },
+   "text": "self.pool_type",
+   "vine_lines": [
+    18
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "assign",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 185,
+    "col": 12,
+    "end_line": 185,
+    "end_col": 30
+   },
+   "text": "x = x.mean((1, 2))",
+   "vine_lines": [
+    22
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "call",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 185,
+    "col": 16,
+    "end_line": 185,
+    "end_col": 30
+   },
+   "text": "x.mean((1, 2))",
+   "vine_lines": []
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 185,
+    "col": 16,
+    "end_line": 185,
+    "end_col": 30
+   },
+   "text": "x.mean((1, 2))",
+   "vine_lines": [
+    21
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "assign",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 186,
+    "col": 8,
+    "end_line": 186,
+    "end_col": 24
+   },
+   "text": "x = self.norm(x)",
+   "vine_lines": [
+    25
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "call",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 186,
+    "col": 12,
+    "end_line": 186,
+    "end_col": 24
+   },
+   "text": "self.norm(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 186,
+    "col": 12,
+    "end_line": 186,
+    "end_col": 24
+   },
+   "text": "self.norm(x)",
+   "vine_lines": [
+    24
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "assign",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 187,
+    "col": 8,
+    "end_line": 187,
+    "end_col": 30
+   },
+   "text": "x = self.pre_logits(x)",
+   "vine_lines": [
+    27
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "call",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 187,
+    "col": 12,
+    "end_line": 187,
+    "end_col": 30
+   },
+   "text": "self.pre_logits(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 11,
+   "kind": "leaf",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 187,
+    "col": 12,
+    "end_line": 187,
+    "end_col": 30
+   },
+   "text": "self.pre_logits(x)",
+   "vine_lines": [
+    26
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "assign",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 188,
+    "col": 8,
+    "end_line": 188,
+    "end_col": 32
+   },
+   "text": "x = self.head_dropout(x)",
+   "vine_lines": [
+    29
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "call",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 188,
+    "col": 12,
+    "end_line": 188,
+    "end_col": 32
+   },
+   "text": "self.head_dropout(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 188,
+    "col": 12,
+    "end_line": 188,
+    "end_col": 32
+   },
+   "text": "self.head_dropout(x)",
+   "vine_lines": [
+    28
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "if",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 189,
+    "col": 8,
+    "end_line": 190,
+    "end_col": 20
+   },
+   "text": "if pre_logits:\n    return x",
+   "vine_lines": [
+    30,
+    32
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "return",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 190,
+    "col": 12,
+    "end_line": 190,
+    "end_col": 20
+   },
+   "text": "return x",
+   "vine_lines": [
+    31
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "assign",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 191,
+    "col": 8,
+    "end_line": 191,
+    "end_col": 22
+   },
+   "text": "x = self.fc(x)",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "call",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 191,
+    "col": 12,
+    "end_line": 191,
+    "end_col": 22
+   },
+   "text": "self.fc(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 191,
+    "col": 12,
+    "end_line": 191,
+    "end_col": 22
+   },
+   "text": "self.fc(x)",
+   "vine_lines": [
+    33
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "return",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 192,
+    "col": 8,
+    "end_line": 192,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "function",
+   "function": "timm.models.mambaout:MlpHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mambaout.py",
+    "line": 183,
+    "col": 4,
+    "end_line": 192,
+    "end_col": 16
+   },
+   "text": "def forward(self, x, pre_logits: bool=False):\n    if self.pool_type == 'avg':\n        x = x.mean((1, 2))\n    x = self.no",
+   "vine_lines": [
+    17
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 2,
+   "to": 1,
+   "value": "t_0"
+  },
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_1"
+  },
+  {
+   "from": 5,
+   "to": 3,
+   "value": "t_2"
+  },
+  {
+   "from": 3,
+   "to": 7,
+   "value": "x"
+  },
+  {
+   "from": 8,
+   "to": 6,
+   "value": "t_3"
+  },
+  {
+   "from": 6,
+   "to": 10,
+   "value": "x"
+  },
+  {
+   "from": 11,
+   "to": 9,
+   "value": "t_4"
+  },
+  {
+   "from": 9,
+   "to": 13,
+   "value": "x"
+  },
+  {
+   "from": 14,
+   "to": 12,
+   "value": "t_5"
+  },
+  {
+   "from": 12,
+   "to": 16,
+   "value": "x"
+  },
+  {
+   "from": 12,
+   "to": 18,
+   "value": "x"
+  },
+  {
+   "from": 19,
+   "to": 17,
+   "value": "t_6"
+  },
+  {
+   "from": 17,
+   "to": 20,
+   "value": "x"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 0,
+   "child": 0
+  },
+  {
+   "parent": 0,
+   "child": 5
+  },
+  {
+   "parent": 0,
+   "child": 3
+  },
+  {
+   "parent": 0,
+   "child": 0
+  },
+  {
+   "parent": 15,
+   "child": 15
+  },
+  {
+   "parent": 15,
+   "child": 16
+  },
+  {
+   "parent": 15,
+   "child": 15
+  }
+ ],
+ "leaves": [
+  "k_getattr_pool_type/1",
+  "k_m_fc/2",
+  "k_m_head_dropout/2",
+  "k_m_mean/2",
+  "k_m_norm/2",
+  "k_m_pre_logits/2",
+  "k_op_eq/2"
+ ],
+ "type_conflicts": []
+}

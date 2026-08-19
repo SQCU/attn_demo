@@ -1,0 +1,465 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "transformers.models.fnet.modeling_fnet:FNetOnlyMLMHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 335,
+    "col": 8,
+    "end_line": 335,
+    "end_col": 61
+   },
+   "text": "prediction_scores = self.predictions(sequence_output)",
+   "vine_lines": [
+    41
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "transformers.models.fnet.modeling_fnet:FNetOnlyMLMHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 335,
+    "col": 28,
+    "end_line": 335,
+    "end_col": 61
+   },
+   "text": "self.predictions(sequence_output)",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "return",
+   "function": "transformers.models.fnet.modeling_fnet:FNetOnlyMLMHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 336,
+    "col": 8,
+    "end_line": 336,
+    "end_col": 32
+   },
+   "text": "return prediction_scores",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "function",
+   "function": "transformers.models.fnet.modeling_fnet:FNetOnlyMLMHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 334,
+    "col": 4,
+    "end_line": 336,
+    "end_col": 32
+   },
+   "text": "def forward(self, sequence_output):\n    prediction_scores = self.predictions(sequence_output)\n    return prediction_scor",
+   "vine_lines": [
+    38,
+    39
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "assign",
+   "function": "transformers.models.fnet.modeling_fnet:FNetLMPredictionHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 324,
+    "col": 8,
+    "end_line": 324,
+    "end_col": 53
+   },
+   "text": "hidden_states = self.transform(hidden_states)",
+   "vine_lines": [
+    31
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "call",
+   "function": "transformers.models.fnet.modeling_fnet:FNetLMPredictionHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 324,
+    "col": 24,
+    "end_line": 324,
+    "end_col": 53
+   },
+   "text": "self.transform(hidden_states)",
+   "vine_lines": [
+    30
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "assign",
+   "function": "transformers.models.fnet.modeling_fnet:FNetLMPredictionHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 325,
+    "col": 8,
+    "end_line": 325,
+    "end_col": 51
+   },
+   "text": "hidden_states = self.decoder(hidden_states)",
+   "vine_lines": [
+    33
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "call",
+   "function": "transformers.models.fnet.modeling_fnet:FNetLMPredictionHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 325,
+    "col": 24,
+    "end_line": 325,
+    "end_col": 51
+   },
+   "text": "self.decoder(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "transformers.models.fnet.modeling_fnet:FNetLMPredictionHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 325,
+    "col": 24,
+    "end_line": 325,
+    "end_col": 51
+   },
+   "text": "self.decoder(hidden_states)",
+   "vine_lines": [
+    32
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "return",
+   "function": "transformers.models.fnet.modeling_fnet:FNetLMPredictionHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 326,
+    "col": 8,
+    "end_line": 326,
+    "end_col": 28
+   },
+   "text": "return hidden_states",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "function",
+   "function": "transformers.models.fnet.modeling_fnet:FNetLMPredictionHead.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 323,
+    "col": 4,
+    "end_line": 326,
+    "end_col": 28
+   },
+   "text": "def forward(self, hidden_states):\n    hidden_states = self.transform(hidden_states)\n    hidden_states = self.decoder(hid",
+   "vine_lines": [
+    29
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "assign",
+   "function": "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 310,
+    "col": 8,
+    "end_line": 310,
+    "end_col": 49
+   },
+   "text": "hidden_states = self.dense(hidden_states)",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "call",
+   "function": "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 310,
+    "col": 24,
+    "end_line": 310,
+    "end_col": 49
+   },
+   "text": "self.dense(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 310,
+    "col": 24,
+    "end_line": 310,
+    "end_col": 49
+   },
+   "text": "self.dense(hidden_states)",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "assign",
+   "function": "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 311,
+    "col": 8,
+    "end_line": 311,
+    "end_col": 60
+   },
+   "text": "hidden_states = self.transform_act_fn(hidden_states)",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "call",
+   "function": "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 311,
+    "col": 24,
+    "end_line": 311,
+    "end_col": 60
+   },
+   "text": "self.transform_act_fn(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 16,
+   "kind": "leaf",
+   "function": "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 311,
+    "col": 24,
+    "end_line": 311,
+    "end_col": 60
+   },
+   "text": "self.transform_act_fn(hidden_states)",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "assign",
+   "function": "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 312,
+    "col": 8,
+    "end_line": 312,
+    "end_col": 53
+   },
+   "text": "hidden_states = self.LayerNorm(hidden_states)",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "call",
+   "function": "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 312,
+    "col": 24,
+    "end_line": 312,
+    "end_col": 53
+   },
+   "text": "self.LayerNorm(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 312,
+    "col": 24,
+    "end_line": 312,
+    "end_col": 53
+   },
+   "text": "self.LayerNorm(hidden_states)",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "return",
+   "function": "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 313,
+    "col": 8,
+    "end_line": 313,
+    "end_col": 28
+   },
+   "text": "return hidden_states",
+   "vine_lines": [
+    53
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "function",
+   "function": "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+    "line": 309,
+    "col": 4,
+    "end_line": 313,
+    "end_col": 28
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:\n    hidden_states = self.dense(hidden_states)\n    hidden",
+   "vine_lines": [
+    46
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 0,
+   "to": 2,
+   "value": "prediction_scores"
+  },
+  {
+   "from": 5,
+   "to": 4,
+   "value": "t_0"
+  },
+  {
+   "from": 4,
+   "to": 7,
+   "value": "hidden_states"
+  },
+  {
+   "from": 8,
+   "to": 6,
+   "value": "t_1"
+  },
+  {
+   "from": 6,
+   "to": 9,
+   "value": "hidden_states"
+  },
+  {
+   "from": 13,
+   "to": 11,
+   "value": "t_0"
+  },
+  {
+   "from": 11,
+   "to": 15,
+   "value": "hidden_states"
+  },
+  {
+   "from": 16,
+   "to": 14,
+   "value": "t_1"
+  },
+  {
+   "from": 14,
+   "to": 18,
+   "value": "hidden_states"
+  },
+  {
+   "from": 19,
+   "to": 17,
+   "value": "t_2"
+  },
+  {
+   "from": 17,
+   "to": 20,
+   "value": "hidden_states"
+  }
+ ],
+ "control_edges": [],
+ "leaves": [
+  "k_m_LayerNorm/2",
+  "k_m_decoder/2",
+  "k_m_dense/2",
+  "k_m_transform_act_fn/2"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py:335",
+   "a": "T_FNetOnlyMLMHead",
+   "b": "T_FNetLMPredictionHead"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py:324",
+   "a": "T_FNetLMPredictionHead",
+   "b": "T_FNetPredictionHeadTransform"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py:324",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py:324",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py:324",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py:324",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py:311",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py:311",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py:311",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  }
+ ]
+}

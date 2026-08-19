@@ -13,10 +13,10 @@
    },
    "text": "b, c, h, w = x.shape",
    "vine_lines": [
-    111,
-    113,
     115,
-    117
+    117,
+    119,
+    121
    ]
   },
   {
@@ -32,7 +32,7 @@
    },
    "text": "x.shape",
    "vine_lines": [
-    109
+    113
    ]
   },
   {
@@ -48,7 +48,7 @@
    },
    "text": "b",
    "vine_lines": [
-    110
+    114
    ]
   },
   {
@@ -64,7 +64,7 @@
    },
    "text": "c",
    "vine_lines": [
-    112
+    116
    ]
   },
   {
@@ -80,7 +80,7 @@
    },
    "text": "h",
    "vine_lines": [
-    114
+    118
    ]
   },
   {
@@ -96,7 +96,7 @@
    },
    "text": "w",
    "vine_lines": [
-    116
+    120
    ]
   },
   {
@@ -112,7 +112,7 @@
    },
    "text": "x = self._denormalize(x)",
    "vine_lines": [
-    119
+    123
    ]
   },
   {
@@ -128,7 +128,7 @@
    },
    "text": "self._denormalize(x)",
    "vine_lines": [
-    118
+    122
    ]
   },
   {
@@ -144,7 +144,7 @@
    },
    "text": "x = self._rgb_to_ycbcr(x)",
    "vine_lines": [
-    121
+    125
    ]
   },
   {
@@ -160,7 +160,7 @@
    },
    "text": "self._rgb_to_ycbcr(x)",
    "vine_lines": [
-    120
+    124
    ]
   },
   {
@@ -176,7 +176,7 @@
    },
    "text": "x = x.reshape(b, c, h // self.k, self.k, w // self.k, self.k)",
    "vine_lines": [
-    129
+    133
    ]
   },
   {
@@ -206,7 +206,7 @@
    },
    "text": "h // self.k",
    "vine_lines": [
-    123
+    127
    ]
   },
   {
@@ -222,7 +222,7 @@
    },
    "text": "self.k",
    "vine_lines": [
-    122
+    126
    ]
   },
   {
@@ -238,7 +238,7 @@
    },
    "text": "self.k",
    "vine_lines": [
-    124
+    128
    ]
   },
   {
@@ -254,7 +254,7 @@
    },
    "text": "w // self.k",
    "vine_lines": [
-    126
+    130
    ]
   },
   {
@@ -270,7 +270,7 @@
    },
    "text": "self.k",
    "vine_lines": [
-    125
+    129
    ]
   },
   {
@@ -286,7 +286,7 @@
    },
    "text": "self.k",
    "vine_lines": [
-    127
+    131
    ]
   },
   {
@@ -302,7 +302,7 @@
    },
    "text": "x.reshape(b, c, h // self.k, self.k, w // self.k, self.k)",
    "vine_lines": [
-    128
+    132
    ]
   },
   {
@@ -318,7 +318,7 @@
    },
    "text": "x = x.permute(0, 2, 4, 1, 3, 5)",
    "vine_lines": [
-    131
+    135
    ]
   },
   {
@@ -348,7 +348,7 @@
    },
    "text": "x.permute(0, 2, 4, 1, 3, 5)",
    "vine_lines": [
-    130
+    134
    ]
   },
   {
@@ -364,7 +364,7 @@
    },
    "text": "x = self.transform(x)",
    "vine_lines": [
-    133
+    137
    ]
   },
   {
@@ -380,7 +380,7 @@
    },
    "text": "self.transform(x)",
    "vine_lines": [
-    132
+    136
    ]
   },
   {
@@ -396,7 +396,7 @@
    },
    "text": "x = x.reshape(-1, c, self.k * self.k)",
    "vine_lines": [
-    139
+    143
    ]
   },
   {
@@ -426,7 +426,7 @@
    },
    "text": "-1",
    "vine_lines": [
-    134
+    138
    ]
   },
   {
@@ -442,7 +442,7 @@
    },
    "text": "self.k * self.k",
    "vine_lines": [
-    137
+    141
    ]
   },
   {
@@ -458,7 +458,7 @@
    },
    "text": "self.k",
    "vine_lines": [
-    135
+    139
    ]
   },
   {
@@ -474,7 +474,7 @@
    },
    "text": "self.k",
    "vine_lines": [
-    136
+    140
    ]
   },
   {
@@ -490,7 +490,7 @@
    },
    "text": "x.reshape(-1, c, self.k * self.k)",
    "vine_lines": [
-    138
+    142
    ]
   },
   {
@@ -506,7 +506,7 @@
    },
    "text": "x = x[:, :, self.permutation]",
    "vine_lines": [
-    142
+    146
    ]
   },
   {
@@ -522,7 +522,7 @@
    },
    "text": "x[:, :, self.permutation]",
    "vine_lines": [
-    141
+    145
    ]
   },
   {
@@ -538,7 +538,7 @@
    },
    "text": "self.permutation",
    "vine_lines": [
-    140
+    144
    ]
   },
   {
@@ -554,7 +554,7 @@
    },
    "text": "x = self._frequency_normalize(x)",
    "vine_lines": [
-    144
+    148
    ]
   },
   {
@@ -570,7 +570,7 @@
    },
    "text": "self._frequency_normalize(x)",
    "vine_lines": [
-    143
+    147
    ]
   },
   {
@@ -586,7 +586,7 @@
    },
    "text": "x = x.reshape(b, h // self.k, w // self.k, c, -1)",
    "vine_lines": [
-    151
+    155
    ]
   },
   {
@@ -616,7 +616,7 @@
    },
    "text": "h // self.k",
    "vine_lines": [
-    146
+    150
    ]
   },
   {
@@ -632,7 +632,7 @@
    },
    "text": "self.k",
    "vine_lines": [
-    145
+    149
    ]
   },
   {
@@ -648,7 +648,7 @@
    },
    "text": "w // self.k",
    "vine_lines": [
-    148
+    152
    ]
   },
   {
@@ -664,7 +664,7 @@
    },
    "text": "self.k",
    "vine_lines": [
-    147
+    151
    ]
   },
   {
@@ -680,7 +680,7 @@
    },
    "text": "-1",
    "vine_lines": [
-    149
+    153
    ]
   },
   {
@@ -696,7 +696,7 @@
    },
    "text": "x.reshape(b, h // self.k, w // self.k, c, -1)",
    "vine_lines": [
-    150
+    154
    ]
   },
   {
@@ -712,7 +712,7 @@
    },
    "text": "x = x.permute(0, 3, 4, 1, 2).contiguous()",
    "vine_lines": [
-    154
+    158
    ]
   },
   {
@@ -756,7 +756,7 @@
    },
    "text": "x.permute(0, 3, 4, 1, 2)",
    "vine_lines": [
-    152
+    156
    ]
   },
   {
@@ -772,7 +772,7 @@
    },
    "text": "x.permute(0, 3, 4, 1, 2).contiguous()",
    "vine_lines": [
-    153
+    157
    ]
   },
   {
@@ -788,7 +788,7 @@
    },
    "text": "x_y = self.conv_y(x[:, 0])",
    "vine_lines": [
-    157
+    161
    ]
   },
   {
@@ -818,7 +818,7 @@
    },
    "text": "x[:, 0]",
    "vine_lines": [
-    155
+    159
    ]
   },
   {
@@ -834,7 +834,7 @@
    },
    "text": "self.conv_y(x[:, 0])",
    "vine_lines": [
-    156
+    160
    ]
   },
   {
@@ -850,7 +850,7 @@
    },
    "text": "x_cb = self.conv_cb(x[:, 1])",
    "vine_lines": [
-    160
+    164
    ]
   },
   {
@@ -880,7 +880,7 @@
    },
    "text": "x[:, 1]",
    "vine_lines": [
-    158
+    162
    ]
   },
   {
@@ -896,7 +896,7 @@
    },
    "text": "self.conv_cb(x[:, 1])",
    "vine_lines": [
-    159
+    163
    ]
   },
   {
@@ -912,7 +912,7 @@
    },
    "text": "x_cr = self.conv_cr(x[:, 2])",
    "vine_lines": [
-    163
+    167
    ]
   },
   {
@@ -942,7 +942,7 @@
    },
    "text": "x[:, 2]",
    "vine_lines": [
-    161
+    165
    ]
   },
   {
@@ -958,7 +958,7 @@
    },
    "text": "self.conv_cr(x[:, 2])",
    "vine_lines": [
-    162
+    166
    ]
   },
   {
@@ -974,7 +974,7 @@
    },
    "text": "return torch.cat([x_y, x_cb, x_cr], dim=1)",
    "vine_lines": [
-    165
+    169
    ]
   },
   {
@@ -1004,7 +1004,7 @@
    },
    "text": "torch.cat([x_y, x_cb, x_cr], dim=1)",
    "vine_lines": [
-    164
+    168
    ]
   },
   {
@@ -1020,14 +1020,14 @@
    },
    "text": "def forward(self, x: torch.Tensor) -> torch.Tensor:\n    b, c, h, w = x.shape\n    x = self._denormalize(x)\n    x = self._",
    "vine_lines": [
-    101,
-    102,
-    103,
-    104,
     105,
     106,
     107,
-    108
+    108,
+    109,
+    110,
+    111,
+    112
    ]
   },
   {
@@ -1043,7 +1043,7 @@
    },
    "text": "return self.transform(self.transform(x).transpose(-1, -2)).transpose(-1, -2)",
    "vine_lines": [
-    42
+    46
    ]
   },
   {
@@ -1073,7 +1073,7 @@
    },
    "text": "self.transform(self.transform(x).transpose(-1, -2))",
    "vine_lines": [
-    38
+    42
    ]
   },
   {
@@ -1103,7 +1103,7 @@
    },
    "text": "self.transform(x)",
    "vine_lines": [
-    34
+    38
    ]
   },
   {
@@ -1119,7 +1119,7 @@
    },
    "text": "-1",
    "vine_lines": [
-    35
+    39
    ]
   },
   {
@@ -1135,7 +1135,7 @@
    },
    "text": "-2",
    "vine_lines": [
-    36
+    40
    ]
   },
   {
@@ -1151,7 +1151,7 @@
    },
    "text": "self.transform(x).transpose(-1, -2)",
    "vine_lines": [
-    37
+    41
    ]
   },
   {
@@ -1167,7 +1167,7 @@
    },
    "text": "-1",
    "vine_lines": [
-    39
+    43
    ]
   },
   {
@@ -1183,7 +1183,7 @@
    },
    "text": "-2",
    "vine_lines": [
-    40
+    44
    ]
   },
   {
@@ -1199,7 +1199,7 @@
    },
    "text": "self.transform(self.transform(x).transpose(-1, -2)).transpose(-1, -2)",
    "vine_lines": [
-    41
+    45
    ]
   },
   {
@@ -1215,7 +1215,7 @@
    },
    "text": "def forward(self, x: torch.Tensor) -> torch.Tensor:\n    return self.transform(self.transform(x).transpose(-1, -2)).trans",
    "vine_lines": [
-    33
+    37
    ]
   },
   {
@@ -1245,7 +1245,7 @@
    },
    "text": "return x.mul(self.imagenet_std).add_(self.imagenet_mean) * 255",
    "vine_lines": [
-    52
+    56
    ]
   },
   {
@@ -1261,7 +1261,7 @@
    },
    "text": "x.mul(self.imagenet_std).add_(self.imagenet_mean) * 255",
    "vine_lines": [
-    51
+    55
    ]
   },
   {
@@ -1305,7 +1305,7 @@
    },
    "text": "self.imagenet_std",
    "vine_lines": [
-    47
+    51
    ]
   },
   {
@@ -1321,7 +1321,7 @@
    },
    "text": "x.mul(self.imagenet_std)",
    "vine_lines": [
-    48
+    52
    ]
   },
   {
@@ -1337,7 +1337,7 @@
    },
    "text": "self.imagenet_mean",
    "vine_lines": [
-    49
+    53
    ]
   },
   {
@@ -1353,7 +1353,7 @@
    },
    "text": "x.mul(self.imagenet_std).add_(self.imagenet_mean)",
    "vine_lines": [
-    50
+    54
    ]
   },
   {
@@ -1369,7 +1369,7 @@
    },
    "text": "def _denormalize(self, x: torch.Tensor) -> torch.Tensor:\n    \"\"\"Convert from ImageNet normalized to [0, 255] range.\"\"\"\n ",
    "vine_lines": [
-    46
+    50
    ]
   },
   {
@@ -1399,7 +1399,7 @@
    },
    "text": "std = self.var ** 0.5 + 1e-08",
    "vine_lines": [
-    61
+    65
    ]
   },
   {
@@ -1415,7 +1415,7 @@
    },
    "text": "self.var ** 0.5 + 1e-08",
    "vine_lines": [
-    60
+    64
    ]
   },
   {
@@ -1431,7 +1431,7 @@
    },
    "text": "self.var ** 0.5",
    "vine_lines": [
-    59
+    63
    ]
   },
   {
@@ -1447,7 +1447,7 @@
    },
    "text": "self.var",
    "vine_lines": [
-    58
+    62
    ]
   },
   {
@@ -1463,7 +1463,7 @@
    },
    "text": "return (x - self.mean) / std",
    "vine_lines": [
-    65
+    69
    ]
   },
   {
@@ -1479,7 +1479,7 @@
    },
    "text": "(x - self.mean) / std",
    "vine_lines": [
-    64
+    68
    ]
   },
   {
@@ -1495,7 +1495,7 @@
    },
    "text": "x - self.mean",
    "vine_lines": [
-    63
+    67
    ]
   },
   {
@@ -1511,7 +1511,7 @@
    },
    "text": "self.mean",
    "vine_lines": [
-    62
+    66
    ]
   },
   {
@@ -1527,8 +1527,8 @@
    },
    "text": "def _frequency_normalize(self, x: torch.Tensor) -> torch.Tensor:\n    \"\"\"Normalize DCT coefficients using precomputed sta",
    "vine_lines": [
-    56,
-    57
+    60,
+    61
    ]
   },
   {
@@ -1558,9 +1558,9 @@
    },
    "text": "r, g, b = (x[:, 0], x[:, 1], x[:, 2])",
    "vine_lines": [
-    79,
-    80,
-    81
+    83,
+    84,
+    85
    ]
   },
   {
@@ -1576,7 +1576,7 @@
    },
    "text": "x[:, 0]",
    "vine_lines": [
-    76
+    80
    ]
   },
   {
@@ -1592,7 +1592,7 @@
    },
    "text": "x[:, 1]",
    "vine_lines": [
-    77
+    81
    ]
   },
   {
@@ -1608,7 +1608,7 @@
    },
    "text": "x[:, 2]",
    "vine_lines": [
-    78
+    82
    ]
   },
   {
@@ -1624,7 +1624,7 @@
    },
    "text": "y = r * 0.299 + g * 0.587 + b * 0.114",
    "vine_lines": [
-    87
+    91
    ]
   },
   {
@@ -1640,7 +1640,7 @@
    },
    "text": "r * 0.299 + g * 0.587 + b * 0.114",
    "vine_lines": [
-    86
+    90
    ]
   },
   {
@@ -1656,7 +1656,7 @@
    },
    "text": "r * 0.299 + g * 0.587",
    "vine_lines": [
-    84
+    88
    ]
   },
   {
@@ -1672,7 +1672,7 @@
    },
    "text": "r * 0.299",
    "vine_lines": [
-    82
+    86
    ]
   },
   {
@@ -1688,7 +1688,7 @@
    },
    "text": "g * 0.587",
    "vine_lines": [
-    83
+    87
    ]
   },
   {
@@ -1704,7 +1704,7 @@
    },
    "text": "b * 0.114",
    "vine_lines": [
-    85
+    89
    ]
   },
   {
@@ -1720,7 +1720,7 @@
    },
    "text": "cb = 0.564 * (b - y) + 128",
    "vine_lines": [
-    91
+    95
    ]
   },
   {
@@ -1736,7 +1736,7 @@
    },
    "text": "0.564 * (b - y) + 128",
    "vine_lines": [
-    90
+    94
    ]
   },
   {
@@ -1752,7 +1752,7 @@
    },
    "text": "0.564 * (b - y)",
    "vine_lines": [
-    89
+    93
    ]
   },
   {
@@ -1768,7 +1768,7 @@
    },
    "text": "b - y",
    "vine_lines": [
-    88
+    92
    ]
   },
   {
@@ -1784,7 +1784,7 @@
    },
    "text": "cr = 0.713 * (r - y) + 128",
    "vine_lines": [
-    95
+    99
    ]
   },
   {
@@ -1800,7 +1800,7 @@
    },
    "text": "0.713 * (r - y) + 128",
    "vine_lines": [
-    94
+    98
    ]
   },
   {
@@ -1816,7 +1816,7 @@
    },
    "text": "0.713 * (r - y)",
    "vine_lines": [
-    93
+    97
    ]
   },
   {
@@ -1832,7 +1832,7 @@
    },
    "text": "r - y",
    "vine_lines": [
-    92
+    96
    ]
   },
   {
@@ -1848,7 +1848,7 @@
    },
    "text": "return torch.stack([y, cb, cr], dim=1)",
    "vine_lines": [
-    97
+    101
    ]
   },
   {
@@ -1878,7 +1878,7 @@
    },
    "text": "torch.stack([y, cb, cr], dim=1)",
    "vine_lines": [
-    96
+    100
    ]
   },
   {
@@ -1894,13 +1894,13 @@
    },
    "text": "def _rgb_to_ycbcr(self, x: torch.Tensor) -> torch.Tensor:\n    \"\"\"Convert RGB to YCbCr color space (BCHW input/output).\"\"",
    "vine_lines": [
-    69,
-    70,
-    71,
-    72,
     73,
     74,
-    75
+    75,
+    76,
+    77,
+    78,
+    79
    ]
   },
   {
@@ -1916,7 +1916,7 @@
    },
    "text": "return F.linear(x, self.weights, self.bias)",
    "vine_lines": [
-    29
+    33
    ]
   },
   {
@@ -1946,7 +1946,7 @@
    },
    "text": "F.linear(x, self.weights, self.bias)",
    "vine_lines": [
-    28
+    32
    ]
   },
   {
@@ -1962,7 +1962,7 @@
    },
    "text": "self.weights",
    "vine_lines": [
-    26
+    30
    ]
   },
   {
@@ -1978,7 +1978,7 @@
    },
    "text": "self.bias",
    "vine_lines": [
-    27
+    31
    ]
   },
   {
@@ -1994,7 +1994,7 @@
    },
    "text": "def forward(self, x: torch.Tensor) -> torch.Tensor:\n    return F.linear(x, self.weights, self.bias)",
    "vine_lines": [
-    25
+    29
    ]
   }
  ],

@@ -1,0 +1,327 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 141,
+    "col": 8,
+    "end_line": 141,
+    "end_col": 25
+   },
+   "text": "x = self.conv1(x)",
+   "vine_lines": [
+    23
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 141,
+    "col": 12,
+    "end_line": 141,
+    "end_col": 25
+   },
+   "text": "self.conv1(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 141,
+    "col": 12,
+    "end_line": 141,
+    "end_col": 25
+   },
+   "text": "self.conv1(x)",
+   "vine_lines": [
+    22
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "assign",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 142,
+    "col": 8,
+    "end_line": 142,
+    "end_col": 24
+   },
+   "text": "x = self.act1(x)",
+   "vine_lines": [
+    25
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "call",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 142,
+    "col": 12,
+    "end_line": 142,
+    "end_col": 24
+   },
+   "text": "self.act1(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 142,
+    "col": 12,
+    "end_line": 142,
+    "end_col": 24
+   },
+   "text": "self.act1(x)",
+   "vine_lines": [
+    24
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "assign",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 143,
+    "col": 8,
+    "end_line": 143,
+    "end_col": 25
+   },
+   "text": "x = self.conv2(x)",
+   "vine_lines": [
+    27
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "call",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 143,
+    "col": 12,
+    "end_line": 143,
+    "end_col": 25
+   },
+   "text": "self.conv2(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 143,
+    "col": 12,
+    "end_line": 143,
+    "end_col": 25
+   },
+   "text": "self.conv2(x)",
+   "vine_lines": [
+    26
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "assign",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 144,
+    "col": 8,
+    "end_line": 144,
+    "end_col": 24
+   },
+   "text": "x = self.act2(x)",
+   "vine_lines": [
+    29
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "call",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 144,
+    "col": 12,
+    "end_line": 144,
+    "end_col": 24
+   },
+   "text": "self.act2(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 11,
+   "kind": "leaf",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 144,
+    "col": 12,
+    "end_line": 144,
+    "end_col": 24
+   },
+   "text": "self.act2(x)",
+   "vine_lines": [
+    28
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "assign",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 145,
+    "col": 8,
+    "end_line": 145,
+    "end_col": 25
+   },
+   "text": "x = self.conv3(x)",
+   "vine_lines": [
+    31
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "call",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 145,
+    "col": 12,
+    "end_line": 145,
+    "end_col": 25
+   },
+   "text": "self.conv3(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 145,
+    "col": 12,
+    "end_line": 145,
+    "end_col": 25
+   },
+   "text": "self.conv3(x)",
+   "vine_lines": [
+    30
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "return",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 146,
+    "col": 8,
+    "end_line": 146,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    32
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "function",
+   "function": "timm.models.tiny_vit:PatchMerging.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/tiny_vit.py",
+    "line": 140,
+    "col": 4,
+    "end_line": 146,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.conv1(x)\n    x = self.act1(x)\n    x = self.conv2(x)\n    x = self.act2(x)\n    x = self",
+   "vine_lines": [
+    21
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 0,
+   "to": 4,
+   "value": "x"
+  },
+  {
+   "from": 5,
+   "to": 3,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 7,
+   "value": "x"
+  },
+  {
+   "from": 8,
+   "to": 6,
+   "value": "t_2"
+  },
+  {
+   "from": 6,
+   "to": 10,
+   "value": "x"
+  },
+  {
+   "from": 11,
+   "to": 9,
+   "value": "t_3"
+  },
+  {
+   "from": 9,
+   "to": 13,
+   "value": "x"
+  },
+  {
+   "from": 14,
+   "to": 12,
+   "value": "t_4"
+  },
+  {
+   "from": 12,
+   "to": 15,
+   "value": "x"
+  }
+ ],
+ "control_edges": [],
+ "leaves": [
+  "k_m_act1/2",
+  "k_m_act2/2",
+  "k_m_conv1/2",
+  "k_m_conv2/2",
+  "k_m_conv3/2"
+ ],
+ "type_conflicts": []
+}

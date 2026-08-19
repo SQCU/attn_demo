@@ -1,0 +1,6480 @@
+{
+  "vine_root": "/Users/mdot/attn_demo/tools/vine_lowering/../../third_party/vine/root",
+  "main": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_efficientvit_mit__FusedMBConv_forward/callgraph.vi",
+  "ok": true,
+  "errors": [],
+  "warnings": 10,
+  "chart": {
+    "defs": 1551,
+    "concrete_fns": 844,
+    "concrete_consts": 98,
+    "structs": 57,
+    "enums": 9,
+    "unions": 3,
+    "traits": 57,
+    "impls": 627,
+    "opaque_types": 11,
+    "type_aliases": 2
+  },
+  "fragment_total": 942,
+  "fragment_scope": "#callgraph::",
+  "structs": [
+    {
+      "id": 53,
+      "name": "T_Any",
+      "path": "#callgraph::T_Any",
+      "type_params": [],
+      "self_dual": false,
+      "content": "N32",
+      "features": {
+        "constructor": "nominal",
+        "nodes": 1,
+        "depth": 1,
+        "max_width": 0,
+        "inverted": 0,
+        "uninferred": 0,
+        "nominal": [
+          "N32"
+        ],
+        "constructors": {
+          "nominal": 1
+        },
+        "parsed": true,
+        "expanded_depth": 1,
+        "expanded_nodes": 1,
+        "expanded_max_width": 0,
+        "expanded_constructors": {
+          "nominal": 1
+        }
+      }
+    },
+    {
+      "id": 54,
+      "name": "T_ConvNormAct",
+      "path": "#callgraph::T_ConvNormAct",
+      "type_params": [],
+      "self_dual": false,
+      "content": "N32",
+      "features": {
+        "constructor": "nominal",
+        "nodes": 1,
+        "depth": 1,
+        "max_width": 0,
+        "inverted": 0,
+        "uninferred": 0,
+        "nominal": [
+          "N32"
+        ],
+        "constructors": {
+          "nominal": 1
+        },
+        "parsed": true,
+        "expanded_depth": 1,
+        "expanded_nodes": 1,
+        "expanded_max_width": 0,
+        "expanded_constructors": {
+          "nominal": 1
+        }
+      }
+    },
+    {
+      "id": 55,
+      "name": "T_FusedMBConv",
+      "path": "#callgraph::T_FusedMBConv",
+      "type_params": [],
+      "self_dual": false,
+      "content": "N32",
+      "features": {
+        "constructor": "nominal",
+        "nodes": 1,
+        "depth": 1,
+        "max_width": 0,
+        "inverted": 0,
+        "uninferred": 0,
+        "nominal": [
+          "N32"
+        ],
+        "constructors": {
+          "nominal": 1
+        },
+        "parsed": true,
+        "expanded_depth": 1,
+        "expanded_nodes": 1,
+        "expanded_max_width": 0,
+        "expanded_constructors": {
+          "nominal": 1
+        }
+      }
+    },
+    {
+      "id": 56,
+      "name": "T_Tensor",
+      "path": "#callgraph::T_Tensor",
+      "type_params": [],
+      "self_dual": false,
+      "content": "N32",
+      "features": {
+        "constructor": "nominal",
+        "nodes": 1,
+        "depth": 1,
+        "max_width": 0,
+        "inverted": 0,
+        "uninferred": 0,
+        "nominal": [
+          "N32"
+        ],
+        "constructors": {
+          "nominal": 1
+        },
+        "parsed": true,
+        "expanded_depth": 1,
+        "expanded_nodes": 1,
+        "expanded_max_width": 0,
+        "expanded_constructors": {
+          "nominal": 1
+        }
+      }
+    }
+  ],
+  "fragments": [
+    {
+      "id": 935,
+      "path": "#callgraph::m_timm_models_efficientvit_mit::f_ConvNormAct_forward",
+      "file": "callgraph.vi",
+      "line": 25,
+      "impl_params": 0,
+      "frameless": false,
+      "type_params": [],
+      "signature": {
+        "params": [
+          "T_ConvNormAct",
+          "T_Any"
+        ],
+        "ret": "T_Any",
+        "param_features": [
+          {
+            "constructor": "nominal",
+            "nodes": 1,
+            "depth": 1,
+            "max_width": 0,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "T_ConvNormAct"
+            ],
+            "constructors": {
+              "nominal": 1
+            },
+            "parsed": true,
+            "expanded_depth": 2,
+            "expanded_nodes": 2,
+            "expanded_max_width": 0,
+            "expanded_constructors": {
+              "nominal": 2
+            }
+          },
+          {
+            "constructor": "nominal",
+            "nodes": 1,
+            "depth": 1,
+            "max_width": 0,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "T_Any"
+            ],
+            "constructors": {
+              "nominal": 1
+            },
+            "parsed": true,
+            "expanded_depth": 2,
+            "expanded_nodes": 2,
+            "expanded_max_width": 0,
+            "expanded_constructors": {
+              "nominal": 2
+            }
+          }
+        ],
+        "ret_features": {
+          "constructor": "nominal",
+          "nodes": 1,
+          "depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nominal": [
+            "T_Any"
+          ],
+          "constructors": {
+            "nominal": 1
+          },
+          "parsed": true,
+          "expanded_depth": 2,
+          "expanded_nodes": 2,
+          "expanded_max_width": 0,
+          "expanded_constructors": {
+            "nominal": 2
+          }
+        }
+      },
+      "tir": {
+        "expr_count": 33,
+        "pat_count": 6,
+        "max_expr_depth": 9,
+        "expr_kinds": {
+          "Assign": 4,
+          "Call": 4,
+          "Let": 4,
+          "Local": 17,
+          "Seq": 4
+        },
+        "pat_kinds": {
+          "Local": 6
+        },
+        "locals": [
+          {
+            "local": 0,
+            "ty": "T_ConvNormAct",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "T_ConvNormAct"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 2,
+              "expanded_nodes": 2,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 2
+              }
+            }
+          },
+          {
+            "local": 1,
+            "ty": "T_Any",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "T_Any"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 2,
+              "expanded_nodes": 2,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 2
+              }
+            }
+          },
+          {
+            "local": 2,
+            "ty": "T_Any",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "T_Any"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 2,
+              "expanded_nodes": 2,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 2
+              }
+            }
+          },
+          {
+            "local": 3,
+            "ty": "T_Any",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "T_Any"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 2,
+              "expanded_nodes": 2,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 2
+              }
+            }
+          },
+          {
+            "local": 4,
+            "ty": "T_Any",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "T_Any"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 2,
+              "expanded_nodes": 2,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 2
+              }
+            }
+          },
+          {
+            "local": 5,
+            "ty": "T_Any",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "T_Any"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 2,
+              "expanded_nodes": 2,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 2
+              }
+            }
+          }
+        ],
+        "closures": 0,
+        "calls": [
+          {
+            "rel": 0,
+            "target": "#callgraph::leaves::k_m_dropout_a2",
+            "impl_args": 7,
+            "arg_types": [
+              "T_ConvNormAct",
+              "T_Any"
+            ],
+            "ret_type": "T_Any"
+          },
+          {
+            "rel": 1,
+            "target": "#callgraph::leaves::k_m_conv_a2",
+            "impl_args": 7,
+            "arg_types": [
+              "T_ConvNormAct",
+              "T_Any"
+            ],
+            "ret_type": "T_Any"
+          },
+          {
+            "rel": 2,
+            "target": "#callgraph::leaves::k_m_norm_a2",
+            "impl_args": 7,
+            "arg_types": [
+              "T_ConvNormAct",
+              "T_Any"
+            ],
+            "ret_type": "T_Any"
+          },
+          {
+            "rel": 3,
+            "target": "#callgraph::leaves::k_m_act_a2",
+            "impl_args": 7,
+            "arg_types": [
+              "T_ConvNormAct",
+              "T_Any"
+            ],
+            "ret_type": "T_Any"
+          }
+        ],
+        "const_rels": [],
+        "expr_types": [
+          {
+            "kind": "Let",
+            "depth": 0,
+            "ty": "T_Any",
+            "line": 25
+          },
+          {
+            "kind": "Call",
+            "depth": 1,
+            "ty": "T_Any",
+            "line": 26
+          },
+          {
+            "kind": "Local",
+            "depth": 2,
+            "ty": "T_ConvNormAct",
+            "line": 26
+          },
+          {
+            "kind": "Local",
+            "depth": 2,
+            "ty": "T_Any",
+            "line": 26
+          },
+          {
+            "kind": "Seq",
+            "depth": 1,
+            "ty": "T_Any",
+            "line": 25
+          },
+          {
+            "kind": "Assign",
+            "depth": 2,
+            "ty": "()",
+            "line": 27
+          },
+          {
+            "kind": "Local",
+            "depth": 3,
+            "ty": "T_Any",
+            "line": 27
+          },
+          {
+            "kind": "Local",
+            "depth": 3,
+            "ty": "T_Any",
+            "line": 27
+          },
+          {
+            "kind": "Let",
+            "depth": 2,
+            "ty": "T_Any",
+            "line": 25
+          },
+          {
+            "kind": "Call",
+            "depth": 3,
+            "ty": "T_Any",
+            "line": 28
+          },
+          {
+            "kind": "Local",
+            "depth": 4,
+            "ty": "T_ConvNormAct",
+            "line": 28
+          },
+          {
+            "kind": "Local",
+            "depth": 4,
+            "ty": "T_Any",
+            "line": 28
+          },
+          {
+            "kind": "Seq",
+            "depth": 3,
+            "ty": "T_Any",
+            "line": 25
+          },
+          {
+            "kind": "Assign",
+            "depth": 4,
+            "ty": "()",
+            "line": 29
+          },
+          {
+            "kind": "Local",
+            "depth": 5,
+            "ty": "T_Any",
+            "line": 29
+          },
+          {
+            "kind": "Local",
+            "depth": 5,
+            "ty": "T_Any",
+            "line": 29
+          },
+          {
+            "kind": "Let",
+            "depth": 4,
+            "ty": "T_Any",
+            "line": 25
+          },
+          {
+            "kind": "Call",
+            "depth": 5,
+            "ty": "T_Any",
+            "line": 30
+          },
+          {
+            "kind": "Local",
+            "depth": 6,
+            "ty": "T_ConvNormAct",
+            "line": 30
+          },
+          {
+            "kind": "Local",
+            "depth": 6,
+            "ty": "T_Any",
+            "line": 30
+          },
+          {
+            "kind": "Seq",
+            "depth": 5,
+            "ty": "T_Any",
+            "line": 25
+          },
+          {
+            "kind": "Assign",
+            "depth": 6,
+            "ty": "()",
+            "line": 31
+          },
+          {
+            "kind": "Local",
+            "depth": 7,
+            "ty": "T_Any",
+            "line": 31
+          },
+          {
+            "kind": "Local",
+            "depth": 7,
+            "ty": "T_Any",
+            "line": 31
+          },
+          {
+            "kind": "Let",
+            "depth": 6,
+            "ty": "T_Any",
+            "line": 25
+          },
+          {
+            "kind": "Call",
+            "depth": 7,
+            "ty": "T_Any",
+            "line": 32
+          },
+          {
+            "kind": "Local",
+            "depth": 8,
+            "ty": "T_ConvNormAct",
+            "line": 32
+          },
+          {
+            "kind": "Local",
+            "depth": 8,
+            "ty": "T_Any",
+            "line": 32
+          },
+          {
+            "kind": "Seq",
+            "depth": 7,
+            "ty": "T_Any",
+            "line": 25
+          },
+          {
+            "kind": "Assign",
+            "depth": 8,
+            "ty": "()",
+            "line": 33
+          },
+          {
+            "kind": "Local",
+            "depth": 9,
+            "ty": "T_Any",
+            "line": 33
+          },
+          {
+            "kind": "Local",
+            "depth": 9,
+            "ty": "T_Any",
+            "line": 33
+          },
+          {
+            "kind": "Local",
+            "depth": 8,
+            "ty": "T_Any",
+            "line": 34
+          }
+        ],
+        "type_census": {
+          "distinct": 3,
+          "constructors": {
+            "nominal": 41,
+            "tuple": 4
+          },
+          "max_depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nodes": 45,
+          "expanded_max_depth": 2,
+          "expanded_max_width": 0,
+          "expanded_nodes": 86,
+          "expanded_constructors": {
+            "nominal": 82,
+            "tuple": 4
+          },
+          "shown": {
+            "()": 4,
+            "T_Any": 35,
+            "T_ConvNormAct": 6
+          }
+        }
+      },
+      "vir_distilled": {
+        "layers": [
+          {
+            "id": 0,
+            "parent": null,
+            "depth": 0,
+            "stages": [
+              0
+            ]
+          }
+        ],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 0,
+            "inline": false,
+            "interior": null,
+            "exterior": null,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 25,
+            "layer": 0,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:0",
+                "ty": "~T_ConvNormAct"
+              },
+              {
+                "kind": "wire:1",
+                "ty": "~T_Any"
+              },
+              {
+                "kind": "wire:2",
+                "ty": "T_Any"
+              }
+            ],
+            "declarations": [
+              0,
+              1,
+              6,
+              2,
+              3,
+              4,
+              5
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l0",
+                "line": 25,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 25,
+                "ports": [
+                  {
+                    "kind": "wire:1",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l6",
+                "line": 25,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l0",
+                "line": 26,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "~T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 26,
+                "ports": [
+                  {
+                    "kind": "wire:4",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::leaves::k_m_dropout_a2<7 impls>",
+                "line": 26,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "T_ConvNormAct"
+                  },
+                  {
+                    "kind": "wire:4",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:5",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 26,
+                "ports": [
+                  {
+                    "kind": "wire:6",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 26,
+                "ports": [
+                  {
+                    "kind": "wire:6",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:5",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l2",
+                "line": 27,
+                "ports": [
+                  {
+                    "kind": "wire:7",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Write",
+                "detail": "l1",
+                "line": 27,
+                "ports": [
+                  {
+                    "kind": "wire:8",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 27,
+                "ports": [
+                  {
+                    "kind": "wire:8",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:7",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l0",
+                "line": 28,
+                "ports": [
+                  {
+                    "kind": "wire:9",
+                    "ty": "~T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 28,
+                "ports": [
+                  {
+                    "kind": "wire:10",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::leaves::k_m_conv_a2<7 impls>",
+                "line": 28,
+                "ports": [
+                  {
+                    "kind": "wire:9",
+                    "ty": "T_ConvNormAct"
+                  },
+                  {
+                    "kind": "wire:10",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:11",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l3",
+                "line": 28,
+                "ports": [
+                  {
+                    "kind": "wire:12",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 28,
+                "ports": [
+                  {
+                    "kind": "wire:12",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:11",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l3",
+                "line": 29,
+                "ports": [
+                  {
+                    "kind": "wire:13",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Write",
+                "detail": "l1",
+                "line": 29,
+                "ports": [
+                  {
+                    "kind": "wire:14",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 29,
+                "ports": [
+                  {
+                    "kind": "wire:14",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:13",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l0",
+                "line": 30,
+                "ports": [
+                  {
+                    "kind": "wire:15",
+                    "ty": "~T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 30,
+                "ports": [
+                  {
+                    "kind": "wire:16",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::leaves::k_m_norm_a2<7 impls>",
+                "line": 30,
+                "ports": [
+                  {
+                    "kind": "wire:15",
+                    "ty": "T_ConvNormAct"
+                  },
+                  {
+                    "kind": "wire:16",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:17",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l4",
+                "line": 30,
+                "ports": [
+                  {
+                    "kind": "wire:18",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 30,
+                "ports": [
+                  {
+                    "kind": "wire:18",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:17",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l4",
+                "line": 31,
+                "ports": [
+                  {
+                    "kind": "wire:19",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Write",
+                "detail": "l1",
+                "line": 31,
+                "ports": [
+                  {
+                    "kind": "wire:20",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 31,
+                "ports": [
+                  {
+                    "kind": "wire:20",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:19",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l0",
+                "line": 32,
+                "ports": [
+                  {
+                    "kind": "wire:21",
+                    "ty": "~T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 32,
+                "ports": [
+                  {
+                    "kind": "wire:22",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::leaves::k_m_act_a2<7 impls>",
+                "line": 32,
+                "ports": [
+                  {
+                    "kind": "wire:21",
+                    "ty": "T_ConvNormAct"
+                  },
+                  {
+                    "kind": "wire:22",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:23",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l5",
+                "line": 32,
+                "ports": [
+                  {
+                    "kind": "wire:24",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 32,
+                "ports": [
+                  {
+                    "kind": "wire:24",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:23",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l5",
+                "line": 33,
+                "ports": [
+                  {
+                    "kind": "wire:25",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Write",
+                "detail": "l1",
+                "line": 33,
+                "ports": [
+                  {
+                    "kind": "wire:26",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 33,
+                "ports": [
+                  {
+                    "kind": "wire:26",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:25",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 34,
+                "ports": [
+                  {
+                    "kind": "wire:27",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l6",
+                "line": 25,
+                "ports": [
+                  {
+                    "kind": "wire:27",
+                    "ty": "T_Any"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 28
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "T_ConvNormAct",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 3,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 4,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 5,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 6,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#callgraph::leaves::k_m_dropout_a2<7 impls>",
+          "#callgraph::leaves::k_m_conv_a2<7 impls>",
+          "#callgraph::leaves::k_m_norm_a2<7 impls>",
+          "#callgraph::leaves::k_m_act_a2<7 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [],
+        "step_kinds": {
+          "Call": 4,
+          "Invoke:BarrierWrite": 7,
+          "Invoke:Read": 13,
+          "Invoke:ReadBarrier": 1,
+          "Invoke:Write": 4,
+          "Link": 8
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 28,
+        "ports": 56,
+        "port_kinds": {
+          "wire": 56
+        },
+        "port_type_census": {
+          "distinct": 4,
+          "constructors": {
+            "inverse": 28,
+            "nominal": 63
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 28,
+          "uninferred": 0,
+          "nodes": 91,
+          "expanded_max_depth": 3,
+          "expanded_max_width": 1,
+          "expanded_nodes": 154,
+          "expanded_constructors": {
+            "inverse": 28,
+            "nominal": 126
+          },
+          "shown": {
+            "T_Any": 29,
+            "T_ConvNormAct": 6,
+            "~T_Any": 23,
+            "~T_ConvNormAct": 5
+          }
+        }
+      },
+      "vir_final": {
+        "layers": [],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 1,
+            "inline": false,
+            "interior": 1,
+            "exterior": 2,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 25,
+            "layer": 18446744073709551615,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:0",
+                "ty": "~T_ConvNormAct"
+              },
+              {
+                "kind": "wire:1",
+                "ty": "~T_Any"
+              },
+              {
+                "kind": "wire:2",
+                "ty": "T_Any"
+              }
+            ],
+            "declarations": [
+              0,
+              1,
+              6,
+              2,
+              3,
+              4,
+              5
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l0",
+                "line": 25,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 25,
+                "ports": [
+                  {
+                    "kind": "wire:1",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l6",
+                "line": 25,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l0",
+                "line": 26,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "~T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 26,
+                "ports": [
+                  {
+                    "kind": "wire:4",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::leaves::k_m_dropout_a2<7 impls>",
+                "line": 26,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "T_ConvNormAct"
+                  },
+                  {
+                    "kind": "wire:4",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:5",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 26,
+                "ports": [
+                  {
+                    "kind": "wire:6",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 26,
+                "ports": [
+                  {
+                    "kind": "wire:6",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:5",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l2",
+                "line": 27,
+                "ports": [
+                  {
+                    "kind": "wire:7",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Write",
+                "detail": "l1",
+                "line": 27,
+                "ports": [
+                  {
+                    "kind": "wire:8",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 27,
+                "ports": [
+                  {
+                    "kind": "wire:8",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:7",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l0",
+                "line": 28,
+                "ports": [
+                  {
+                    "kind": "wire:9",
+                    "ty": "~T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 28,
+                "ports": [
+                  {
+                    "kind": "wire:10",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::leaves::k_m_conv_a2<7 impls>",
+                "line": 28,
+                "ports": [
+                  {
+                    "kind": "wire:9",
+                    "ty": "T_ConvNormAct"
+                  },
+                  {
+                    "kind": "wire:10",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:11",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l3",
+                "line": 28,
+                "ports": [
+                  {
+                    "kind": "wire:12",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 28,
+                "ports": [
+                  {
+                    "kind": "wire:12",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:11",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l3",
+                "line": 29,
+                "ports": [
+                  {
+                    "kind": "wire:13",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Write",
+                "detail": "l1",
+                "line": 29,
+                "ports": [
+                  {
+                    "kind": "wire:14",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 29,
+                "ports": [
+                  {
+                    "kind": "wire:14",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:13",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l0",
+                "line": 30,
+                "ports": [
+                  {
+                    "kind": "wire:15",
+                    "ty": "~T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 30,
+                "ports": [
+                  {
+                    "kind": "wire:16",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::leaves::k_m_norm_a2<7 impls>",
+                "line": 30,
+                "ports": [
+                  {
+                    "kind": "wire:15",
+                    "ty": "T_ConvNormAct"
+                  },
+                  {
+                    "kind": "wire:16",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:17",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l4",
+                "line": 30,
+                "ports": [
+                  {
+                    "kind": "wire:18",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 30,
+                "ports": [
+                  {
+                    "kind": "wire:18",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:17",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l4",
+                "line": 31,
+                "ports": [
+                  {
+                    "kind": "wire:19",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Write",
+                "detail": "l1",
+                "line": 31,
+                "ports": [
+                  {
+                    "kind": "wire:20",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 31,
+                "ports": [
+                  {
+                    "kind": "wire:20",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:19",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l0",
+                "line": 32,
+                "ports": [
+                  {
+                    "kind": "wire:21",
+                    "ty": "~T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 32,
+                "ports": [
+                  {
+                    "kind": "wire:22",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::leaves::k_m_act_a2<7 impls>",
+                "line": 32,
+                "ports": [
+                  {
+                    "kind": "wire:21",
+                    "ty": "T_ConvNormAct"
+                  },
+                  {
+                    "kind": "wire:22",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:23",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l5",
+                "line": 32,
+                "ports": [
+                  {
+                    "kind": "wire:24",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 32,
+                "ports": [
+                  {
+                    "kind": "wire:24",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:23",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l5",
+                "line": 33,
+                "ports": [
+                  {
+                    "kind": "wire:25",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Write",
+                "detail": "l1",
+                "line": 33,
+                "ports": [
+                  {
+                    "kind": "wire:26",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 33,
+                "ports": [
+                  {
+                    "kind": "wire:26",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:25",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 34,
+                "ports": [
+                  {
+                    "kind": "wire:27",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l6",
+                "line": 25,
+                "ports": [
+                  {
+                    "kind": "wire:27",
+                    "ty": "T_Any"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 28
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "T_ConvNormAct",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 3,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 4,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 5,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 6,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#callgraph::leaves::k_m_dropout_a2<7 impls>",
+          "#callgraph::leaves::k_m_conv_a2<7 impls>",
+          "#callgraph::leaves::k_m_norm_a2<7 impls>",
+          "#callgraph::leaves::k_m_act_a2<7 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [],
+        "step_kinds": {
+          "Call": 4,
+          "Invoke:BarrierWrite": 7,
+          "Invoke:Read": 13,
+          "Invoke:ReadBarrier": 1,
+          "Invoke:Write": 4,
+          "Link": 8
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 28,
+        "ports": 56,
+        "port_kinds": {
+          "wire": 56
+        },
+        "port_type_census": {
+          "distinct": 4,
+          "constructors": {
+            "inverse": 28,
+            "nominal": 63
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 28,
+          "uninferred": 0,
+          "nodes": 91,
+          "expanded_max_depth": 3,
+          "expanded_max_width": 1,
+          "expanded_nodes": 154,
+          "expanded_constructors": {
+            "inverse": 28,
+            "nominal": 126
+          },
+          "shown": {
+            "T_Any": 29,
+            "T_ConvNormAct": 6,
+            "~T_Any": 23,
+            "~T_ConvNormAct": 5
+          }
+        }
+      }
+    },
+    {
+      "id": 936,
+      "path": "#callgraph::m_timm_models_efficientvit_mit::f_FusedMBConv_forward",
+      "file": "callgraph.vi",
+      "line": 38,
+      "impl_params": 0,
+      "frameless": false,
+      "type_params": [],
+      "signature": {
+        "params": [
+          "T_FusedMBConv",
+          "T_Any"
+        ],
+        "ret": "T_Any",
+        "param_features": [
+          {
+            "constructor": "nominal",
+            "nodes": 1,
+            "depth": 1,
+            "max_width": 0,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "T_FusedMBConv"
+            ],
+            "constructors": {
+              "nominal": 1
+            },
+            "parsed": true,
+            "expanded_depth": 2,
+            "expanded_nodes": 2,
+            "expanded_max_width": 0,
+            "expanded_constructors": {
+              "nominal": 2
+            }
+          },
+          {
+            "constructor": "nominal",
+            "nodes": 1,
+            "depth": 1,
+            "max_width": 0,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "T_Any"
+            ],
+            "constructors": {
+              "nominal": 1
+            },
+            "parsed": true,
+            "expanded_depth": 2,
+            "expanded_nodes": 2,
+            "expanded_max_width": 0,
+            "expanded_constructors": {
+              "nominal": 2
+            }
+          }
+        ],
+        "ret_features": {
+          "constructor": "nominal",
+          "nodes": 1,
+          "depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nominal": [
+            "T_Any"
+          ],
+          "constructors": {
+            "nominal": 1
+          },
+          "parsed": true,
+          "expanded_depth": 2,
+          "expanded_nodes": 2,
+          "expanded_max_width": 0,
+          "expanded_constructors": {
+            "nominal": 2
+          }
+        }
+      },
+      "tir": {
+        "expr_count": 17,
+        "pat_count": 4,
+        "max_expr_depth": 5,
+        "expr_kinds": {
+          "Assign": 2,
+          "Call": 2,
+          "Hole": 2,
+          "Let": 2,
+          "Local": 7,
+          "Seq": 2
+        },
+        "pat_kinds": {
+          "Local": 4
+        },
+        "locals": [
+          {
+            "local": 0,
+            "ty": "T_FusedMBConv",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "T_FusedMBConv"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 2,
+              "expanded_nodes": 2,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 2
+              }
+            }
+          },
+          {
+            "local": 1,
+            "ty": "T_Any",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "T_Any"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 2,
+              "expanded_nodes": 2,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 2
+              }
+            }
+          },
+          {
+            "local": 2,
+            "ty": "T_Any",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "T_Any"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 2,
+              "expanded_nodes": 2,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 2
+              }
+            }
+          },
+          {
+            "local": 3,
+            "ty": "T_Any",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "T_Any"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 2,
+              "expanded_nodes": 2,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 2
+              }
+            }
+          }
+        ],
+        "closures": 0,
+        "calls": [
+          {
+            "rel": 0,
+            "target": "#callgraph::m_timm_models_efficientvit_mit::f_ConvNormAct_forward",
+            "impl_args": 0,
+            "arg_types": [
+              "T_ConvNormAct",
+              "T_Any"
+            ],
+            "ret_type": "T_Any"
+          },
+          {
+            "rel": 1,
+            "target": "#callgraph::m_timm_models_efficientvit_mit::f_ConvNormAct_forward",
+            "impl_args": 0,
+            "arg_types": [
+              "T_ConvNormAct",
+              "T_Any"
+            ],
+            "ret_type": "T_Any"
+          }
+        ],
+        "const_rels": [],
+        "expr_types": [
+          {
+            "kind": "Let",
+            "depth": 0,
+            "ty": "T_Any",
+            "line": 38
+          },
+          {
+            "kind": "Call",
+            "depth": 1,
+            "ty": "T_Any",
+            "line": 39
+          },
+          {
+            "kind": "Hole",
+            "depth": 2,
+            "ty": "T_ConvNormAct",
+            "line": 39
+          },
+          {
+            "kind": "Local",
+            "depth": 2,
+            "ty": "T_Any",
+            "line": 39
+          },
+          {
+            "kind": "Seq",
+            "depth": 1,
+            "ty": "T_Any",
+            "line": 38
+          },
+          {
+            "kind": "Assign",
+            "depth": 2,
+            "ty": "()",
+            "line": 40
+          },
+          {
+            "kind": "Local",
+            "depth": 3,
+            "ty": "T_Any",
+            "line": 40
+          },
+          {
+            "kind": "Local",
+            "depth": 3,
+            "ty": "T_Any",
+            "line": 40
+          },
+          {
+            "kind": "Let",
+            "depth": 2,
+            "ty": "T_Any",
+            "line": 38
+          },
+          {
+            "kind": "Call",
+            "depth": 3,
+            "ty": "T_Any",
+            "line": 41
+          },
+          {
+            "kind": "Hole",
+            "depth": 4,
+            "ty": "T_ConvNormAct",
+            "line": 41
+          },
+          {
+            "kind": "Local",
+            "depth": 4,
+            "ty": "T_Any",
+            "line": 41
+          },
+          {
+            "kind": "Seq",
+            "depth": 3,
+            "ty": "T_Any",
+            "line": 38
+          },
+          {
+            "kind": "Assign",
+            "depth": 4,
+            "ty": "()",
+            "line": 42
+          },
+          {
+            "kind": "Local",
+            "depth": 5,
+            "ty": "T_Any",
+            "line": 42
+          },
+          {
+            "kind": "Local",
+            "depth": 5,
+            "ty": "T_Any",
+            "line": 42
+          },
+          {
+            "kind": "Local",
+            "depth": 4,
+            "ty": "T_Any",
+            "line": 43
+          }
+        ],
+        "type_census": {
+          "distinct": 4,
+          "constructors": {
+            "nominal": 23,
+            "tuple": 2
+          },
+          "max_depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nodes": 25,
+          "expanded_max_depth": 2,
+          "expanded_max_width": 0,
+          "expanded_nodes": 48,
+          "expanded_constructors": {
+            "nominal": 46,
+            "tuple": 2
+          },
+          "shown": {
+            "()": 2,
+            "T_Any": 19,
+            "T_ConvNormAct": 2,
+            "T_FusedMBConv": 2
+          }
+        }
+      },
+      "vir_distilled": {
+        "layers": [
+          {
+            "id": 0,
+            "parent": null,
+            "depth": 0,
+            "stages": [
+              0
+            ]
+          }
+        ],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 0,
+            "inline": false,
+            "interior": null,
+            "exterior": null,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 38,
+            "layer": 0,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:0",
+                "ty": "~T_FusedMBConv"
+              },
+              {
+                "kind": "wire:1",
+                "ty": "~T_Any"
+              },
+              {
+                "kind": "wire:2",
+                "ty": "T_Any"
+              }
+            ],
+            "declarations": [
+              0,
+              1,
+              4,
+              2,
+              3
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l0",
+                "line": 38,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "T_FusedMBConv"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 38,
+                "ports": [
+                  {
+                    "kind": "wire:1",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l4",
+                "line": 38,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 39,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "~T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 39,
+                "ports": [
+                  {
+                    "kind": "wire:4",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::m_timm_models_efficientvit_mit::f_ConvNormAct_forward<0 impls>",
+                "line": 39,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "T_ConvNormAct"
+                  },
+                  {
+                    "kind": "wire:4",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:5",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 39,
+                "ports": [
+                  {
+                    "kind": "wire:6",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 39,
+                "ports": [
+                  {
+                    "kind": "wire:6",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:5",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l2",
+                "line": 40,
+                "ports": [
+                  {
+                    "kind": "wire:7",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Write",
+                "detail": "l1",
+                "line": 40,
+                "ports": [
+                  {
+                    "kind": "wire:8",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 40,
+                "ports": [
+                  {
+                    "kind": "wire:8",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:7",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 41,
+                "ports": [
+                  {
+                    "kind": "wire:9",
+                    "ty": "~T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 41,
+                "ports": [
+                  {
+                    "kind": "wire:10",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::m_timm_models_efficientvit_mit::f_ConvNormAct_forward<0 impls>",
+                "line": 41,
+                "ports": [
+                  {
+                    "kind": "wire:9",
+                    "ty": "T_ConvNormAct"
+                  },
+                  {
+                    "kind": "wire:10",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:11",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l3",
+                "line": 41,
+                "ports": [
+                  {
+                    "kind": "wire:12",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 41,
+                "ports": [
+                  {
+                    "kind": "wire:12",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:11",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l3",
+                "line": 42,
+                "ports": [
+                  {
+                    "kind": "wire:13",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Write",
+                "detail": "l1",
+                "line": 42,
+                "ports": [
+                  {
+                    "kind": "wire:14",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 42,
+                "ports": [
+                  {
+                    "kind": "wire:14",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:13",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 43,
+                "ports": [
+                  {
+                    "kind": "wire:15",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l4",
+                "line": 38,
+                "ports": [
+                  {
+                    "kind": "wire:15",
+                    "ty": "T_Any"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 16
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "T_FusedMBConv",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 3,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 4,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#callgraph::m_timm_models_efficientvit_mit::f_ConvNormAct_forward<0 impls>",
+          "#callgraph::m_timm_models_efficientvit_mit::f_ConvNormAct_forward<0 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [
+          "#root::logical::Default::default<1 impls>",
+          "#root::logical::Default::default<1 impls>"
+        ],
+        "step_kinds": {
+          "Call": 2,
+          "Const": 2,
+          "Invoke:BarrierWrite": 5,
+          "Invoke:Read": 5,
+          "Invoke:ReadBarrier": 1,
+          "Invoke:Write": 2,
+          "Link": 4
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 16,
+        "ports": 32,
+        "port_kinds": {
+          "wire": 32
+        },
+        "port_type_census": {
+          "distinct": 6,
+          "constructors": {
+            "inverse": 16,
+            "nominal": 37
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 16,
+          "uninferred": 0,
+          "nodes": 53,
+          "expanded_max_depth": 3,
+          "expanded_max_width": 1,
+          "expanded_nodes": 90,
+          "expanded_constructors": {
+            "inverse": 16,
+            "nominal": 74
+          },
+          "shown": {
+            "T_Any": 17,
+            "T_ConvNormAct": 2,
+            "T_FusedMBConv": 2,
+            "~T_Any": 13,
+            "~T_ConvNormAct": 2,
+            "~T_FusedMBConv": 1
+          }
+        }
+      },
+      "vir_final": {
+        "layers": [],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 1,
+            "inline": false,
+            "interior": 1,
+            "exterior": 2,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 38,
+            "layer": 18446744073709551615,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:0",
+                "ty": "~T_FusedMBConv"
+              },
+              {
+                "kind": "wire:1",
+                "ty": "~T_Any"
+              },
+              {
+                "kind": "wire:2",
+                "ty": "T_Any"
+              }
+            ],
+            "declarations": [
+              0,
+              1,
+              4,
+              2,
+              3
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l0",
+                "line": 38,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "T_FusedMBConv"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 38,
+                "ports": [
+                  {
+                    "kind": "wire:1",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l4",
+                "line": 38,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 39,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "~T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 39,
+                "ports": [
+                  {
+                    "kind": "wire:4",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::m_timm_models_efficientvit_mit::f_ConvNormAct_forward<0 impls>",
+                "line": 39,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "T_ConvNormAct"
+                  },
+                  {
+                    "kind": "wire:4",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:5",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 39,
+                "ports": [
+                  {
+                    "kind": "wire:6",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 39,
+                "ports": [
+                  {
+                    "kind": "wire:6",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:5",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l2",
+                "line": 40,
+                "ports": [
+                  {
+                    "kind": "wire:7",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Write",
+                "detail": "l1",
+                "line": 40,
+                "ports": [
+                  {
+                    "kind": "wire:8",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 40,
+                "ports": [
+                  {
+                    "kind": "wire:8",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:7",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 41,
+                "ports": [
+                  {
+                    "kind": "wire:9",
+                    "ty": "~T_ConvNormAct"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 41,
+                "ports": [
+                  {
+                    "kind": "wire:10",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::m_timm_models_efficientvit_mit::f_ConvNormAct_forward<0 impls>",
+                "line": 41,
+                "ports": [
+                  {
+                    "kind": "wire:9",
+                    "ty": "T_ConvNormAct"
+                  },
+                  {
+                    "kind": "wire:10",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:11",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l3",
+                "line": 41,
+                "ports": [
+                  {
+                    "kind": "wire:12",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 41,
+                "ports": [
+                  {
+                    "kind": "wire:12",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:11",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l3",
+                "line": 42,
+                "ports": [
+                  {
+                    "kind": "wire:13",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Write",
+                "detail": "l1",
+                "line": 42,
+                "ports": [
+                  {
+                    "kind": "wire:14",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 42,
+                "ports": [
+                  {
+                    "kind": "wire:14",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:13",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:Read",
+                "detail": "l1",
+                "line": 43,
+                "ports": [
+                  {
+                    "kind": "wire:15",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l4",
+                "line": 38,
+                "ports": [
+                  {
+                    "kind": "wire:15",
+                    "ty": "T_Any"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 16
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "T_FusedMBConv",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 3,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 4,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#callgraph::m_timm_models_efficientvit_mit::f_ConvNormAct_forward<0 impls>",
+          "#callgraph::m_timm_models_efficientvit_mit::f_ConvNormAct_forward<0 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [
+          "#root::logical::Default::default<1 impls>",
+          "#root::logical::Default::default<1 impls>"
+        ],
+        "step_kinds": {
+          "Call": 2,
+          "Const": 2,
+          "Invoke:BarrierWrite": 5,
+          "Invoke:Read": 5,
+          "Invoke:ReadBarrier": 1,
+          "Invoke:Write": 2,
+          "Link": 4
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 16,
+        "ports": 32,
+        "port_kinds": {
+          "wire": 32
+        },
+        "port_type_census": {
+          "distinct": 6,
+          "constructors": {
+            "inverse": 16,
+            "nominal": 37
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 16,
+          "uninferred": 0,
+          "nodes": 53,
+          "expanded_max_depth": 3,
+          "expanded_max_width": 1,
+          "expanded_nodes": 90,
+          "expanded_constructors": {
+            "inverse": 16,
+            "nominal": 74
+          },
+          "shown": {
+            "T_Any": 17,
+            "T_ConvNormAct": 2,
+            "T_FusedMBConv": 2,
+            "~T_Any": 13,
+            "~T_ConvNormAct": 2,
+            "~T_FusedMBConv": 1
+          }
+        }
+      }
+    },
+    {
+      "id": 937,
+      "path": "#callgraph::leaves::k_m_act_a2",
+      "file": "callgraph.vi",
+      "line": 51,
+      "impl_params": 7,
+      "frameless": false,
+      "type_params": [
+        "A0",
+        "A1",
+        "R"
+      ],
+      "signature": {
+        "params": [
+          "A0",
+          "A1"
+        ],
+        "ret": "R",
+        "param_features": [
+          {
+            "constructor": "nominal",
+            "nodes": 1,
+            "depth": 1,
+            "max_width": 0,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "A0"
+            ],
+            "constructors": {
+              "nominal": 1
+            },
+            "parsed": true,
+            "expanded_depth": 1,
+            "expanded_nodes": 1,
+            "expanded_max_width": 0,
+            "expanded_constructors": {
+              "nominal": 1
+            }
+          },
+          {
+            "constructor": "nominal",
+            "nodes": 1,
+            "depth": 1,
+            "max_width": 0,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "A1"
+            ],
+            "constructors": {
+              "nominal": 1
+            },
+            "parsed": true,
+            "expanded_depth": 1,
+            "expanded_nodes": 1,
+            "expanded_max_width": 0,
+            "expanded_constructors": {
+              "nominal": 1
+            }
+          }
+        ],
+        "ret_features": {
+          "constructor": "nominal",
+          "nodes": 1,
+          "depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nominal": [
+            "R"
+          ],
+          "constructors": {
+            "nominal": 1
+          },
+          "parsed": true,
+          "expanded_depth": 1,
+          "expanded_nodes": 1,
+          "expanded_max_width": 0,
+          "expanded_constructors": {
+            "nominal": 1
+          }
+        }
+      },
+      "tir": {
+        "expr_count": 1,
+        "pat_count": 2,
+        "max_expr_depth": 0,
+        "expr_kinds": {
+          "Hole": 1
+        },
+        "pat_kinds": {
+          "Local": 2
+        },
+        "locals": [
+          {
+            "local": 0,
+            "ty": "A0",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "A0"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 1,
+              "expanded_nodes": 1,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 1
+              }
+            }
+          },
+          {
+            "local": 1,
+            "ty": "A1",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "A1"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 1,
+              "expanded_nodes": 1,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 1
+              }
+            }
+          }
+        ],
+        "closures": 0,
+        "calls": [],
+        "const_rels": [],
+        "expr_types": [
+          {
+            "kind": "Hole",
+            "depth": 0,
+            "ty": "R",
+            "line": 51
+          }
+        ],
+        "type_census": {
+          "distinct": 3,
+          "constructors": {
+            "nominal": 5
+          },
+          "max_depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nodes": 5,
+          "expanded_max_depth": 1,
+          "expanded_max_width": 0,
+          "expanded_nodes": 5,
+          "expanded_constructors": {
+            "nominal": 5
+          },
+          "shown": {
+            "A0": 2,
+            "A1": 2,
+            "R": 1
+          }
+        }
+      },
+      "vir_distilled": {
+        "layers": [
+          {
+            "id": 0,
+            "parent": null,
+            "depth": 0,
+            "stages": [
+              0
+            ]
+          }
+        ],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 0,
+            "inline": false,
+            "interior": null,
+            "exterior": null,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 51,
+            "layer": 0,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:0",
+                "ty": "~A0"
+              },
+              {
+                "kind": "wire:1",
+                "ty": "~A1"
+              },
+              {
+                "kind": "wire:2",
+                "ty": "R"
+              }
+            ],
+            "declarations": [
+              0,
+              1,
+              2
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l0",
+                "line": 51,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "A0"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 51,
+                "ports": [
+                  {
+                    "kind": "wire:1",
+                    "ty": "A1"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l2",
+                "line": 51,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 51,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 51,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "R"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 4
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "A0",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "A1",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "R",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [
+          "#root::logical::Default::default<1 impls>"
+        ],
+        "step_kinds": {
+          "Const": 1,
+          "Invoke:BarrierWrite": 3,
+          "Invoke:ReadBarrier": 1
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 4,
+        "ports": 8,
+        "port_kinds": {
+          "wire": 8
+        },
+        "port_type_census": {
+          "distinct": 6,
+          "constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 4,
+          "uninferred": 0,
+          "nodes": 15,
+          "expanded_max_depth": 2,
+          "expanded_max_width": 1,
+          "expanded_nodes": 15,
+          "expanded_constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "shown": {
+            "A0": 2,
+            "A1": 2,
+            "R": 3,
+            "~A0": 1,
+            "~A1": 1,
+            "~R": 2
+          }
+        }
+      },
+      "vir_final": {
+        "layers": [],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 1,
+            "inline": false,
+            "interior": 1,
+            "exterior": 2,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 51,
+            "layer": 18446744073709551615,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:0",
+                "ty": "~A0"
+              },
+              {
+                "kind": "wire:1",
+                "ty": "~A1"
+              },
+              {
+                "kind": "wire:2",
+                "ty": "R"
+              }
+            ],
+            "declarations": [
+              0,
+              1,
+              2
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l0",
+                "line": 51,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "A0"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 51,
+                "ports": [
+                  {
+                    "kind": "wire:1",
+                    "ty": "A1"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l2",
+                "line": 51,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 51,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 51,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "R"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 4
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "A0",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "A1",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "R",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [
+          "#root::logical::Default::default<1 impls>"
+        ],
+        "step_kinds": {
+          "Const": 1,
+          "Invoke:BarrierWrite": 3,
+          "Invoke:ReadBarrier": 1
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 4,
+        "ports": 8,
+        "port_kinds": {
+          "wire": 8
+        },
+        "port_type_census": {
+          "distinct": 6,
+          "constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 4,
+          "uninferred": 0,
+          "nodes": 15,
+          "expanded_max_depth": 2,
+          "expanded_max_width": 1,
+          "expanded_nodes": 15,
+          "expanded_constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "shown": {
+            "A0": 2,
+            "A1": 2,
+            "R": 3,
+            "~A0": 1,
+            "~A1": 1,
+            "~R": 2
+          }
+        }
+      }
+    },
+    {
+      "id": 938,
+      "path": "#callgraph::leaves::k_m_conv_a2",
+      "file": "callgraph.vi",
+      "line": 52,
+      "impl_params": 7,
+      "frameless": false,
+      "type_params": [
+        "A0",
+        "A1",
+        "R"
+      ],
+      "signature": {
+        "params": [
+          "A0",
+          "A1"
+        ],
+        "ret": "R",
+        "param_features": [
+          {
+            "constructor": "nominal",
+            "nodes": 1,
+            "depth": 1,
+            "max_width": 0,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "A0"
+            ],
+            "constructors": {
+              "nominal": 1
+            },
+            "parsed": true,
+            "expanded_depth": 1,
+            "expanded_nodes": 1,
+            "expanded_max_width": 0,
+            "expanded_constructors": {
+              "nominal": 1
+            }
+          },
+          {
+            "constructor": "nominal",
+            "nodes": 1,
+            "depth": 1,
+            "max_width": 0,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "A1"
+            ],
+            "constructors": {
+              "nominal": 1
+            },
+            "parsed": true,
+            "expanded_depth": 1,
+            "expanded_nodes": 1,
+            "expanded_max_width": 0,
+            "expanded_constructors": {
+              "nominal": 1
+            }
+          }
+        ],
+        "ret_features": {
+          "constructor": "nominal",
+          "nodes": 1,
+          "depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nominal": [
+            "R"
+          ],
+          "constructors": {
+            "nominal": 1
+          },
+          "parsed": true,
+          "expanded_depth": 1,
+          "expanded_nodes": 1,
+          "expanded_max_width": 0,
+          "expanded_constructors": {
+            "nominal": 1
+          }
+        }
+      },
+      "tir": {
+        "expr_count": 1,
+        "pat_count": 2,
+        "max_expr_depth": 0,
+        "expr_kinds": {
+          "Hole": 1
+        },
+        "pat_kinds": {
+          "Local": 2
+        },
+        "locals": [
+          {
+            "local": 0,
+            "ty": "A0",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "A0"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 1,
+              "expanded_nodes": 1,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 1
+              }
+            }
+          },
+          {
+            "local": 1,
+            "ty": "A1",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "A1"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 1,
+              "expanded_nodes": 1,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 1
+              }
+            }
+          }
+        ],
+        "closures": 0,
+        "calls": [],
+        "const_rels": [],
+        "expr_types": [
+          {
+            "kind": "Hole",
+            "depth": 0,
+            "ty": "R",
+            "line": 52
+          }
+        ],
+        "type_census": {
+          "distinct": 3,
+          "constructors": {
+            "nominal": 5
+          },
+          "max_depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nodes": 5,
+          "expanded_max_depth": 1,
+          "expanded_max_width": 0,
+          "expanded_nodes": 5,
+          "expanded_constructors": {
+            "nominal": 5
+          },
+          "shown": {
+            "A0": 2,
+            "A1": 2,
+            "R": 1
+          }
+        }
+      },
+      "vir_distilled": {
+        "layers": [
+          {
+            "id": 0,
+            "parent": null,
+            "depth": 0,
+            "stages": [
+              0
+            ]
+          }
+        ],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 0,
+            "inline": false,
+            "interior": null,
+            "exterior": null,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 52,
+            "layer": 0,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:0",
+                "ty": "~A0"
+              },
+              {
+                "kind": "wire:1",
+                "ty": "~A1"
+              },
+              {
+                "kind": "wire:2",
+                "ty": "R"
+              }
+            ],
+            "declarations": [
+              0,
+              1,
+              2
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l0",
+                "line": 52,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "A0"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 52,
+                "ports": [
+                  {
+                    "kind": "wire:1",
+                    "ty": "A1"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l2",
+                "line": 52,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 52,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 52,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "R"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 4
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "A0",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "A1",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "R",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [
+          "#root::logical::Default::default<1 impls>"
+        ],
+        "step_kinds": {
+          "Const": 1,
+          "Invoke:BarrierWrite": 3,
+          "Invoke:ReadBarrier": 1
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 4,
+        "ports": 8,
+        "port_kinds": {
+          "wire": 8
+        },
+        "port_type_census": {
+          "distinct": 6,
+          "constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 4,
+          "uninferred": 0,
+          "nodes": 15,
+          "expanded_max_depth": 2,
+          "expanded_max_width": 1,
+          "expanded_nodes": 15,
+          "expanded_constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "shown": {
+            "A0": 2,
+            "A1": 2,
+            "R": 3,
+            "~A0": 1,
+            "~A1": 1,
+            "~R": 2
+          }
+        }
+      },
+      "vir_final": {
+        "layers": [],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 1,
+            "inline": false,
+            "interior": 1,
+            "exterior": 2,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 52,
+            "layer": 18446744073709551615,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:0",
+                "ty": "~A0"
+              },
+              {
+                "kind": "wire:1",
+                "ty": "~A1"
+              },
+              {
+                "kind": "wire:2",
+                "ty": "R"
+              }
+            ],
+            "declarations": [
+              0,
+              1,
+              2
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l0",
+                "line": 52,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "A0"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 52,
+                "ports": [
+                  {
+                    "kind": "wire:1",
+                    "ty": "A1"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l2",
+                "line": 52,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 52,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 52,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "R"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 4
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "A0",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "A1",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "R",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [
+          "#root::logical::Default::default<1 impls>"
+        ],
+        "step_kinds": {
+          "Const": 1,
+          "Invoke:BarrierWrite": 3,
+          "Invoke:ReadBarrier": 1
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 4,
+        "ports": 8,
+        "port_kinds": {
+          "wire": 8
+        },
+        "port_type_census": {
+          "distinct": 6,
+          "constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 4,
+          "uninferred": 0,
+          "nodes": 15,
+          "expanded_max_depth": 2,
+          "expanded_max_width": 1,
+          "expanded_nodes": 15,
+          "expanded_constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "shown": {
+            "A0": 2,
+            "A1": 2,
+            "R": 3,
+            "~A0": 1,
+            "~A1": 1,
+            "~R": 2
+          }
+        }
+      }
+    },
+    {
+      "id": 939,
+      "path": "#callgraph::leaves::k_m_dropout_a2",
+      "file": "callgraph.vi",
+      "line": 53,
+      "impl_params": 7,
+      "frameless": false,
+      "type_params": [
+        "A0",
+        "A1",
+        "R"
+      ],
+      "signature": {
+        "params": [
+          "A0",
+          "A1"
+        ],
+        "ret": "R",
+        "param_features": [
+          {
+            "constructor": "nominal",
+            "nodes": 1,
+            "depth": 1,
+            "max_width": 0,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "A0"
+            ],
+            "constructors": {
+              "nominal": 1
+            },
+            "parsed": true,
+            "expanded_depth": 1,
+            "expanded_nodes": 1,
+            "expanded_max_width": 0,
+            "expanded_constructors": {
+              "nominal": 1
+            }
+          },
+          {
+            "constructor": "nominal",
+            "nodes": 1,
+            "depth": 1,
+            "max_width": 0,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "A1"
+            ],
+            "constructors": {
+              "nominal": 1
+            },
+            "parsed": true,
+            "expanded_depth": 1,
+            "expanded_nodes": 1,
+            "expanded_max_width": 0,
+            "expanded_constructors": {
+              "nominal": 1
+            }
+          }
+        ],
+        "ret_features": {
+          "constructor": "nominal",
+          "nodes": 1,
+          "depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nominal": [
+            "R"
+          ],
+          "constructors": {
+            "nominal": 1
+          },
+          "parsed": true,
+          "expanded_depth": 1,
+          "expanded_nodes": 1,
+          "expanded_max_width": 0,
+          "expanded_constructors": {
+            "nominal": 1
+          }
+        }
+      },
+      "tir": {
+        "expr_count": 1,
+        "pat_count": 2,
+        "max_expr_depth": 0,
+        "expr_kinds": {
+          "Hole": 1
+        },
+        "pat_kinds": {
+          "Local": 2
+        },
+        "locals": [
+          {
+            "local": 0,
+            "ty": "A0",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "A0"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 1,
+              "expanded_nodes": 1,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 1
+              }
+            }
+          },
+          {
+            "local": 1,
+            "ty": "A1",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "A1"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 1,
+              "expanded_nodes": 1,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 1
+              }
+            }
+          }
+        ],
+        "closures": 0,
+        "calls": [],
+        "const_rels": [],
+        "expr_types": [
+          {
+            "kind": "Hole",
+            "depth": 0,
+            "ty": "R",
+            "line": 53
+          }
+        ],
+        "type_census": {
+          "distinct": 3,
+          "constructors": {
+            "nominal": 5
+          },
+          "max_depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nodes": 5,
+          "expanded_max_depth": 1,
+          "expanded_max_width": 0,
+          "expanded_nodes": 5,
+          "expanded_constructors": {
+            "nominal": 5
+          },
+          "shown": {
+            "A0": 2,
+            "A1": 2,
+            "R": 1
+          }
+        }
+      },
+      "vir_distilled": {
+        "layers": [
+          {
+            "id": 0,
+            "parent": null,
+            "depth": 0,
+            "stages": [
+              0
+            ]
+          }
+        ],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 0,
+            "inline": false,
+            "interior": null,
+            "exterior": null,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 53,
+            "layer": 0,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:0",
+                "ty": "~A0"
+              },
+              {
+                "kind": "wire:1",
+                "ty": "~A1"
+              },
+              {
+                "kind": "wire:2",
+                "ty": "R"
+              }
+            ],
+            "declarations": [
+              0,
+              1,
+              2
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l0",
+                "line": 53,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "A0"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 53,
+                "ports": [
+                  {
+                    "kind": "wire:1",
+                    "ty": "A1"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l2",
+                "line": 53,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 53,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 53,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "R"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 4
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "A0",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "A1",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "R",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [
+          "#root::logical::Default::default<1 impls>"
+        ],
+        "step_kinds": {
+          "Const": 1,
+          "Invoke:BarrierWrite": 3,
+          "Invoke:ReadBarrier": 1
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 4,
+        "ports": 8,
+        "port_kinds": {
+          "wire": 8
+        },
+        "port_type_census": {
+          "distinct": 6,
+          "constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 4,
+          "uninferred": 0,
+          "nodes": 15,
+          "expanded_max_depth": 2,
+          "expanded_max_width": 1,
+          "expanded_nodes": 15,
+          "expanded_constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "shown": {
+            "A0": 2,
+            "A1": 2,
+            "R": 3,
+            "~A0": 1,
+            "~A1": 1,
+            "~R": 2
+          }
+        }
+      },
+      "vir_final": {
+        "layers": [],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 1,
+            "inline": false,
+            "interior": 1,
+            "exterior": 2,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 53,
+            "layer": 18446744073709551615,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:0",
+                "ty": "~A0"
+              },
+              {
+                "kind": "wire:1",
+                "ty": "~A1"
+              },
+              {
+                "kind": "wire:2",
+                "ty": "R"
+              }
+            ],
+            "declarations": [
+              0,
+              1,
+              2
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l0",
+                "line": 53,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "A0"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 53,
+                "ports": [
+                  {
+                    "kind": "wire:1",
+                    "ty": "A1"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l2",
+                "line": 53,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 53,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 53,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "R"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 4
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "A0",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "A1",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "R",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [
+          "#root::logical::Default::default<1 impls>"
+        ],
+        "step_kinds": {
+          "Const": 1,
+          "Invoke:BarrierWrite": 3,
+          "Invoke:ReadBarrier": 1
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 4,
+        "ports": 8,
+        "port_kinds": {
+          "wire": 8
+        },
+        "port_type_census": {
+          "distinct": 6,
+          "constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 4,
+          "uninferred": 0,
+          "nodes": 15,
+          "expanded_max_depth": 2,
+          "expanded_max_width": 1,
+          "expanded_nodes": 15,
+          "expanded_constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "shown": {
+            "A0": 2,
+            "A1": 2,
+            "R": 3,
+            "~A0": 1,
+            "~A1": 1,
+            "~R": 2
+          }
+        }
+      }
+    },
+    {
+      "id": 940,
+      "path": "#callgraph::leaves::k_m_norm_a2",
+      "file": "callgraph.vi",
+      "line": 54,
+      "impl_params": 7,
+      "frameless": false,
+      "type_params": [
+        "A0",
+        "A1",
+        "R"
+      ],
+      "signature": {
+        "params": [
+          "A0",
+          "A1"
+        ],
+        "ret": "R",
+        "param_features": [
+          {
+            "constructor": "nominal",
+            "nodes": 1,
+            "depth": 1,
+            "max_width": 0,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "A0"
+            ],
+            "constructors": {
+              "nominal": 1
+            },
+            "parsed": true,
+            "expanded_depth": 1,
+            "expanded_nodes": 1,
+            "expanded_max_width": 0,
+            "expanded_constructors": {
+              "nominal": 1
+            }
+          },
+          {
+            "constructor": "nominal",
+            "nodes": 1,
+            "depth": 1,
+            "max_width": 0,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "A1"
+            ],
+            "constructors": {
+              "nominal": 1
+            },
+            "parsed": true,
+            "expanded_depth": 1,
+            "expanded_nodes": 1,
+            "expanded_max_width": 0,
+            "expanded_constructors": {
+              "nominal": 1
+            }
+          }
+        ],
+        "ret_features": {
+          "constructor": "nominal",
+          "nodes": 1,
+          "depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nominal": [
+            "R"
+          ],
+          "constructors": {
+            "nominal": 1
+          },
+          "parsed": true,
+          "expanded_depth": 1,
+          "expanded_nodes": 1,
+          "expanded_max_width": 0,
+          "expanded_constructors": {
+            "nominal": 1
+          }
+        }
+      },
+      "tir": {
+        "expr_count": 1,
+        "pat_count": 2,
+        "max_expr_depth": 0,
+        "expr_kinds": {
+          "Hole": 1
+        },
+        "pat_kinds": {
+          "Local": 2
+        },
+        "locals": [
+          {
+            "local": 0,
+            "ty": "A0",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "A0"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 1,
+              "expanded_nodes": 1,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 1
+              }
+            }
+          },
+          {
+            "local": 1,
+            "ty": "A1",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "A1"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 1,
+              "expanded_nodes": 1,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 1
+              }
+            }
+          }
+        ],
+        "closures": 0,
+        "calls": [],
+        "const_rels": [],
+        "expr_types": [
+          {
+            "kind": "Hole",
+            "depth": 0,
+            "ty": "R",
+            "line": 54
+          }
+        ],
+        "type_census": {
+          "distinct": 3,
+          "constructors": {
+            "nominal": 5
+          },
+          "max_depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nodes": 5,
+          "expanded_max_depth": 1,
+          "expanded_max_width": 0,
+          "expanded_nodes": 5,
+          "expanded_constructors": {
+            "nominal": 5
+          },
+          "shown": {
+            "A0": 2,
+            "A1": 2,
+            "R": 1
+          }
+        }
+      },
+      "vir_distilled": {
+        "layers": [
+          {
+            "id": 0,
+            "parent": null,
+            "depth": 0,
+            "stages": [
+              0
+            ]
+          }
+        ],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 0,
+            "inline": false,
+            "interior": null,
+            "exterior": null,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 54,
+            "layer": 0,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:0",
+                "ty": "~A0"
+              },
+              {
+                "kind": "wire:1",
+                "ty": "~A1"
+              },
+              {
+                "kind": "wire:2",
+                "ty": "R"
+              }
+            ],
+            "declarations": [
+              0,
+              1,
+              2
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l0",
+                "line": 54,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "A0"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 54,
+                "ports": [
+                  {
+                    "kind": "wire:1",
+                    "ty": "A1"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l2",
+                "line": 54,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 54,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 54,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "R"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 4
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "A0",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "A1",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "R",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [
+          "#root::logical::Default::default<1 impls>"
+        ],
+        "step_kinds": {
+          "Const": 1,
+          "Invoke:BarrierWrite": 3,
+          "Invoke:ReadBarrier": 1
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 4,
+        "ports": 8,
+        "port_kinds": {
+          "wire": 8
+        },
+        "port_type_census": {
+          "distinct": 6,
+          "constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 4,
+          "uninferred": 0,
+          "nodes": 15,
+          "expanded_max_depth": 2,
+          "expanded_max_width": 1,
+          "expanded_nodes": 15,
+          "expanded_constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "shown": {
+            "A0": 2,
+            "A1": 2,
+            "R": 3,
+            "~A0": 1,
+            "~A1": 1,
+            "~R": 2
+          }
+        }
+      },
+      "vir_final": {
+        "layers": [],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 1,
+            "inline": false,
+            "interior": 1,
+            "exterior": 2,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 54,
+            "layer": 18446744073709551615,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:0",
+                "ty": "~A0"
+              },
+              {
+                "kind": "wire:1",
+                "ty": "~A1"
+              },
+              {
+                "kind": "wire:2",
+                "ty": "R"
+              }
+            ],
+            "declarations": [
+              0,
+              1,
+              2
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l0",
+                "line": 54,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "A0"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 54,
+                "ports": [
+                  {
+                    "kind": "wire:1",
+                    "ty": "A1"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l2",
+                "line": 54,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 54,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "~R"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 54,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "R"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 4
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "A0",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "A1",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "R",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [
+          "#root::logical::Default::default<1 impls>"
+        ],
+        "step_kinds": {
+          "Const": 1,
+          "Invoke:BarrierWrite": 3,
+          "Invoke:ReadBarrier": 1
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 4,
+        "ports": 8,
+        "port_kinds": {
+          "wire": 8
+        },
+        "port_type_census": {
+          "distinct": 6,
+          "constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 4,
+          "uninferred": 0,
+          "nodes": 15,
+          "expanded_max_depth": 2,
+          "expanded_max_width": 1,
+          "expanded_nodes": 15,
+          "expanded_constructors": {
+            "inverse": 4,
+            "nominal": 11
+          },
+          "shown": {
+            "A0": 2,
+            "A1": 2,
+            "R": 3,
+            "~A0": 1,
+            "~A1": 1,
+            "~R": 2
+          }
+        }
+      }
+    },
+    {
+      "id": 941,
+      "path": "#callgraph::main",
+      "file": "callgraph.vi",
+      "line": 57,
+      "impl_params": 0,
+      "frameless": false,
+      "type_params": [],
+      "signature": {
+        "params": [
+          "&IO"
+        ],
+        "ret": "()",
+        "param_features": [
+          {
+            "constructor": "ref",
+            "nodes": 2,
+            "depth": 2,
+            "max_width": 1,
+            "inverted": 0,
+            "uninferred": 0,
+            "nominal": [
+              "IO"
+            ],
+            "constructors": {
+              "nominal": 1,
+              "ref": 1
+            },
+            "parsed": true,
+            "expanded_depth": 2,
+            "expanded_nodes": 2,
+            "expanded_max_width": 1,
+            "expanded_constructors": {
+              "nominal": 1,
+              "ref": 1
+            }
+          }
+        ],
+        "ret_features": {
+          "constructor": "tuple",
+          "nodes": 1,
+          "depth": 1,
+          "max_width": 0,
+          "inverted": 0,
+          "uninferred": 0,
+          "nominal": [],
+          "constructors": {
+            "tuple": 1
+          },
+          "parsed": true,
+          "expanded_depth": 1,
+          "expanded_nodes": 1,
+          "expanded_max_width": 0,
+          "expanded_constructors": {
+            "tuple": 1
+          }
+        }
+      },
+      "tir": {
+        "expr_count": 10,
+        "pat_count": 3,
+        "max_expr_depth": 4,
+        "expr_kinds": {
+          "Call": 2,
+          "Composite": 1,
+          "Hole": 2,
+          "Let": 1,
+          "Local": 1,
+          "Ref": 1,
+          "Seq": 1,
+          "String": 1
+        },
+        "pat_kinds": {
+          "Local": 2,
+          "Ref": 1
+        },
+        "locals": [
+          {
+            "local": 0,
+            "ty": "IO",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "IO"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 1,
+              "expanded_nodes": 1,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 1
+              }
+            }
+          },
+          {
+            "local": 1,
+            "ty": "T_Any",
+            "features": {
+              "constructor": "nominal",
+              "nodes": 1,
+              "depth": 1,
+              "max_width": 0,
+              "inverted": 0,
+              "uninferred": 0,
+              "nominal": [
+                "T_Any"
+              ],
+              "constructors": {
+                "nominal": 1
+              },
+              "parsed": true,
+              "expanded_depth": 2,
+              "expanded_nodes": 2,
+              "expanded_max_width": 0,
+              "expanded_constructors": {
+                "nominal": 2
+              }
+            }
+          }
+        ],
+        "closures": 0,
+        "calls": [
+          {
+            "rel": 0,
+            "target": "#callgraph::m_timm_models_efficientvit_mit::f_FusedMBConv_forward",
+            "impl_args": 0,
+            "arg_types": [
+              "T_FusedMBConv",
+              "T_Any"
+            ],
+            "ret_type": "T_Any"
+          },
+          {
+            "rel": 1,
+            "target": "#root::IO::println",
+            "impl_args": 0,
+            "arg_types": [
+              "&IO",
+              "String"
+            ],
+            "ret_type": "()"
+          }
+        ],
+        "const_rels": [],
+        "expr_types": [
+          {
+            "kind": "Let",
+            "depth": 0,
+            "ty": "()",
+            "line": 57
+          },
+          {
+            "kind": "Call",
+            "depth": 1,
+            "ty": "T_Any",
+            "line": 58
+          },
+          {
+            "kind": "Hole",
+            "depth": 2,
+            "ty": "T_FusedMBConv",
+            "line": 58
+          },
+          {
+            "kind": "Hole",
+            "depth": 2,
+            "ty": "T_Any",
+            "line": 58
+          },
+          {
+            "kind": "Seq",
+            "depth": 1,
+            "ty": "()",
+            "line": 57
+          },
+          {
+            "kind": "Call",
+            "depth": 2,
+            "ty": "()",
+            "line": 59
+          },
+          {
+            "kind": "Ref",
+            "depth": 3,
+            "ty": "&IO",
+            "line": 59
+          },
+          {
+            "kind": "Local",
+            "depth": 4,
+            "ty": "IO",
+            "line": 59
+          },
+          {
+            "kind": "String",
+            "depth": 3,
+            "ty": "String",
+            "line": 59
+          },
+          {
+            "kind": "Composite",
+            "depth": 2,
+            "ty": "()",
+            "line": 57
+          }
+        ],
+        "type_census": {
+          "distinct": 6,
+          "constructors": {
+            "nominal": 11,
+            "ref": 2,
+            "tuple": 4
+          },
+          "max_depth": 2,
+          "max_width": 1,
+          "inverted": 0,
+          "uninferred": 0,
+          "nodes": 17,
+          "expanded_max_depth": 6,
+          "expanded_max_width": 3,
+          "expanded_nodes": 31,
+          "expanded_constructors": {
+            "inverse": 1,
+            "nominal": 23,
+            "ref": 2,
+            "tuple": 5
+          },
+          "shown": {
+            "&IO": 2,
+            "()": 4,
+            "IO": 3,
+            "String": 1,
+            "T_Any": 4,
+            "T_FusedMBConv": 1
+          }
+        }
+      },
+      "vir_distilled": {
+        "layers": [
+          {
+            "id": 0,
+            "parent": null,
+            "depth": 0,
+            "stages": [
+              0
+            ]
+          }
+        ],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 0,
+            "inline": false,
+            "interior": null,
+            "exterior": null,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 57,
+            "layer": 0,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:2",
+                "ty": "~&IO"
+              },
+              {
+                "kind": "wire:3",
+                "ty": "()"
+              }
+            ],
+            "declarations": [
+              0,
+              2,
+              1
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:ReadWrite",
+                "detail": "l0",
+                "line": 57,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "~IO"
+                  },
+                  {
+                    "kind": "wire:1",
+                    "ty": "IO"
+                  }
+                ]
+              },
+              {
+                "kind": "Ref",
+                "detail": null,
+                "line": 57,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "&IO"
+                  },
+                  {
+                    "kind": "wire:1",
+                    "ty": "~IO"
+                  },
+                  {
+                    "kind": "wire:0",
+                    "ty": "IO"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l2",
+                "line": 57,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "()"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 58,
+                "ports": [
+                  {
+                    "kind": "wire:4",
+                    "ty": "~T_FusedMBConv"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 58,
+                "ports": [
+                  {
+                    "kind": "wire:5",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::m_timm_models_efficientvit_mit::f_FusedMBConv_forward<0 impls>",
+                "line": 58,
+                "ports": [
+                  {
+                    "kind": "wire:4",
+                    "ty": "T_FusedMBConv"
+                  },
+                  {
+                    "kind": "wire:5",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:6",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 58,
+                "ports": [
+                  {
+                    "kind": "wire:7",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 58,
+                "ports": [
+                  {
+                    "kind": "wire:7",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:6",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadWrite",
+                "detail": "l0",
+                "line": 59,
+                "ports": [
+                  {
+                    "kind": "wire:8",
+                    "ty": "~IO"
+                  },
+                  {
+                    "kind": "wire:9",
+                    "ty": "IO"
+                  }
+                ]
+              },
+              {
+                "kind": "Ref",
+                "detail": null,
+                "line": 59,
+                "ports": [
+                  {
+                    "kind": "wire:10",
+                    "ty": "~&IO"
+                  },
+                  {
+                    "kind": "wire:8",
+                    "ty": "IO"
+                  },
+                  {
+                    "kind": "wire:9",
+                    "ty": "~IO"
+                  }
+                ]
+              },
+              {
+                "kind": "String",
+                "detail": "\"encoder call graph lowered\"+0",
+                "line": 59,
+                "ports": [
+                  {
+                    "kind": "wire:11",
+                    "ty": "~String"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#root::IO::println<0 impls>",
+                "line": 59,
+                "ports": [
+                  {
+                    "kind": "wire:10",
+                    "ty": "&IO"
+                  },
+                  {
+                    "kind": "wire:11",
+                    "ty": "String"
+                  },
+                  {
+                    "kind": "wire:12",
+                    "ty": "()"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#root::ops::flex::Drop::drop<1 impls>",
+                "line": 59,
+                "ports": [
+                  {
+                    "kind": "wire:12",
+                    "ty": "()"
+                  },
+                  {
+                    "kind": "nil",
+                    "ty": "()"
+                  }
+                ]
+              },
+              {
+                "kind": "Composite",
+                "detail": null,
+                "line": 57,
+                "ports": [
+                  {
+                    "kind": "wire:13",
+                    "ty": "()"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 57,
+                "ports": [
+                  {
+                    "kind": "wire:13",
+                    "ty": "()"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 14
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "IO",
+            "inverted": false,
+            "fork": null,
+            "drop": null,
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "()",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": true
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#callgraph::m_timm_models_efficientvit_mit::f_FusedMBConv_forward<0 impls>",
+          "#root::IO::println<0 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [
+          "#root::logical::Default::default<1 impls>",
+          "#root::logical::Default::default<1 impls>"
+        ],
+        "step_kinds": {
+          "Call": 3,
+          "Composite": 1,
+          "Const": 2,
+          "Invoke:BarrierWrite": 2,
+          "Invoke:ReadBarrier": 1,
+          "Invoke:ReadWrite": 2,
+          "Link": 1,
+          "Ref": 2,
+          "String": 1
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 14,
+        "ports": 29,
+        "port_kinds": {
+          "nil": 1,
+          "wire": 28
+        },
+        "port_type_census": {
+          "distinct": 11,
+          "constructors": {
+            "inverse": 11,
+            "nominal": 24,
+            "ref": 4,
+            "tuple": 8
+          },
+          "max_depth": 3,
+          "max_width": 1,
+          "inverted": 11,
+          "uninferred": 0,
+          "nodes": 47,
+          "expanded_max_depth": 7,
+          "expanded_max_width": 3,
+          "expanded_nodes": 74,
+          "expanded_constructors": {
+            "inverse": 13,
+            "nominal": 47,
+            "ref": 4,
+            "tuple": 10
+          },
+          "shown": {
+            "&IO": 2,
+            "()": 8,
+            "IO": 5,
+            "String": 1,
+            "T_Any": 4,
+            "T_FusedMBConv": 1,
+            "~&IO": 2,
+            "~IO": 4,
+            "~String": 1,
+            "~T_Any": 3,
+            "~T_FusedMBConv": 1
+          }
+        }
+      },
+      "vir_final": {
+        "layers": [],
+        "layer_depth": 0,
+        "interfaces": [
+          {
+            "id": 0,
+            "layer": 0,
+            "kind": "Unconditional",
+            "stages": [
+              0
+            ],
+            "incoming": 1,
+            "inline": false,
+            "interior": 1,
+            "exterior": 2,
+            "wires": {}
+          }
+        ],
+        "stages": [
+          {
+            "id": 0,
+            "line": 57,
+            "layer": 18446744073709551615,
+            "interface": 0,
+            "header": "Fn",
+            "header_ports": [
+              {
+                "kind": "wire:2",
+                "ty": "~&IO"
+              },
+              {
+                "kind": "wire:3",
+                "ty": "()"
+              }
+            ],
+            "declarations": [
+              0,
+              2,
+              1
+            ],
+            "steps": [
+              {
+                "kind": "Invoke:ReadWrite",
+                "detail": "l0",
+                "line": 57,
+                "ports": [
+                  {
+                    "kind": "wire:0",
+                    "ty": "~IO"
+                  },
+                  {
+                    "kind": "wire:1",
+                    "ty": "IO"
+                  }
+                ]
+              },
+              {
+                "kind": "Ref",
+                "detail": null,
+                "line": 57,
+                "ports": [
+                  {
+                    "kind": "wire:2",
+                    "ty": "&IO"
+                  },
+                  {
+                    "kind": "wire:1",
+                    "ty": "~IO"
+                  },
+                  {
+                    "kind": "wire:0",
+                    "ty": "IO"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadBarrier",
+                "detail": "l2",
+                "line": 57,
+                "ports": [
+                  {
+                    "kind": "wire:3",
+                    "ty": "()"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 58,
+                "ports": [
+                  {
+                    "kind": "wire:4",
+                    "ty": "~T_FusedMBConv"
+                  }
+                ]
+              },
+              {
+                "kind": "Const",
+                "detail": "#root::logical::Default::default<1 impls>",
+                "line": 58,
+                "ports": [
+                  {
+                    "kind": "wire:5",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#callgraph::m_timm_models_efficientvit_mit::f_FusedMBConv_forward<0 impls>",
+                "line": 58,
+                "ports": [
+                  {
+                    "kind": "wire:4",
+                    "ty": "T_FusedMBConv"
+                  },
+                  {
+                    "kind": "wire:5",
+                    "ty": "T_Any"
+                  },
+                  {
+                    "kind": "wire:6",
+                    "ty": "~T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l1",
+                "line": 58,
+                "ports": [
+                  {
+                    "kind": "wire:7",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Link",
+                "detail": null,
+                "line": 58,
+                "ports": [
+                  {
+                    "kind": "wire:7",
+                    "ty": "~T_Any"
+                  },
+                  {
+                    "kind": "wire:6",
+                    "ty": "T_Any"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:ReadWrite",
+                "detail": "l0",
+                "line": 59,
+                "ports": [
+                  {
+                    "kind": "wire:8",
+                    "ty": "~IO"
+                  },
+                  {
+                    "kind": "wire:9",
+                    "ty": "IO"
+                  }
+                ]
+              },
+              {
+                "kind": "Ref",
+                "detail": null,
+                "line": 59,
+                "ports": [
+                  {
+                    "kind": "wire:10",
+                    "ty": "~&IO"
+                  },
+                  {
+                    "kind": "wire:8",
+                    "ty": "IO"
+                  },
+                  {
+                    "kind": "wire:9",
+                    "ty": "~IO"
+                  }
+                ]
+              },
+              {
+                "kind": "String",
+                "detail": "\"encoder call graph lowered\"+0",
+                "line": 59,
+                "ports": [
+                  {
+                    "kind": "wire:11",
+                    "ty": "~String"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#root::IO::println<0 impls>",
+                "line": 59,
+                "ports": [
+                  {
+                    "kind": "wire:10",
+                    "ty": "&IO"
+                  },
+                  {
+                    "kind": "wire:11",
+                    "ty": "String"
+                  },
+                  {
+                    "kind": "wire:12",
+                    "ty": "()"
+                  }
+                ]
+              },
+              {
+                "kind": "Call",
+                "detail": "#root::ops::flex::Drop::drop<1 impls>",
+                "line": 59,
+                "ports": [
+                  {
+                    "kind": "wire:12",
+                    "ty": "()"
+                  },
+                  {
+                    "kind": "nil",
+                    "ty": "()"
+                  }
+                ]
+              },
+              {
+                "kind": "Composite",
+                "detail": null,
+                "line": 57,
+                "ports": [
+                  {
+                    "kind": "wire:13",
+                    "ty": "()"
+                  }
+                ]
+              },
+              {
+                "kind": "Invoke:BarrierWrite",
+                "detail": "l2",
+                "line": 57,
+                "ports": [
+                  {
+                    "kind": "wire:13",
+                    "ty": "()"
+                  }
+                ]
+              }
+            ],
+            "transfer": null,
+            "wires": 14
+          }
+        ],
+        "locals": [
+          {
+            "local": 0,
+            "ty": "IO",
+            "inverted": false,
+            "fork": null,
+            "drop": null,
+            "self_inverse": false
+          },
+          {
+            "local": 1,
+            "ty": "T_Any",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": false
+          },
+          {
+            "local": 2,
+            "ty": "()",
+            "inverted": false,
+            "fork": "#root::ops::flex::Fork::fork",
+            "drop": "#root::ops::flex::Drop::drop",
+            "self_inverse": true
+          }
+        ],
+        "closures": 0,
+        "fn_rels": [
+          "#callgraph::m_timm_models_efficientvit_mit::f_FusedMBConv_forward<0 impls>",
+          "#root::IO::println<0 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>",
+          "#root::ops::flex::Fork::fork<1 impls>",
+          "#root::ops::flex::Drop::drop<1 impls>"
+        ],
+        "const_rels": [
+          "#root::logical::Default::default<1 impls>",
+          "#root::logical::Default::default<1 impls>"
+        ],
+        "step_kinds": {
+          "Call": 3,
+          "Composite": 1,
+          "Const": 2,
+          "Invoke:BarrierWrite": 2,
+          "Invoke:ReadBarrier": 1,
+          "Invoke:ReadWrite": 2,
+          "Link": 1,
+          "Ref": 2,
+          "String": 1
+        },
+        "header_kinds": {
+          "Fn": 1
+        },
+        "interface_kinds": {
+          "Unconditional": 1
+        },
+        "wires": 14,
+        "ports": 29,
+        "port_kinds": {
+          "nil": 1,
+          "wire": 28
+        },
+        "port_type_census": {
+          "distinct": 11,
+          "constructors": {
+            "inverse": 11,
+            "nominal": 24,
+            "ref": 4,
+            "tuple": 8
+          },
+          "max_depth": 3,
+          "max_width": 1,
+          "inverted": 11,
+          "uninferred": 0,
+          "nodes": 47,
+          "expanded_max_depth": 7,
+          "expanded_max_width": 3,
+          "expanded_nodes": 74,
+          "expanded_constructors": {
+            "inverse": 13,
+            "nominal": 47,
+            "ref": 4,
+            "tuple": 10
+          },
+          "shown": {
+            "&IO": 2,
+            "()": 8,
+            "IO": 5,
+            "String": 1,
+            "T_Any": 4,
+            "T_FusedMBConv": 1,
+            "~&IO": 2,
+            "~IO": 4,
+            "~String": 1,
+            "~T_Any": 3,
+            "~T_FusedMBConv": 1
+          }
+        }
+      }
+    }
+  ],
+  "totals": {
+    "fragments": 7,
+    "tir_exprs": 64,
+    "tir_pats": 21,
+    "tir_locals": 20,
+    "tir_calls": 8,
+    "expr_kinds": {
+      "Assign": 6,
+      "Call": 8,
+      "Composite": 1,
+      "Hole": 8,
+      "Let": 7,
+      "Local": 25,
+      "Ref": 1,
+      "Seq": 7,
+      "String": 1
+    },
+    "distilled_stages": 7,
+    "distilled_steps": 93,
+    "distilled_interfaces": 7,
+    "distilled_layers": 7,
+    "distilled_max_layer_depth": 0,
+    "distilled_step_kinds": {
+      "Call": 9,
+      "Composite": 1,
+      "Const": 8,
+      "Invoke:BarrierWrite": 26,
+      "Invoke:Read": 18,
+      "Invoke:ReadBarrier": 7,
+      "Invoke:ReadWrite": 2,
+      "Invoke:Write": 6,
+      "Link": 13,
+      "Ref": 2,
+      "String": 1
+    },
+    "distilled_interface_kinds": {
+      "Unconditional": 7
+    },
+    "final_stages": 7,
+    "final_steps": 93,
+    "final_interfaces": 7,
+    "final_layers": 0,
+    "final_wires": 74,
+    "final_step_kinds": {
+      "Call": 9,
+      "Composite": 1,
+      "Const": 8,
+      "Invoke:BarrierWrite": 26,
+      "Invoke:Read": 18,
+      "Invoke:ReadBarrier": 7,
+      "Invoke:ReadWrite": 2,
+      "Invoke:Write": 6,
+      "Link": 13,
+      "Ref": 2,
+      "String": 1
+    },
+    "final_interface_kinds": {
+      "Unconditional": 7
+    },
+    "type_constructors": {
+      "nominal": 95,
+      "ref": 2,
+      "tuple": 10
+    },
+    "max_type_depth": 2,
+    "expanded_type_constructors": {
+      "inverse": 1,
+      "nominal": 171,
+      "ref": 2,
+      "tuple": 11
+    },
+    "expanded_max_type_depth": 6,
+    "expanded_max_type_width": 3,
+    "struct_max_expanded_depth": 1,
+    "struct_max_expanded_width": 0
+  }
+}

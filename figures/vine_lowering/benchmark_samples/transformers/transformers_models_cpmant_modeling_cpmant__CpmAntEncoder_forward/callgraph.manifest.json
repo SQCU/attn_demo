@@ -1,0 +1,108 @@
+{
+  "entries": [
+    "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward"
+  ],
+  "bodies": {
+    "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward": {
+      "constructs": {
+        "call": 1,
+        "for": 1,
+        "if": 3,
+        "if_expression": 2,
+        "leaf_call": 10
+      },
+      "holes_at_type_conflicts": 11,
+      "static_edges": 1,
+      "python_locals": 6
+    },
+    "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 17,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 2
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+      "vine": "m_transformers_models_cpmant_modeling_cpmant::f_CpmAntEncoder_forward",
+      "params": [
+        [
+          "p_self",
+          "T_CpmAntEncoder"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "T_Tensor"
+        ],
+        [
+          "p_position_bias",
+          "T_Tensor"
+        ],
+        [
+          "p_output_attentions",
+          "Option[Bool]"
+        ],
+        [
+          "p_output_hidden_states",
+          "Option[Bool]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_use_cache",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+      "line": 342
+    },
+    {
+      "key": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+      "vine": "m_transformers_models_cpmant_modeling_cpmant::f_CpmAntLayerNorm_forward",
+      "params": [
+        [
+          "p_self",
+          "T_CpmAntLayerNorm"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+      "line": 48
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_Cache": "opaque: class transformers.cache_utils:Cache",
+    "T_CpmAntEncoder": "opaque: class transformers.models.cpmant.modeling_cpmant:CpmAntEncoder",
+    "T_CpmAntLayerNorm": "opaque: class transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm",
+    "T_Tensor": "opaque: external torch.Tensor"
+  },
+  "class_decisions": {
+    "transformers.cache_utils:Cache": "opaque struct T_Cache",
+    "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder": "opaque struct T_CpmAntEncoder",
+    "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm": "opaque struct T_CpmAntLayerNorm"
+  },
+  "unmapped_annotations": {}
+}

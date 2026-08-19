@@ -1,0 +1,201 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "transformers.models.ernie.modeling_ernie:ErniePooler.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/ernie/modeling_ernie.py",
+    "line": 447,
+    "col": 8,
+    "end_line": 447,
+    "end_col": 48
+   },
+   "text": "first_token_tensor = hidden_states[:, 0]",
+   "vine_lines": [
+    25
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "leaf",
+   "function": "transformers.models.ernie.modeling_ernie:ErniePooler.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/ernie/modeling_ernie.py",
+    "line": 447,
+    "col": 29,
+    "end_line": 447,
+    "end_col": 48
+   },
+   "text": "hidden_states[:, 0]",
+   "vine_lines": [
+    24
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "assign",
+   "function": "transformers.models.ernie.modeling_ernie:ErniePooler.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/ernie/modeling_ernie.py",
+    "line": 448,
+    "col": 8,
+    "end_line": 448,
+    "end_col": 54
+   },
+   "text": "pooled_output = self.dense(first_token_tensor)",
+   "vine_lines": [
+    27
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "call",
+   "function": "transformers.models.ernie.modeling_ernie:ErniePooler.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/ernie/modeling_ernie.py",
+    "line": 448,
+    "col": 24,
+    "end_line": 448,
+    "end_col": 54
+   },
+   "text": "self.dense(first_token_tensor)",
+   "vine_lines": []
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "transformers.models.ernie.modeling_ernie:ErniePooler.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/ernie/modeling_ernie.py",
+    "line": 448,
+    "col": 24,
+    "end_line": 448,
+    "end_col": 54
+   },
+   "text": "self.dense(first_token_tensor)",
+   "vine_lines": [
+    26
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "assign",
+   "function": "transformers.models.ernie.modeling_ernie:ErniePooler.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/ernie/modeling_ernie.py",
+    "line": 449,
+    "col": 8,
+    "end_line": 449,
+    "end_col": 54
+   },
+   "text": "pooled_output = self.activation(pooled_output)",
+   "vine_lines": [
+    29
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "call",
+   "function": "transformers.models.ernie.modeling_ernie:ErniePooler.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/ernie/modeling_ernie.py",
+    "line": 449,
+    "col": 24,
+    "end_line": 449,
+    "end_col": 54
+   },
+   "text": "self.activation(pooled_output)",
+   "vine_lines": []
+  },
+  {
+   "id": 7,
+   "kind": "leaf",
+   "function": "transformers.models.ernie.modeling_ernie:ErniePooler.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/ernie/modeling_ernie.py",
+    "line": 449,
+    "col": 24,
+    "end_line": 449,
+    "end_col": 54
+   },
+   "text": "self.activation(pooled_output)",
+   "vine_lines": [
+    28
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "return",
+   "function": "transformers.models.ernie.modeling_ernie:ErniePooler.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/ernie/modeling_ernie.py",
+    "line": 450,
+    "col": 8,
+    "end_line": 450,
+    "end_col": 28
+   },
+   "text": "return pooled_output",
+   "vine_lines": [
+    30
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "function",
+   "function": "transformers.models.ernie.modeling_ernie:ErniePooler.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/ernie/modeling_ernie.py",
+    "line": 444,
+    "col": 4,
+    "end_line": 450,
+    "end_col": 28
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor) -> torch.Tensor:\n    first_token_tensor = hidden_states[:, 0]\n    pooled_",
+   "vine_lines": [
+    21,
+    22,
+    23
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 0,
+   "to": 3,
+   "value": "first_token_tensor"
+  },
+  {
+   "from": 4,
+   "to": 2,
+   "value": "t_1"
+  },
+  {
+   "from": 2,
+   "to": 6,
+   "value": "pooled_output"
+  },
+  {
+   "from": 7,
+   "to": 5,
+   "value": "t_2"
+  },
+  {
+   "from": 5,
+   "to": 8,
+   "value": "pooled_output"
+  }
+ ],
+ "control_edges": [],
+ "leaves": [
+  "k_m_activation/2",
+  "k_m_dense/2",
+  "k_op_getitem/2"
+ ],
+ "type_conflicts": []
+}

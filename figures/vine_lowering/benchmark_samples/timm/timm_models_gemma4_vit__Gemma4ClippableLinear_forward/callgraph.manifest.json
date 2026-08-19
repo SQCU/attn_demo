@@ -1,0 +1,46 @@
+{
+  "entries": [
+    "timm.models.gemma4_vit:Gemma4ClippableLinear.forward"
+  ],
+  "bodies": {
+    "timm.models.gemma4_vit:Gemma4ClippableLinear.forward": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 9
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+      "vine": "m_timm_models_gemma4_vit::f_Gemma4ClippableLinear_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Gemma4ClippableLinear"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+      "line": 68
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback",
+    "T_Gemma4ClippableLinear": "opaque: class timm.models.gemma4_vit:Gemma4ClippableLinear",
+    "T_Tensor": "opaque: external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.models.gemma4_vit:Gemma4ClippableLinear": "opaque struct T_Gemma4ClippableLinear"
+  },
+  "unmapped_annotations": {}
+}

@@ -1,0 +1,51 @@
+{
+  "entries": [
+    "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward"
+  ],
+  "bodies": {
+    "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward": {
+      "constructs": {
+        "if_expression": 1,
+        "leaf_call": 28
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 8
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+      "vine": "m_transformers_models_altclip_modeling_altclip::f_AltCLIPAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_AltCLIPAttention"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "(T_Tensor, Option[T_Tensor])",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+      "line": 419
+    }
+  ],
+  "structs": {
+    "T_AltCLIPAttention": "opaque: class transformers.models.altclip.modeling_altclip:AltCLIPAttention",
+    "T_Any": "opaque: emitter fallback",
+    "T_Callable": "opaque: external collections.abc.Callable",
+    "T_Tensor": "opaque: external torch.Tensor"
+  },
+  "class_decisions": {
+    "transformers.models.altclip.modeling_altclip:AltCLIPAttention": "opaque struct T_AltCLIPAttention"
+  },
+  "unmapped_annotations": {}
+}

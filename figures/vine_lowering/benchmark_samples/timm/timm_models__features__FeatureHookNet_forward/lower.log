@@ -1,0 +1,114 @@
+getattr_grad_checkpointing_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:135:50
+ 135 |   pub fn k_getattr_hooks_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:136:56
+ 136 |   pub fn k_getattr_return_dict_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:137:40
+ 137 |   pub fn k_len_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:138:41
+ 138 |   pub fn k_list_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:139:44
+ 139 |   pub fn k_m_items_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:140:45
+ 140 |   pub fn k_m_values_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:141:45
+ 141 |   pub fn k_max_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:141:53
+ 141 |   pub fn k_max_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:142:43
+ 142 |   pub fn k_module_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:143:47
+ 143 |   pub fn k_op_eq_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:143:55
+ 143 |   pub fn k_op_eq_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:144:52
+ 144 |   pub fn k_op_getitem_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:144:60
+ 144 |   pub fn k_op_getitem_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:145:47
+ 145 |   pub fn k_op_is_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:145:55
+ 145 |   pub fn k_op_is_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:146:43
+ 146 |   pub fn k_op_not_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:147:57
+ 147 |   pub fn k_op_setitem_a3[A0*, A1*, A2*, R*; Default[R]](a0: A0, a1: A1, a2: A2) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:147:65
+ 147 |   pub fn k_op_setitem_a3[A0*, A1*, A2*, R*; Default[R]](a0: A0, a1: A1, a2: A2) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:147:73
+ 147 |   pub fn k_op_setitem_a3[A0*, A1*, A2*, R*; Default[R]](a0: A0, a1: A1, a2: A2) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:148:48
+ 148 |   pub fn k_op_sub_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:148:56
+ 148 |   pub fn k_op_sub_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:149:51
+ 149 |   pub fn k_op_unpack_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:149:59
+ 149 |   pub fn k_op_unpack_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:151:85
+ 151 |   pub fn k_torch_utils_checkpoint_checkpoint_a4[A0*, A1*, A2*, A3*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:151:93
+ 151 |   pub fn k_torch_utils_checkpoint_checkpoint_a4[A0*, A1*, A2*, A3*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:151:101
+ 151 |   pub fn k_torch_utils_checkpoint_checkpoint_a4[A0*, A1*, A2*, A3*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:151:109
+ 151 |   pub fn k_torch_utils_checkpoint_checkpoint_a4[A0*, A1*, A2*, A3*, R*; Default[R]](a0: A0, a1: A1, a2: A2, a3: A3) -> R { _ }
+
+warning: unused variable
+     @ callgraph.vi:155:7
+ 155 |   let r_0 = m_timm_models__features::f_FeatureHookNet_forward(_, _);
+

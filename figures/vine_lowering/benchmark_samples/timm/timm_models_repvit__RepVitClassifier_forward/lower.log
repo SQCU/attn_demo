@@ -1,0 +1,104 @@
+m_models_repvit::f_RepVitClassifier_forward`
+    @ callgraph.vi:25:16
+ 25 |       let t_3: T_Tensor = leaves::k_m_head_dist_a2[T_RepVitClassifier, T_Any, T_Tensor](p_self, p_x);
+
+error: cannot find `T_Tensor` in `#callgraph::m_timm_models_repvit::f_RepVitClassifier_forward`
+    @ callgraph.vi:33:65
+ 33 |         let t_7: T_Tensor = leaves::k_torch_jit_is_scripting_a0[T_Tensor]();
+
+error: cannot find `T_Tensor` in `#callgraph::m_timm_models_repvit::f_RepVitClassifier_forward`
+    @ callgraph.vi:33:18
+ 33 |         let t_7: T_Tensor = leaves::k_torch_jit_is_scripting_a0[T_Tensor]();
+
+error: cannot find `T_Tensor` in `#callgraph::m_timm_models_repvit::f_RepVitClassifier_forward`
+    @ callgraph.vi:34:45
+ 34 |         let t_8: Bool = leaves::k_op_not_a1[T_Tensor, Bool](t_7);
+
+error: cannot find `T_Tensor` in `#callgraph::m_timm_models_repvit::f_RepVitClassifier_forward`
+    @ callgraph.vi:40:49
+ 40 |         let t_9: T_Tensor = leaves::k_op_add_a2[T_Tensor, T_Tensor, T_Tensor](l_x1, l_x2);
+
+error: cannot find `T_Tensor` in `#callgraph::m_timm_models_repvit::f_RepVitClassifier_forward`
+    @ callgraph.vi:40:59
+ 40 |         let t_9: T_Tensor = leaves::k_op_add_a2[T_Tensor, T_Tensor, T_Tensor](l_x1, l_x2);
+
+error: cannot find `T_Tensor` in `#callgraph::m_timm_models_repvit::f_RepVitClassifier_forward`
+    @ callgraph.vi:40:69
+ 40 |         let t_9: T_Tensor = leaves::k_op_add_a2[T_Tensor, T_Tensor, T_Tensor](l_x1, l_x2);
+
+error: cannot find `T_Tensor` in `#callgraph::m_timm_models_repvit::f_RepVitClassifier_forward`
+    @ callgraph.vi:40:18
+ 40 |         let t_9: T_Tensor = leaves::k_op_add_a2[T_Tensor, T_Tensor, T_Tensor](l_x1, l_x2);
+
+error: cannot find `T_Tensor` in `#callgraph::m_timm_models_repvit::f_RepVitClassifier_forward`
+    @ callgraph.vi:41:47
+ 41 |         let t_10: T_Any = leaves::k_op_div_a2[T_Tensor, N32, T_Any](t_9, 2);
+
+error: cannot fork `??`
+    @ callgraph.vi:26:14
+ 26 |       l_x1 = (t_2, t_3).0;
+
+error: cannot fork `??`
+    @ callgraph.vi:27:14
+ 27 |       l_x2 = (t_2, t_3).1;
+
+warning: unused variable
+    @ callgraph.vi:57:57
+ 57 |   pub fn k_getattr_distillation_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:58:63
+ 58 |   pub fn k_getattr_distilled_training_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:59:53
+ 59 |   pub fn k_getattr_training_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:60:48
+ 60 |   pub fn k_m_head_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:60:56
+ 60 |   pub fn k_m_head_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:61:53
+ 61 |   pub fn k_m_head_dist_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:61:61
+ 61 |   pub fn k_m_head_dist_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:62:53
+ 62 |   pub fn k_m_head_drop_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:62:61
+ 62 |   pub fn k_m_head_drop_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:63:48
+ 63 |   pub fn k_op_add_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:63:56
+ 63 |   pub fn k_op_add_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:64:48
+ 64 |   pub fn k_op_div_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:64:56
+ 64 |   pub fn k_op_div_a2[A0*, A1*, R*; Default[R]](a0: A0, a1: A1) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:65:43
+ 65 |   pub fn k_op_not_a1[A0*, R*; Default[R]](a0: A0) -> R { _ }
+
+warning: unused variable
+    @ callgraph.vi:70:7
+ 70 |   let r_0 = m_timm_models_repvit::f_RepVitClassifier_forward(_, _);
+

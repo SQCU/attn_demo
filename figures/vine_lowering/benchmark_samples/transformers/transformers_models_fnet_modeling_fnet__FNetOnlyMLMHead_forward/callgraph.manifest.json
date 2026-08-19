@@ -1,0 +1,108 @@
+{
+  "entries": [
+    "transformers.models.fnet.modeling_fnet:FNetOnlyMLMHead.forward"
+  ],
+  "bodies": {
+    "transformers.models.fnet.modeling_fnet:FNetOnlyMLMHead.forward": {
+      "constructs": {
+        "call": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "transformers.models.fnet.modeling_fnet:FNetLMPredictionHead.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward": {
+      "constructs": {
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.fnet.modeling_fnet:FNetOnlyMLMHead.forward",
+      "vine": "m_transformers_models_fnet_modeling_fnet::f_FNetOnlyMLMHead_forward",
+      "params": [
+        [
+          "p_self",
+          "T_FNetOnlyMLMHead"
+        ],
+        [
+          "p_sequence_output",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.fnet.modeling_fnet:FNetLMPredictionHead.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+      "line": 334
+    },
+    {
+      "key": "transformers.models.fnet.modeling_fnet:FNetLMPredictionHead.forward",
+      "vine": "m_transformers_models_fnet_modeling_fnet::f_FNetLMPredictionHead_forward",
+      "params": [
+        [
+          "p_self",
+          "T_FNetLMPredictionHead"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+      "line": 323
+    },
+    {
+      "key": "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform.forward",
+      "vine": "m_transformers_models_fnet_modeling_fnet::f_FNetPredictionHeadTransform_forward",
+      "params": [
+        [
+          "p_self",
+          "T_FNetPredictionHeadTransform"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/fnet/modeling_fnet.py",
+      "line": 309
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_FNetLMPredictionHead": "opaque: class transformers.models.fnet.modeling_fnet:FNetLMPredictionHead",
+    "T_FNetOnlyMLMHead": "opaque: class transformers.models.fnet.modeling_fnet:FNetOnlyMLMHead",
+    "T_FNetPredictionHeadTransform": "opaque: class transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform",
+    "T_Tensor": "opaque: external torch.Tensor"
+  },
+  "class_decisions": {
+    "transformers.models.fnet.modeling_fnet:FNetLMPredictionHead": "opaque struct T_FNetLMPredictionHead",
+    "transformers.models.fnet.modeling_fnet:FNetOnlyMLMHead": "opaque struct T_FNetOnlyMLMHead",
+    "transformers.models.fnet.modeling_fnet:FNetPredictionHeadTransform": "opaque struct T_FNetPredictionHeadTransform"
+  },
+  "unmapped_annotations": {}
+}

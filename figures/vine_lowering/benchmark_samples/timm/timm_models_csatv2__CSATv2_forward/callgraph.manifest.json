@@ -1,0 +1,456 @@
+{
+  "entries": [
+    "timm.models.csatv2:CSATv2.forward"
+  ],
+  "bodies": {
+    "timm.models.csatv2:CSATv2.forward": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.models.csatv2:CSATv2.forward_features": {
+      "constructs": {
+        "call": 2,
+        "if": 1,
+        "leaf_call": 5,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.models.csatv2:CSATv2.forward_head": {
+      "constructs": {
+        "call": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.classifier:NormMlpClassifierHead.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 5,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models._manipulate:checkpoint_seq": {
+      "constructs": {
+        "call": 1,
+        "for": 1,
+        "if": 6,
+        "leaf_call": 22,
+        "nested_definition_skipped": 1,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "timm.models.csatv2:LearnableDct2d.forward": {
+      "constructs": {
+        "call": 4,
+        "leaf_call": 35
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 4,
+      "python_locals": 7
+    },
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.config:use_reentrant_ckpt": {
+      "constructs": {},
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.csatv2:Dct2d.forward": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.csatv2:LearnableDct2d._denormalize": {
+      "constructs": {
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.csatv2:LearnableDct2d._frequency_normalize": {
+      "constructs": {
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr": {
+      "constructs": {
+        "leaf_call": 15
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool.forward": {
+      "constructs": {
+        "leaf_call": 4
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.csatv2:Dct1d.forward": {
+      "constructs": {
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.csatv2:CSATv2.forward",
+      "vine": "m_timm_models_csatv2::f_CSATv2_forward",
+      "params": [
+        [
+          "p_self",
+          "T_CSATv2"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.csatv2:CSATv2.forward_features",
+        "timm.models.csatv2:CSATv2.forward_head"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 729
+    },
+    {
+      "key": "timm.models.csatv2:CSATv2.forward_features",
+      "vine": "m_timm_models_csatv2::f_CSATv2_forward_features",
+      "params": [
+        [
+          "p_self",
+          "T_CSATv2"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models._manipulate:checkpoint_seq",
+        "timm.models.csatv2:LearnableDct2d.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 640
+    },
+    {
+      "key": "timm.models.csatv2:CSATv2.forward_head",
+      "vine": "m_timm_models_csatv2::f_CSATv2_forward_head",
+      "params": [
+        [
+          "p_self",
+          "T_CSATv2"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.classifier:NormMlpClassifierHead.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 726
+    },
+    {
+      "key": "timm.layers.classifier:NormMlpClassifierHead.forward",
+      "vine": "m_timm_layers_classifier::f_NormMlpClassifierHead_forward",
+      "params": [
+        [
+          "p_self",
+          "T_NormMlpClassifierHead"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+      "line": 211
+    },
+    {
+      "key": "timm.models._manipulate:checkpoint_seq",
+      "vine": "m_timm_models__manipulate::f_checkpoint_seq",
+      "params": [
+        [
+          "p_functions",
+          "T_Any"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_every",
+          "N32"
+        ],
+        [
+          "p_flatten",
+          "Bool"
+        ],
+        [
+          "p_skip_last",
+          "Bool"
+        ],
+        [
+          "p_use_reentrant",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.config:use_reentrant_ckpt"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+      "line": 213
+    },
+    {
+      "key": "timm.models.csatv2:LearnableDct2d.forward",
+      "vine": "m_timm_models_csatv2::f_LearnableDct2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LearnableDct2d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.csatv2:Dct2d.forward",
+        "timm.models.csatv2:LearnableDct2d._denormalize",
+        "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+        "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 264
+    },
+    {
+      "key": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "vine": "m_timm_layers_adaptive_avgmax_pool::f_SelectAdaptivePool2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SelectAdaptivePool2d"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool.forward"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+      "line": 171
+    },
+    {
+      "key": "timm.layers.config:use_reentrant_ckpt",
+      "vine": "m_timm_layers_config::f_use_reentrant_ckpt",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+      "line": 159
+    },
+    {
+      "key": "timm.models.csatv2:Dct2d.forward",
+      "vine": "m_timm_models_csatv2::f_Dct2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Dct2d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.csatv2:Dct1d.forward"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 178
+    },
+    {
+      "key": "timm.models.csatv2:LearnableDct2d._denormalize",
+      "vine": "m_timm_models_csatv2::f_LearnableDct2d__denormalize",
+      "params": [
+        [
+          "p_self",
+          "T_LearnableDct2d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 247
+    },
+    {
+      "key": "timm.models.csatv2:LearnableDct2d._frequency_normalize",
+      "vine": "m_timm_models_csatv2::f_LearnableDct2d__frequency_normalize",
+      "params": [
+        [
+          "p_self",
+          "T_LearnableDct2d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 259
+    },
+    {
+      "key": "timm.models.csatv2:LearnableDct2d._rgb_to_ycbcr",
+      "vine": "m_timm_models_csatv2::f_LearnableDct2d__rgb_to_ycbcr",
+      "params": [
+        [
+          "p_self",
+          "T_LearnableDct2d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 251
+    },
+    {
+      "key": "timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool.forward",
+      "vine": "m_timm_layers_adaptive_avgmax_pool::f_FastAdaptiveAvgPool_forward",
+      "params": [
+        [
+          "p_self",
+          "T_FastAdaptiveAvgPool"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+      "line": 64
+    },
+    {
+      "key": "timm.models.csatv2:Dct1d.forward",
+      "vine": "m_timm_models_csatv2::f_Dct1d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Dct1d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py",
+      "line": 159
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_CSATv2": "opaque: class timm.models.csatv2:CSATv2",
+    "T_Dct1d": "opaque: class timm.models.csatv2:Dct1d",
+    "T_Dct2d": "opaque: class timm.models.csatv2:Dct2d",
+    "T_FastAdaptiveAvgPool": "opaque: class timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool",
+    "T_LearnableDct2d": "opaque: class timm.models.csatv2:LearnableDct2d",
+    "T_NormMlpClassifierHead": "opaque: class timm.layers.classifier:NormMlpClassifierHead",
+    "T_SelectAdaptivePool2d": "opaque: class timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d",
+    "T_Tensor": "opaque: external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool": "opaque struct T_FastAdaptiveAvgPool",
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d": "opaque struct T_SelectAdaptivePool2d",
+    "timm.layers.classifier:NormMlpClassifierHead": "opaque struct T_NormMlpClassifierHead",
+    "timm.models.csatv2:CSATv2": "opaque struct T_CSATv2",
+    "timm.models.csatv2:Dct1d": "opaque struct T_Dct1d",
+    "timm.models.csatv2:Dct2d": "opaque struct T_Dct2d",
+    "timm.models.csatv2:LearnableDct2d": "opaque struct T_LearnableDct2d"
+  },
+  "unmapped_annotations": {}
+}

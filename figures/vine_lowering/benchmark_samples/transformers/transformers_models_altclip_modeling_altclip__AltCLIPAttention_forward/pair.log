@@ -1,0 +1,11 @@
+paired 23 fragments; 43 py-node attachments
+loops: 0 (Counter())
+loops with kernel calls: 0
+loops whose iterations are independent (no reassigned local live across the loop): 0
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 2
+    2x k_m_view_a2 -> k_m_transpose_a3 -> k_m_view_a2
+    2x k_m_transpose_a3 -> k_m_view_a2 -> k_m_transpose_a3
+python locals: 11; forked (read >1): 7; dropped unread: 3
+type conflicts recorded: 0
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_altclip_modeling_altclip__AltCLIPAttention_forward/callgraph.paired.json

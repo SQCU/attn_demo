@@ -1,0 +1,45 @@
+{
+  "entries": [
+    "timm.models.levit:ConvNorm.forward"
+  ],
+  "bodies": {
+    "timm.models.levit:ConvNorm.forward": {
+      "constructs": {
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.levit:ConvNorm.forward",
+      "vine": "m_timm_models_levit::f_ConvNorm_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvNorm"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/levit.py",
+      "line": 77
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_ConvNorm": "opaque: class timm.models.levit:ConvNorm",
+    "T_Tensor": "opaque: emitter fallback"
+  },
+  "class_decisions": {
+    "timm.models.levit:ConvNorm": "opaque struct T_ConvNorm"
+  },
+  "unmapped_annotations": {}
+}

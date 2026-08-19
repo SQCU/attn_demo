@@ -1,0 +1,4313 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 159,
+    "col": 8,
+    "end_line": 159,
+    "end_col": 46
+   },
+   "text": "input_shape = hidden_states.shape[:-1]",
+   "vine_lines": [
+    154
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 159,
+    "col": 22,
+    "end_line": 159,
+    "end_col": 46
+   },
+   "text": "hidden_states.shape[:-1]",
+   "vine_lines": [
+    153
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 159,
+    "col": 22,
+    "end_line": 159,
+    "end_col": 41
+   },
+   "text": "hidden_states.shape",
+   "vine_lines": [
+    151
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 159,
+    "col": 43,
+    "end_line": 159,
+    "end_col": 45
+   },
+   "text": "-1",
+   "vine_lines": [
+    152
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 160,
+    "col": 8,
+    "end_line": 160,
+    "end_col": 56
+   },
+   "text": "hidden_shape = (*input_shape, -1, self.head_dim)",
+   "vine_lines": [
+    157
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 160,
+    "col": 38,
+    "end_line": 160,
+    "end_col": 40
+   },
+   "text": "-1",
+   "vine_lines": [
+    155
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 160,
+    "col": 42,
+    "end_line": 160,
+    "end_col": 55
+   },
+   "text": "self.head_dim",
+   "vine_lines": [
+    156
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 162,
+    "col": 8,
+    "end_line": 162,
+    "end_col": 84
+   },
+   "text": "query_states = self.q_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    161
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 162,
+    "col": 23,
+    "end_line": 162,
+    "end_col": 84
+   },
+   "text": "self.q_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 9,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 162,
+    "col": 23,
+    "end_line": 162,
+    "end_col": 68
+   },
+   "text": "self.q_proj(hidden_states).view(hidden_shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 10,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 162,
+    "col": 23,
+    "end_line": 162,
+    "end_col": 49
+   },
+   "text": "self.q_proj(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 11,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 162,
+    "col": 23,
+    "end_line": 162,
+    "end_col": 49
+   },
+   "text": "self.q_proj(hidden_states)",
+   "vine_lines": [
+    158
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 162,
+    "col": 23,
+    "end_line": 162,
+    "end_col": 68
+   },
+   "text": "self.q_proj(hidden_states).view(hidden_shape)",
+   "vine_lines": [
+    159
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 162,
+    "col": 23,
+    "end_line": 162,
+    "end_col": 84
+   },
+   "text": "self.q_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    160
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 163,
+    "col": 8,
+    "end_line": 163,
+    "end_col": 82
+   },
+   "text": "key_states = self.k_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    165
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 163,
+    "col": 21,
+    "end_line": 163,
+    "end_col": 82
+   },
+   "text": "self.k_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 16,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 163,
+    "col": 21,
+    "end_line": 163,
+    "end_col": 66
+   },
+   "text": "self.k_proj(hidden_states).view(hidden_shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 17,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 163,
+    "col": 21,
+    "end_line": 163,
+    "end_col": 47
+   },
+   "text": "self.k_proj(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 163,
+    "col": 21,
+    "end_line": 163,
+    "end_col": 47
+   },
+   "text": "self.k_proj(hidden_states)",
+   "vine_lines": [
+    162
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 163,
+    "col": 21,
+    "end_line": 163,
+    "end_col": 66
+   },
+   "text": "self.k_proj(hidden_states).view(hidden_shape)",
+   "vine_lines": [
+    163
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 163,
+    "col": 21,
+    "end_line": 163,
+    "end_col": 82
+   },
+   "text": "self.k_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    164
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 164,
+    "col": 8,
+    "end_line": 164,
+    "end_col": 84
+   },
+   "text": "value_states = self.v_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    169
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 164,
+    "col": 23,
+    "end_line": 164,
+    "end_col": 84
+   },
+   "text": "self.v_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 23,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 164,
+    "col": 23,
+    "end_line": 164,
+    "end_col": 68
+   },
+   "text": "self.v_proj(hidden_states).view(hidden_shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 24,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 164,
+    "col": 23,
+    "end_line": 164,
+    "end_col": 49
+   },
+   "text": "self.v_proj(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 25,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 164,
+    "col": 23,
+    "end_line": 164,
+    "end_col": 49
+   },
+   "text": "self.v_proj(hidden_states)",
+   "vine_lines": [
+    166
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 164,
+    "col": 23,
+    "end_line": 164,
+    "end_col": 68
+   },
+   "text": "self.v_proj(hidden_states).view(hidden_shape)",
+   "vine_lines": [
+    167
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 164,
+    "col": 23,
+    "end_line": 164,
+    "end_col": 84
+   },
+   "text": "self.v_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    168
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "if",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 166,
+    "col": 8,
+    "end_line": 168,
+    "end_col": 95
+   },
+   "text": "if position_embeddings is not None:\n    cos, sin = position_embeddings\n    query_states, key_states = apply_rotary_pos_e",
+   "vine_lines": [
+    171,
+    181
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 166,
+    "col": 11,
+    "end_line": 166,
+    "end_col": 42
+   },
+   "text": "position_embeddings is not None",
+   "vine_lines": [
+    170
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 167,
+    "col": 12,
+    "end_line": 167,
+    "end_col": 42
+   },
+   "text": "cos, sin = position_embeddings",
+   "vine_lines": [
+    173,
+    175
+   ]
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 167,
+    "col": 12,
+    "end_line": 167,
+    "end_col": 15
+   },
+   "text": "cos",
+   "vine_lines": [
+    172
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 167,
+    "col": 17,
+    "end_line": 167,
+    "end_col": 20
+   },
+   "text": "sin",
+   "vine_lines": [
+    174
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 168,
+    "col": 12,
+    "end_line": 168,
+    "end_col": 95
+   },
+   "text": "query_states, key_states = apply_rotary_pos_emb(query_states, key_states, cos, sin)",
+   "vine_lines": [
+    178,
+    180
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 168,
+    "col": 39,
+    "end_line": 168,
+    "end_col": 95
+   },
+   "text": "apply_rotary_pos_emb(query_states, key_states, cos, sin)",
+   "vine_lines": [
+    176
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 168,
+    "col": 12,
+    "end_line": 168,
+    "end_col": 24
+   },
+   "text": "query_states",
+   "vine_lines": [
+    177
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 168,
+    "col": 26,
+    "end_line": 168,
+    "end_col": 36
+   },
+   "text": "key_states",
+   "vine_lines": [
+    179
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "if",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 170,
+    "col": 8,
+    "end_line": 171,
+    "end_col": 103
+   },
+   "text": "if past_key_values is not None:\n    key_states, value_states = past_key_values.update(key_states, value_states, self.lay",
+   "vine_lines": [
+    183,
+    188
+   ]
+  },
+  {
+   "id": 38,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 170,
+    "col": 11,
+    "end_line": 170,
+    "end_col": 38
+   },
+   "text": "past_key_values is not None",
+   "vine_lines": [
+    182
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 171,
+    "col": 12,
+    "end_line": 171,
+    "end_col": 103
+   },
+   "text": "key_states, value_states = past_key_values.update(key_states, value_states, self.layer_idx)",
+   "vine_lines": [
+    186,
+    187
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 171,
+    "col": 39,
+    "end_line": 171,
+    "end_col": 103
+   },
+   "text": "past_key_values.update(key_states, value_states, self.layer_idx)",
+   "vine_lines": [
+    185
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 171,
+    "col": 88,
+    "end_line": 171,
+    "end_col": 102
+   },
+   "text": "self.layer_idx",
+   "vine_lines": [
+    184
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 173,
+    "col": 8,
+    "end_line": 175,
+    "end_col": 9
+   },
+   "text": "attention_interface: Callable = ALL_ATTENTION_FUNCTIONS.get_interface(self.config._attn_implementation, eager_attention_",
+   "vine_lines": [
+    192
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 173,
+    "col": 40,
+    "end_line": 175,
+    "end_col": 9
+   },
+   "text": "ALL_ATTENTION_FUNCTIONS.get_interface(self.config._attn_implementation, eager_attention_forward)",
+   "vine_lines": []
+  },
+  {
+   "id": 44,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 173,
+    "col": 40,
+    "end_line": 175,
+    "end_col": 9
+   },
+   "text": "ALL_ATTENTION_FUNCTIONS.get_interface(self.config._attn_implementation, eager_attention_forward)",
+   "vine_lines": [
+    191
+   ]
+  },
+  {
+   "id": 45,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 174,
+    "col": 12,
+    "end_line": 174,
+    "end_col": 23
+   },
+   "text": "self.config",
+   "vine_lines": [
+    189
+   ]
+  },
+  {
+   "id": 46,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 174,
+    "col": 12,
+    "end_line": 174,
+    "end_col": 44
+   },
+   "text": "self.config._attn_implementation",
+   "vine_lines": [
+    190
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 176,
+    "col": 8,
+    "end_line": 185,
+    "end_col": 9
+   },
+   "text": "attn_output, attn_weights = attention_interface(self, query_states, key_states, value_states, attention_mask, dropout=0.",
+   "vine_lines": [
+    205,
+    207
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 176,
+    "col": 36,
+    "end_line": 185,
+    "end_col": 9
+   },
+   "text": "attention_interface(self, query_states, key_states, value_states, attention_mask, dropout=0.0 if not self.training else ",
+   "vine_lines": []
+  },
+  {
+   "id": 49,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 176,
+    "col": 36,
+    "end_line": 185,
+    "end_col": 9
+   },
+   "text": "attention_interface(self, query_states, key_states, value_states, attention_mask, dropout=0.0 if not self.training else ",
+   "vine_lines": [
+    203
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "if_expression",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 182,
+    "col": 20,
+    "end_line": 182,
+    "end_col": 72
+   },
+   "text": "0.0 if not self.training else self.attention_dropout",
+   "vine_lines": [
+    195,
+    196,
+    197,
+    198,
+    200,
+    201
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 182,
+    "col": 27,
+    "end_line": 182,
+    "end_col": 44
+   },
+   "text": "not self.training",
+   "vine_lines": [
+    194
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 182,
+    "col": 31,
+    "end_line": 182,
+    "end_col": 44
+   },
+   "text": "self.training",
+   "vine_lines": [
+    193
+   ]
+  },
+  {
+   "id": 53,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 182,
+    "col": 50,
+    "end_line": 182,
+    "end_col": 72
+   },
+   "text": "self.attention_dropout",
+   "vine_lines": [
+    199
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 183,
+    "col": 20,
+    "end_line": 183,
+    "end_col": 32
+   },
+   "text": "self.scaling",
+   "vine_lines": [
+    202
+   ]
+  },
+  {
+   "id": 55,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 176,
+    "col": 8,
+    "end_line": 176,
+    "end_col": 19
+   },
+   "text": "attn_output",
+   "vine_lines": [
+    204
+   ]
+  },
+  {
+   "id": 56,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 176,
+    "col": 21,
+    "end_line": 176,
+    "end_col": 33
+   },
+   "text": "attn_weights",
+   "vine_lines": [
+    206
+   ]
+  },
+  {
+   "id": 57,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 186,
+    "col": 8,
+    "end_line": 186,
+    "end_col": 72
+   },
+   "text": "attn_output = attn_output.reshape(*input_shape, -1).contiguous()",
+   "vine_lines": [
+    211
+   ]
+  },
+  {
+   "id": 58,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 186,
+    "col": 22,
+    "end_line": 186,
+    "end_col": 72
+   },
+   "text": "attn_output.reshape(*input_shape, -1).contiguous()",
+   "vine_lines": []
+  },
+  {
+   "id": 59,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 186,
+    "col": 22,
+    "end_line": 186,
+    "end_col": 59
+   },
+   "text": "attn_output.reshape(*input_shape, -1)",
+   "vine_lines": []
+  },
+  {
+   "id": 60,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 186,
+    "col": 56,
+    "end_line": 186,
+    "end_col": 58
+   },
+   "text": "-1",
+   "vine_lines": [
+    208
+   ]
+  },
+  {
+   "id": 61,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 186,
+    "col": 22,
+    "end_line": 186,
+    "end_col": 59
+   },
+   "text": "attn_output.reshape(*input_shape, -1)",
+   "vine_lines": [
+    209
+   ]
+  },
+  {
+   "id": 62,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 186,
+    "col": 22,
+    "end_line": 186,
+    "end_col": 72
+   },
+   "text": "attn_output.reshape(*input_shape, -1).contiguous()",
+   "vine_lines": [
+    210
+   ]
+  },
+  {
+   "id": 63,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 187,
+    "col": 8,
+    "end_line": 187,
+    "end_col": 46
+   },
+   "text": "attn_output = self.o_proj(attn_output)",
+   "vine_lines": [
+    213
+   ]
+  },
+  {
+   "id": 64,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 187,
+    "col": 22,
+    "end_line": 187,
+    "end_col": 46
+   },
+   "text": "self.o_proj(attn_output)",
+   "vine_lines": []
+  },
+  {
+   "id": 65,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 187,
+    "col": 22,
+    "end_line": 187,
+    "end_col": 46
+   },
+   "text": "self.o_proj(attn_output)",
+   "vine_lines": [
+    212
+   ]
+  },
+  {
+   "id": 66,
+   "kind": "return",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 188,
+    "col": 8,
+    "end_line": 188,
+    "end_col": 40
+   },
+   "text": "return (attn_output, attn_weights)",
+   "vine_lines": [
+    214
+   ]
+  },
+  {
+   "id": 67,
+   "kind": "function",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:GraniteMoeHybridAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 151,
+    "col": 4,
+    "end_line": 188,
+    "end_col": 40
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor, attention_mask: torch.Tensor | None, past_key_values: Cache | None=None, ",
+   "vine_lines": [
+    140,
+    141,
+    142,
+    143,
+    144,
+    145,
+    146,
+    147,
+    148,
+    149,
+    150
+   ]
+  },
+  {
+   "id": 68,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1352,
+    "col": 8,
+    "end_line": 1365,
+    "end_col": 11
+   },
+   "text": "'\\n        Updates the cache with the new `key_states` and `value_states` for the layer `layer_idx`.\\n\\n        Paramete",
+   "vine_lines": []
+  },
+  {
+   "id": 69,
+   "kind": "if",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1367,
+    "col": 8,
+    "end_line": 1369,
+    "end_col": 67
+   },
+   "text": "if self.layer_class_to_replicate is not None:\n    while len(self.layers) <= layer_idx:\n        self.layers.append(self.l",
+   "vine_lines": [
+    100,
+    109
+   ]
+  },
+  {
+   "id": 70,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1367,
+    "col": 11,
+    "end_line": 1367,
+    "end_col": 52
+   },
+   "text": "self.layer_class_to_replicate is not None",
+   "vine_lines": [
+    99
+   ]
+  },
+  {
+   "id": 71,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1367,
+    "col": 11,
+    "end_line": 1367,
+    "end_col": 40
+   },
+   "text": "self.layer_class_to_replicate",
+   "vine_lines": [
+    98
+   ]
+  },
+  {
+   "id": 72,
+   "kind": "while",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1368,
+    "col": 12,
+    "end_line": 1369,
+    "end_col": 67
+   },
+   "text": "while len(self.layers) <= layer_idx:\n    self.layers.append(self.layer_class_to_replicate())",
+   "vine_lines": [
+    104,
+    108
+   ]
+  },
+  {
+   "id": 73,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1368,
+    "col": 18,
+    "end_line": 1368,
+    "end_col": 47
+   },
+   "text": "len(self.layers) <= layer_idx",
+   "vine_lines": [
+    103
+   ]
+  },
+  {
+   "id": 74,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1368,
+    "col": 18,
+    "end_line": 1368,
+    "end_col": 34
+   },
+   "text": "len(self.layers)",
+   "vine_lines": []
+  },
+  {
+   "id": 75,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1368,
+    "col": 18,
+    "end_line": 1368,
+    "end_col": 34
+   },
+   "text": "len(self.layers)",
+   "vine_lines": [
+    102
+   ]
+  },
+  {
+   "id": 76,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1368,
+    "col": 22,
+    "end_line": 1368,
+    "end_col": 33
+   },
+   "text": "self.layers",
+   "vine_lines": [
+    101
+   ]
+  },
+  {
+   "id": 77,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1369,
+    "col": 16,
+    "end_line": 1369,
+    "end_col": 67
+   },
+   "text": "self.layers.append(self.layer_class_to_replicate())",
+   "vine_lines": []
+  },
+  {
+   "id": 78,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1369,
+    "col": 16,
+    "end_line": 1369,
+    "end_col": 67
+   },
+   "text": "self.layers.append(self.layer_class_to_replicate())",
+   "vine_lines": []
+  },
+  {
+   "id": 79,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1369,
+    "col": 16,
+    "end_line": 1369,
+    "end_col": 27
+   },
+   "text": "self.layers",
+   "vine_lines": [
+    105
+   ]
+  },
+  {
+   "id": 80,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1369,
+    "col": 35,
+    "end_line": 1369,
+    "end_col": 66
+   },
+   "text": "self.layer_class_to_replicate()",
+   "vine_lines": []
+  },
+  {
+   "id": 81,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1369,
+    "col": 35,
+    "end_line": 1369,
+    "end_col": 66
+   },
+   "text": "self.layer_class_to_replicate()",
+   "vine_lines": [
+    106
+   ]
+  },
+  {
+   "id": 82,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1369,
+    "col": 16,
+    "end_line": 1369,
+    "end_col": 67
+   },
+   "text": "self.layers.append(self.layer_class_to_replicate())",
+   "vine_lines": [
+    107
+   ]
+  },
+  {
+   "id": 83,
+   "kind": "if",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1371,
+    "col": 8,
+    "end_line": 1374,
+    "end_col": 63
+   },
+   "text": "if self.offloading:\n    torch.cuda.default_stream(key_states.device).wait_stream(self.prefetch_stream)\n    self.prefetch",
+   "vine_lines": [
+    111,
+    119
+   ]
+  },
+  {
+   "id": 84,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1371,
+    "col": 11,
+    "end_line": 1371,
+    "end_col": 26
+   },
+   "text": "self.offloading",
+   "vine_lines": [
+    110
+   ]
+  },
+  {
+   "id": 85,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 12,
+    "end_line": 1373,
+    "end_col": 90
+   },
+   "text": "torch.cuda.default_stream(key_states.device).wait_stream(self.prefetch_stream)",
+   "vine_lines": []
+  },
+  {
+   "id": 86,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 12,
+    "end_line": 1373,
+    "end_col": 90
+   },
+   "text": "torch.cuda.default_stream(key_states.device).wait_stream(self.prefetch_stream)",
+   "vine_lines": []
+  },
+  {
+   "id": 87,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 12,
+    "end_line": 1373,
+    "end_col": 56
+   },
+   "text": "torch.cuda.default_stream(key_states.device)",
+   "vine_lines": []
+  },
+  {
+   "id": 88,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 12,
+    "end_line": 1373,
+    "end_col": 56
+   },
+   "text": "torch.cuda.default_stream(key_states.device)",
+   "vine_lines": [
+    113
+   ]
+  },
+  {
+   "id": 89,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 38,
+    "end_line": 1373,
+    "end_col": 55
+   },
+   "text": "key_states.device",
+   "vine_lines": [
+    112
+   ]
+  },
+  {
+   "id": 90,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 69,
+    "end_line": 1373,
+    "end_col": 89
+   },
+   "text": "self.prefetch_stream",
+   "vine_lines": [
+    114
+   ]
+  },
+  {
+   "id": 91,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1373,
+    "col": 12,
+    "end_line": 1373,
+    "end_col": 90
+   },
+   "text": "torch.cuda.default_stream(key_states.device).wait_stream(self.prefetch_stream)",
+   "vine_lines": [
+    115
+   ]
+  },
+  {
+   "id": 92,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1374,
+    "col": 12,
+    "end_line": 1374,
+    "end_col": 63
+   },
+   "text": "self.prefetch(layer_idx + 1, self.only_non_sliding)",
+   "vine_lines": []
+  },
+  {
+   "id": 93,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1374,
+    "col": 12,
+    "end_line": 1374,
+    "end_col": 63
+   },
+   "text": "self.prefetch(layer_idx + 1, self.only_non_sliding)",
+   "vine_lines": [
+    118
+   ]
+  },
+  {
+   "id": 94,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1374,
+    "col": 26,
+    "end_line": 1374,
+    "end_col": 39
+   },
+   "text": "layer_idx + 1",
+   "vine_lines": [
+    116
+   ]
+  },
+  {
+   "id": 95,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1374,
+    "col": 41,
+    "end_line": 1374,
+    "end_col": 62
+   },
+   "text": "self.only_non_sliding",
+   "vine_lines": [
+    117
+   ]
+  },
+  {
+   "id": 96,
+   "kind": "assign",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 8,
+    "end_line": 1376,
+    "end_col": 95
+   },
+   "text": "keys, values = self.layers[layer_idx].update(key_states, value_states, *args, **kwargs)",
+   "vine_lines": [
+    124,
+    126
+   ]
+  },
+  {
+   "id": 97,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 23,
+    "end_line": 1376,
+    "end_col": 95
+   },
+   "text": "self.layers[layer_idx].update(key_states, value_states, *args, **kwargs)",
+   "vine_lines": []
+  },
+  {
+   "id": 98,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 23,
+    "end_line": 1376,
+    "end_col": 45
+   },
+   "text": "self.layers[layer_idx]",
+   "vine_lines": [
+    121
+   ]
+  },
+  {
+   "id": 99,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 23,
+    "end_line": 1376,
+    "end_col": 34
+   },
+   "text": "self.layers",
+   "vine_lines": [
+    120
+   ]
+  },
+  {
+   "id": 100,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 23,
+    "end_line": 1376,
+    "end_col": 95
+   },
+   "text": "self.layers[layer_idx].update(key_states, value_states, *args, **kwargs)",
+   "vine_lines": [
+    122
+   ]
+  },
+  {
+   "id": 101,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 8,
+    "end_line": 1376,
+    "end_col": 12
+   },
+   "text": "keys",
+   "vine_lines": [
+    123
+   ]
+  },
+  {
+   "id": 102,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1376,
+    "col": 14,
+    "end_line": 1376,
+    "end_col": 20
+   },
+   "text": "values",
+   "vine_lines": [
+    125
+   ]
+  },
+  {
+   "id": 103,
+   "kind": "if",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1378,
+    "col": 8,
+    "end_line": 1379,
+    "end_col": 58
+   },
+   "text": "if self.offloading:\n    self.offload(layer_idx, self.only_non_sliding)",
+   "vine_lines": [
+    128,
+    131
+   ]
+  },
+  {
+   "id": 104,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1378,
+    "col": 11,
+    "end_line": 1378,
+    "end_col": 26
+   },
+   "text": "self.offloading",
+   "vine_lines": [
+    127
+   ]
+  },
+  {
+   "id": 105,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1379,
+    "col": 12,
+    "end_line": 1379,
+    "end_col": 58
+   },
+   "text": "self.offload(layer_idx, self.only_non_sliding)",
+   "vine_lines": []
+  },
+  {
+   "id": 106,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1379,
+    "col": 12,
+    "end_line": 1379,
+    "end_col": 58
+   },
+   "text": "self.offload(layer_idx, self.only_non_sliding)",
+   "vine_lines": [
+    130
+   ]
+  },
+  {
+   "id": 107,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1379,
+    "col": 36,
+    "end_line": 1379,
+    "end_col": 57
+   },
+   "text": "self.only_non_sliding",
+   "vine_lines": [
+    129
+   ]
+  },
+  {
+   "id": 108,
+   "kind": "return",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1381,
+    "col": 8,
+    "end_line": 1381,
+    "end_col": 27
+   },
+   "text": "return (keys, values)",
+   "vine_lines": [
+    132
+   ]
+  },
+  {
+   "id": 109,
+   "kind": "function",
+   "function": "transformers.cache_utils:Cache.update",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1349,
+    "col": 4,
+    "end_line": 1381,
+    "end_col": 27
+   },
+   "text": "def update(self, key_states: torch.Tensor, value_states: torch.Tensor, layer_idx: int, *args, **kwargs) -> tuple[torch.T",
+   "vine_lines": [
+    95,
+    96,
+    97
+   ]
+  },
+  {
+   "id": 110,
+   "kind": "expr",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 61,
+    "col": 4,
+    "end_line": 77,
+    "end_col": 7
+   },
+   "text": "\"Applies Rotary Position Embedding to the query and key tensors.\\n\\n    Args:\\n        q (`torch.Tensor`): The query ten",
+   "vine_lines": []
+  },
+  {
+   "id": 111,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 78,
+    "col": 4,
+    "end_line": 78,
+    "end_col": 38
+   },
+   "text": "cos = cos.unsqueeze(unsqueeze_dim)",
+   "vine_lines": [
+    222
+   ]
+  },
+  {
+   "id": 112,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 78,
+    "col": 10,
+    "end_line": 78,
+    "end_col": 38
+   },
+   "text": "cos.unsqueeze(unsqueeze_dim)",
+   "vine_lines": []
+  },
+  {
+   "id": 113,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 78,
+    "col": 10,
+    "end_line": 78,
+    "end_col": 38
+   },
+   "text": "cos.unsqueeze(unsqueeze_dim)",
+   "vine_lines": [
+    221
+   ]
+  },
+  {
+   "id": 114,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 79,
+    "col": 4,
+    "end_line": 79,
+    "end_col": 38
+   },
+   "text": "sin = sin.unsqueeze(unsqueeze_dim)",
+   "vine_lines": [
+    224
+   ]
+  },
+  {
+   "id": 115,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 79,
+    "col": 10,
+    "end_line": 79,
+    "end_col": 38
+   },
+   "text": "sin.unsqueeze(unsqueeze_dim)",
+   "vine_lines": []
+  },
+  {
+   "id": 116,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 79,
+    "col": 10,
+    "end_line": 79,
+    "end_col": 38
+   },
+   "text": "sin.unsqueeze(unsqueeze_dim)",
+   "vine_lines": [
+    223
+   ]
+  },
+  {
+   "id": 117,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 80,
+    "col": 4,
+    "end_line": 80,
+    "end_col": 48
+   },
+   "text": "q_embed = q * cos + rotate_half(q) * sin",
+   "vine_lines": [
+    229
+   ]
+  },
+  {
+   "id": 118,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 80,
+    "col": 14,
+    "end_line": 80,
+    "end_col": 48
+   },
+   "text": "q * cos + rotate_half(q) * sin",
+   "vine_lines": [
+    228
+   ]
+  },
+  {
+   "id": 119,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 80,
+    "col": 15,
+    "end_line": 80,
+    "end_col": 22
+   },
+   "text": "q * cos",
+   "vine_lines": [
+    225
+   ]
+  },
+  {
+   "id": 120,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 80,
+    "col": 27,
+    "end_line": 80,
+    "end_col": 47
+   },
+   "text": "rotate_half(q) * sin",
+   "vine_lines": [
+    227
+   ]
+  },
+  {
+   "id": 121,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 80,
+    "col": 27,
+    "end_line": 80,
+    "end_col": 41
+   },
+   "text": "rotate_half(q)",
+   "vine_lines": [
+    226
+   ]
+  },
+  {
+   "id": 122,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 81,
+    "col": 4,
+    "end_line": 81,
+    "end_col": 48
+   },
+   "text": "k_embed = k * cos + rotate_half(k) * sin",
+   "vine_lines": [
+    234
+   ]
+  },
+  {
+   "id": 123,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 81,
+    "col": 14,
+    "end_line": 81,
+    "end_col": 48
+   },
+   "text": "k * cos + rotate_half(k) * sin",
+   "vine_lines": [
+    233
+   ]
+  },
+  {
+   "id": 124,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 81,
+    "col": 15,
+    "end_line": 81,
+    "end_col": 22
+   },
+   "text": "k * cos",
+   "vine_lines": [
+    230
+   ]
+  },
+  {
+   "id": 125,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 81,
+    "col": 27,
+    "end_line": 81,
+    "end_col": 47
+   },
+   "text": "rotate_half(k) * sin",
+   "vine_lines": [
+    232
+   ]
+  },
+  {
+   "id": 126,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 81,
+    "col": 27,
+    "end_line": 81,
+    "end_col": 41
+   },
+   "text": "rotate_half(k)",
+   "vine_lines": [
+    231
+   ]
+  },
+  {
+   "id": 127,
+   "kind": "return",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 82,
+    "col": 4,
+    "end_line": 82,
+    "end_col": 27
+   },
+   "text": "return (q_embed, k_embed)",
+   "vine_lines": [
+    235
+   ]
+  },
+  {
+   "id": 128,
+   "kind": "function",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:apply_rotary_pos_emb",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 60,
+    "col": 0,
+    "end_line": 82,
+    "end_col": 27
+   },
+   "text": "@use_kernel_forward_from_hub('rotary_pos_emb')\ndef apply_rotary_pos_emb(q, k, cos, sin, unsqueeze_dim=1):\n    \"\"\"Applies",
+   "vine_lines": [
+    218,
+    219,
+    220
+   ]
+  },
+  {
+   "id": 129,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1341,
+    "col": 8,
+    "end_line": 1345,
+    "end_col": 11
+   },
+   "text": "\"\\n        Offload a given `layer_idx`. If `only_non_sliding` is True, it will offload `layer_idx` only if it is a\\n    ",
+   "vine_lines": []
+  },
+  {
+   "id": 130,
+   "kind": "if",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1346,
+    "col": 8,
+    "end_line": 1347,
+    "end_col": 44
+   },
+   "text": "if not (only_non_sliding and self.is_sliding[layer_idx]):\n    self.layers[layer_idx].offload()",
+   "vine_lines": [
+    37,
+    41
+   ]
+  },
+  {
+   "id": 131,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1346,
+    "col": 11,
+    "end_line": 1346,
+    "end_col": 64
+   },
+   "text": "not (only_non_sliding and self.is_sliding[layer_idx])",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 132,
+   "kind": "short_circuit",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1346,
+    "col": 16,
+    "end_line": 1346,
+    "end_col": 63
+   },
+   "text": "only_non_sliding and self.is_sliding[layer_idx]",
+   "vine_lines": [
+    30,
+    31,
+    34,
+    35
+   ]
+  },
+  {
+   "id": 133,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1346,
+    "col": 37,
+    "end_line": 1346,
+    "end_col": 63
+   },
+   "text": "self.is_sliding[layer_idx]",
+   "vine_lines": [
+    33
+   ]
+  },
+  {
+   "id": 134,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1346,
+    "col": 37,
+    "end_line": 1346,
+    "end_col": 52
+   },
+   "text": "self.is_sliding",
+   "vine_lines": [
+    32
+   ]
+  },
+  {
+   "id": 135,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1347,
+    "col": 12,
+    "end_line": 1347,
+    "end_col": 44
+   },
+   "text": "self.layers[layer_idx].offload()",
+   "vine_lines": []
+  },
+  {
+   "id": 136,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1347,
+    "col": 12,
+    "end_line": 1347,
+    "end_col": 44
+   },
+   "text": "self.layers[layer_idx].offload()",
+   "vine_lines": []
+  },
+  {
+   "id": 137,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1347,
+    "col": 12,
+    "end_line": 1347,
+    "end_col": 34
+   },
+   "text": "self.layers[layer_idx]",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 138,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1347,
+    "col": 12,
+    "end_line": 1347,
+    "end_col": 23
+   },
+   "text": "self.layers",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 139,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1347,
+    "col": 12,
+    "end_line": 1347,
+    "end_col": 44
+   },
+   "text": "self.layers[layer_idx].offload()",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 140,
+   "kind": "function",
+   "function": "transformers.cache_utils:Cache.offload",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1340,
+    "col": 4,
+    "end_line": 1347,
+    "end_col": 44
+   },
+   "text": "def offload(self, layer_idx: int, only_non_sliding: bool=True):\n    \"\"\"\n        Offload a given `layer_idx`. If `only_no",
+   "vine_lines": [
+    29
+   ]
+  },
+  {
+   "id": 141,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1318,
+    "col": 8,
+    "end_line": 1322,
+    "end_col": 11
+   },
+   "text": "'\\n        Prefetch the next offloaded layer on its device, starting at `layer_idx` and circling back to the beginning\\n",
+   "vine_lines": []
+  },
+  {
+   "id": 142,
+   "kind": "assign",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1325,
+    "col": 8,
+    "end_line": 1328,
+    "end_col": 9
+   },
+   "text": "is_offloaded = [not is_linear and (not (only_non_sliding and is_sliding)) for is_linear, is_sliding in zip(self.is_linea",
+   "vine_lines": [
+    70
+   ]
+  },
+  {
+   "id": 143,
+   "kind": "comprehension",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1325,
+    "col": 23,
+    "end_line": 1328,
+    "end_col": 9
+   },
+   "text": "[not is_linear and (not (only_non_sliding and is_sliding)) for is_linear, is_sliding in zip(self.is_linear, self.is_slid",
+   "vine_lines": [
+    53,
+    54,
+    56,
+    58,
+    69
+   ]
+  },
+  {
+   "id": 144,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1327,
+    "col": 41,
+    "end_line": 1327,
+    "end_col": 77
+   },
+   "text": "zip(self.is_linear, self.is_sliding)",
+   "vine_lines": []
+  },
+  {
+   "id": 145,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1327,
+    "col": 41,
+    "end_line": 1327,
+    "end_col": 77
+   },
+   "text": "zip(self.is_linear, self.is_sliding)",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 146,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1327,
+    "col": 45,
+    "end_line": 1327,
+    "end_col": 59
+   },
+   "text": "self.is_linear",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 147,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1327,
+    "col": 61,
+    "end_line": 1327,
+    "end_col": 76
+   },
+   "text": "self.is_sliding",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 148,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1327,
+    "col": 16,
+    "end_line": 1327,
+    "end_col": 25
+   },
+   "text": "is_linear",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 149,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1327,
+    "col": 27,
+    "end_line": 1327,
+    "end_col": 37
+   },
+   "text": "is_sliding",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 150,
+   "kind": "short_circuit",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1326,
+    "col": 12,
+    "end_line": 1326,
+    "end_col": 67
+   },
+   "text": "not is_linear and (not (only_non_sliding and is_sliding))",
+   "vine_lines": [
+    60,
+    61,
+    67,
+    68
+   ]
+  },
+  {
+   "id": 151,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1326,
+    "col": 12,
+    "end_line": 1326,
+    "end_col": 25
+   },
+   "text": "not is_linear",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 152,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1326,
+    "col": 30,
+    "end_line": 1326,
+    "end_col": 67
+   },
+   "text": "not (only_non_sliding and is_sliding)",
+   "vine_lines": [
+    66
+   ]
+  },
+  {
+   "id": 153,
+   "kind": "short_circuit",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1326,
+    "col": 35,
+    "end_line": 1326,
+    "end_col": 66
+   },
+   "text": "only_non_sliding and is_sliding",
+   "vine_lines": [
+    62,
+    63,
+    64,
+    65
+   ]
+  },
+  {
+   "id": 154,
+   "kind": "try",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1329,
+    "col": 8,
+    "end_line": 1334,
+    "end_col": 48
+   },
+   "text": "try:\n    layer_idx = layer_idx + is_offloaded[layer_idx:].index(True)\nexcept ValueError:\n    layer_idx = is_offloaded.in",
+   "vine_lines": [
+    75,
+    78
+   ]
+  },
+  {
+   "id": 155,
+   "kind": "assign",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1331,
+    "col": 12,
+    "end_line": 1331,
+    "end_col": 72
+   },
+   "text": "layer_idx = layer_idx + is_offloaded[layer_idx:].index(True)",
+   "vine_lines": [
+    74
+   ]
+  },
+  {
+   "id": 156,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1331,
+    "col": 24,
+    "end_line": 1331,
+    "end_col": 72
+   },
+   "text": "layer_idx + is_offloaded[layer_idx:].index(True)",
+   "vine_lines": [
+    73
+   ]
+  },
+  {
+   "id": 157,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1331,
+    "col": 36,
+    "end_line": 1331,
+    "end_col": 72
+   },
+   "text": "is_offloaded[layer_idx:].index(True)",
+   "vine_lines": []
+  },
+  {
+   "id": 158,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1331,
+    "col": 36,
+    "end_line": 1331,
+    "end_col": 60
+   },
+   "text": "is_offloaded[layer_idx:]",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 159,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1331,
+    "col": 36,
+    "end_line": 1331,
+    "end_col": 72
+   },
+   "text": "is_offloaded[layer_idx:].index(True)",
+   "vine_lines": [
+    72
+   ]
+  },
+  {
+   "id": 160,
+   "kind": "assign",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1334,
+    "col": 12,
+    "end_line": 1334,
+    "end_col": 48
+   },
+   "text": "layer_idx = is_offloaded.index(True)",
+   "vine_lines": [
+    77
+   ]
+  },
+  {
+   "id": 161,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1334,
+    "col": 24,
+    "end_line": 1334,
+    "end_col": 48
+   },
+   "text": "is_offloaded.index(True)",
+   "vine_lines": []
+  },
+  {
+   "id": 162,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1334,
+    "col": 24,
+    "end_line": 1334,
+    "end_col": 48
+   },
+   "text": "is_offloaded.index(True)",
+   "vine_lines": [
+    76
+   ]
+  },
+  {
+   "id": 163,
+   "kind": "with",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1337,
+    "col": 8,
+    "end_line": 1338,
+    "end_col": 45
+   },
+   "text": "with self.prefetch_stream if _is_torch_greater_or_equal_than_2_7 else torch.cuda.stream(self.prefetch_stream):\n    self.",
+   "vine_lines": []
+  },
+  {
+   "id": 164,
+   "kind": "if_expression",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1337,
+    "col": 13,
+    "end_line": 1337,
+    "end_col": 117
+   },
+   "text": "self.prefetch_stream if _is_torch_greater_or_equal_than_2_7 else torch.cuda.stream(self.prefetch_stream)",
+   "vine_lines": [
+    79,
+    80,
+    82,
+    83,
+    86,
+    87
+   ]
+  },
+  {
+   "id": 165,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1337,
+    "col": 13,
+    "end_line": 1337,
+    "end_col": 33
+   },
+   "text": "self.prefetch_stream",
+   "vine_lines": [
+    81
+   ]
+  },
+  {
+   "id": 166,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1337,
+    "col": 78,
+    "end_line": 1337,
+    "end_col": 117
+   },
+   "text": "torch.cuda.stream(self.prefetch_stream)",
+   "vine_lines": []
+  },
+  {
+   "id": 167,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1337,
+    "col": 78,
+    "end_line": 1337,
+    "end_col": 117
+   },
+   "text": "torch.cuda.stream(self.prefetch_stream)",
+   "vine_lines": [
+    85
+   ]
+  },
+  {
+   "id": 168,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1337,
+    "col": 96,
+    "end_line": 1337,
+    "end_col": 116
+   },
+   "text": "self.prefetch_stream",
+   "vine_lines": [
+    84
+   ]
+  },
+  {
+   "id": 169,
+   "kind": "expr",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1338,
+    "col": 12,
+    "end_line": 1338,
+    "end_col": 45
+   },
+   "text": "self.layers[layer_idx].prefetch()",
+   "vine_lines": []
+  },
+  {
+   "id": 170,
+   "kind": "call",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1338,
+    "col": 12,
+    "end_line": 1338,
+    "end_col": 45
+   },
+   "text": "self.layers[layer_idx].prefetch()",
+   "vine_lines": []
+  },
+  {
+   "id": 171,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1338,
+    "col": 12,
+    "end_line": 1338,
+    "end_col": 34
+   },
+   "text": "self.layers[layer_idx]",
+   "vine_lines": [
+    89
+   ]
+  },
+  {
+   "id": 172,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1338,
+    "col": 12,
+    "end_line": 1338,
+    "end_col": 23
+   },
+   "text": "self.layers",
+   "vine_lines": [
+    88
+   ]
+  },
+  {
+   "id": 173,
+   "kind": "leaf",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1338,
+    "col": 12,
+    "end_line": 1338,
+    "end_col": 45
+   },
+   "text": "self.layers[layer_idx].prefetch()",
+   "vine_lines": [
+    90
+   ]
+  },
+  {
+   "id": 174,
+   "kind": "function",
+   "function": "transformers.cache_utils:Cache.prefetch",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+    "line": 1317,
+    "col": 4,
+    "end_line": 1338,
+    "end_col": 45
+   },
+   "text": "def prefetch(self, layer_idx: int, only_non_sliding: bool=True):\n    \"\"\"\n        Prefetch the next offloaded layer on it",
+   "vine_lines": [
+    46,
+    47,
+    48,
+    49
+   ]
+  },
+  {
+   "id": 175,
+   "kind": "expr",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 53,
+    "col": 4,
+    "end_line": 53,
+    "end_col": 52
+   },
+   "text": "'Rotates half the hidden dims of the input.'",
+   "vine_lines": []
+  },
+  {
+   "id": 176,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 54,
+    "col": 4,
+    "end_line": 54,
+    "end_col": 35
+   },
+   "text": "x1 = x[..., :x.shape[-1] // 2]",
+   "vine_lines": [
+    247
+   ]
+  },
+  {
+   "id": 177,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 54,
+    "col": 9,
+    "end_line": 54,
+    "end_col": 35
+   },
+   "text": "x[..., :x.shape[-1] // 2]",
+   "vine_lines": [
+    246
+   ]
+  },
+  {
+   "id": 178,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 54,
+    "col": 18,
+    "end_line": 54,
+    "end_col": 34
+   },
+   "text": "x.shape[-1] // 2",
+   "vine_lines": [
+    245
+   ]
+  },
+  {
+   "id": 179,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 54,
+    "col": 18,
+    "end_line": 54,
+    "end_col": 29
+   },
+   "text": "x.shape[-1]",
+   "vine_lines": [
+    244
+   ]
+  },
+  {
+   "id": 180,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 54,
+    "col": 18,
+    "end_line": 54,
+    "end_col": 25
+   },
+   "text": "x.shape",
+   "vine_lines": [
+    242
+   ]
+  },
+  {
+   "id": 181,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 54,
+    "col": 26,
+    "end_line": 54,
+    "end_col": 28
+   },
+   "text": "-1",
+   "vine_lines": [
+    243
+   ]
+  },
+  {
+   "id": 182,
+   "kind": "assign",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 55,
+    "col": 4,
+    "end_line": 55,
+    "end_col": 35
+   },
+   "text": "x2 = x[..., x.shape[-1] // 2:]",
+   "vine_lines": [
+    253
+   ]
+  },
+  {
+   "id": 183,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 55,
+    "col": 9,
+    "end_line": 55,
+    "end_col": 35
+   },
+   "text": "x[..., x.shape[-1] // 2:]",
+   "vine_lines": [
+    252
+   ]
+  },
+  {
+   "id": 184,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 55,
+    "col": 16,
+    "end_line": 55,
+    "end_col": 32
+   },
+   "text": "x.shape[-1] // 2",
+   "vine_lines": [
+    251
+   ]
+  },
+  {
+   "id": 185,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 55,
+    "col": 16,
+    "end_line": 55,
+    "end_col": 27
+   },
+   "text": "x.shape[-1]",
+   "vine_lines": [
+    250
+   ]
+  },
+  {
+   "id": 186,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 55,
+    "col": 16,
+    "end_line": 55,
+    "end_col": 23
+   },
+   "text": "x.shape",
+   "vine_lines": [
+    248
+   ]
+  },
+  {
+   "id": 187,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 55,
+    "col": 24,
+    "end_line": 55,
+    "end_col": 26
+   },
+   "text": "-1",
+   "vine_lines": [
+    249
+   ]
+  },
+  {
+   "id": 188,
+   "kind": "return",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 56,
+    "col": 4,
+    "end_line": 56,
+    "end_col": 39
+   },
+   "text": "return torch.cat((-x2, x1), dim=-1)",
+   "vine_lines": [
+    257
+   ]
+  },
+  {
+   "id": 189,
+   "kind": "call",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 56,
+    "col": 11,
+    "end_line": 56,
+    "end_col": 39
+   },
+   "text": "torch.cat((-x2, x1), dim=-1)",
+   "vine_lines": []
+  },
+  {
+   "id": 190,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 56,
+    "col": 11,
+    "end_line": 56,
+    "end_col": 39
+   },
+   "text": "torch.cat((-x2, x1), dim=-1)",
+   "vine_lines": [
+    256
+   ]
+  },
+  {
+   "id": 191,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 56,
+    "col": 22,
+    "end_line": 56,
+    "end_col": 25
+   },
+   "text": "-x2",
+   "vine_lines": [
+    254
+   ]
+  },
+  {
+   "id": 192,
+   "kind": "leaf",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 56,
+    "col": 36,
+    "end_line": 56,
+    "end_col": 38
+   },
+   "text": "-1",
+   "vine_lines": [
+    255
+   ]
+  },
+  {
+   "id": 193,
+   "kind": "function",
+   "function": "transformers.models.granitemoehybrid.modeling_granitemoehybrid:rotate_half",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py",
+    "line": 52,
+    "col": 0,
+    "end_line": 56,
+    "end_col": 39
+   },
+   "text": "def rotate_half(x):\n    \"\"\"Rotates half the hidden dims of the input.\"\"\"\n    x1 = x[..., :x.shape[-1] // 2]\n    x2 = x[.",
+   "vine_lines": [
+    239,
+    240,
+    241
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 2,
+   "to": 1,
+   "value": "t_0"
+  },
+  {
+   "from": 3,
+   "to": 1,
+   "value": "t_1"
+  },
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_2"
+  },
+  {
+   "from": 0,
+   "to": 4,
+   "value": "input_shape"
+  },
+  {
+   "from": 5,
+   "to": 4,
+   "value": "t_3"
+  },
+  {
+   "from": 6,
+   "to": 4,
+   "value": "t_4"
+  },
+  {
+   "from": 11,
+   "to": 9,
+   "value": "t_5"
+  },
+  {
+   "from": 4,
+   "to": 9,
+   "value": "hidden_shape"
+  },
+  {
+   "from": 12,
+   "to": 8,
+   "value": "t_6"
+  },
+  {
+   "from": 13,
+   "to": 7,
+   "value": "t_7"
+  },
+  {
+   "from": 18,
+   "to": 16,
+   "value": "t_8"
+  },
+  {
+   "from": 4,
+   "to": 16,
+   "value": "hidden_shape"
+  },
+  {
+   "from": 19,
+   "to": 15,
+   "value": "t_9"
+  },
+  {
+   "from": 20,
+   "to": 14,
+   "value": "t_10"
+  },
+  {
+   "from": 25,
+   "to": 23,
+   "value": "t_11"
+  },
+  {
+   "from": 4,
+   "to": 23,
+   "value": "hidden_shape"
+  },
+  {
+   "from": 26,
+   "to": 22,
+   "value": "t_12"
+  },
+  {
+   "from": 27,
+   "to": 21,
+   "value": "t_13"
+  },
+  {
+   "from": 29,
+   "to": 28,
+   "value": "t_14"
+  },
+  {
+   "from": 31,
+   "to": 30,
+   "value": "t_15"
+  },
+  {
+   "from": 32,
+   "to": 30,
+   "value": "t_16"
+  },
+  {
+   "from": 7,
+   "to": 34,
+   "value": "query_states"
+  },
+  {
+   "from": 14,
+   "to": 34,
+   "value": "key_states"
+  },
+  {
+   "from": 30,
+   "to": 34,
+   "value": "cos"
+  },
+  {
+   "from": 30,
+   "to": 34,
+   "value": "sin"
+  },
+  {
+   "from": 34,
+   "to": 33,
+   "value": "t_17"
+  },
+  {
+   "from": 35,
+   "to": 33,
+   "value": "t_18"
+  },
+  {
+   "from": 36,
+   "to": 33,
+   "value": "t_19"
+  },
+  {
+   "from": 38,
+   "to": 37,
+   "value": "t_20"
+  },
+  {
+   "from": 33,
+   "to": 40,
+   "value": "key_states"
+  },
+  {
+   "from": 21,
+   "to": 40,
+   "value": "value_states"
+  },
+  {
+   "from": 41,
+   "to": 40,
+   "value": "t_21"
+  },
+  {
+   "from": 40,
+   "to": 39,
+   "value": "t_22"
+  },
+  {
+   "from": 45,
+   "to": 44,
+   "value": "t_23"
+  },
+  {
+   "from": 46,
+   "to": 44,
+   "value": "t_24"
+  },
+  {
+   "from": 44,
+   "to": 42,
+   "value": "t_25"
+  },
+  {
+   "from": 33,
+   "to": 49,
+   "value": "query_states"
+  },
+  {
+   "from": 39,
+   "to": 49,
+   "value": "key_states"
+  },
+  {
+   "from": 39,
+   "to": 49,
+   "value": "value_states"
+  },
+  {
+   "from": 52,
+   "to": 51,
+   "value": "t_26"
+  },
+  {
+   "from": 51,
+   "to": 50,
+   "value": "t_27"
+  },
+  {
+   "from": 53,
+   "to": 50,
+   "value": "t_29"
+  },
+  {
+   "from": 54,
+   "to": 49,
+   "value": "t_30"
+  },
+  {
+   "from": 49,
+   "to": 47,
+   "value": "t_31"
+  },
+  {
+   "from": 55,
+   "to": 47,
+   "value": "t_32"
+  },
+  {
+   "from": 56,
+   "to": 47,
+   "value": "t_33"
+  },
+  {
+   "from": 47,
+   "to": 59,
+   "value": "attn_output"
+  },
+  {
+   "from": 0,
+   "to": 59,
+   "value": "input_shape"
+  },
+  {
+   "from": 60,
+   "to": 59,
+   "value": "t_34"
+  },
+  {
+   "from": 61,
+   "to": 58,
+   "value": "t_35"
+  },
+  {
+   "from": 62,
+   "to": 57,
+   "value": "t_36"
+  },
+  {
+   "from": 57,
+   "to": 64,
+   "value": "attn_output"
+  },
+  {
+   "from": 65,
+   "to": 63,
+   "value": "t_37"
+  },
+  {
+   "from": 63,
+   "to": 66,
+   "value": "attn_output"
+  },
+  {
+   "from": 47,
+   "to": 66,
+   "value": "attn_weights"
+  },
+  {
+   "from": 71,
+   "to": 70,
+   "value": "t_0"
+  },
+  {
+   "from": 70,
+   "to": 69,
+   "value": "t_1"
+  },
+  {
+   "from": 76,
+   "to": 75,
+   "value": "t_2"
+  },
+  {
+   "from": 75,
+   "to": 73,
+   "value": "t_3"
+  },
+  {
+   "from": 73,
+   "to": 72,
+   "value": "t_4"
+  },
+  {
+   "from": 79,
+   "to": 78,
+   "value": "t_5"
+  },
+  {
+   "from": 81,
+   "to": 78,
+   "value": "t_6"
+  },
+  {
+   "from": 82,
+   "to": 77,
+   "value": "t_7"
+  },
+  {
+   "from": 84,
+   "to": 83,
+   "value": "t_8"
+  },
+  {
+   "from": 89,
+   "to": 88,
+   "value": "t_9"
+  },
+  {
+   "from": 88,
+   "to": 86,
+   "value": "t_10"
+  },
+  {
+   "from": 90,
+   "to": 86,
+   "value": "t_11"
+  },
+  {
+   "from": 91,
+   "to": 85,
+   "value": "t_12"
+  },
+  {
+   "from": 94,
+   "to": 93,
+   "value": "t_13"
+  },
+  {
+   "from": 95,
+   "to": 93,
+   "value": "t_14"
+  },
+  {
+   "from": 93,
+   "to": 92,
+   "value": "t_15"
+  },
+  {
+   "from": 99,
+   "to": 98,
+   "value": "t_16"
+  },
+  {
+   "from": 98,
+   "to": 97,
+   "value": "t_17"
+  },
+  {
+   "from": 100,
+   "to": 96,
+   "value": "t_18"
+  },
+  {
+   "from": 101,
+   "to": 96,
+   "value": "t_19"
+  },
+  {
+   "from": 102,
+   "to": 96,
+   "value": "t_20"
+  },
+  {
+   "from": 104,
+   "to": 103,
+   "value": "t_21"
+  },
+  {
+   "from": 107,
+   "to": 106,
+   "value": "t_22"
+  },
+  {
+   "from": 106,
+   "to": 105,
+   "value": "t_23"
+  },
+  {
+   "from": 96,
+   "to": 108,
+   "value": "keys"
+  },
+  {
+   "from": 96,
+   "to": 108,
+   "value": "values"
+  },
+  {
+   "from": 113,
+   "to": 111,
+   "value": "t_0"
+  },
+  {
+   "from": 116,
+   "to": 114,
+   "value": "t_1"
+  },
+  {
+   "from": 111,
+   "to": 119,
+   "value": "cos"
+  },
+  {
+   "from": 119,
+   "to": 118,
+   "value": "t_2"
+  },
+  {
+   "from": 121,
+   "to": 120,
+   "value": "t_3"
+  },
+  {
+   "from": 114,
+   "to": 120,
+   "value": "sin"
+  },
+  {
+   "from": 120,
+   "to": 118,
+   "value": "t_4"
+  },
+  {
+   "from": 118,
+   "to": 117,
+   "value": "t_5"
+  },
+  {
+   "from": 111,
+   "to": 124,
+   "value": "cos"
+  },
+  {
+   "from": 124,
+   "to": 123,
+   "value": "t_6"
+  },
+  {
+   "from": 126,
+   "to": 125,
+   "value": "t_7"
+  },
+  {
+   "from": 114,
+   "to": 125,
+   "value": "sin"
+  },
+  {
+   "from": 125,
+   "to": 123,
+   "value": "t_8"
+  },
+  {
+   "from": 123,
+   "to": 122,
+   "value": "t_9"
+  },
+  {
+   "from": 117,
+   "to": 127,
+   "value": "q_embed"
+  },
+  {
+   "from": 122,
+   "to": 127,
+   "value": "k_embed"
+  },
+  {
+   "from": 134,
+   "to": 133,
+   "value": "t_1"
+  },
+  {
+   "from": 133,
+   "to": 132,
+   "value": "t_2"
+  },
+  {
+   "from": 131,
+   "to": 130,
+   "value": "t_3"
+  },
+  {
+   "from": 138,
+   "to": 137,
+   "value": "t_4"
+  },
+  {
+   "from": 137,
+   "to": 136,
+   "value": "t_5"
+  },
+  {
+   "from": 139,
+   "to": 135,
+   "value": "t_6"
+  },
+  {
+   "from": 146,
+   "to": 145,
+   "value": "t_0"
+  },
+  {
+   "from": 147,
+   "to": 145,
+   "value": "t_1"
+  },
+  {
+   "from": 145,
+   "to": 143,
+   "value": "t_2"
+  },
+  {
+   "from": 148,
+   "to": 143,
+   "value": "t_5"
+  },
+  {
+   "from": 149,
+   "to": 143,
+   "value": "t_6"
+  },
+  {
+   "from": 143,
+   "to": 151,
+   "value": "is_linear"
+  },
+  {
+   "from": 151,
+   "to": 150,
+   "value": "t_7"
+  },
+  {
+   "from": 143,
+   "to": 153,
+   "value": "is_sliding"
+  },
+  {
+   "from": 152,
+   "to": 150,
+   "value": "t_10"
+  },
+  {
+   "from": 142,
+   "to": 158,
+   "value": "is_offloaded"
+  },
+  {
+   "from": 158,
+   "to": 157,
+   "value": "t_11"
+  },
+  {
+   "from": 159,
+   "to": 156,
+   "value": "t_12"
+  },
+  {
+   "from": 156,
+   "to": 155,
+   "value": "t_13"
+  },
+  {
+   "from": 142,
+   "to": 161,
+   "value": "is_offloaded"
+  },
+  {
+   "from": 162,
+   "to": 160,
+   "value": "t_14"
+  },
+  {
+   "from": 165,
+   "to": 164,
+   "value": "t_16"
+  },
+  {
+   "from": 168,
+   "to": 167,
+   "value": "t_17"
+  },
+  {
+   "from": 167,
+   "to": 164,
+   "value": "t_18"
+  },
+  {
+   "from": 172,
+   "to": 171,
+   "value": "t_19"
+  },
+  {
+   "from": 160,
+   "to": 171,
+   "value": "layer_idx"
+  },
+  {
+   "from": 171,
+   "to": 170,
+   "value": "t_20"
+  },
+  {
+   "from": 173,
+   "to": 169,
+   "value": "t_21"
+  },
+  {
+   "from": 180,
+   "to": 179,
+   "value": "t_0"
+  },
+  {
+   "from": 181,
+   "to": 179,
+   "value": "t_1"
+  },
+  {
+   "from": 179,
+   "to": 178,
+   "value": "t_2"
+  },
+  {
+   "from": 178,
+   "to": 177,
+   "value": "t_3"
+  },
+  {
+   "from": 177,
+   "to": 176,
+   "value": "t_4"
+  },
+  {
+   "from": 186,
+   "to": 185,
+   "value": "t_5"
+  },
+  {
+   "from": 187,
+   "to": 185,
+   "value": "t_6"
+  },
+  {
+   "from": 185,
+   "to": 184,
+   "value": "t_7"
+  },
+  {
+   "from": 184,
+   "to": 183,
+   "value": "t_8"
+  },
+  {
+   "from": 183,
+   "to": 182,
+   "value": "t_9"
+  },
+  {
+   "from": 182,
+   "to": 191,
+   "value": "x2"
+  },
+  {
+   "from": 191,
+   "to": 190,
+   "value": "t_10"
+  },
+  {
+   "from": 176,
+   "to": 190,
+   "value": "x1"
+  },
+  {
+   "from": 192,
+   "to": 190,
+   "value": "t_11"
+  },
+  {
+   "from": 190,
+   "to": 188,
+   "value": "t_12"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 28,
+   "child": 28
+  },
+  {
+   "parent": 28,
+   "child": 31
+  },
+  {
+   "parent": 28,
+   "child": 30
+  },
+  {
+   "parent": 28,
+   "child": 32
+  },
+  {
+   "parent": 28,
+   "child": 30
+  },
+  {
+   "parent": 28,
+   "child": 34
+  },
+  {
+   "parent": 28,
+   "child": 35
+  },
+  {
+   "parent": 28,
+   "child": 33
+  },
+  {
+   "parent": 28,
+   "child": 36
+  },
+  {
+   "parent": 28,
+   "child": 33
+  },
+  {
+   "parent": 28,
+   "child": 28
+  },
+  {
+   "parent": 37,
+   "child": 37
+  },
+  {
+   "parent": 37,
+   "child": 41
+  },
+  {
+   "parent": 37,
+   "child": 40
+  },
+  {
+   "parent": 37,
+   "child": 39
+  },
+  {
+   "parent": 37,
+   "child": 39
+  },
+  {
+   "parent": 37,
+   "child": 37
+  },
+  {
+   "parent": 50,
+   "child": 50
+  },
+  {
+   "parent": 50,
+   "child": 50
+  },
+  {
+   "parent": 50,
+   "child": 50
+  },
+  {
+   "parent": 50,
+   "child": 53
+  },
+  {
+   "parent": 50,
+   "child": 50
+  },
+  {
+   "parent": 50,
+   "child": 50
+  },
+  {
+   "parent": 69,
+   "child": 69
+  },
+  {
+   "parent": 69,
+   "child": 76
+  },
+  {
+   "parent": 69,
+   "child": 75
+  },
+  {
+   "parent": 69,
+   "child": 73
+  },
+  {
+   "parent": 72,
+   "child": 72
+  },
+  {
+   "parent": 72,
+   "child": 79
+  },
+  {
+   "parent": 72,
+   "child": 81
+  },
+  {
+   "parent": 72,
+   "child": 82
+  },
+  {
+   "parent": 72,
+   "child": 72
+  },
+  {
+   "parent": 69,
+   "child": 69
+  },
+  {
+   "parent": 83,
+   "child": 83
+  },
+  {
+   "parent": 83,
+   "child": 89
+  },
+  {
+   "parent": 83,
+   "child": 88
+  },
+  {
+   "parent": 83,
+   "child": 90
+  },
+  {
+   "parent": 83,
+   "child": 91
+  },
+  {
+   "parent": 83,
+   "child": 94
+  },
+  {
+   "parent": 83,
+   "child": 95
+  },
+  {
+   "parent": 83,
+   "child": 93
+  },
+  {
+   "parent": 83,
+   "child": 83
+  },
+  {
+   "parent": 103,
+   "child": 103
+  },
+  {
+   "parent": 103,
+   "child": 107
+  },
+  {
+   "parent": 103,
+   "child": 106
+  },
+  {
+   "parent": 103,
+   "child": 103
+  },
+  {
+   "parent": 132,
+   "child": 132
+  },
+  {
+   "parent": 132,
+   "child": 134
+  },
+  {
+   "parent": 132,
+   "child": 133
+  },
+  {
+   "parent": 132,
+   "child": 132
+  },
+  {
+   "parent": 132,
+   "child": 132
+  },
+  {
+   "parent": 130,
+   "child": 130
+  },
+  {
+   "parent": 130,
+   "child": 138
+  },
+  {
+   "parent": 130,
+   "child": 137
+  },
+  {
+   "parent": 130,
+   "child": 139
+  },
+  {
+   "parent": 130,
+   "child": 130
+  },
+  {
+   "parent": 143,
+   "child": 143
+  },
+  {
+   "parent": 143,
+   "child": 148
+  },
+  {
+   "parent": 143,
+   "child": 143
+  },
+  {
+   "parent": 143,
+   "child": 149
+  },
+  {
+   "parent": 143,
+   "child": 143
+  },
+  {
+   "parent": 143,
+   "child": 151
+  },
+  {
+   "parent": 143,
+   "child": 150
+  },
+  {
+   "parent": 150,
+   "child": 150
+  },
+  {
+   "parent": 150,
+   "child": 153
+  },
+  {
+   "parent": 153,
+   "child": 153
+  },
+  {
+   "parent": 153,
+   "child": 153
+  },
+  {
+   "parent": 153,
+   "child": 153
+  },
+  {
+   "parent": 150,
+   "child": 152
+  },
+  {
+   "parent": 150,
+   "child": 150
+  },
+  {
+   "parent": 150,
+   "child": 150
+  },
+  {
+   "parent": 143,
+   "child": 143
+  },
+  {
+   "parent": 154,
+   "child": 154
+  },
+  {
+   "parent": 154,
+   "child": 162
+  },
+  {
+   "parent": 154,
+   "child": 160
+  },
+  {
+   "parent": 154,
+   "child": 154
+  },
+  {
+   "parent": 164,
+   "child": 164
+  },
+  {
+   "parent": 164,
+   "child": 165
+  },
+  {
+   "parent": 164,
+   "child": 164
+  },
+  {
+   "parent": 164,
+   "child": 164
+  },
+  {
+   "parent": 164,
+   "child": 168
+  },
+  {
+   "parent": 164,
+   "child": 167
+  },
+  {
+   "parent": 164,
+   "child": 164
+  },
+  {
+   "parent": 164,
+   "child": 164
+  }
+ ],
+ "leaves": [
+  "k_ALL_ATTENTION_FUNCTIONS_get_interface/2",
+  "k_attention_interface/8",
+  "k_getattr__attn_implementation/1",
+  "k_getattr_attention_dropout/1",
+  "k_getattr_config/1",
+  "k_getattr_device/1",
+  "k_getattr_head_dim/1",
+  "k_getattr_is_linear/1",
+  "k_getattr_is_sliding/1",
+  "k_getattr_layer_class_to_replicate/1",
+  "k_getattr_layer_idx/1",
+  "k_getattr_layers/1",
+  "k_getattr_offloading/1",
+  "k_getattr_only_non_sliding/1",
+  "k_getattr_prefetch_stream/1",
+  "k_getattr_scaling/1",
+  "k_getattr_shape/1",
+  "k_getattr_training/1",
+  "k_len/1",
+  "k_m_append/2",
+  "k_m_contiguous/1",
+  "k_m_index/2",
+  "k_m_k_proj/2",
+  "k_m_layer_class_to_replicate/1",
+  "k_m_o_proj/2",
+  "k_m_offload/1",
+  "k_m_prefetch/1",
+  "k_m_q_proj/2",
+  "k_m_reshape/3",
+  "k_m_transpose/3",
+  "k_m_unsqueeze/2",
+  "k_m_update/5",
+  "k_m_v_proj/2",
+  "k_m_view/2",
+  "k_m_wait_stream/2",
+  "k_op_add/2",
+  "k_op_floordiv/2",
+  "k_op_getitem/2",
+  "k_op_isnot/2",
+  "k_op_lte/2",
+  "k_op_mult/2",
+  "k_op_not/1",
+  "k_op_unpack/2",
+  "k_op_usub/1",
+  "k_torch_cat/2",
+  "k_torch_cuda_default_stream/1",
+  "k_torch_cuda_stream/1",
+  "k_zip/2"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py:171",
+   "a": "Option[T_Cache]",
+   "b": "T_Cache"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py:171",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py:171",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py:171",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py:171",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1367",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1367",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1374",
+   "a": "T_Tensor",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1374",
+   "a": "T_Tensor",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1378",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py:79",
+   "a": "N32",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py:79",
+   "a": "N32",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py:80",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py:81",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py:79",
+   "a": "N32",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1346",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1346",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1346",
+   "a": "N32",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1326",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1326",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1326",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1331",
+   "a": "T_Tensor",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1331",
+   "a": "T_Tensor",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1334",
+   "a": "Bool",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1334",
+   "a": "Bool",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1331",
+   "a": "T_Tensor",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py:1334",
+   "a": "Bool",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/granitemoehybrid/modeling_granitemoehybrid.py:55",
+   "a": "T_Any",
+   "b": "N32"
+  }
+ ]
+}

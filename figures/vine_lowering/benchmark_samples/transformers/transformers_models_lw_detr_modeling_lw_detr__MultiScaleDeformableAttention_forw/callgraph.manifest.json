@@ -1,0 +1,72 @@
+{
+  "entries": [
+    "transformers.models.lw_detr.modeling_lw_detr:MultiScaleDeformableAttention.forward"
+  ],
+  "bodies": {
+    "transformers.models.lw_detr.modeling_lw_detr:MultiScaleDeformableAttention.forward": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "for": 1,
+        "leaf_call": 48
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 17
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.lw_detr.modeling_lw_detr:MultiScaleDeformableAttention.forward",
+      "vine": "m_transformers_models_lw_detr_modeling_lw_detr::f_MultiScaleDeformableAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_MultiScaleDeformableAttention"
+        ],
+        [
+          "p_value",
+          "T_Tensor"
+        ],
+        [
+          "p_value_spatial_shapes",
+          "T_Tensor"
+        ],
+        [
+          "p_value_spatial_shapes_list",
+          "List[T_tuple]"
+        ],
+        [
+          "p_level_start_index",
+          "T_Tensor"
+        ],
+        [
+          "p_sampling_locations",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_weights",
+          "T_Tensor"
+        ],
+        [
+          "p_im2col_step",
+          "N32"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/lw_detr/modeling_lw_detr.py",
+      "line": 698
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_MultiScaleDeformableAttention": "opaque: class transformers.models.lw_detr.modeling_lw_detr:MultiScaleDeformableAttention",
+    "T_Tensor": "opaque: external torch.Tensor",
+    "T_tuple": "opaque: unresolved name tuple"
+  },
+  "class_decisions": {
+    "transformers.models.lw_detr.modeling_lw_detr:MultiScaleDeformableAttention": "opaque struct T_MultiScaleDeformableAttention"
+  },
+  "unmapped_annotations": {}
+}

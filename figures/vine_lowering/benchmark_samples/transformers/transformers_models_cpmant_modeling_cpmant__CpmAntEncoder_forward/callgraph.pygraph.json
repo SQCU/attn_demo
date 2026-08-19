@@ -1,0 +1,1434 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "expr",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 353,
+    "col": 8,
+    "end_line": 370,
+    "end_col": 11
+   },
+   "text": "'\\n        Args:\\n            hidden_states (`torch.Tensor`):\\n                Input to the layer of shape `(batch, seq_",
+   "vine_lines": []
+  },
+  {
+   "id": 1,
+   "kind": "assign",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 371,
+    "col": 8,
+    "end_line": 371,
+    "end_col": 64
+   },
+   "text": "all_hidden_states = () if output_hidden_states else None",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "if_expression",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 371,
+    "col": 28,
+    "end_line": 371,
+    "end_col": 64
+   },
+   "text": "() if output_hidden_states else None",
+   "vine_lines": [
+    36,
+    37,
+    38,
+    39,
+    40,
+    41
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "assign",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 372,
+    "col": 8,
+    "end_line": 372,
+    "end_col": 58
+   },
+   "text": "all_self_attns = () if output_attentions else None",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "if_expression",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 372,
+    "col": 25,
+    "end_line": 372,
+    "end_col": 58
+   },
+   "text": "() if output_attentions else None",
+   "vine_lines": [
+    43,
+    44,
+    45,
+    46,
+    47,
+    48
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "for",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 374,
+    "col": 8,
+    "end_line": 387,
+    "end_col": 49
+   },
+   "text": "for i, layer in enumerate(self.layers):\n    if output_hidden_states:\n        all_hidden_states += (hidden_states,)\n    l",
+   "vine_lines": [
+    52,
+    54,
+    56,
+    71
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "call",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 374,
+    "col": 24,
+    "end_line": 374,
+    "end_col": 46
+   },
+   "text": "enumerate(self.layers)",
+   "vine_lines": []
+  },
+  {
+   "id": 7,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 374,
+    "col": 24,
+    "end_line": 374,
+    "end_col": 46
+   },
+   "text": "enumerate(self.layers)",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 374,
+    "col": 34,
+    "end_line": 374,
+    "end_col": 45
+   },
+   "text": "self.layers",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 374,
+    "col": 12,
+    "end_line": 374,
+    "end_col": 13
+   },
+   "text": "i",
+   "vine_lines": [
+    53
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 374,
+    "col": 15,
+    "end_line": 374,
+    "end_col": 20
+   },
+   "text": "layer",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "if",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 375,
+    "col": 12,
+    "end_line": 376,
+    "end_col": 53
+   },
+   "text": "if output_hidden_states:\n    all_hidden_states += (hidden_states,)",
+   "vine_lines": [
+    57,
+    60
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "assign",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 376,
+    "col": 16,
+    "end_line": 376,
+    "end_col": 53
+   },
+   "text": "all_hidden_states += (hidden_states,)",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 376,
+    "col": 16,
+    "end_line": 376,
+    "end_col": 53
+   },
+   "text": "all_hidden_states += (hidden_states,)",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "assign",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 377,
+    "col": 12,
+    "end_line": 384,
+    "end_col": 13
+   },
+   "text": "layer_outputs = layer(hidden_states, attention_mask, position_bias, output_attentions=output_attentions, past_key_values",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "call",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 377,
+    "col": 28,
+    "end_line": 384,
+    "end_col": 13
+   },
+   "text": "layer(hidden_states, attention_mask, position_bias, output_attentions=output_attentions, past_key_values=past_key_values",
+   "vine_lines": []
+  },
+  {
+   "id": 16,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 377,
+    "col": 28,
+    "end_line": 384,
+    "end_col": 13
+   },
+   "text": "layer(hidden_states, attention_mask, position_bias, output_attentions=output_attentions, past_key_values=past_key_values",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "assign",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 385,
+    "col": 12,
+    "end_line": 385,
+    "end_col": 55
+   },
+   "text": "hidden_states, attn_weights = layer_outputs",
+   "vine_lines": [
+    64,
+    66
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 385,
+    "col": 12,
+    "end_line": 385,
+    "end_col": 25
+   },
+   "text": "hidden_states",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 385,
+    "col": 27,
+    "end_line": 385,
+    "end_col": 39
+   },
+   "text": "attn_weights",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "if",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 386,
+    "col": 12,
+    "end_line": 387,
+    "end_col": 49
+   },
+   "text": "if output_attentions:\n    all_self_attns += (attn_weights,)",
+   "vine_lines": [
+    67,
+    70
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "assign",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 387,
+    "col": 16,
+    "end_line": 387,
+    "end_col": 49
+   },
+   "text": "all_self_attns += (attn_weights,)",
+   "vine_lines": [
+    69
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 387,
+    "col": 16,
+    "end_line": 387,
+    "end_col": 49
+   },
+   "text": "all_self_attns += (attn_weights,)",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "assign",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 389,
+    "col": 8,
+    "end_line": 389,
+    "end_col": 60
+   },
+   "text": "hidden_states = self.output_layernorm(hidden_states)",
+   "vine_lines": [
+    73
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "call",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 389,
+    "col": 24,
+    "end_line": 389,
+    "end_col": 60
+   },
+   "text": "self.output_layernorm(hidden_states)",
+   "vine_lines": [
+    72
+   ]
+  },
+  {
+   "id": 25,
+   "kind": "if",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 391,
+    "col": 8,
+    "end_line": 392,
+    "end_col": 49
+   },
+   "text": "if output_hidden_states:\n    all_hidden_states += (hidden_states,)",
+   "vine_lines": [
+    74,
+    77
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "assign",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 392,
+    "col": 12,
+    "end_line": 392,
+    "end_col": 49
+   },
+   "text": "all_hidden_states += (hidden_states,)",
+   "vine_lines": [
+    76
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 392,
+    "col": 12,
+    "end_line": 392,
+    "end_col": 49
+   },
+   "text": "all_hidden_states += (hidden_states,)",
+   "vine_lines": [
+    75
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "return",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 394,
+    "col": 8,
+    "end_line": 394,
+    "end_col": 63
+   },
+   "text": "return (hidden_states, all_hidden_states, all_self_attns)",
+   "vine_lines": [
+    78
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "function",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntEncoder.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 342,
+    "col": 4,
+    "end_line": 394,
+    "end_col": 63
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor, attention_mask: torch.Tensor, position_bias: torch.Tensor, output_attenti",
+   "vine_lines": [
+    29,
+    30,
+    31,
+    32,
+    33,
+    34,
+    35
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "expr",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 49,
+    "col": 8,
+    "end_line": 52,
+    "end_col": 11
+   },
+   "text": "'\\n        Args:\\n            hidden_states (`torch.Tensor` of shape `(batch, seq_len, dim_in)`)\\n        '",
+   "vine_lines": []
+  },
+  {
+   "id": 31,
+   "kind": "if",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 53,
+    "col": 8,
+    "end_line": 54,
+    "end_col": 75
+   },
+   "text": "if hidden_states.size(-1) != self.dim_norm:\n    raise AssertionError('hidden_states.size(-1) != self.dim_norm')",
+   "vine_lines": [
+    89,
+    92
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 53,
+    "col": 11,
+    "end_line": 53,
+    "end_col": 50
+   },
+   "text": "hidden_states.size(-1) != self.dim_norm",
+   "vine_lines": [
+    88
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "call",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 53,
+    "col": 11,
+    "end_line": 53,
+    "end_col": 33
+   },
+   "text": "hidden_states.size(-1)",
+   "vine_lines": []
+  },
+  {
+   "id": 34,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 53,
+    "col": 30,
+    "end_line": 53,
+    "end_col": 32
+   },
+   "text": "-1",
+   "vine_lines": [
+    85
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 53,
+    "col": 11,
+    "end_line": 53,
+    "end_col": 33
+   },
+   "text": "hidden_states.size(-1)",
+   "vine_lines": [
+    86
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 53,
+    "col": 37,
+    "end_line": 53,
+    "end_col": 50
+   },
+   "text": "self.dim_norm",
+   "vine_lines": [
+    87
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "raise",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 54,
+    "col": 12,
+    "end_line": 54,
+    "end_col": 75
+   },
+   "text": "raise AssertionError('hidden_states.size(-1) != self.dim_norm')",
+   "vine_lines": [
+    91
+   ]
+  },
+  {
+   "id": 38,
+   "kind": "call",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 54,
+    "col": 18,
+    "end_line": 54,
+    "end_col": 75
+   },
+   "text": "AssertionError('hidden_states.size(-1) != self.dim_norm')",
+   "vine_lines": []
+  },
+  {
+   "id": 39,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 54,
+    "col": 18,
+    "end_line": 54,
+    "end_col": 75
+   },
+   "text": "AssertionError('hidden_states.size(-1) != self.dim_norm')",
+   "vine_lines": [
+    90
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "assign",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 55,
+    "col": 8,
+    "end_line": 55,
+    "end_col": 39
+   },
+   "text": "old_dtype = hidden_states.dtype",
+   "vine_lines": [
+    94
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 55,
+    "col": 20,
+    "end_line": 55,
+    "end_col": 39
+   },
+   "text": "hidden_states.dtype",
+   "vine_lines": [
+    93
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "assign",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 56,
+    "col": 8,
+    "end_line": 56,
+    "end_col": 84
+   },
+   "text": "variance = hidden_states.to(torch.float32).pow(2).mean(dim=-1, keepdim=True)",
+   "vine_lines": [
+    99
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "call",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 56,
+    "col": 19,
+    "end_line": 56,
+    "end_col": 84
+   },
+   "text": "hidden_states.to(torch.float32).pow(2).mean(dim=-1, keepdim=True)",
+   "vine_lines": []
+  },
+  {
+   "id": 44,
+   "kind": "call",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 56,
+    "col": 19,
+    "end_line": 56,
+    "end_col": 57
+   },
+   "text": "hidden_states.to(torch.float32).pow(2)",
+   "vine_lines": []
+  },
+  {
+   "id": 45,
+   "kind": "call",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 56,
+    "col": 19,
+    "end_line": 56,
+    "end_col": 50
+   },
+   "text": "hidden_states.to(torch.float32)",
+   "vine_lines": []
+  },
+  {
+   "id": 46,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 56,
+    "col": 19,
+    "end_line": 56,
+    "end_col": 50
+   },
+   "text": "hidden_states.to(torch.float32)",
+   "vine_lines": [
+    95
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 56,
+    "col": 19,
+    "end_line": 56,
+    "end_col": 57
+   },
+   "text": "hidden_states.to(torch.float32).pow(2)",
+   "vine_lines": [
+    96
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 56,
+    "col": 67,
+    "end_line": 56,
+    "end_col": 69
+   },
+   "text": "-1",
+   "vine_lines": [
+    97
+   ]
+  },
+  {
+   "id": 49,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 56,
+    "col": 19,
+    "end_line": 56,
+    "end_col": 84
+   },
+   "text": "hidden_states.to(torch.float32).pow(2).mean(dim=-1, keepdim=True)",
+   "vine_lines": [
+    98
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "assign",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 57,
+    "col": 8,
+    "end_line": 57,
+    "end_col": 102
+   },
+   "text": "hidden_states = (hidden_states * torch.rsqrt(variance + self.eps)).to(old_dtype) * self.weight",
+   "vine_lines": [
+    107
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 57,
+    "col": 24,
+    "end_line": 57,
+    "end_col": 102
+   },
+   "text": "(hidden_states * torch.rsqrt(variance + self.eps)).to(old_dtype) * self.weight",
+   "vine_lines": [
+    106
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "call",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 57,
+    "col": 24,
+    "end_line": 57,
+    "end_col": 88
+   },
+   "text": "(hidden_states * torch.rsqrt(variance + self.eps)).to(old_dtype)",
+   "vine_lines": []
+  },
+  {
+   "id": 53,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 57,
+    "col": 25,
+    "end_line": 57,
+    "end_col": 73
+   },
+   "text": "hidden_states * torch.rsqrt(variance + self.eps)",
+   "vine_lines": [
+    103
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "call",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 57,
+    "col": 41,
+    "end_line": 57,
+    "end_col": 73
+   },
+   "text": "torch.rsqrt(variance + self.eps)",
+   "vine_lines": []
+  },
+  {
+   "id": 55,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 57,
+    "col": 41,
+    "end_line": 57,
+    "end_col": 73
+   },
+   "text": "torch.rsqrt(variance + self.eps)",
+   "vine_lines": [
+    102
+   ]
+  },
+  {
+   "id": 56,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 57,
+    "col": 53,
+    "end_line": 57,
+    "end_col": 72
+   },
+   "text": "variance + self.eps",
+   "vine_lines": [
+    101
+   ]
+  },
+  {
+   "id": 57,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 57,
+    "col": 64,
+    "end_line": 57,
+    "end_col": 72
+   },
+   "text": "self.eps",
+   "vine_lines": [
+    100
+   ]
+  },
+  {
+   "id": 58,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 57,
+    "col": 24,
+    "end_line": 57,
+    "end_col": 88
+   },
+   "text": "(hidden_states * torch.rsqrt(variance + self.eps)).to(old_dtype)",
+   "vine_lines": [
+    104
+   ]
+  },
+  {
+   "id": 59,
+   "kind": "leaf",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 57,
+    "col": 91,
+    "end_line": 57,
+    "end_col": 102
+   },
+   "text": "self.weight",
+   "vine_lines": [
+    105
+   ]
+  },
+  {
+   "id": 60,
+   "kind": "return",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 58,
+    "col": 8,
+    "end_line": 58,
+    "end_col": 28
+   },
+   "text": "return hidden_states",
+   "vine_lines": [
+    108
+   ]
+  },
+  {
+   "id": 61,
+   "kind": "function",
+   "function": "transformers.models.cpmant.modeling_cpmant:CpmAntLayerNorm.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py",
+    "line": 48,
+    "col": 4,
+    "end_line": 58,
+    "end_col": 28
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor):\n    \"\"\"\n        Args:\n            hidden_states (`torch.Tensor` of shape",
+   "vine_lines": [
+    82,
+    83,
+    84
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 8,
+   "to": 7,
+   "value": "t_2"
+  },
+  {
+   "from": 7,
+   "to": 5,
+   "value": "t_3"
+  },
+  {
+   "from": 9,
+   "to": 5,
+   "value": "t_5"
+  },
+  {
+   "from": 10,
+   "to": 5,
+   "value": "t_6"
+  },
+  {
+   "from": 1,
+   "to": 13,
+   "value": "all_hidden_states"
+  },
+  {
+   "from": 13,
+   "to": 12,
+   "value": "t_7"
+  },
+  {
+   "from": 16,
+   "to": 14,
+   "value": "t_8"
+  },
+  {
+   "from": 14,
+   "to": 17,
+   "value": "layer_outputs"
+  },
+  {
+   "from": 18,
+   "to": 17,
+   "value": "t_9"
+  },
+  {
+   "from": 19,
+   "to": 17,
+   "value": "t_10"
+  },
+  {
+   "from": 3,
+   "to": 22,
+   "value": "all_self_attns"
+  },
+  {
+   "from": 17,
+   "to": 22,
+   "value": "attn_weights"
+  },
+  {
+   "from": 22,
+   "to": 21,
+   "value": "t_11"
+  },
+  {
+   "from": 17,
+   "to": 24,
+   "value": "hidden_states"
+  },
+  {
+   "from": 24,
+   "to": 23,
+   "value": "t_12"
+  },
+  {
+   "from": 12,
+   "to": 27,
+   "value": "all_hidden_states"
+  },
+  {
+   "from": 23,
+   "to": 27,
+   "value": "hidden_states"
+  },
+  {
+   "from": 27,
+   "to": 26,
+   "value": "t_13"
+  },
+  {
+   "from": 23,
+   "to": 28,
+   "value": "hidden_states"
+  },
+  {
+   "from": 26,
+   "to": 28,
+   "value": "all_hidden_states"
+  },
+  {
+   "from": 21,
+   "to": 28,
+   "value": "all_self_attns"
+  },
+  {
+   "from": 34,
+   "to": 33,
+   "value": "t_0"
+  },
+  {
+   "from": 35,
+   "to": 32,
+   "value": "t_1"
+  },
+  {
+   "from": 36,
+   "to": 32,
+   "value": "t_2"
+  },
+  {
+   "from": 32,
+   "to": 31,
+   "value": "t_3"
+  },
+  {
+   "from": 39,
+   "to": 37,
+   "value": "t_4"
+  },
+  {
+   "from": 41,
+   "to": 40,
+   "value": "t_5"
+  },
+  {
+   "from": 46,
+   "to": 44,
+   "value": "t_6"
+  },
+  {
+   "from": 47,
+   "to": 43,
+   "value": "t_7"
+  },
+  {
+   "from": 48,
+   "to": 43,
+   "value": "t_8"
+  },
+  {
+   "from": 49,
+   "to": 42,
+   "value": "t_9"
+  },
+  {
+   "from": 42,
+   "to": 56,
+   "value": "variance"
+  },
+  {
+   "from": 57,
+   "to": 56,
+   "value": "t_10"
+  },
+  {
+   "from": 56,
+   "to": 55,
+   "value": "t_11"
+  },
+  {
+   "from": 55,
+   "to": 53,
+   "value": "t_12"
+  },
+  {
+   "from": 53,
+   "to": 52,
+   "value": "t_13"
+  },
+  {
+   "from": 40,
+   "to": 52,
+   "value": "old_dtype"
+  },
+  {
+   "from": 58,
+   "to": 51,
+   "value": "t_14"
+  },
+  {
+   "from": 59,
+   "to": 51,
+   "value": "t_15"
+  },
+  {
+   "from": 51,
+   "to": 50,
+   "value": "t_16"
+  },
+  {
+   "from": 50,
+   "to": 60,
+   "value": "hidden_states"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 2,
+   "child": 2
+  },
+  {
+   "parent": 2,
+   "child": 2
+  },
+  {
+   "parent": 2,
+   "child": 2
+  },
+  {
+   "parent": 2,
+   "child": 2
+  },
+  {
+   "parent": 2,
+   "child": 2
+  },
+  {
+   "parent": 4,
+   "child": 4
+  },
+  {
+   "parent": 4,
+   "child": 4
+  },
+  {
+   "parent": 4,
+   "child": 4
+  },
+  {
+   "parent": 4,
+   "child": 4
+  },
+  {
+   "parent": 4,
+   "child": 4
+  },
+  {
+   "parent": 5,
+   "child": 5
+  },
+  {
+   "parent": 5,
+   "child": 9
+  },
+  {
+   "parent": 5,
+   "child": 5
+  },
+  {
+   "parent": 5,
+   "child": 10
+  },
+  {
+   "parent": 5,
+   "child": 5
+  },
+  {
+   "parent": 11,
+   "child": 11
+  },
+  {
+   "parent": 11,
+   "child": 13
+  },
+  {
+   "parent": 11,
+   "child": 12
+  },
+  {
+   "parent": 11,
+   "child": 11
+  },
+  {
+   "parent": 5,
+   "child": 16
+  },
+  {
+   "parent": 5,
+   "child": 14
+  },
+  {
+   "parent": 5,
+   "child": 18
+  },
+  {
+   "parent": 5,
+   "child": 17
+  },
+  {
+   "parent": 5,
+   "child": 19
+  },
+  {
+   "parent": 5,
+   "child": 17
+  },
+  {
+   "parent": 20,
+   "child": 20
+  },
+  {
+   "parent": 20,
+   "child": 22
+  },
+  {
+   "parent": 20,
+   "child": 21
+  },
+  {
+   "parent": 20,
+   "child": 20
+  },
+  {
+   "parent": 5,
+   "child": 5
+  },
+  {
+   "parent": 25,
+   "child": 25
+  },
+  {
+   "parent": 25,
+   "child": 27
+  },
+  {
+   "parent": 25,
+   "child": 26
+  },
+  {
+   "parent": 25,
+   "child": 25
+  },
+  {
+   "parent": 31,
+   "child": 31
+  },
+  {
+   "parent": 31,
+   "child": 39
+  },
+  {
+   "parent": 31,
+   "child": 37
+  },
+  {
+   "parent": 31,
+   "child": 31
+  }
+ ],
+ "leaves": [
+  "k_AssertionError/1",
+  "k_enumerate/1",
+  "k_getattr_dim_norm/1",
+  "k_getattr_dtype/1",
+  "k_getattr_eps/1",
+  "k_getattr_layers/1",
+  "k_getattr_weight/1",
+  "k_layer/6",
+  "k_m_mean/3",
+  "k_m_pow/2",
+  "k_m_size/2",
+  "k_m_to/2",
+  "k_op_add/2",
+  "k_op_iadd/2",
+  "k_op_mult/2",
+  "k_op_noteq/2",
+  "k_op_unpack/2",
+  "k_op_usub/1",
+  "k_torch_rsqrt/1"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py:371",
+   "a": "Option[Bool]",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py:372",
+   "a": "Option[Bool]",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py:375",
+   "a": "Option[Bool]",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py:386",
+   "a": "Option[Bool]",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py:389",
+   "a": "T_CpmAntEncoder",
+   "b": "T_CpmAntLayerNorm"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py:389",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py:389",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py:391",
+   "a": "Option[Bool]",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py:389",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/cpmant/modeling_cpmant.py:58",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  }
+ ]
+}

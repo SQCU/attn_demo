@@ -1,0 +1,45 @@
+{
+  "entries": [
+    "timm.models.swiftformer:EfficientAdditiveAttention.forward"
+  ],
+  "bodies": {
+    "timm.models.swiftformer:EfficientAdditiveAttention.forward": {
+      "constructs": {
+        "leaf_call": 27
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 8
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.swiftformer:EfficientAdditiveAttention.forward",
+      "vine": "m_timm_models_swiftformer::f_EfficientAdditiveAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EfficientAdditiveAttention"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swiftformer.py",
+      "line": 175
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback",
+    "T_EfficientAdditiveAttention": "opaque: class timm.models.swiftformer:EfficientAdditiveAttention",
+    "T_Tensor": "opaque: external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.models.swiftformer:EfficientAdditiveAttention": "opaque struct T_EfficientAdditiveAttention"
+  },
+  "unmapped_annotations": {}
+}

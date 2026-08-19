@@ -1,0 +1,245 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models._features_fx:FeatureGraphNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_features_fx.py",
+    "line": 61,
+    "col": 8,
+    "end_line": 61,
+    "end_col": 34
+   },
+   "text": "out = self.graph_module(x)",
+   "vine_lines": [
+    24
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.models._features_fx:FeatureGraphNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_features_fx.py",
+    "line": 61,
+    "col": 14,
+    "end_line": 61,
+    "end_col": 34
+   },
+   "text": "self.graph_module(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "timm.models._features_fx:FeatureGraphNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_features_fx.py",
+    "line": 61,
+    "col": 14,
+    "end_line": 61,
+    "end_col": 34
+   },
+   "text": "self.graph_module(x)",
+   "vine_lines": [
+    23
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "if",
+   "function": "timm.models._features_fx:FeatureGraphNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_features_fx.py",
+    "line": 62,
+    "col": 8,
+    "end_line": 63,
+    "end_col": 22
+   },
+   "text": "if self.return_dict:\n    return out",
+   "vine_lines": [
+    26,
+    28
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "timm.models._features_fx:FeatureGraphNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_features_fx.py",
+    "line": 62,
+    "col": 11,
+    "end_line": 62,
+    "end_col": 27
+   },
+   "text": "self.return_dict",
+   "vine_lines": [
+    25
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "return",
+   "function": "timm.models._features_fx:FeatureGraphNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_features_fx.py",
+    "line": 63,
+    "col": 12,
+    "end_line": 63,
+    "end_col": 22
+   },
+   "text": "return out",
+   "vine_lines": [
+    27
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "return",
+   "function": "timm.models._features_fx:FeatureGraphNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_features_fx.py",
+    "line": 64,
+    "col": 8,
+    "end_line": 64,
+    "end_col": 33
+   },
+   "text": "return list(out.values())",
+   "vine_lines": [
+    31
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "call",
+   "function": "timm.models._features_fx:FeatureGraphNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_features_fx.py",
+    "line": 64,
+    "col": 15,
+    "end_line": 64,
+    "end_col": 33
+   },
+   "text": "list(out.values())",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "timm.models._features_fx:FeatureGraphNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_features_fx.py",
+    "line": 64,
+    "col": 15,
+    "end_line": 64,
+    "end_col": 33
+   },
+   "text": "list(out.values())",
+   "vine_lines": [
+    30
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "call",
+   "function": "timm.models._features_fx:FeatureGraphNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_features_fx.py",
+    "line": 64,
+    "col": 20,
+    "end_line": 64,
+    "end_col": 32
+   },
+   "text": "out.values()",
+   "vine_lines": []
+  },
+  {
+   "id": 10,
+   "kind": "leaf",
+   "function": "timm.models._features_fx:FeatureGraphNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_features_fx.py",
+    "line": 64,
+    "col": 20,
+    "end_line": 64,
+    "end_col": 32
+   },
+   "text": "out.values()",
+   "vine_lines": [
+    29
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "function",
+   "function": "timm.models._features_fx:FeatureGraphNet.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_features_fx.py",
+    "line": 60,
+    "col": 4,
+    "end_line": 64,
+    "end_col": 33
+   },
+   "text": "def forward(self, x):\n    out = self.graph_module(x)\n    if self.return_dict:\n        return out\n    return list(out.val",
+   "vine_lines": [
+    21,
+    22
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 4,
+   "to": 3,
+   "value": "t_1"
+  },
+  {
+   "from": 0,
+   "to": 5,
+   "value": "out"
+  },
+  {
+   "from": 0,
+   "to": 9,
+   "value": "out"
+  },
+  {
+   "from": 10,
+   "to": 8,
+   "value": "t_2"
+  },
+  {
+   "from": 8,
+   "to": 6,
+   "value": "t_3"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 3,
+   "child": 3
+  },
+  {
+   "parent": 3,
+   "child": 5
+  },
+  {
+   "parent": 3,
+   "child": 3
+  }
+ ],
+ "leaves": [
+  "k_getattr_return_dict/1",
+  "k_list/1",
+  "k_m_graph_module/2",
+  "k_m_values/1"
+ ],
+ "type_conflicts": []
+}

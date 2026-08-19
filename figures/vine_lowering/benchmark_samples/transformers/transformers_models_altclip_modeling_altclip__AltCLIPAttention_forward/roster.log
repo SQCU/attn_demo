@@ -1,0 +1,3 @@
+leaf surfaces: {'python_plumbing': 21}
+roster counts: {}
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_altclip_modeling_altclip__AltCLIPAttention_forward/callgraph.transform_roster.json

@@ -1,0 +1,397 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.efficientvit_mit:FusedMBConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 289,
+    "col": 8,
+    "end_line": 289,
+    "end_col": 32
+   },
+   "text": "x = self.spatial_conv(x)",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.models.efficientvit_mit:FusedMBConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 289,
+    "col": 12,
+    "end_line": 289,
+    "end_col": 32
+   },
+   "text": "self.spatial_conv(x)",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "assign",
+   "function": "timm.models.efficientvit_mit:FusedMBConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 290,
+    "col": 8,
+    "end_line": 290,
+    "end_col": 30
+   },
+   "text": "x = self.point_conv(x)",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "call",
+   "function": "timm.models.efficientvit_mit:FusedMBConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 290,
+    "col": 12,
+    "end_line": 290,
+    "end_col": 30
+   },
+   "text": "self.point_conv(x)",
+   "vine_lines": [
+    41
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "return",
+   "function": "timm.models.efficientvit_mit:FusedMBConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 291,
+    "col": 8,
+    "end_line": 291,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    43
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "function",
+   "function": "timm.models.efficientvit_mit:FusedMBConv.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 288,
+    "col": 4,
+    "end_line": 291,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.spatial_conv(x)\n    x = self.point_conv(x)\n    return x",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "assign",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 82,
+    "col": 8,
+    "end_line": 82,
+    "end_col": 27
+   },
+   "text": "x = self.dropout(x)",
+   "vine_lines": [
+    27
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "call",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 82,
+    "col": 12,
+    "end_line": 82,
+    "end_col": 27
+   },
+   "text": "self.dropout(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 82,
+    "col": 12,
+    "end_line": 82,
+    "end_col": 27
+   },
+   "text": "self.dropout(x)",
+   "vine_lines": [
+    26
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "assign",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 83,
+    "col": 8,
+    "end_line": 83,
+    "end_col": 24
+   },
+   "text": "x = self.conv(x)",
+   "vine_lines": [
+    29
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "call",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 83,
+    "col": 12,
+    "end_line": 83,
+    "end_col": 24
+   },
+   "text": "self.conv(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 11,
+   "kind": "leaf",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 83,
+    "col": 12,
+    "end_line": 83,
+    "end_col": 24
+   },
+   "text": "self.conv(x)",
+   "vine_lines": [
+    28
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "assign",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 84,
+    "col": 8,
+    "end_line": 84,
+    "end_col": 24
+   },
+   "text": "x = self.norm(x)",
+   "vine_lines": [
+    31
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "call",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 84,
+    "col": 12,
+    "end_line": 84,
+    "end_col": 24
+   },
+   "text": "self.norm(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 84,
+    "col": 12,
+    "end_line": 84,
+    "end_col": 24
+   },
+   "text": "self.norm(x)",
+   "vine_lines": [
+    30
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "assign",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 85,
+    "col": 8,
+    "end_line": 85,
+    "end_col": 23
+   },
+   "text": "x = self.act(x)",
+   "vine_lines": [
+    33
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "call",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 85,
+    "col": 12,
+    "end_line": 85,
+    "end_col": 23
+   },
+   "text": "self.act(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 17,
+   "kind": "leaf",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 85,
+    "col": 12,
+    "end_line": 85,
+    "end_col": 23
+   },
+   "text": "self.act(x)",
+   "vine_lines": [
+    32
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "return",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 86,
+    "col": 8,
+    "end_line": 86,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "function",
+   "function": "timm.models.efficientvit_mit:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py",
+    "line": 81,
+    "col": 4,
+    "end_line": 86,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.dropout(x)\n    x = self.conv(x)\n    x = self.norm(x)\n    x = self.act(x)\n    return x",
+   "vine_lines": [
+    25
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 0,
+   "to": 3,
+   "value": "x"
+  },
+  {
+   "from": 3,
+   "to": 2,
+   "value": "t_1"
+  },
+  {
+   "from": 2,
+   "to": 4,
+   "value": "x"
+  },
+  {
+   "from": 8,
+   "to": 6,
+   "value": "t_0"
+  },
+  {
+   "from": 6,
+   "to": 10,
+   "value": "x"
+  },
+  {
+   "from": 11,
+   "to": 9,
+   "value": "t_1"
+  },
+  {
+   "from": 9,
+   "to": 13,
+   "value": "x"
+  },
+  {
+   "from": 14,
+   "to": 12,
+   "value": "t_2"
+  },
+  {
+   "from": 12,
+   "to": 16,
+   "value": "x"
+  },
+  {
+   "from": 17,
+   "to": 15,
+   "value": "t_3"
+  },
+  {
+   "from": 15,
+   "to": 18,
+   "value": "x"
+  }
+ ],
+ "control_edges": [],
+ "leaves": [
+  "k_m_act/2",
+  "k_m_conv/2",
+  "k_m_dropout/2",
+  "k_m_norm/2"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py:289",
+   "a": "T_FusedMBConv",
+   "b": "T_ConvNormAct"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/efficientvit_mit.py:290",
+   "a": "T_FusedMBConv",
+   "b": "T_ConvNormAct"
+  }
+ ]
+}

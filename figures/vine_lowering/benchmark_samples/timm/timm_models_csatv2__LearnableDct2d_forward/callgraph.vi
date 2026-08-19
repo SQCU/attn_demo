@@ -3,6 +3,10 @@
 // name-based dataflow mirrored; every external call is a generic leaf
 // kernel in `leaves`; NamedTuple annotations become structs over objects.
 
+// opaque: emitter fallback
+#[impl(Default)]
+pub struct* T_Any(N32);
+
 // opaque: class timm.models.csatv2:Dct1d
 #[impl(Default)]
 pub struct* T_Dct1d(N32);

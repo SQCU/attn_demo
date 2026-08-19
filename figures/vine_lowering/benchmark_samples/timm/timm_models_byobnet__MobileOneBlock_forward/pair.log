@@ -1,0 +1,10 @@
+paired 31 fragments; 63 py-node attachments
+loops: 1 (Counter({'for': 1}))
+loops with kernel calls: 1
+loops whose iterations are independent (no reassigned local live across the loop): 0
+  CARRY for           timm/models/byobnet.py:952 depth 1 kernels 2 carried=['l_out'] borrowed=[] compute=['k_ck_a1', 'k_op_iadd_a2']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 0
+python locals: 15; forked (read >1): 8; dropped unread: 1
+type conflicts recorded: 8
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_byobnet__MobileOneBlock_forward/callgraph.paired.json

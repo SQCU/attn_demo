@@ -1,0 +1,550 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 323,
+    "col": 8,
+    "end_line": 323,
+    "end_col": 98
+   },
+   "text": "attention_mask = attention_mask if not self.is_cross_attention else encoder_attention_mask",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "if_expression",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 323,
+    "col": 25,
+    "end_line": 323,
+    "end_col": 98
+   },
+   "text": "attention_mask if not self.is_cross_attention else encoder_attention_mask",
+   "vine_lines": [
+    38,
+    39,
+    40,
+    41,
+    42,
+    43
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 323,
+    "col": 43,
+    "end_line": 323,
+    "end_col": 70
+   },
+   "text": "not self.is_cross_attention",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "leaf",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 323,
+    "col": 47,
+    "end_line": 323,
+    "end_col": 70
+   },
+   "text": "self.is_cross_attention",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "assign",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 324,
+    "col": 8,
+    "end_line": 330,
+    "end_col": 9
+   },
+   "text": "attention_output, attn_weights = self.self(hidden_states, encoder_hidden_states=encoder_hidden_states, attention_mask=at",
+   "vine_lines": [
+    47,
+    49
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "call",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 324,
+    "col": 41,
+    "end_line": 330,
+    "end_col": 9
+   },
+   "text": "self.self(hidden_states, encoder_hidden_states=encoder_hidden_states, attention_mask=attention_mask, past_key_values=pas",
+   "vine_lines": []
+  },
+  {
+   "id": 6,
+   "kind": "leaf",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 324,
+    "col": 41,
+    "end_line": 330,
+    "end_col": 9
+   },
+   "text": "self.self(hidden_states, encoder_hidden_states=encoder_hidden_states, attention_mask=attention_mask, past_key_values=pas",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "leaf",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 324,
+    "col": 8,
+    "end_line": 324,
+    "end_col": 24
+   },
+   "text": "attention_output",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "leaf",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 324,
+    "col": 26,
+    "end_line": 324,
+    "end_col": 38
+   },
+   "text": "attn_weights",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "assign",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 331,
+    "col": 8,
+    "end_line": 331,
+    "end_col": 71
+   },
+   "text": "attention_output = self.output(attention_output, hidden_states)",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "call",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 331,
+    "col": 27,
+    "end_line": 331,
+    "end_col": 71
+   },
+   "text": "self.output(attention_output, hidden_states)",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "return",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 332,
+    "col": 8,
+    "end_line": 332,
+    "end_col": 45
+   },
+   "text": "return (attention_output, attn_weights)",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "function",
+   "function": "transformers.models.electra.modeling_electra:ElectraAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 314,
+    "col": 4,
+    "end_line": 332,
+    "end_col": 45
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor, attention_mask: torch.FloatTensor | None=None, encoder_hidden_states: tor",
+   "vine_lines": [
+    33,
+    34,
+    35
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "assign",
+   "function": "transformers.models.electra.modeling_electra:ElectraSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 299,
+    "col": 8,
+    "end_line": 299,
+    "end_col": 49
+   },
+   "text": "hidden_states = self.dense(hidden_states)",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "call",
+   "function": "transformers.models.electra.modeling_electra:ElectraSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 299,
+    "col": 24,
+    "end_line": 299,
+    "end_col": 49
+   },
+   "text": "self.dense(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 15,
+   "kind": "leaf",
+   "function": "transformers.models.electra.modeling_electra:ElectraSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 299,
+    "col": 24,
+    "end_line": 299,
+    "end_col": 49
+   },
+   "text": "self.dense(hidden_states)",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "assign",
+   "function": "transformers.models.electra.modeling_electra:ElectraSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 300,
+    "col": 8,
+    "end_line": 300,
+    "end_col": 51
+   },
+   "text": "hidden_states = self.dropout(hidden_states)",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "call",
+   "function": "transformers.models.electra.modeling_electra:ElectraSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 300,
+    "col": 24,
+    "end_line": 300,
+    "end_col": 51
+   },
+   "text": "self.dropout(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 18,
+   "kind": "leaf",
+   "function": "transformers.models.electra.modeling_electra:ElectraSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 300,
+    "col": 24,
+    "end_line": 300,
+    "end_col": 51
+   },
+   "text": "self.dropout(hidden_states)",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "assign",
+   "function": "transformers.models.electra.modeling_electra:ElectraSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 301,
+    "col": 8,
+    "end_line": 301,
+    "end_col": 68
+   },
+   "text": "hidden_states = self.LayerNorm(hidden_states + input_tensor)",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "call",
+   "function": "transformers.models.electra.modeling_electra:ElectraSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 301,
+    "col": 24,
+    "end_line": 301,
+    "end_col": 68
+   },
+   "text": "self.LayerNorm(hidden_states + input_tensor)",
+   "vine_lines": []
+  },
+  {
+   "id": 21,
+   "kind": "leaf",
+   "function": "transformers.models.electra.modeling_electra:ElectraSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 301,
+    "col": 39,
+    "end_line": 301,
+    "end_col": 67
+   },
+   "text": "hidden_states + input_tensor",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "leaf",
+   "function": "transformers.models.electra.modeling_electra:ElectraSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 301,
+    "col": 24,
+    "end_line": 301,
+    "end_col": 68
+   },
+   "text": "self.LayerNorm(hidden_states + input_tensor)",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "return",
+   "function": "transformers.models.electra.modeling_electra:ElectraSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 302,
+    "col": 8,
+    "end_line": 302,
+    "end_col": 28
+   },
+   "text": "return hidden_states",
+   "vine_lines": [
+    64
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "function",
+   "function": "transformers.models.electra.modeling_electra:ElectraSelfOutput.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py",
+    "line": 298,
+    "col": 4,
+    "end_line": 302,
+    "end_col": 28
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor, input_tensor: torch.Tensor) -> torch.Tensor:\n    hidden_states = self.den",
+   "vine_lines": [
+    56
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 3,
+   "to": 2,
+   "value": "t_0"
+  },
+  {
+   "from": 2,
+   "to": 1,
+   "value": "t_1"
+  },
+  {
+   "from": 0,
+   "to": 5,
+   "value": "attention_mask"
+  },
+  {
+   "from": 6,
+   "to": 4,
+   "value": "t_3"
+  },
+  {
+   "from": 7,
+   "to": 4,
+   "value": "t_4"
+  },
+  {
+   "from": 8,
+   "to": 4,
+   "value": "t_5"
+  },
+  {
+   "from": 4,
+   "to": 10,
+   "value": "attention_output"
+  },
+  {
+   "from": 10,
+   "to": 9,
+   "value": "t_6"
+  },
+  {
+   "from": 9,
+   "to": 11,
+   "value": "attention_output"
+  },
+  {
+   "from": 4,
+   "to": 11,
+   "value": "attn_weights"
+  },
+  {
+   "from": 15,
+   "to": 13,
+   "value": "t_0"
+  },
+  {
+   "from": 13,
+   "to": 17,
+   "value": "hidden_states"
+  },
+  {
+   "from": 18,
+   "to": 16,
+   "value": "t_1"
+  },
+  {
+   "from": 16,
+   "to": 21,
+   "value": "hidden_states"
+  },
+  {
+   "from": 21,
+   "to": 20,
+   "value": "t_2"
+  },
+  {
+   "from": 22,
+   "to": 19,
+   "value": "t_3"
+  },
+  {
+   "from": 19,
+   "to": 23,
+   "value": "hidden_states"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 1,
+   "child": 1
+  },
+  {
+   "parent": 1,
+   "child": 1
+  },
+  {
+   "parent": 1,
+   "child": 1
+  },
+  {
+   "parent": 1,
+   "child": 1
+  },
+  {
+   "parent": 1,
+   "child": 1
+  }
+ ],
+ "leaves": [
+  "k_getattr_is_cross_attention/1",
+  "k_m_LayerNorm/2",
+  "k_m_dense/2",
+  "k_m_dropout/2",
+  "k_m_self/6",
+  "k_op_add/2",
+  "k_op_not/1",
+  "k_op_unpack/2"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py:331",
+   "a": "T_ElectraAttention",
+   "b": "T_ElectraSelfOutput"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py:300",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py:300",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py:301",
+   "a": "Option[T_FloatTensor]",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/transformers/models/electra/modeling_electra.py:300",
+   "a": "Bool",
+   "b": "T_Tensor"
+  }
+ ]
+}

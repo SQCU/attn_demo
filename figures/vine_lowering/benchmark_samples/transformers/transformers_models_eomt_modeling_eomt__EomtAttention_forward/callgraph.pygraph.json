@@ -1,0 +1,1142 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "expr",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 766,
+    "col": 8,
+    "end_line": 766,
+    "end_col": 49
+   },
+   "text": "'Input shape: Batch x Time x Channel'",
+   "vine_lines": []
+  },
+  {
+   "id": 1,
+   "kind": "assign",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 768,
+    "col": 8,
+    "end_line": 768,
+    "end_col": 46
+   },
+   "text": "input_shape = hidden_states.shape[:-1]",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 768,
+    "col": 22,
+    "end_line": 768,
+    "end_col": 46
+   },
+   "text": "hidden_states.shape[:-1]",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 768,
+    "col": 22,
+    "end_line": 768,
+    "end_col": 41
+   },
+   "text": "hidden_states.shape",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 768,
+    "col": 43,
+    "end_line": 768,
+    "end_col": 45
+   },
+   "text": "-1",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "assign",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 770,
+    "col": 8,
+    "end_line": 770,
+    "end_col": 56
+   },
+   "text": "hidden_shape = (*input_shape, -1, self.head_dim)",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 770,
+    "col": 38,
+    "end_line": 770,
+    "end_col": 40
+   },
+   "text": "-1",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 770,
+    "col": 42,
+    "end_line": 770,
+    "end_col": 55
+   },
+   "text": "self.head_dim",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "assign",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 771,
+    "col": 8,
+    "end_line": 771,
+    "end_col": 79
+   },
+   "text": "queries = self.q_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 771,
+    "col": 18,
+    "end_line": 771,
+    "end_col": 79
+   },
+   "text": "self.q_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 10,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 771,
+    "col": 18,
+    "end_line": 771,
+    "end_col": 63
+   },
+   "text": "self.q_proj(hidden_states).view(hidden_shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 11,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 771,
+    "col": 18,
+    "end_line": 771,
+    "end_col": 44
+   },
+   "text": "self.q_proj(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 12,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 771,
+    "col": 18,
+    "end_line": 771,
+    "end_col": 44
+   },
+   "text": "self.q_proj(hidden_states)",
+   "vine_lines": [
+    41
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 771,
+    "col": 18,
+    "end_line": 771,
+    "end_col": 63
+   },
+   "text": "self.q_proj(hidden_states).view(hidden_shape)",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 771,
+    "col": 18,
+    "end_line": 771,
+    "end_col": 79
+   },
+   "text": "self.q_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    43
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "assign",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 772,
+    "col": 8,
+    "end_line": 772,
+    "end_col": 76
+   },
+   "text": "keys = self.k_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 772,
+    "col": 15,
+    "end_line": 772,
+    "end_col": 76
+   },
+   "text": "self.k_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 17,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 772,
+    "col": 15,
+    "end_line": 772,
+    "end_col": 60
+   },
+   "text": "self.k_proj(hidden_states).view(hidden_shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 18,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 772,
+    "col": 15,
+    "end_line": 772,
+    "end_col": 41
+   },
+   "text": "self.k_proj(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 19,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 772,
+    "col": 15,
+    "end_line": 772,
+    "end_col": 41
+   },
+   "text": "self.k_proj(hidden_states)",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 772,
+    "col": 15,
+    "end_line": 772,
+    "end_col": 60
+   },
+   "text": "self.k_proj(hidden_states).view(hidden_shape)",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 772,
+    "col": 15,
+    "end_line": 772,
+    "end_col": 76
+   },
+   "text": "self.k_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "assign",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 773,
+    "col": 8,
+    "end_line": 773,
+    "end_col": 78
+   },
+   "text": "values = self.v_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 773,
+    "col": 17,
+    "end_line": 773,
+    "end_col": 78
+   },
+   "text": "self.v_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 24,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 773,
+    "col": 17,
+    "end_line": 773,
+    "end_col": 62
+   },
+   "text": "self.v_proj(hidden_states).view(hidden_shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 25,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 773,
+    "col": 17,
+    "end_line": 773,
+    "end_col": 43
+   },
+   "text": "self.v_proj(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 26,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 773,
+    "col": 17,
+    "end_line": 773,
+    "end_col": 43
+   },
+   "text": "self.v_proj(hidden_states)",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 773,
+    "col": 17,
+    "end_line": 773,
+    "end_col": 62
+   },
+   "text": "self.v_proj(hidden_states).view(hidden_shape)",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 773,
+    "col": 17,
+    "end_line": 773,
+    "end_col": 78
+   },
+   "text": "self.v_proj(hidden_states).view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "assign",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 775,
+    "col": 8,
+    "end_line": 777,
+    "end_col": 9
+   },
+   "text": "attention_interface: Callable = ALL_ATTENTION_FUNCTIONS.get_interface(self.config._attn_implementation, eager_attention_",
+   "vine_lines": [
+    56
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 775,
+    "col": 40,
+    "end_line": 777,
+    "end_col": 9
+   },
+   "text": "ALL_ATTENTION_FUNCTIONS.get_interface(self.config._attn_implementation, eager_attention_forward)",
+   "vine_lines": []
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 775,
+    "col": 40,
+    "end_line": 777,
+    "end_col": 9
+   },
+   "text": "ALL_ATTENTION_FUNCTIONS.get_interface(self.config._attn_implementation, eager_attention_forward)",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 776,
+    "col": 12,
+    "end_line": 776,
+    "end_col": 23
+   },
+   "text": "self.config",
+   "vine_lines": [
+    53
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 776,
+    "col": 12,
+    "end_line": 776,
+    "end_col": 44
+   },
+   "text": "self.config._attn_implementation",
+   "vine_lines": [
+    54
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "assign",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 779,
+    "col": 8,
+    "end_line": 788,
+    "end_col": 9
+   },
+   "text": "attn_output, attn_weights = attention_interface(self, queries, keys, values, attention_mask, is_causal=self.is_causal, s",
+   "vine_lines": [
+    70,
+    72
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 779,
+    "col": 36,
+    "end_line": 788,
+    "end_col": 9
+   },
+   "text": "attention_interface(self, queries, keys, values, attention_mask, is_causal=self.is_causal, scaling=self.scale, dropout=0",
+   "vine_lines": []
+  },
+  {
+   "id": 36,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 779,
+    "col": 36,
+    "end_line": 788,
+    "end_col": 9
+   },
+   "text": "attention_interface(self, queries, keys, values, attention_mask, is_causal=self.is_causal, scaling=self.scale, dropout=0",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 785,
+    "col": 22,
+    "end_line": 785,
+    "end_col": 36
+   },
+   "text": "self.is_causal",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 38,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 786,
+    "col": 20,
+    "end_line": 786,
+    "end_col": 30
+   },
+   "text": "self.scale",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "if_expression",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 787,
+    "col": 20,
+    "end_line": 787,
+    "end_col": 62
+   },
+   "text": "0.0 if not self.training else self.dropout",
+   "vine_lines": [
+    61,
+    62,
+    63,
+    64,
+    66,
+    67
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 787,
+    "col": 27,
+    "end_line": 787,
+    "end_col": 44
+   },
+   "text": "not self.training",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 787,
+    "col": 31,
+    "end_line": 787,
+    "end_col": 44
+   },
+   "text": "self.training",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 787,
+    "col": 50,
+    "end_line": 787,
+    "end_col": 62
+   },
+   "text": "self.dropout",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 779,
+    "col": 8,
+    "end_line": 779,
+    "end_col": 19
+   },
+   "text": "attn_output",
+   "vine_lines": [
+    69
+   ]
+  },
+  {
+   "id": 44,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 779,
+    "col": 21,
+    "end_line": 779,
+    "end_col": 33
+   },
+   "text": "attn_weights",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 45,
+   "kind": "assign",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 790,
+    "col": 8,
+    "end_line": 790,
+    "end_col": 72
+   },
+   "text": "attn_output = attn_output.reshape(*input_shape, -1).contiguous()",
+   "vine_lines": [
+    76
+   ]
+  },
+  {
+   "id": 46,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 790,
+    "col": 22,
+    "end_line": 790,
+    "end_col": 72
+   },
+   "text": "attn_output.reshape(*input_shape, -1).contiguous()",
+   "vine_lines": []
+  },
+  {
+   "id": 47,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 790,
+    "col": 22,
+    "end_line": 790,
+    "end_col": 59
+   },
+   "text": "attn_output.reshape(*input_shape, -1)",
+   "vine_lines": []
+  },
+  {
+   "id": 48,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 790,
+    "col": 56,
+    "end_line": 790,
+    "end_col": 58
+   },
+   "text": "-1",
+   "vine_lines": [
+    73
+   ]
+  },
+  {
+   "id": 49,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 790,
+    "col": 22,
+    "end_line": 790,
+    "end_col": 59
+   },
+   "text": "attn_output.reshape(*input_shape, -1)",
+   "vine_lines": [
+    74
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 790,
+    "col": 22,
+    "end_line": 790,
+    "end_col": 72
+   },
+   "text": "attn_output.reshape(*input_shape, -1).contiguous()",
+   "vine_lines": [
+    75
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "assign",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 791,
+    "col": 8,
+    "end_line": 791,
+    "end_col": 48
+   },
+   "text": "attn_output = self.out_proj(attn_output)",
+   "vine_lines": [
+    78
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "call",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 791,
+    "col": 22,
+    "end_line": 791,
+    "end_col": 48
+   },
+   "text": "self.out_proj(attn_output)",
+   "vine_lines": []
+  },
+  {
+   "id": 53,
+   "kind": "leaf",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 791,
+    "col": 22,
+    "end_line": 791,
+    "end_col": 48
+   },
+   "text": "self.out_proj(attn_output)",
+   "vine_lines": [
+    77
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "return",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 793,
+    "col": 8,
+    "end_line": 793,
+    "end_col": 40
+   },
+   "text": "return (attn_output, attn_weights)",
+   "vine_lines": [
+    79
+   ]
+  },
+  {
+   "id": 55,
+   "kind": "function",
+   "function": "transformers.models.eomt.modeling_eomt:EomtAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/eomt/modeling_eomt.py",
+    "line": 760,
+    "col": 4,
+    "end_line": 793,
+    "end_col": 40
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor, attention_mask: torch.Tensor | None=None, **kwargs) -> tuple[torch.Tensor",
+   "vine_lines": [
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 3,
+   "to": 2,
+   "value": "t_0"
+  },
+  {
+   "from": 4,
+   "to": 2,
+   "value": "t_1"
+  },
+  {
+   "from": 2,
+   "to": 1,
+   "value": "t_2"
+  },
+  {
+   "from": 1,
+   "to": 5,
+   "value": "input_shape"
+  },
+  {
+   "from": 6,
+   "to": 5,
+   "value": "t_3"
+  },
+  {
+   "from": 7,
+   "to": 5,
+   "value": "t_4"
+  },
+  {
+   "from": 12,
+   "to": 10,
+   "value": "t_5"
+  },
+  {
+   "from": 5,
+   "to": 10,
+   "value": "hidden_shape"
+  },
+  {
+   "from": 13,
+   "to": 9,
+   "value": "t_6"
+  },
+  {
+   "from": 14,
+   "to": 8,
+   "value": "t_7"
+  },
+  {
+   "from": 19,
+   "to": 17,
+   "value": "t_8"
+  },
+  {
+   "from": 5,
+   "to": 17,
+   "value": "hidden_shape"
+  },
+  {
+   "from": 20,
+   "to": 16,
+   "value": "t_9"
+  },
+  {
+   "from": 21,
+   "to": 15,
+   "value": "t_10"
+  },
+  {
+   "from": 26,
+   "to": 24,
+   "value": "t_11"
+  },
+  {
+   "from": 5,
+   "to": 24,
+   "value": "hidden_shape"
+  },
+  {
+   "from": 27,
+   "to": 23,
+   "value": "t_12"
+  },
+  {
+   "from": 28,
+   "to": 22,
+   "value": "t_13"
+  },
+  {
+   "from": 32,
+   "to": 31,
+   "value": "t_14"
+  },
+  {
+   "from": 33,
+   "to": 31,
+   "value": "t_15"
+  },
+  {
+   "from": 31,
+   "to": 29,
+   "value": "t_16"
+  },
+  {
+   "from": 8,
+   "to": 36,
+   "value": "queries"
+  },
+  {
+   "from": 15,
+   "to": 36,
+   "value": "keys"
+  },
+  {
+   "from": 22,
+   "to": 36,
+   "value": "values"
+  },
+  {
+   "from": 37,
+   "to": 36,
+   "value": "t_17"
+  },
+  {
+   "from": 38,
+   "to": 36,
+   "value": "t_18"
+  },
+  {
+   "from": 41,
+   "to": 40,
+   "value": "t_19"
+  },
+  {
+   "from": 40,
+   "to": 39,
+   "value": "t_20"
+  },
+  {
+   "from": 42,
+   "to": 39,
+   "value": "t_22"
+  },
+  {
+   "from": 36,
+   "to": 34,
+   "value": "t_23"
+  },
+  {
+   "from": 43,
+   "to": 34,
+   "value": "t_24"
+  },
+  {
+   "from": 44,
+   "to": 34,
+   "value": "t_25"
+  },
+  {
+   "from": 34,
+   "to": 47,
+   "value": "attn_output"
+  },
+  {
+   "from": 1,
+   "to": 47,
+   "value": "input_shape"
+  },
+  {
+   "from": 48,
+   "to": 47,
+   "value": "t_26"
+  },
+  {
+   "from": 49,
+   "to": 46,
+   "value": "t_27"
+  },
+  {
+   "from": 50,
+   "to": 45,
+   "value": "t_28"
+  },
+  {
+   "from": 45,
+   "to": 52,
+   "value": "attn_output"
+  },
+  {
+   "from": 53,
+   "to": 51,
+   "value": "t_29"
+  },
+  {
+   "from": 51,
+   "to": 54,
+   "value": "attn_output"
+  },
+  {
+   "from": 34,
+   "to": 54,
+   "value": "attn_weights"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 39,
+   "child": 39
+  },
+  {
+   "parent": 39,
+   "child": 39
+  },
+  {
+   "parent": 39,
+   "child": 39
+  },
+  {
+   "parent": 39,
+   "child": 42
+  },
+  {
+   "parent": 39,
+   "child": 39
+  },
+  {
+   "parent": 39,
+   "child": 39
+  }
+ ],
+ "leaves": [
+  "k_ALL_ATTENTION_FUNCTIONS_get_interface/2",
+  "k_attention_interface/8",
+  "k_getattr__attn_implementation/1",
+  "k_getattr_config/1",
+  "k_getattr_dropout/1",
+  "k_getattr_head_dim/1",
+  "k_getattr_is_causal/1",
+  "k_getattr_scale/1",
+  "k_getattr_shape/1",
+  "k_getattr_training/1",
+  "k_m_contiguous/1",
+  "k_m_k_proj/2",
+  "k_m_out_proj/2",
+  "k_m_q_proj/2",
+  "k_m_reshape/3",
+  "k_m_transpose/3",
+  "k_m_v_proj/2",
+  "k_m_view/2",
+  "k_op_getitem/2",
+  "k_op_not/1",
+  "k_op_unpack/2",
+  "k_op_usub/1"
+ ],
+ "type_conflicts": []
+}

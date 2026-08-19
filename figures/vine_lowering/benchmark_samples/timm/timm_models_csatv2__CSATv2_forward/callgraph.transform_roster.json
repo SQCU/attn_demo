@@ -1,0 +1,34 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 54,
+  "torch_functional": 4
+ },
+ "counts": {
+  "inplace_mutation_on_borrowed": 1
+ },
+ "annotations": [
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "add_",
+   "function": "timm.models.csatv2:LearnableDct2d._denormalize",
+   "py": ".venv/lib/python3.12/site-packages/timm/models/csatv2.py:249",
+   "statement": "x.mul(self.imagenet_std).add_(self.imagenet_mean) * 255",
+   "evidence_path": [
+    189
+   ],
+   "vine_tir": {
+    "189": [
+     "Bool",
+     "T_Any",
+     "N32"
+    ]
+   },
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  }
+ ]
+}

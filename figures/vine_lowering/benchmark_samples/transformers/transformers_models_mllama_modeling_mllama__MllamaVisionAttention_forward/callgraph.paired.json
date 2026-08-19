@@ -1,0 +1,6311 @@
+{
+ "name": "callgraph",
+ "fragments": [
+  {
+   "path": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "vine_line": 25,
+   "py_nodes": [
+    0,
+    2,
+    3,
+    5,
+    6,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    22,
+    23,
+    24,
+    25,
+    26,
+    29,
+    30,
+    31,
+    32,
+    33,
+    36,
+    37,
+    38,
+    39,
+    40,
+    42,
+    43,
+    44,
+    45,
+    47,
+    48,
+    49,
+    50,
+    51,
+    54,
+    55,
+    56,
+    57,
+    59,
+    60,
+    61
+   ],
+   "locals": {
+    "0": "p_self",
+    "1": "p_hidden_states",
+    "2": "p_attention_mask",
+    "3": "l_query",
+    "4": "l_key",
+    "5": "l_value",
+    "6": "l_batch_size",
+    "7": "l_q_seq_len",
+    "8": "l___",
+    "9": "l_kv_seq_len",
+    "10": "l_attention_interface",
+    "11": "l_attn_output",
+    "12": "l_attn_weights",
+    "13": "t_0",
+    "14": "t_1",
+    "15": "t_2",
+    "16": "t_3",
+    "17": "t_4",
+    "18": "t_5",
+    "19": "t_6",
+    "20": "t_7",
+    "21": "t_8",
+    "22": "t_9",
+    "23": "t_10",
+    "24": "t_11",
+    "25": "t_12",
+    "26": "t_13",
+    "27": "t_14",
+    "28": "t_15",
+    "29": "t_16",
+    "30": "t_17",
+    "31": "t_18",
+    "32": "t_19",
+    "33": "t_20",
+    "34": "t_21",
+    "35": "t_22",
+    "36": "t_23",
+    "37": "t_24",
+    "38": "t_25",
+    "39": "t_26",
+    "40": "t_27",
+    "41": "t_28",
+    "42": "t_29",
+    "43": "t_30",
+    "44": "t_31",
+    "45": "t_32",
+    "46": "t_33"
+   },
+   "lines": {
+    "25": {
+     "py_nodes": [
+      61
+     ],
+     "tir": [
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Let",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Seq",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l47"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l47"
+      }
+     ]
+    },
+    "26": {
+     "py_nodes": [
+      61
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l3"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "27": {
+     "py_nodes": [
+      61
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l4"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "28": {
+     "py_nodes": [
+      61
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l5"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "29": {
+     "py_nodes": [
+      61
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l6"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "30": {
+     "py_nodes": [
+      61
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l7"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "31": {
+     "py_nodes": [
+      61
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l8"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "32": {
+     "py_nodes": [
+      61
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l9"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "33": {
+     "py_nodes": [
+      61
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Callable"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l10"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "34": {
+     "py_nodes": [
+      61
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l11"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "35": {
+     "py_nodes": [
+      61
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l12"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "36": {
+     "py_nodes": [
+      2
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_m_q_proj_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l13"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "37": {
+     "py_nodes": [
+      0
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l13"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l3"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "38": {
+     "py_nodes": [
+      5
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_m_k_proj_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l14"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "39": {
+     "py_nodes": [
+      3
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l14"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l4"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "40": {
+     "py_nodes": [
+      8
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_m_v_proj_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l15"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "41": {
+     "py_nodes": [
+      6
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l15"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l5"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "42": {
+     "py_nodes": [
+      10
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l3"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_getattr_shape_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l16"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "43": {
+     "py_nodes": [
+      11
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l16"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_op_unpack_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l17"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "44": {
+     "py_nodes": [
+      9
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l17"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l6"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "45": {
+     "py_nodes": [
+      12
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l16"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_op_unpack_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l18"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "46": {
+     "py_nodes": [
+      9
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l18"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l7"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "47": {
+     "py_nodes": [
+      13
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l16"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_op_unpack_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l19"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "48": {
+     "py_nodes": [
+      9
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l19"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l8"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "49": {
+     "py_nodes": [
+      15
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l4"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_getattr_shape_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l20"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "50": {
+     "py_nodes": [
+      16
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l20"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_op_unpack_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l21"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "51": {
+     "py_nodes": [
+      14
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l21"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l8"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "52": {
+     "py_nodes": [
+      17
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l20"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_op_unpack_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l22"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "53": {
+     "py_nodes": [
+      14
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l22"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l9"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "54": {
+     "py_nodes": [
+      18
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l20"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_op_unpack_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l23"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "55": {
+     "py_nodes": [
+      14
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l23"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l8"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "56": {
+     "py_nodes": [
+      22
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_getattr_num_heads_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l24"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "57": {
+     "py_nodes": [
+      23
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_getattr_head_dim_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l25"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "58": {
+     "py_nodes": [
+      24
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l3"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l6"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l7"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l24"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l25"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_m_view_a5<13 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l26"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "59": {
+     "py_nodes": [
+      25
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l26"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_m_transpose_a3<9 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l27"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "60": {
+     "py_nodes": [
+      19
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l27"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l3"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "61": {
+     "py_nodes": [
+      29
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_getattr_num_heads_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l28"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "62": {
+     "py_nodes": [
+      30
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_getattr_head_dim_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l29"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "63": {
+     "py_nodes": [
+      31
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l4"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l6"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l9"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l28"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l29"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_m_view_a5<13 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l30"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "64": {
+     "py_nodes": [
+      32
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l30"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_m_transpose_a3<9 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l31"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "65": {
+     "py_nodes": [
+      26
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l31"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l4"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "66": {
+     "py_nodes": [
+      36
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_getattr_num_heads_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l32"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "67": {
+     "py_nodes": [
+      37
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_getattr_head_dim_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l33"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "68": {
+     "py_nodes": [
+      38
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l5"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l6"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l9"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l32"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l33"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_m_view_a5<13 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l34"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "69": {
+     "py_nodes": [
+      39
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l34"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_m_transpose_a3<9 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l35"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "70": {
+     "py_nodes": [
+      33
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l35"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l5"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "71": {
+     "py_nodes": [
+      43
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_getattr_config_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l36"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "72": {
+     "py_nodes": [
+      44
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l36"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_getattr__attn_implementation_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l37"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "73": {
+     "py_nodes": [
+      42
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Callable"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Hole",
+       "ty": "T_Any"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l37"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_ALL_ATTENTION_FUNCTIONS_get_interface_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l38"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "74": {
+     "py_nodes": [
+      40
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Callable"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Callable"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l38"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l10"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "75": {
+     "py_nodes": [
+      48
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_getattr_scaling_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l39"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "76": {
+     "py_nodes": [
+      47
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "Option[T_Tensor]"
+      },
+      {
+       "kind": "F32",
+       "ty": "F32"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Hole",
+       "ty": "T_Any"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l3"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l4"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l5"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l39"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_attention_interface_a8<19 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l40"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "77": {
+     "py_nodes": [
+      49
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l40"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_op_unpack_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l41"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "78": {
+     "py_nodes": [
+      45
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l41"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l11"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "79": {
+     "py_nodes": [
+      50
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l40"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_op_unpack_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l42"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "80": {
+     "py_nodes": [
+      45
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l42"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l12"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "81": {
+     "py_nodes": [
+      54
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "N32"
+      },
+      {
+       "kind": "N32",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_op_usub_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l43"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "82": {
+     "py_nodes": [
+      55
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "N32"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l11"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l6"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l7"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l43"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_m_reshape_a4<11 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l44"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "83": {
+     "py_nodes": [
+      56
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l44"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_m_contiguous_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l45"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "84": {
+     "py_nodes": [
+      51
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l45"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l11"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "85": {
+     "py_nodes": [
+      59
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_MllamaVisionAttention"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l11"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_m_o_proj_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l46"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "86": {
+     "py_nodes": [
+      57
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l46"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l11"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "87": {
+     "py_nodes": [
+      60
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::m_transformers_utils_deprecation::f_deprecate_kwarg",
+   "vine_line": 95,
+   "py_nodes": [
+    63,
+    65,
+    66,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+    74,
+    75
+   ],
+   "locals": {
+    "0": "p_old_name",
+    "1": "p_version",
+    "2": "p_new_name",
+    "3": "p_warn_if_greater_or_equal_version",
+    "4": "p_raise_if_greater_or_equal_version",
+    "5": "p_raise_if_both_names",
+    "6": "p_additional_message",
+    "7": "l_deprecated_version",
+    "8": "l_current_version",
+    "9": "l_is_greater_or_equal_version",
+    "10": "l_version_message",
+    "11": "t_0",
+    "12": "t_1",
+    "13": "t_2"
+   },
+   "lines": {
+    "95": {
+     "py_nodes": [
+      75
+     ],
+     "tir": [
+      {
+       "kind": "Let",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Let",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Let",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Let",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Let",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Seq",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Let",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Seq",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Let",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Seq",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Seq",
+       "ty": "T_Any"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l3"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l4"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l5"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l6"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l14"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l14"
+      }
+     ]
+    },
+    "96": {
+     "py_nodes": [
+      75
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l7"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "97": {
+     "py_nodes": [
+      75
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l8"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "98": {
+     "py_nodes": [
+      75
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "Bool"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l9"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "99": {
+     "py_nodes": [
+      75
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Any"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l10"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "100": {
+     "py_nodes": [
+      65
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "String"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_packaging_version_parse_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l11"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "101": {
+     "py_nodes": [
+      63
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l11"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l7"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "102": {
+     "py_nodes": [
+      68
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Hole",
+       "ty": "T_Any"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_packaging_version_parse_a1<5 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l12"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "103": {
+     "py_nodes": [
+      66
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l12"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l8"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "104": {
+     "py_nodes": [
+      70
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "Bool"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Tensor"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l8"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l7"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_op_gte_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l13"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "105": {
+     "py_nodes": [
+      69
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "Bool"
+      },
+      {
+       "kind": "Local",
+       "ty": "Bool"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Read",
+       "detail": "l13"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:Write",
+       "detail": "l9"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "106": {
+     "py_nodes": [
+      71
+     ],
+     "tir": [
+      {
+       "kind": "If",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "Bool"
+      },
+      {
+       "kind": "Seq",
+       "ty": "()"
+      },
+      {
+       "kind": "Composite",
+       "ty": "()"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l15"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#root::ops::flex::Drop::drop<1 impls>"
+      },
+      {
+       "stage": 1,
+       "interface": 1,
+       "kind": "Invoke:Read",
+       "detail": "l9"
+      },
+      {
+       "stage": 1,
+       "interface": 1,
+       "kind": "Transfer",
+       "detail": "i2"
+      },
+      {
+       "stage": 2,
+       "interface": 2,
+       "kind": "Composite",
+       "detail": null
+      },
+      {
+       "stage": 2,
+       "interface": 2,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l15"
+      },
+      {
+       "stage": 3,
+       "interface": 2,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l15"
+      }
+     ]
+    },
+    "107": {
+     "py_nodes": [
+      72
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Hole",
+       "ty": "T_Any"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 2,
+       "interface": 2,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 2,
+       "interface": 2,
+       "kind": "Invoke:Write",
+       "detail": "l10"
+      },
+      {
+       "stage": 2,
+       "interface": 2,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "108": {
+     "py_nodes": [
+      71
+     ],
+     "tir": [
+      {
+       "kind": "Seq",
+       "ty": "()"
+      },
+      {
+       "kind": "Composite",
+       "ty": "()"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 3,
+       "interface": 2,
+       "kind": "Composite",
+       "detail": null
+      }
+     ]
+    },
+    "109": {
+     "py_nodes": [
+      73
+     ],
+     "tir": [
+      {
+       "kind": "Assign",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "Hole",
+       "ty": "T_Any"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 3,
+       "interface": 2,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 3,
+       "interface": 2,
+       "kind": "Invoke:Write",
+       "detail": "l10"
+      },
+      {
+       "stage": 3,
+       "interface": 2,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "111": {
+     "py_nodes": [
+      74
+     ],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "T_Any"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    },
+    {
+     "id": 1,
+     "parent": 0,
+     "depth": 1,
+     "stages": [
+      1,
+      2,
+      3
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    },
+    {
+     "id": 1,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {
+      "l_is_greater_or_equal_version": [
+       true,
+       false,
+       false
+      ],
+      "l_version_message": [
+       false,
+       true,
+       false
+      ]
+     }
+    },
+    {
+     "id": 2,
+     "kind": "Branch",
+     "incoming": 1,
+     "live": {
+      "l_version_message": [
+       false,
+       true,
+       false
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::m_transformers_utils_import_utils::f_is_torchdynamo_compiling",
+   "vine_line": 119,
+   "py_nodes": [
+    76,
+    77,
+    79,
+    80,
+    82,
+    83,
+    84,
+    85
+   ],
+   "locals": {
+    "0": "t_0",
+    "1": "t_1"
+   },
+   "lines": {
+    "119": {
+     "py_nodes": [
+      85
+     ],
+     "tir": [
+      {
+       "kind": "Let",
+       "ty": "Bool"
+      },
+      {
+       "kind": "Seq",
+       "ty": "Bool"
+      },
+      {
+       "kind": "Seq",
+       "ty": "Bool"
+      },
+      {
+       "kind": "Seq",
+       "ty": "Bool"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l2"
+      },
+      {
+       "stage": 10,
+       "interface": 8,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    },
+    "120": {
+     "py_nodes": [
+      79
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "Bool"
+      },
+      {
+       "kind": "Hole",
+       "ty": "T_Any"
+      },
+      {
+       "kind": "String",
+       "ty": "String"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "String",
+       "detail": "\"compiler\"+0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_hasattr_a2<7 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "121": {
+     "py_nodes": [
+      77
+     ],
+     "tir": [
+      {
+       "kind": "If",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "Bool"
+      },
+      {
+       "kind": "Let",
+       "ty": "()"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 1,
+       "interface": 1,
+       "kind": "Invoke:Read",
+       "detail": "l0"
+      },
+      {
+       "stage": 1,
+       "interface": 1,
+       "kind": "Transfer",
+       "detail": "i2"
+      },
+      {
+       "stage": 3,
+       "interface": 2,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 3,
+       "interface": 2,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l3"
+      },
+      {
+       "stage": 7,
+       "interface": 5,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l3"
+      },
+      {
+       "stage": 7,
+       "interface": 5,
+       "kind": "Call",
+       "detail": "#root::ops::flex::Drop::drop<1 impls>"
+      },
+      {
+       "stage": 8,
+       "interface": 6,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l3"
+      }
+     ]
+    },
+    "122": {
+     "py_nodes": [
+      82
+     ],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "Bool"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 2,
+       "interface": 2,
+       "kind": "Call",
+       "detail": "#callgraph::leaves::k_torch_compiler_is_compiling_a0<3 impls>"
+      },
+      {
+       "stage": 2,
+       "interface": 2,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 2,
+       "interface": 2,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "123": {
+     "py_nodes": [
+      80
+     ],
+     "tir": [
+      {
+       "kind": "Return",
+       "ty": "()"
+      },
+      {
+       "kind": "Local",
+       "ty": "Bool"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 2,
+       "interface": 2,
+       "kind": "Invoke:Read",
+       "detail": "l1"
+      },
+      {
+       "stage": 2,
+       "interface": 2,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    },
+    "125": {
+     "py_nodes": [
+      83
+     ],
+     "tir": [
+      {
+       "kind": "Return",
+       "ty": "()"
+      },
+      {
+       "kind": "Bool",
+       "ty": "Bool"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 7,
+       "interface": 5,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    },
+    "126": {
+     "py_nodes": [
+      76
+     ],
+     "tir": [
+      {
+       "kind": "If",
+       "ty": "()"
+      },
+      {
+       "kind": "Hole",
+       "ty": "Bool"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 4,
+       "interface": 3,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 4,
+       "interface": 3,
+       "kind": "Transfer",
+       "detail": "i4"
+      },
+      {
+       "stage": 6,
+       "interface": 4,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 6,
+       "interface": 4,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l4"
+      },
+      {
+       "stage": 10,
+       "interface": 8,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l4"
+      },
+      {
+       "stage": 10,
+       "interface": 8,
+       "kind": "Call",
+       "detail": "#root::ops::flex::Drop::drop<1 impls>"
+      },
+      {
+       "stage": 11,
+       "interface": 9,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l4"
+      }
+     ]
+    },
+    "127": {
+     "py_nodes": [
+      84
+     ],
+     "tir": [
+      {
+       "kind": "Return",
+       "ty": "()"
+      },
+      {
+       "kind": "Bool",
+       "ty": "Bool"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 5,
+       "interface": 4,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    },
+    "129": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "Bool"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 10,
+       "interface": 8,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    },
+    {
+     "id": 1,
+     "parent": 0,
+     "depth": 1,
+     "stages": [
+      1,
+      2,
+      3
+     ]
+    },
+    {
+     "id": 2,
+     "parent": 0,
+     "depth": 1,
+     "stages": [
+      4,
+      5,
+      6
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    },
+    {
+     "id": 1,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {
+      "t_0": [
+       true,
+       false,
+       false
+      ],
+      "l2": [
+       false,
+       true,
+       true
+      ]
+     }
+    },
+    {
+     "id": 2,
+     "kind": "Branch",
+     "incoming": 1,
+     "live": {
+      "l2": [
+       false,
+       true,
+       true
+      ]
+     }
+    },
+    {
+     "id": 3,
+     "kind": "Unconditional",
+     "incoming": 0,
+     "live": {}
+    },
+    {
+     "id": 4,
+     "kind": "Branch",
+     "incoming": 0,
+     "live": {}
+    },
+    {
+     "id": 5,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {
+      "l2": [
+       false,
+       true,
+       true
+      ]
+     }
+    },
+    {
+     "id": 6,
+     "kind": "Unconditional",
+     "incoming": 0,
+     "live": {}
+    },
+    {
+     "id": 7,
+     "kind": "Unconditional",
+     "incoming": 0,
+     "live": {}
+    },
+    {
+     "id": 8,
+     "kind": "Unconditional",
+     "incoming": 0,
+     "live": {}
+    },
+    {
+     "id": 9,
+     "kind": "Unconditional",
+     "incoming": 0,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_ALL_ATTENTION_FUNCTIONS_get_interface_a2",
+   "vine_line": 137,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "137": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_attention_interface_a8",
+   "vine_line": 138,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "138": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l3"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l4"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l5"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l6"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l7"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l8"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l8"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_getattr__attn_implementation_a1",
+   "vine_line": 139,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "139": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_getattr_config_a1",
+   "vine_line": 140,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "140": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_getattr_head_dim_a1",
+   "vine_line": 141,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "141": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_getattr_num_heads_a1",
+   "vine_line": 142,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "142": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_getattr_scaling_a1",
+   "vine_line": 143,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "143": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_getattr_shape_a1",
+   "vine_line": 144,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "144": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_hasattr_a2",
+   "vine_line": 145,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "145": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_m_contiguous_a1",
+   "vine_line": 146,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "146": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_m_k_proj_a2",
+   "vine_line": 147,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "147": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_m_o_proj_a2",
+   "vine_line": 148,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "148": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_m_q_proj_a2",
+   "vine_line": 149,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "149": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_m_reshape_a4",
+   "vine_line": 150,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "150": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l3"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l4"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l4"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_m_transpose_a3",
+   "vine_line": 151,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "151": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l3"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l3"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_m_v_proj_a2",
+   "vine_line": 152,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "152": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_m_view_a5",
+   "vine_line": 153,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "153": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l3"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l4"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l5"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l5"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_op_gte_a2",
+   "vine_line": 154,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "154": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_op_unpack_a2",
+   "vine_line": 155,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "155": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_op_usub_a1",
+   "vine_line": 156,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "156": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_packaging_version_parse_a1",
+   "vine_line": 157,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "157": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::leaves::k_torch_compiler_is_compiling_a0",
+   "vine_line": 158,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "158": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Hole",
+       "ty": "R"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l0"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  },
+  {
+   "path": "#callgraph::main",
+   "vine_line": 161,
+   "py_nodes": [],
+   "locals": {},
+   "lines": {
+    "161": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Let",
+       "ty": "()"
+      },
+      {
+       "kind": "Seq",
+       "ty": "()"
+      },
+      {
+       "kind": "Composite",
+       "ty": "()"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Ref",
+       "detail": null
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadBarrier",
+       "detail": "l2"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Composite",
+       "detail": null
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l2"
+      }
+     ]
+    },
+    "162": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "(T_Tensor, Option[T_Tensor])"
+      },
+      {
+       "kind": "Hole",
+       "ty": "T_MllamaVisionAttention"
+      },
+      {
+       "kind": "Hole",
+       "ty": "T_Tensor"
+      },
+      {
+       "kind": "Hole",
+       "ty": "Option[T_Tensor]"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Const",
+       "detail": "#root::logical::Default::default<1 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward<0 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:BarrierWrite",
+       "detail": "l1"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Link",
+       "detail": null
+      }
+     ]
+    },
+    "163": {
+     "py_nodes": [],
+     "tir": [
+      {
+       "kind": "Call",
+       "ty": "()"
+      },
+      {
+       "kind": "Ref",
+       "ty": "&IO"
+      },
+      {
+       "kind": "Local",
+       "ty": "IO"
+      },
+      {
+       "kind": "String",
+       "ty": "String"
+      }
+     ],
+     "vir": [
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Invoke:ReadWrite",
+       "detail": "l0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Ref",
+       "detail": null
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "String",
+       "detail": "\"encoder call graph lowered\"+0"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#root::IO::println<0 impls>"
+      },
+      {
+       "stage": 0,
+       "interface": 0,
+       "kind": "Call",
+       "detail": "#root::ops::flex::Drop::drop<1 impls>"
+      }
+     ]
+    }
+   },
+   "distilled_layers": [
+    {
+     "id": 0,
+     "parent": null,
+     "depth": 0,
+     "stages": [
+      0
+     ]
+    }
+   ],
+   "final_interfaces": [
+    {
+     "id": 0,
+     "kind": "Unconditional",
+     "incoming": 1,
+     "live": {}
+    }
+   ]
+  }
+ ],
+ "loops": [],
+ "repeated_loop_sequences": [],
+ "repeated_stage_windows": {
+  "k_getattr_shape_a1 -> k_op_unpack_a2 -> k_op_unpack_a2": [
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 42,
+    "py_node": 10
+   },
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 49,
+    "py_node": 15
+   }
+  ],
+  "k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_unpack_a2": [
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 43,
+    "py_node": 11
+   },
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 50,
+    "py_node": 16
+   }
+  ],
+  "k_getattr_num_heads_a1 -> k_getattr_head_dim_a1 -> k_m_view_a5": [
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 56,
+    "py_node": 22
+   },
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 61,
+    "py_node": 29
+   },
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 66,
+    "py_node": 36
+   }
+  ],
+  "k_getattr_head_dim_a1 -> k_m_view_a5 -> k_m_transpose_a3": [
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 57,
+    "py_node": 23
+   },
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 62,
+    "py_node": 30
+   },
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 67,
+    "py_node": 37
+   }
+  ],
+  "k_m_view_a5 -> k_m_transpose_a3 -> k_getattr_num_heads_a1": [
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 58,
+    "py_node": 24
+   },
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 63,
+    "py_node": 31
+   }
+  ],
+  "k_m_transpose_a3 -> k_getattr_num_heads_a1 -> k_getattr_head_dim_a1": [
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 59,
+    "py_node": 25
+   },
+   {
+    "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+    "vine_line": 64,
+    "py_node": 32
+   }
+  ]
+ },
+ "local_fanout": [
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "p_self",
+   "ty": "T_MllamaVisionAttention",
+   "reads": 13,
+   "writes": 1,
+   "forked": true,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "p_hidden_states",
+   "ty": "T_Tensor",
+   "reads": 3,
+   "writes": 1,
+   "forked": true,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "p_attention_mask",
+   "ty": "Option[T_Tensor]",
+   "reads": 1,
+   "writes": 1,
+   "forked": false,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "l_query",
+   "ty": "T_Tensor",
+   "reads": 3,
+   "writes": 3,
+   "forked": true,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "l_key",
+   "ty": "T_Tensor",
+   "reads": 3,
+   "writes": 3,
+   "forked": true,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "l_value",
+   "ty": "T_Tensor",
+   "reads": 2,
+   "writes": 3,
+   "forked": true,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "l_batch_size",
+   "ty": "T_Tensor",
+   "reads": 4,
+   "writes": 2,
+   "forked": true,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "l_q_seq_len",
+   "ty": "T_Tensor",
+   "reads": 2,
+   "writes": 2,
+   "forked": true,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "l___",
+   "ty": "T_Tensor",
+   "reads": 0,
+   "writes": 4,
+   "forked": false,
+   "dropped_unread": true
+  },
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "l_kv_seq_len",
+   "ty": "T_Tensor",
+   "reads": 2,
+   "writes": 2,
+   "forked": true,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "l_attention_interface",
+   "ty": "T_Callable",
+   "reads": 0,
+   "writes": 2,
+   "forked": false,
+   "dropped_unread": true
+  },
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "l_attn_output",
+   "ty": "T_Tensor",
+   "reads": 2,
+   "writes": 4,
+   "forked": true,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_models_mllama_modeling_mllama::f_MllamaVisionAttention_forward",
+   "local": "l_attn_weights",
+   "ty": "T_Tensor",
+   "reads": 0,
+   "writes": 2,
+   "forked": false,
+   "dropped_unread": true
+  },
+  {
+   "function": "#callgraph::m_transformers_utils_deprecation::f_deprecate_kwarg",
+   "local": "p_old_name",
+   "ty": "String",
+   "reads": 0,
+   "writes": 1,
+   "forked": false,
+   "dropped_unread": true
+  },
+  {
+   "function": "#callgraph::m_transformers_utils_deprecation::f_deprecate_kwarg",
+   "local": "p_version",
+   "ty": "String",
+   "reads": 1,
+   "writes": 1,
+   "forked": false,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_utils_deprecation::f_deprecate_kwarg",
+   "local": "p_new_name",
+   "ty": "Option[String]",
+   "reads": 0,
+   "writes": 1,
+   "forked": false,
+   "dropped_unread": true
+  },
+  {
+   "function": "#callgraph::m_transformers_utils_deprecation::f_deprecate_kwarg",
+   "local": "p_warn_if_greater_or_equal_version",
+   "ty": "Bool",
+   "reads": 0,
+   "writes": 1,
+   "forked": false,
+   "dropped_unread": true
+  },
+  {
+   "function": "#callgraph::m_transformers_utils_deprecation::f_deprecate_kwarg",
+   "local": "p_raise_if_greater_or_equal_version",
+   "ty": "Bool",
+   "reads": 0,
+   "writes": 1,
+   "forked": false,
+   "dropped_unread": true
+  },
+  {
+   "function": "#callgraph::m_transformers_utils_deprecation::f_deprecate_kwarg",
+   "local": "p_raise_if_both_names",
+   "ty": "Bool",
+   "reads": 0,
+   "writes": 1,
+   "forked": false,
+   "dropped_unread": true
+  },
+  {
+   "function": "#callgraph::m_transformers_utils_deprecation::f_deprecate_kwarg",
+   "local": "p_additional_message",
+   "ty": "Option[String]",
+   "reads": 0,
+   "writes": 1,
+   "forked": false,
+   "dropped_unread": true
+  },
+  {
+   "function": "#callgraph::m_transformers_utils_deprecation::f_deprecate_kwarg",
+   "local": "l_deprecated_version",
+   "ty": "T_Tensor",
+   "reads": 1,
+   "writes": 2,
+   "forked": false,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_utils_deprecation::f_deprecate_kwarg",
+   "local": "l_current_version",
+   "ty": "T_Tensor",
+   "reads": 1,
+   "writes": 2,
+   "forked": false,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_utils_deprecation::f_deprecate_kwarg",
+   "local": "l_is_greater_or_equal_version",
+   "ty": "Bool",
+   "reads": 1,
+   "writes": 2,
+   "forked": false,
+   "dropped_unread": false
+  },
+  {
+   "function": "#callgraph::m_transformers_utils_deprecation::f_deprecate_kwarg",
+   "local": "l_version_message",
+   "ty": "T_Any",
+   "reads": 0,
+   "writes": 3,
+   "forked": false,
+   "dropped_unread": true
+  }
+ ],
+ "type_conflicts": []
+}

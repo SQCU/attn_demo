@@ -1,0 +1,426 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "if",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 69,
+    "col": 8,
+    "end_line": 70,
+    "end_col": 62
+   },
+   "text": "if self.use_clipped:\n    x = torch.clamp(x, self.input_min, self.input_max)",
+   "vine_lines": [
+    23,
+    28
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "leaf",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 69,
+    "col": 11,
+    "end_line": 69,
+    "end_col": 27
+   },
+   "text": "self.use_clipped",
+   "vine_lines": [
+    22
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "assign",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 70,
+    "col": 12,
+    "end_line": 70,
+    "end_col": 62
+   },
+   "text": "x = torch.clamp(x, self.input_min, self.input_max)",
+   "vine_lines": [
+    27
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "call",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 70,
+    "col": 16,
+    "end_line": 70,
+    "end_col": 62
+   },
+   "text": "torch.clamp(x, self.input_min, self.input_max)",
+   "vine_lines": []
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 70,
+    "col": 16,
+    "end_line": 70,
+    "end_col": 62
+   },
+   "text": "torch.clamp(x, self.input_min, self.input_max)",
+   "vine_lines": [
+    26
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 70,
+    "col": 31,
+    "end_line": 70,
+    "end_col": 45
+   },
+   "text": "self.input_min",
+   "vine_lines": [
+    24
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "leaf",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 70,
+    "col": 47,
+    "end_line": 70,
+    "end_col": 61
+   },
+   "text": "self.input_max",
+   "vine_lines": [
+    25
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "assign",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 71,
+    "col": 8,
+    "end_line": 71,
+    "end_col": 26
+   },
+   "text": "x = self.linear(x)",
+   "vine_lines": [
+    30
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "call",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 71,
+    "col": 12,
+    "end_line": 71,
+    "end_col": 26
+   },
+   "text": "self.linear(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 9,
+   "kind": "leaf",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 71,
+    "col": 12,
+    "end_line": 71,
+    "end_col": 26
+   },
+   "text": "self.linear(x)",
+   "vine_lines": [
+    29
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "if",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 72,
+    "col": 8,
+    "end_line": 73,
+    "end_col": 64
+   },
+   "text": "if self.use_clipped:\n    x = torch.clamp(x, self.output_min, self.output_max)",
+   "vine_lines": [
+    32,
+    37
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "leaf",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 72,
+    "col": 11,
+    "end_line": 72,
+    "end_col": 27
+   },
+   "text": "self.use_clipped",
+   "vine_lines": [
+    31
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "assign",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 73,
+    "col": 12,
+    "end_line": 73,
+    "end_col": 64
+   },
+   "text": "x = torch.clamp(x, self.output_min, self.output_max)",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "call",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 73,
+    "col": 16,
+    "end_line": 73,
+    "end_col": 64
+   },
+   "text": "torch.clamp(x, self.output_min, self.output_max)",
+   "vine_lines": []
+  },
+  {
+   "id": 14,
+   "kind": "leaf",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 73,
+    "col": 16,
+    "end_line": 73,
+    "end_col": 64
+   },
+   "text": "torch.clamp(x, self.output_min, self.output_max)",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "leaf",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 73,
+    "col": 31,
+    "end_line": 73,
+    "end_col": 46
+   },
+   "text": "self.output_min",
+   "vine_lines": [
+    33
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "leaf",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 73,
+    "col": 48,
+    "end_line": 73,
+    "end_col": 63
+   },
+   "text": "self.output_max",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "return",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 74,
+    "col": 8,
+    "end_line": 74,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "function",
+   "function": "timm.models.gemma4_vit:Gemma4ClippableLinear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/gemma4_vit.py",
+    "line": 68,
+    "col": 4,
+    "end_line": 74,
+    "end_col": 16
+   },
+   "text": "def forward(self, x: torch.Tensor) -> torch.Tensor:\n    if self.use_clipped:\n        x = torch.clamp(x, self.input_min, ",
+   "vine_lines": [
+    21
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 5,
+   "to": 4,
+   "value": "t_1"
+  },
+  {
+   "from": 6,
+   "to": 4,
+   "value": "t_2"
+  },
+  {
+   "from": 4,
+   "to": 2,
+   "value": "t_3"
+  },
+  {
+   "from": 2,
+   "to": 8,
+   "value": "x"
+  },
+  {
+   "from": 9,
+   "to": 7,
+   "value": "t_4"
+  },
+  {
+   "from": 11,
+   "to": 10,
+   "value": "t_5"
+  },
+  {
+   "from": 7,
+   "to": 14,
+   "value": "x"
+  },
+  {
+   "from": 15,
+   "to": 14,
+   "value": "t_6"
+  },
+  {
+   "from": 16,
+   "to": 14,
+   "value": "t_7"
+  },
+  {
+   "from": 14,
+   "to": 12,
+   "value": "t_8"
+  },
+  {
+   "from": 12,
+   "to": 17,
+   "value": "x"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 0,
+   "child": 0
+  },
+  {
+   "parent": 0,
+   "child": 5
+  },
+  {
+   "parent": 0,
+   "child": 6
+  },
+  {
+   "parent": 0,
+   "child": 4
+  },
+  {
+   "parent": 0,
+   "child": 2
+  },
+  {
+   "parent": 0,
+   "child": 0
+  },
+  {
+   "parent": 10,
+   "child": 10
+  },
+  {
+   "parent": 10,
+   "child": 15
+  },
+  {
+   "parent": 10,
+   "child": 16
+  },
+  {
+   "parent": 10,
+   "child": 14
+  },
+  {
+   "parent": 10,
+   "child": 12
+  },
+  {
+   "parent": 10,
+   "child": 10
+  }
+ ],
+ "leaves": [
+  "k_getattr_input_max/1",
+  "k_getattr_input_min/1",
+  "k_getattr_output_max/1",
+  "k_getattr_output_min/1",
+  "k_getattr_use_clipped/1",
+  "k_m_linear/2",
+  "k_torch_clamp/3"
+ ],
+ "type_conflicts": []
+}

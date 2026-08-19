@@ -1,0 +1,156 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.models.efficientformer:Downsample.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientformer.py",
+    "line": 167,
+    "col": 8,
+    "end_line": 167,
+    "end_col": 24
+   },
+   "text": "x = self.conv(x)",
+   "vine_lines": [
+    19
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.models.efficientformer:Downsample.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientformer.py",
+    "line": 167,
+    "col": 12,
+    "end_line": 167,
+    "end_col": 24
+   },
+   "text": "self.conv(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "timm.models.efficientformer:Downsample.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientformer.py",
+    "line": 167,
+    "col": 12,
+    "end_line": 167,
+    "end_col": 24
+   },
+   "text": "self.conv(x)",
+   "vine_lines": [
+    18
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "assign",
+   "function": "timm.models.efficientformer:Downsample.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientformer.py",
+    "line": 168,
+    "col": 8,
+    "end_line": 168,
+    "end_col": 24
+   },
+   "text": "x = self.norm(x)",
+   "vine_lines": [
+    21
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "call",
+   "function": "timm.models.efficientformer:Downsample.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientformer.py",
+    "line": 168,
+    "col": 12,
+    "end_line": 168,
+    "end_col": 24
+   },
+   "text": "self.norm(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.models.efficientformer:Downsample.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientformer.py",
+    "line": 168,
+    "col": 12,
+    "end_line": 168,
+    "end_col": 24
+   },
+   "text": "self.norm(x)",
+   "vine_lines": [
+    20
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "return",
+   "function": "timm.models.efficientformer:Downsample.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientformer.py",
+    "line": 169,
+    "col": 8,
+    "end_line": 169,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    22
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "function",
+   "function": "timm.models.efficientformer:Downsample.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/efficientformer.py",
+    "line": 166,
+    "col": 4,
+    "end_line": 169,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.conv(x)\n    x = self.norm(x)\n    return x",
+   "vine_lines": [
+    17
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 0,
+   "to": 4,
+   "value": "x"
+  },
+  {
+   "from": 5,
+   "to": 3,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 6,
+   "value": "x"
+  }
+ ],
+ "control_edges": [],
+ "leaves": [
+  "k_m_conv/2",
+  "k_m_norm/2"
+ ],
+ "type_conflicts": []
+}

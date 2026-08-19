@@ -178,6 +178,7 @@
     }
   ],
   "structs": {
+    "T_Any": "opaque: emitter fallback",
     "T_Dct1d": "opaque: class timm.models.csatv2:Dct1d",
     "T_Dct2d": "opaque: class timm.models.csatv2:Dct2d",
     "T_LearnableDct2d": "opaque: class timm.models.csatv2:LearnableDct2d",

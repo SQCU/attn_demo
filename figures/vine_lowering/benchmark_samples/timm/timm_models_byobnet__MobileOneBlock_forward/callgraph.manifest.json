@@ -1,0 +1,121 @@
+{
+  "entries": [
+    "timm.models.byobnet:MobileOneBlock.forward"
+  ],
+  "bodies": {
+    "timm.models.byobnet:MobileOneBlock.forward": {
+      "constructs": {
+        "call": 1,
+        "for": 1,
+        "if": 3,
+        "leaf_call": 17,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 4
+    },
+    "timm.layers.drop:DropPath.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.drop:drop_path": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 14,
+        "return": 1,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 3
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.models.byobnet:MobileOneBlock.forward",
+      "vine": "m_timm_models_byobnet::f_MobileOneBlock_forward",
+      "params": [
+        [
+          "p_self",
+          "T_MobileOneBlock"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.drop:DropPath.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/byobnet.py",
+      "line": 933
+    },
+    {
+      "key": "timm.layers.drop:DropPath.forward",
+      "vine": "m_timm_layers_drop::f_DropPath_forward",
+      "params": [
+        [
+          "p_self",
+          "T_DropPath"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:drop_path"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 186
+    },
+    {
+      "key": "timm.layers.drop:drop_path",
+      "vine": "m_timm_layers_drop::f_drop_path",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_drop_prob",
+          "F32"
+        ],
+        [
+          "p_training",
+          "Bool"
+        ],
+        [
+          "p_scale_by_keep",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 158
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: missing annotation",
+    "T_DropPath": "opaque: class timm.layers.drop:DropPath",
+    "T_MobileOneBlock": "opaque: class timm.models.byobnet:MobileOneBlock",
+    "T_Tensor": "opaque: external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.layers.drop:DropPath": "opaque struct T_DropPath",
+    "timm.models.byobnet:MobileOneBlock": "opaque struct T_MobileOneBlock"
+  },
+  "unmapped_annotations": {}
+}

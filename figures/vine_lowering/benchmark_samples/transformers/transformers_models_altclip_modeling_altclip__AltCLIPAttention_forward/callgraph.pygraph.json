@@ -1,0 +1,1183 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "expr",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 425,
+    "col": 8,
+    "end_line": 425,
+    "end_col": 49
+   },
+   "text": "'Input shape: Batch x Time x Channel'",
+   "vine_lines": []
+  },
+  {
+   "id": 1,
+   "kind": "assign",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 427,
+    "col": 8,
+    "end_line": 427,
+    "end_col": 46
+   },
+   "text": "input_shape = hidden_states.shape[:-1]",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 427,
+    "col": 22,
+    "end_line": 427,
+    "end_col": 46
+   },
+   "text": "hidden_states.shape[:-1]",
+   "vine_lines": [
+    36
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 427,
+    "col": 22,
+    "end_line": 427,
+    "end_col": 41
+   },
+   "text": "hidden_states.shape",
+   "vine_lines": [
+    34
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 427,
+    "col": 43,
+    "end_line": 427,
+    "end_col": 45
+   },
+   "text": "-1",
+   "vine_lines": [
+    35
+   ]
+  },
+  {
+   "id": 5,
+   "kind": "assign",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 429,
+    "col": 8,
+    "end_line": 429,
+    "end_col": 56
+   },
+   "text": "hidden_shape = (*input_shape, -1, self.head_dim)",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 429,
+    "col": 38,
+    "end_line": 429,
+    "end_col": 40
+   },
+   "text": "-1",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 429,
+    "col": 42,
+    "end_line": 429,
+    "end_col": 55
+   },
+   "text": "self.head_dim",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "assign",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 430,
+    "col": 8,
+    "end_line": 430,
+    "end_col": 44
+   },
+   "text": "queries = self.q_proj(hidden_states)",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 430,
+    "col": 18,
+    "end_line": 430,
+    "end_col": 44
+   },
+   "text": "self.q_proj(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 10,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 430,
+    "col": 18,
+    "end_line": 430,
+    "end_col": 44
+   },
+   "text": "self.q_proj(hidden_states)",
+   "vine_lines": [
+    41
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "assign",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 431,
+    "col": 8,
+    "end_line": 431,
+    "end_col": 41
+   },
+   "text": "keys = self.k_proj(hidden_states)",
+   "vine_lines": [
+    44
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 431,
+    "col": 15,
+    "end_line": 431,
+    "end_col": 41
+   },
+   "text": "self.k_proj(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 13,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 431,
+    "col": 15,
+    "end_line": 431,
+    "end_col": 41
+   },
+   "text": "self.k_proj(hidden_states)",
+   "vine_lines": [
+    43
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "assign",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 432,
+    "col": 8,
+    "end_line": 432,
+    "end_col": 43
+   },
+   "text": "values = self.v_proj(hidden_states)",
+   "vine_lines": [
+    46
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 432,
+    "col": 17,
+    "end_line": 432,
+    "end_col": 43
+   },
+   "text": "self.v_proj(hidden_states)",
+   "vine_lines": []
+  },
+  {
+   "id": 16,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 432,
+    "col": 17,
+    "end_line": 432,
+    "end_col": 43
+   },
+   "text": "self.v_proj(hidden_states)",
+   "vine_lines": [
+    45
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "assign",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 434,
+    "col": 8,
+    "end_line": 434,
+    "end_col": 60
+   },
+   "text": "queries = queries.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    49
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 434,
+    "col": 18,
+    "end_line": 434,
+    "end_col": 60
+   },
+   "text": "queries.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 19,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 434,
+    "col": 18,
+    "end_line": 434,
+    "end_col": 44
+   },
+   "text": "queries.view(hidden_shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 20,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 434,
+    "col": 18,
+    "end_line": 434,
+    "end_col": 44
+   },
+   "text": "queries.view(hidden_shape)",
+   "vine_lines": [
+    47
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 434,
+    "col": 18,
+    "end_line": 434,
+    "end_col": 60
+   },
+   "text": "queries.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    48
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "assign",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 435,
+    "col": 8,
+    "end_line": 435,
+    "end_col": 54
+   },
+   "text": "keys = keys.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    52
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 435,
+    "col": 15,
+    "end_line": 435,
+    "end_col": 54
+   },
+   "text": "keys.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 24,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 435,
+    "col": 15,
+    "end_line": 435,
+    "end_col": 38
+   },
+   "text": "keys.view(hidden_shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 25,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 435,
+    "col": 15,
+    "end_line": 435,
+    "end_col": 38
+   },
+   "text": "keys.view(hidden_shape)",
+   "vine_lines": [
+    50
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 435,
+    "col": 15,
+    "end_line": 435,
+    "end_col": 54
+   },
+   "text": "keys.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    51
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "assign",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 436,
+    "col": 8,
+    "end_line": 436,
+    "end_col": 58
+   },
+   "text": "values = values.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 436,
+    "col": 17,
+    "end_line": 436,
+    "end_col": 58
+   },
+   "text": "values.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": []
+  },
+  {
+   "id": 29,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 436,
+    "col": 17,
+    "end_line": 436,
+    "end_col": 42
+   },
+   "text": "values.view(hidden_shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 30,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 436,
+    "col": 17,
+    "end_line": 436,
+    "end_col": 42
+   },
+   "text": "values.view(hidden_shape)",
+   "vine_lines": [
+    53
+   ]
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 436,
+    "col": 17,
+    "end_line": 436,
+    "end_col": 58
+   },
+   "text": "values.view(hidden_shape).transpose(1, 2)",
+   "vine_lines": [
+    54
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "assign",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 438,
+    "col": 8,
+    "end_line": 440,
+    "end_col": 9
+   },
+   "text": "attention_interface: Callable = ALL_ATTENTION_FUNCTIONS.get_interface(self.config._attn_implementation, eager_attention_",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 438,
+    "col": 40,
+    "end_line": 440,
+    "end_col": 9
+   },
+   "text": "ALL_ATTENTION_FUNCTIONS.get_interface(self.config._attn_implementation, eager_attention_forward)",
+   "vine_lines": []
+  },
+  {
+   "id": 34,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 438,
+    "col": 40,
+    "end_line": 440,
+    "end_col": 9
+   },
+   "text": "ALL_ATTENTION_FUNCTIONS.get_interface(self.config._attn_implementation, eager_attention_forward)",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 439,
+    "col": 12,
+    "end_line": 439,
+    "end_col": 23
+   },
+   "text": "self.config",
+   "vine_lines": [
+    56
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 439,
+    "col": 12,
+    "end_line": 439,
+    "end_col": 44
+   },
+   "text": "self.config._attn_implementation",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "assign",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 442,
+    "col": 8,
+    "end_line": 451,
+    "end_col": 9
+   },
+   "text": "attn_output, attn_weights = attention_interface(self, queries, keys, values, attention_mask, scaling=self.scale, dropout",
+   "vine_lines": [
+    72,
+    74
+   ]
+  },
+  {
+   "id": 38,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 442,
+    "col": 36,
+    "end_line": 451,
+    "end_col": 9
+   },
+   "text": "attention_interface(self, queries, keys, values, attention_mask, scaling=self.scale, dropout=0.0 if not self.training el",
+   "vine_lines": []
+  },
+  {
+   "id": 39,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 442,
+    "col": 36,
+    "end_line": 451,
+    "end_col": 9
+   },
+   "text": "attention_interface(self, queries, keys, values, attention_mask, scaling=self.scale, dropout=0.0 if not self.training el",
+   "vine_lines": [
+    70
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 448,
+    "col": 20,
+    "end_line": 448,
+    "end_col": 30
+   },
+   "text": "self.scale",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "if_expression",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 449,
+    "col": 20,
+    "end_line": 449,
+    "end_col": 62
+   },
+   "text": "0.0 if not self.training else self.dropout",
+   "vine_lines": [
+    63,
+    64,
+    65,
+    66,
+    68,
+    69
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 449,
+    "col": 27,
+    "end_line": 449,
+    "end_col": 44
+   },
+   "text": "not self.training",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 43,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 449,
+    "col": 31,
+    "end_line": 449,
+    "end_col": 44
+   },
+   "text": "self.training",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 44,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 449,
+    "col": 50,
+    "end_line": 449,
+    "end_col": 62
+   },
+   "text": "self.dropout",
+   "vine_lines": [
+    67
+   ]
+  },
+  {
+   "id": 45,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 442,
+    "col": 8,
+    "end_line": 442,
+    "end_col": 19
+   },
+   "text": "attn_output",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 46,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 442,
+    "col": 21,
+    "end_line": 442,
+    "end_col": 33
+   },
+   "text": "attn_weights",
+   "vine_lines": [
+    73
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "assign",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 453,
+    "col": 8,
+    "end_line": 453,
+    "end_col": 72
+   },
+   "text": "attn_output = attn_output.reshape(*input_shape, -1).contiguous()",
+   "vine_lines": [
+    78
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 453,
+    "col": 22,
+    "end_line": 453,
+    "end_col": 72
+   },
+   "text": "attn_output.reshape(*input_shape, -1).contiguous()",
+   "vine_lines": []
+  },
+  {
+   "id": 49,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 453,
+    "col": 22,
+    "end_line": 453,
+    "end_col": 59
+   },
+   "text": "attn_output.reshape(*input_shape, -1)",
+   "vine_lines": []
+  },
+  {
+   "id": 50,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 453,
+    "col": 56,
+    "end_line": 453,
+    "end_col": 58
+   },
+   "text": "-1",
+   "vine_lines": [
+    75
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 453,
+    "col": 22,
+    "end_line": 453,
+    "end_col": 59
+   },
+   "text": "attn_output.reshape(*input_shape, -1)",
+   "vine_lines": [
+    76
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 453,
+    "col": 22,
+    "end_line": 453,
+    "end_col": 72
+   },
+   "text": "attn_output.reshape(*input_shape, -1).contiguous()",
+   "vine_lines": [
+    77
+   ]
+  },
+  {
+   "id": 53,
+   "kind": "assign",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 454,
+    "col": 8,
+    "end_line": 454,
+    "end_col": 48
+   },
+   "text": "attn_output = self.out_proj(attn_output)",
+   "vine_lines": [
+    80
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "call",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 454,
+    "col": 22,
+    "end_line": 454,
+    "end_col": 48
+   },
+   "text": "self.out_proj(attn_output)",
+   "vine_lines": []
+  },
+  {
+   "id": 55,
+   "kind": "leaf",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 454,
+    "col": 22,
+    "end_line": 454,
+    "end_col": 48
+   },
+   "text": "self.out_proj(attn_output)",
+   "vine_lines": [
+    79
+   ]
+  },
+  {
+   "id": 56,
+   "kind": "return",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 456,
+    "col": 8,
+    "end_line": 456,
+    "end_col": 40
+   },
+   "text": "return (attn_output, attn_weights)",
+   "vine_lines": [
+    81
+   ]
+  },
+  {
+   "id": 57,
+   "kind": "function",
+   "function": "transformers.models.altclip.modeling_altclip:AltCLIPAttention.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/transformers/models/altclip/modeling_altclip.py",
+    "line": 419,
+    "col": 4,
+    "end_line": 456,
+    "end_col": 40
+   },
+   "text": "def forward(self, hidden_states: torch.Tensor, attention_mask: torch.Tensor | None=None, **kwargs: Unpack[TransformersKw",
+   "vine_lines": [
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32,
+    33
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 3,
+   "to": 2,
+   "value": "t_0"
+  },
+  {
+   "from": 4,
+   "to": 2,
+   "value": "t_1"
+  },
+  {
+   "from": 2,
+   "to": 1,
+   "value": "t_2"
+  },
+  {
+   "from": 1,
+   "to": 5,
+   "value": "input_shape"
+  },
+  {
+   "from": 6,
+   "to": 5,
+   "value": "t_3"
+  },
+  {
+   "from": 7,
+   "to": 5,
+   "value": "t_4"
+  },
+  {
+   "from": 10,
+   "to": 8,
+   "value": "t_5"
+  },
+  {
+   "from": 13,
+   "to": 11,
+   "value": "t_6"
+  },
+  {
+   "from": 16,
+   "to": 14,
+   "value": "t_7"
+  },
+  {
+   "from": 8,
+   "to": 19,
+   "value": "queries"
+  },
+  {
+   "from": 5,
+   "to": 19,
+   "value": "hidden_shape"
+  },
+  {
+   "from": 20,
+   "to": 18,
+   "value": "t_8"
+  },
+  {
+   "from": 21,
+   "to": 17,
+   "value": "t_9"
+  },
+  {
+   "from": 11,
+   "to": 24,
+   "value": "keys"
+  },
+  {
+   "from": 5,
+   "to": 24,
+   "value": "hidden_shape"
+  },
+  {
+   "from": 25,
+   "to": 23,
+   "value": "t_10"
+  },
+  {
+   "from": 26,
+   "to": 22,
+   "value": "t_11"
+  },
+  {
+   "from": 14,
+   "to": 29,
+   "value": "values"
+  },
+  {
+   "from": 5,
+   "to": 29,
+   "value": "hidden_shape"
+  },
+  {
+   "from": 30,
+   "to": 28,
+   "value": "t_12"
+  },
+  {
+   "from": 31,
+   "to": 27,
+   "value": "t_13"
+  },
+  {
+   "from": 35,
+   "to": 34,
+   "value": "t_14"
+  },
+  {
+   "from": 36,
+   "to": 34,
+   "value": "t_15"
+  },
+  {
+   "from": 34,
+   "to": 32,
+   "value": "t_16"
+  },
+  {
+   "from": 17,
+   "to": 39,
+   "value": "queries"
+  },
+  {
+   "from": 22,
+   "to": 39,
+   "value": "keys"
+  },
+  {
+   "from": 27,
+   "to": 39,
+   "value": "values"
+  },
+  {
+   "from": 40,
+   "to": 39,
+   "value": "t_17"
+  },
+  {
+   "from": 43,
+   "to": 42,
+   "value": "t_18"
+  },
+  {
+   "from": 42,
+   "to": 41,
+   "value": "t_19"
+  },
+  {
+   "from": 44,
+   "to": 41,
+   "value": "t_21"
+  },
+  {
+   "from": 39,
+   "to": 37,
+   "value": "t_22"
+  },
+  {
+   "from": 45,
+   "to": 37,
+   "value": "t_23"
+  },
+  {
+   "from": 46,
+   "to": 37,
+   "value": "t_24"
+  },
+  {
+   "from": 37,
+   "to": 49,
+   "value": "attn_output"
+  },
+  {
+   "from": 1,
+   "to": 49,
+   "value": "input_shape"
+  },
+  {
+   "from": 50,
+   "to": 49,
+   "value": "t_25"
+  },
+  {
+   "from": 51,
+   "to": 48,
+   "value": "t_26"
+  },
+  {
+   "from": 52,
+   "to": 47,
+   "value": "t_27"
+  },
+  {
+   "from": 47,
+   "to": 54,
+   "value": "attn_output"
+  },
+  {
+   "from": 55,
+   "to": 53,
+   "value": "t_28"
+  },
+  {
+   "from": 53,
+   "to": 56,
+   "value": "attn_output"
+  },
+  {
+   "from": 37,
+   "to": 56,
+   "value": "attn_weights"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 41,
+   "child": 41
+  },
+  {
+   "parent": 41,
+   "child": 41
+  },
+  {
+   "parent": 41,
+   "child": 41
+  },
+  {
+   "parent": 41,
+   "child": 44
+  },
+  {
+   "parent": 41,
+   "child": 41
+  },
+  {
+   "parent": 41,
+   "child": 41
+  }
+ ],
+ "leaves": [
+  "k_ALL_ATTENTION_FUNCTIONS_get_interface/2",
+  "k_attention_interface/8",
+  "k_getattr__attn_implementation/1",
+  "k_getattr_config/1",
+  "k_getattr_dropout/1",
+  "k_getattr_head_dim/1",
+  "k_getattr_scale/1",
+  "k_getattr_shape/1",
+  "k_getattr_training/1",
+  "k_m_contiguous/1",
+  "k_m_k_proj/2",
+  "k_m_out_proj/2",
+  "k_m_q_proj/2",
+  "k_m_reshape/3",
+  "k_m_transpose/3",
+  "k_m_v_proj/2",
+  "k_m_view/2",
+  "k_op_getitem/2",
+  "k_op_not/1",
+  "k_op_unpack/2",
+  "k_op_usub/1"
+ ],
+ "type_conflicts": []
+}
