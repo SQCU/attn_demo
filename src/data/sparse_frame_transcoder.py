@@ -7,14 +7,18 @@ from typing import NamedTuple
 import torch
 
 from .analytic_sparse_haar import PackedSparseHaarWorkspace
+from .raster_child_moments_cute import (
+    RasterChildMomentWorkspace,
+    raster_child_moments_out,
+    raster_document_rms_from_surfaces_out,
+)
 from .sparse_frame_ingress_cute import (
     packed_haar_candidates_out,
     packed_haar_document_rms_out,
 )
-from .sparse_raster_haar_cute import (
-    raster_document_rms_out,
-    raster_haar_retained_values_out,
-    raster_haar_significant_keys_out,
+from .sparse_haar_moment_publication_cute import (
+    gather_moment_haar_bricks_out,
+    transform_and_publish_child_moments,
 )
 from .sparse_haar_functional import (
     initialize_sparse_keyed_rows,
@@ -34,6 +38,8 @@ class RasterSparseHaarTransformOperands(NamedTuple):
     analysis_relative_epsilon: torch.Tensor
     work_group_ids: torch.Tensor
     work_local_units: torch.Tensor
+    work_group_offsets: torch.Tensor
+    moments: RasterChildMomentWorkspace
     input_scale: float
     maximum_scale_count: int
     channels: int
@@ -56,13 +62,42 @@ class PackedSparseHaarTransformOperands(NamedTuple):
     cells_per_brick: int
 
 
+def prepare_raster_sparse_haar_source(
+    operands: RasterSparseHaarTransformOperands,
+) -> None:
+    """Read source surfaces once into the reusable moment continuation."""
+
+    moments = operands.moments
+    raster_document_rms_from_surfaces_out(
+        operands.raster_pointers,
+        operands.image_sizes,
+        operands.document_count,
+        moments.document_square_sums,
+        moments.document_rms,
+        operands.input_scale,
+        operands.channels,
+    )
+    raster_child_moments_out(
+        operands.raster_pointers,
+        operands.image_sizes,
+        operands.levels,
+        operands.document_count,
+        operands.active_scale_count,
+        operands.work_group_ids,
+        operands.work_local_units,
+        moments.child_sums,
+        moments.normalization_spans,
+        operands.input_scale,
+        operands.channels,
+    )
+
+
 def produce_raster_sparse_haar_candidates(
     operands: RasterSparseHaarTransformOperands,
     workspace: PackedSparseHaarWorkspace,
 ) -> None:
     """Transcode a ragged raster stream to exact sparse Haar candidates."""
 
-    raster_pointers = operands.raster_pointers
     image_sizes = operands.image_sizes
     levels = operands.levels
     document_count = operands.document_count
@@ -70,7 +105,8 @@ def produce_raster_sparse_haar_candidates(
     analysis_relative_epsilon = operands.analysis_relative_epsilon
     work_group_ids = operands.work_group_ids
     work_local_units = operands.work_local_units
-    input_scale = operands.input_scale
+    work_group_offsets = operands.work_group_offsets
+    moments = operands.moments
     maximum_scale_count = operands.maximum_scale_count
     channels = operands.channels
     cells_per_brick = operands.cells_per_brick
@@ -78,15 +114,8 @@ def produce_raster_sparse_haar_candidates(
     workspace.status.zero_()
     workspace.required_row_capacity.zero_()
     workspace.required_work_capacity.zero_()
-    raster_document_rms_out(
-        raster_pointers,
-        image_sizes,
-        document_count,
-        workspace.document_square_sums,
-        workspace.document_rms,
-        input_scale,
-        channels,
-    )
+    workspace.document_square_sums.copy_(moments.document_square_sums)
+    workspace.document_rms.copy_(moments.document_rms)
     initialize_sparse_keyed_rows(
         workspace.contribution_document_ids,
         workspace.contribution_scale_ids,
@@ -94,26 +123,23 @@ def produce_raster_sparse_haar_candidates(
         workspace.contribution_values,
         workspace.contribution_count,
     )
-    raster_haar_significant_keys_out(
-        raster_pointers,
-        image_sizes,
-        levels,
-        analysis_relative_epsilon,
-        workspace.document_rms,
-        document_count,
-        active_scale_count,
-        work_group_ids,
-        work_local_units,
-        workspace.contribution_scale_ids,
-        workspace.contribution_document_ids,
-        workspace.contribution_ordinals,
-        workspace.contribution_values,
-        workspace.contribution_count,
-        workspace.required_work_capacity,
-        workspace.status,
-        input_scale,
-        cells_per_brick,
-        channels,
+    transform_and_publish_child_moments(
+        moments,
+        image_sizes=image_sizes,
+        levels=levels,
+        analysis_relative_epsilon=analysis_relative_epsilon,
+        document_rms=workspace.document_rms,
+        active_document_count=document_count,
+        active_scale_count=active_scale_count,
+        work_group_ids=work_group_ids,
+        work_local_units=work_local_units,
+        output_scale_ids=workspace.contribution_scale_ids,
+        output_document_ids=workspace.contribution_document_ids,
+        output_ordinals=workspace.contribution_ordinals,
+        output_values=workspace.contribution_values,
+        output_count=workspace.contribution_count,
+        required_capacity=workspace.required_work_capacity,
+        status=workspace.status,
     )
     stable_reduce_sparse_keyed_sums(
         workspace.contribution_document_ids,
@@ -171,24 +197,16 @@ def produce_raster_sparse_haar_candidates(
     workspace.candidate_ordinals.copy_(workspace.ordinals)
     workspace.candidate_values.zero_()
     workspace.candidate_count.copy_(workspace.logical_row_count)
-    raster_haar_retained_values_out(
-        raster_pointers,
-        image_sizes,
-        levels,
-        analysis_relative_epsilon,
-        workspace.document_rms,
-        document_count,
-        active_scale_count,
-        work_group_ids,
-        work_local_units,
+    gather_moment_haar_bricks_out(
         workspace.candidate_scale_ids,
         workspace.candidate_document_ids,
         workspace.candidate_ordinals,
-        workspace.candidate_values,
         workspace.candidate_count,
-        workspace.required_work_capacity,
-        workspace.status,
-        input_scale,
+        work_group_offsets,
+        moments.approximation,
+        moments.details,
+        workspace.candidate_values,
+        image_sizes.shape[0],
         cells_per_brick,
         channels,
     )
@@ -269,6 +287,7 @@ def produce_packed_sparse_haar_candidates(
 __all__ = [
     "PackedSparseHaarTransformOperands",
     "RasterSparseHaarTransformOperands",
+    "prepare_raster_sparse_haar_source",
     "produce_packed_sparse_haar_candidates",
     "produce_raster_sparse_haar_candidates",
 ]

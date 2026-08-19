@@ -14,6 +14,9 @@ from src.data.analytic_sparse_haar import (
     bind_sparse_haar_producer_arena,
 )
 from src.data.image_serialization import ImageCoefficientSerialization
+from src.data.raster_child_moments_cute import (
+    allocate_raster_child_moment_workspace,
+)
 from src.data.source_epsilon_sampling_triton import (
     fill_source_epsilon_schedule,
 )
@@ -23,6 +26,7 @@ from src.data.sparse_coefficient_rejection import (
 )
 from src.data.sparse_frame_transcoder import (
     RasterSparseHaarTransformOperands,
+    prepare_raster_sparse_haar_source,
     produce_raster_sparse_haar_candidates,
 )
 from src.data.sparse_raster_work_relation import (
@@ -160,6 +164,14 @@ def _empty_slot(
         ),
         work_group_ids=torch.empty(0, dtype=torch.int64, device=device),
         work_local_units=torch.empty(0, dtype=torch.int64, device=device),
+        work_group_offsets=torch.empty(1, dtype=torch.int64, device=device),
+        moments=allocate_raster_child_moment_workspace(
+            reference,
+            brick_capacity=1,
+            cells_per_brick=source.cells_per_brick,
+            channels=source.channels,
+            document_capacity=documents,
+        ),
         work_relation_scale_count=-1,
         workspace=workspace,
         sampled=allocate_sampled_epsilon_publication_arena(
@@ -392,8 +404,39 @@ def _select_work_relation(
     )
     slot.work_group_ids = relation.group_ids
     slot.work_local_units = relation.local_units
+    slot.work_group_offsets = relation.group_offsets
+    slot.moments = allocate_raster_child_moment_workspace(
+        slot.workspace.values,
+        brick_capacity=relation.group_ids.shape[0],
+        cells_per_brick=source.cells_per_brick,
+        channels=source.channels,
+        document_capacity=slot.document_capacity,
+    )
     slot.work_relation_scale_count = scale_count
     source.stream.wait_stream(torch.cuda.current_stream(source.device))
+
+
+def _raster_transform_operands(
+    source: FrameSparseDocumentsSource,
+    staged: StagedFrameSparseBatch,
+    slot: _FrameSlot,
+) -> RasterSparseHaarTransformOperands:
+    return RasterSparseHaarTransformOperands(
+        raster_pointers=slot.raster_pointers,
+        image_sizes=slot.image_sizes,
+        levels=slot.levels,
+        document_count=slot.active_document_count,
+        active_scale_count=slot.active_scale_count,
+        analysis_relative_epsilon=slot.analysis_relative_epsilon,
+        work_group_ids=slot.work_group_ids,
+        work_local_units=slot.work_local_units,
+        work_group_offsets=slot.work_group_offsets,
+        moments=slot.moments,
+        input_scale=source.input_scale,
+        maximum_scale_count=staged.maximum_scale_count,
+        channels=source.channels,
+        cells_per_brick=source.cells_per_brick,
+    )
 
 
 def _bind_and_launch(
@@ -482,22 +525,7 @@ def _bind_and_launch(
         input_stream = SparseHaarZTCInputStream(
             transform=CompiledSparseHaarTransform(
                 function=produce_raster_sparse_haar_candidates,
-                operands=RasterSparseHaarTransformOperands(
-                    raster_pointers=slot.raster_pointers,
-                    image_sizes=slot.image_sizes,
-                    levels=slot.levels,
-                    document_count=slot.active_document_count,
-                    active_scale_count=slot.active_scale_count,
-                    analysis_relative_epsilon=(
-                        slot.analysis_relative_epsilon
-                    ),
-                    work_group_ids=slot.work_group_ids,
-                    work_local_units=slot.work_local_units,
-                    input_scale=source.input_scale,
-                    maximum_scale_count=scales,
-                    channels=source.channels,
-                    cells_per_brick=source.cells_per_brick,
-                ),
+                operands=_raster_transform_operands(source, staged, slot),
             ),
             geometry=geometry,
             output=staged.coefficients,
@@ -564,6 +592,11 @@ def _decode_and_launch(
     slot: _FrameSlot,
 ) -> None:
     _decode_batch(source, staged, slot)
+    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+        slot.active_scale_count.fill_(staged.maximum_scale_count)
+        prepare_raster_sparse_haar_source(
+            _raster_transform_operands(source, staged, slot)
+        )
     _bind_and_launch(source, staged, slot)
 
 

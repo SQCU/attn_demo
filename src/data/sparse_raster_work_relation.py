@@ -8,6 +8,7 @@ import torch
 class RasterWorkRelation(NamedTuple):
     group_ids: torch.Tensor
     local_units: torch.Tensor
+    group_offsets: torch.Tensor
 
 
 def _maximum_units_by_scale(
@@ -44,13 +45,11 @@ def _maximum_units_by_scale(
         widths + spans - 1, spans, rounding_mode="floor"
     )
     cells = plane_heights * plane_widths
-    fine_units = torch.div(cells + 127, 128, rounding_mode="floor")
-    coarse_units = torch.div(
+    units = torch.div(
         cells + cells_per_brick - 1,
         cells_per_brick,
         rounding_mode="floor",
     )
-    units = torch.where(spans * spans <= 64, fine_units, coarse_units)
     units = torch.where(scales <= level_rows, units, 0)
     return units.amax(dim=1)
 
@@ -74,7 +73,11 @@ def _expand_group_counts(
     local = torch.arange(
         total, dtype=torch.int64, device=device
     ) - starts
-    return RasterWorkRelation(group_ids=groups, local_units=local)
+    return RasterWorkRelation(
+        group_ids=groups,
+        local_units=local,
+        group_offsets=offsets,
+    )
 
 
 def compile_raster_work_relation(
