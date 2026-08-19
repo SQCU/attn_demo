@@ -1,0 +1,90 @@
+[
+ {
+  "model": "vit_huge_patch14_clip_336",
+  "batch": 8,
+  "autocast_bf16": true,
+  "eager_ms": 42.356,
+  "eager_decomposition": {
+   "gemm_us_per_iter": 35969.8,
+   "other_us_per_iter": 5997.9,
+   "gemm_fraction": 0.857
+  },
+  "compiled_decomposition": {
+   "gemm_us_per_iter": 36616.5,
+   "other_us_per_iter": 4737.3,
+   "gemm_fraction": 0.885
+  },
+  "default": {
+   "compile_first_call_s": 9.11,
+   "ms": 41.374,
+   "speedup": 1.024,
+   "graph_breaks": 0
+  }
+ },
+ {
+  "model": "vit_pe_core_large_patch14_336",
+  "batch": 8,
+  "autocast_bf16": true,
+  "eager_ms": 25.306,
+  "eager_decomposition": {
+   "gemm_us_per_iter": 17750.2,
+   "other_us_per_iter": 7556.1,
+   "gemm_fraction": 0.701
+  },
+  "compiled_decomposition": {
+   "gemm_us_per_iter": 17511.2,
+   "other_us_per_iter": 2785.2,
+   "gemm_fraction": 0.863
+  },
+  "default": {
+   "compile_first_call_s": 9.67,
+   "ms": 20.295,
+   "speedup": 1.247,
+   "graph_breaks": 0
+  }
+ },
+ {
+  "model": "vit_so400m_patch14_reg1_tipsv2",
+  "batch": 8,
+  "autocast_bf16": true,
+  "eager_ms": 54.834,
+  "eager_decomposition": {
+   "gemm_us_per_iter": 46041.2,
+   "other_us_per_iter": 8819.8,
+   "gemm_fraction": 0.839
+  },
+  "compiled_decomposition": {
+   "gemm_us_per_iter": 47045.1,
+   "other_us_per_iter": 6295.0,
+   "gemm_fraction": 0.882
+  },
+  "default": {
+   "compile_first_call_s": 6.7,
+   "ms": 53.427,
+   "speedup": 1.026,
+   "graph_breaks": 0
+  }
+ },
+ {
+  "model": "hgnetv2_b1",
+  "batch": 8,
+  "autocast_bf16": true,
+  "eager_ms": 2.033,
+  "eager_decomposition": {
+   "gemm_us_per_iter": 273.6,
+   "other_us_per_iter": 652.9,
+   "gemm_fraction": 0.295
+  },
+  "compiled_decomposition": {
+   "gemm_us_per_iter": 182.5,
+   "other_us_per_iter": 233.7,
+   "gemm_fraction": 0.438
+  },
+  "default": {
+   "compile_first_call_s": 5.52,
+   "ms": 0.732,
+   "speedup": 2.777,
+   "graph_breaks": 0
+  }
+ }
+]
