@@ -213,7 +213,11 @@ class CarrierSet:
                 return value
             if value.ndim == 0:
                 return torch.zeros_like(value)
-            return torch.zeros((slab_rows(value), *value.shape[1:]), dtype=value.dtype, device=value.device)
+            # Round the slab capacity up so routine slab growth (the data
+            # module's early high-water ramp) stays inside one capacity epoch.
+            rows = slab_rows(value)
+            rows = ((rows * 5 // 4) + 1023) // 1024 * 1024 if rows else 0
+            return torch.zeros((rows, *value.shape[1:]), dtype=value.dtype, device=value.device)
 
         self.carriers = pytree.tree_map(leaf, template)
         self.bind(template)
@@ -485,12 +489,26 @@ def main() -> None:
             stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=index)
             carrier_sets["eager"].bind((prepared, arena.operands))
             eager_out, eager_ms = timed(wrappers["eager"], wrappers["eager"].slabs)
+            if index == 0:
+                # Determinism control: the same eager wrapper twice on the
+                # same staged operands bounds the intrinsic nondeterminism
+                # (atomics ordering) so AOT diffs can be judged against it.
+                stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=index)
+                carrier_sets["eager"].bind((prepared, arena.operands))
+                eager_repeat, _ = timed(wrappers["eager"], wrappers["eager"].slabs)
+                control = [max_abs_diff(a, b) for a, b in zip(eager_out, eager_repeat)]
+                print(f"[replay 0 control] eager-vs-eager max|d|={max(control) if control else 0.0:.3g} ({sum(1 for d in control if d > 0)}/{len(control)} leaves differ)", flush=True)
+                report["eager_control_max_abs_diff"] = max(control) if control else 0.0
             stage_operands(arena, model=model, prepared=prepared, document_count=document_capacity, scale_capacity=scale_capacity, probability=arguments.estimator_probability, rng_counter=index)
             carrier_sets["aot"].bind((prepared, arena.operands))
             aot_out, aot_ms = timed(loaded, wrappers["aot"].slabs)
             diffs = [max_abs_diff(a, b) for a, b in zip(eager_out, aot_out)]
             worst = max(diffs) if diffs else 0.0
             mismatched = sum(1 for d in diffs if d > 0)
+            ranked = sorted(range(len(diffs)), key=lambda i: -diffs[i])[:8]
+            for i in ranked:
+                if diffs[i] > 0:
+                    print(f"    leaf {i}: |d|={diffs[i]:.3g} shape={tuple(eager_out[i].shape)} dtype={eager_out[i].dtype}", flush=True)
             replays.append({"batch": index, "rows": rows, "eager_ms": eager_ms, "aot_ms": aot_ms, "max_abs_diff": worst, "mismatched_leaves": mismatched, "leaves": len(diffs)})
             print(f"[replay {index}] rows={rows} eager {eager_ms:.1f} ms  aot {aot_ms:.1f} ms  max|d|={worst:.3g} ({mismatched}/{len(diffs)} leaves differ)", flush=True)
         report["replays"] = replays
