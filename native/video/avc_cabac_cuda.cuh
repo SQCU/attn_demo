@@ -102,16 +102,18 @@ __device__ inline void initialize_avc_cabac_device_contexts(
     AvcCabacDeviceContext* contexts,
     std::int64_t normalized_slice_type,
     std::int64_t cabac_init_idc,
-    std::int64_t slice_qp) {
+    std::int64_t slice_qp,
+    int lane,
+    int lane_count) {
   const int initialization =
       normalized_slice_type == 2 || normalized_slice_type == 4
       ? 0
       : static_cast<int>(cabac_init_idc + 1);
   const std::int64_t clipped_qp =
       slice_qp < 0 ? 0 : (slice_qp > 51 ? 51 : slice_qp);
-  for (int index = threadIdx.x;
+  for (int index = lane;
        index < static_cast<int>(kAvcCabacContextCount);
-       index += blockDim.x) {
+       index += lane_count) {
     const auto row = kAvcCabacContextInitialization[index];
     const std::int64_t slope = row.values[initialization][0];
     const std::int64_t intercept = row.values[initialization][1];

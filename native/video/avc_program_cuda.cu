@@ -11,7 +11,8 @@
 namespace attn_demo::video {
 namespace {
 
-constexpr int kEntropyThreads = 128;
+constexpr int kEntropyThreads = 256;
+constexpr int kEntropyWarps = kEntropyThreads / 32;
 constexpr int kMacroblockStateStride = 256;
 static_assert(sizeof(AvcMacroblockDeviceState) <= kMacroblockStateStride);
 
@@ -203,32 +204,42 @@ __global__ void decode_avc_program_kernel(
     std::int64_t maximum_macroblock_width,
     AvcProgramDeviceOutput output,
     std::int32_t* lane_status) {
-  const std::int64_t lane = blockIdx.x;
-  if (lane >= lane_capacity || lane >= *slice_count) {
-    return;
-  }
-  const std::int64_t nal = slice_ids[lane];
-  const std::int64_t* slice = slices + nal * kAvcSliceHeaderWidth;
-  __shared__ AvcCabacDeviceContext contexts[kAvcCabacContextCount];
-  __shared__ std::int64_t width;
-  __shared__ std::int64_t height;
-  __shared__ const std::int64_t* sequence;
-  __shared__ const std::int64_t* picture;
-  std::int32_t* status = lane_status + lane;
-  if (threadIdx.x == 0) {
-    picture = avc_find_parameter_row(
+  const int warp = threadIdx.x >> 5;
+  const int warp_lane = threadIdx.x & 31;
+  const std::int64_t lane =
+      static_cast<std::int64_t>(blockIdx.x) * kEntropyWarps + warp;
+  const bool active = lane < lane_capacity && lane < *slice_count;
+  const std::int64_t nal = active ? slice_ids[lane] : 0;
+  const std::int64_t* slice =
+      active ? slices + nal * kAvcSliceHeaderWidth : nullptr;
+  __shared__ AvcCabacDeviceContext
+      context_storage[kEntropyWarps][kAvcCabacContextCount];
+  __shared__ std::int64_t width_storage[kEntropyWarps];
+  __shared__ std::int64_t height_storage[kEntropyWarps];
+  __shared__ const std::int64_t* sequence_storage[kEntropyWarps];
+  __shared__ const std::int64_t* picture_storage[kEntropyWarps];
+  AvcCabacDeviceContext* contexts = context_storage[warp];
+  std::int32_t* status = active ? lane_status + lane : nullptr;
+  if (warp_lane == 0) {
+    picture_storage[warp] = !active ? nullptr : avc_find_parameter_row(
         pictures,picture_count,kAvcPictureParameterWidth,
         slice[slice_picture_parameter_id]);
-    sequence = picture == nullptr ? nullptr : avc_find_parameter_row(
+    sequence_storage[warp] = picture_storage[warp] == nullptr
+        ? nullptr : avc_find_parameter_row(
         sequences,sequence_count,kAvcSequenceParameterWidth,
-        picture[pps_sequence_id]);
-    if (picture == nullptr || sequence == nullptr) {
-      *status = -11;
-      width = 0;
-      height = 0;
+        picture_storage[warp][pps_sequence_id]);
+    if (!active || picture_storage[warp] == nullptr ||
+        sequence_storage[warp] == nullptr) {
+      if (active) {
+        *status = -11;
+      }
+      width_storage[warp] = 0;
+      height_storage[warp] = 0;
     } else {
-      width = sequence[sps_width_macroblocks];
-      height = sequence[sps_height_map_units];
+      const auto* sequence = sequence_storage[warp];
+      const auto* picture = picture_storage[warp];
+      width_storage[warp] = sequence[sps_width_macroblocks];
+      height_storage[warp] = sequence[sps_height_map_units];
       if (slice[slice_entropy_coding_mode] == 0 ||
           sequence[sps_frame_macroblocks_only] == 0 ||
           sequence[sps_chroma_format_idc] != 1 ||
@@ -236,29 +247,33 @@ __global__ void decode_avc_program_kernel(
           sequence[sps_bit_depth_luma] != 8 ||
           sequence[sps_bit_depth_chroma] != 8 ||
           picture[pps_num_slice_groups] != 1 ||
-          width > maximum_macroblock_width) {
+          width_storage[warp] > maximum_macroblock_width) {
         *status = -12;
       }
     }
   }
   __syncthreads();
-  if (*status != 0) {
-    return;
-  }
+  const std::int64_t width = width_storage[warp];
+  const std::int64_t height = height_storage[warp];
+  const auto* sequence = sequence_storage[warp];
+  const auto* picture = picture_storage[warp];
   AvcMacroblockDeviceState* top_states =
       reinterpret_cast<AvcMacroblockDeviceState*>(
-          state_arena + lane * maximum_macroblock_width *
+          state_arena + (active ? lane : 0) * maximum_macroblock_width *
           kMacroblockStateStride);
-  for (std::int64_t x = threadIdx.x; x < width; x += blockDim.x) {
-    auto* state = reinterpret_cast<AvcMacroblockDeviceState*>(
-        reinterpret_cast<std::uint8_t*>(top_states) +
-        x * kMacroblockStateStride);
-    initialize_avc_macroblock_state(state);
+  if (active && *status == 0) {
+    for (std::int64_t x = warp_lane; x < width; x += 32) {
+      auto* state = reinterpret_cast<AvcMacroblockDeviceState*>(
+          reinterpret_cast<std::uint8_t*>(top_states) +
+          x * kMacroblockStateStride);
+      initialize_avc_macroblock_state(state);
+    }
+    initialize_avc_cabac_device_contexts(
+        contexts,slice[slice_type],slice[slice_cabac_init_idc],
+        slice[slice_qp],warp_lane,32);
   }
-  initialize_avc_cabac_device_contexts(
-      contexts,slice[slice_type],slice[slice_cabac_init_idc],slice[slice_qp]);
   __syncthreads();
-  if (threadIdx.x != 0) {
+  if (!active || *status != 0 || warp_lane != 0) {
     return;
   }
   AvcCabacDeviceDecoder decoder{};
@@ -494,7 +509,9 @@ void decode_avc_program_cuda_out(
       coefficient_positions.data_ptr<std::uint8_t>(),
       coefficient_values.data_ptr<std::int32_t>(),
       coefficient_positions.numel(),logical_counts.data_ptr<std::int64_t>()};
-  decode_avc_program_kernel<<<lane_capacity,kEntropyThreads,0,stream>>>(
+  const std::int64_t entropy_blocks =
+      (lane_capacity + kEntropyWarps - 1) / kEntropyWarps;
+  decode_avc_program_kernel<<<entropy_blocks,kEntropyThreads,0,stream>>>(
       rbsp.data_ptr<std::uint8_t>(),nal_offsets.data_ptr<std::int64_t>(),
       rbsp_sizes.data_ptr<std::int64_t>(),
       nal_packet_ids.data_ptr<std::int64_t>(),
