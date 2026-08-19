@@ -529,3 +529,65 @@ fix for mutated sliced operands), (2) `.venv` rebased onto the sibling heads
 (their `research/sparse-aggregate-tiles-current` / DFT head already carry
 compile‑visible RMSNorm/route/RoPE work), (3) a compile‑time story — ~15 min
 per static shape today, capacity growth recompiles.
+
+## 2026-08-18: capacity discipline, one-graph training, and a real AOT artifact
+
+Reframing (operator direction): a training run must not recompile across
+forwards — recompiles are evidence of data-dependent *control flow*, i.e.
+data-structure-implicitly-as-control-flow, where the correct form is data
+structure **as operations** (scatter/gather over capacity arenas with
+device-side counts). Under the counted ABI the capacities are the shapes;
+data changes values and counted prefixes, never program shape.
+
+The `TORCH_LOGS=+dynamic` audit of a compiled training run
+(`runs/interventions/specialization_sites_w.txt`, 24 sites) showed every
+recompile shared one root cause: inputs reached the model at *observed data
+extent* (narrowed views of capacity slabs), so every `shape[0]`, Triton
+grid, and `[:capacity]` slice minted a fresh Python int.
+
+Fixes, all mechanical:
+
+* **Capacity carriers** (`tools/run_compiled_intervention.py`): input
+  carriers now bind to the *storage capacity of the slab* a view narrows
+  (`_slab_rows`), optionally rounded up (`--carrier-headroom`), instead of
+  the observed extent. One graph per capacity epoch; the only recompile
+  seen in a 900 s run was a genuine slab-growth epoch.
+* **Eager carrier-extent pass per epoch**: before any trace, one eager
+  forward at carrier extents proves the counted ABI under capacity shapes
+  and registers shape-derived contexts (route sampler handles) so traces
+  only look up state (fixes a KeyError from dynamo committing traced dict
+  mutations after graph execution).
+* **DFT counted scatter/gather**: index reads clamped by the index arena's
+  own capacity in-kernel (`INDEX_ROWS`); the host capacity guard
+  (`row_indices.numel() >= values.shape[0]`) removed — value and index
+  arenas may legitimately differ in capacity, the count is bounded by both.
+* **Feature copy**: view destinations take the functional masked
+  publication (in-place `detach_()` is illegal on views).
+* **Four-Over-Six**: fresh `expert_cu_seqlens` under tracing (export forbids
+  mutating program-owned tensors).
+* **Kernel naming**: AOTInductor emits Triton parameter names as C++
+  identifiers — a parameter named `public` broke the generated wrapper at
+  C++ compile. No C++ keywords as Triton parameter names.
+
+### torch.export → AOTInductor (target 2)
+
+`tools/export_sit_forward_aoti.py` exports the whole codec forward:
+
+* NamedTuples/dataclasses/BlockMask registered as pytree nodes; opaque
+  childless nodes for non-tensor workspace members (CUDA-graph handles).
+* `CarrierSet` binds prepared+operands to capacity carriers pre-export, so
+  the exported graph is fully static (`symbols []`).
+* `DealiasedForward` passes each unique storage slab once and rebuilds all
+  683 views over 657 slabs *inside* the graph with `as_strided` —
+  AOTAutograd refuses mutation through aliased inputs, but aliasing
+  constructed in-graph over unique bases is the supported form.
+* Route sampler: structural handle key (no `str(TreeSpec)`), traceable
+  under strict export.
+
+Result on ws-1 (RTX 5090, torch 2.13.0+cu130): strict dynamo export of the
+full forward in ~11 s (5756 nodes, 0 graph breaks), AOTInductor package in
+~614 s, **124.8 MB `.pt2` that loads in 0.05 s** (no dynamo, no Inductor,
+no Triton JIT) and runs the whole codec NFE at ~74 ms first-call.
+Outstanding: per-leaf parity triage vs the eager forward (first replay
+showed diffs concentrated in a subset of leaves; determinism control and
+leaf-level report added), and slab-growth headroom in the replay loop.
