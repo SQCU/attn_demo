@@ -257,20 +257,9 @@ __global__ void decode_avc_program_kernel(
   }
   const std::int64_t nal = slice_ids[lane];
   __shared__ AvcProgramKernelScratch scratch;
-  __shared__ AvcCabacDeviceContext shared_contexts[kAvcCabacContextCount];
-  auto* global_contexts = reinterpret_cast<AvcCabacDeviceContext*>(
-      context_arena + lane * kCabacContextStride);
-  for (int index = threadIdx.x;
-       index < static_cast<int>(kAvcCabacContextCount);
-       index += blockDim.x) {
-    shared_contexts[index] = global_contexts[index];
-  }
-  __syncthreads();
-  if (threadIdx.x != 0) {
-    return;
-  }
   const std::int64_t* slice = slices + nal * kAvcSliceHeaderWidth;
-  auto* contexts = shared_contexts;
+  auto* contexts = reinterpret_cast<AvcCabacDeviceContext*>(
+      context_arena + lane * kCabacContextStride);
   std::int32_t* status = lane_status + lane;
   const auto* picture = avc_find_parameter_row(
       pictures,picture_count,kAvcPictureParameterWidth,
@@ -593,7 +582,7 @@ void decode_avc_program_cuda_out(
       prediction_page_lengths.data_ptr<std::int32_t>(),
       transform_page_lengths.data_ptr<std::int32_t>(),
       coefficient_page_lengths.data_ptr<std::int32_t>()};
-  decode_avc_program_kernel<<<lane_capacity,32,0,stream>>>(
+  decode_avc_program_kernel<<<lane_capacity,1,0,stream>>>(
       rbsp.data_ptr<std::uint8_t>(),nal_offsets.data_ptr<std::int64_t>(),
       rbsp_sizes.data_ptr<std::int64_t>(),
       nal_packet_ids.data_ptr<std::int64_t>(),
