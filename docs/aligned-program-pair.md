@@ -227,3 +227,28 @@ type metadata cashes out to across ML programs in general: typed-locals
 fraction median 0.77 (IQR 0.60–0.91, range 0.23–1.00); unification-conflict
 density median 0.086 conflicts/node (max 0.41). The low-typed tail and
 high-conflict tail are the standing audit queues.
+
+### Population structural comparison (first census, 420 bodies / 89 pairs)
+
+``tools/compare_population_structure.py`` runs the comparison featureset
+across every sampled aligned pair:
+
+* **Congruence census**: 5 strict signature classes span multiple
+  modules; under identifier canonicalization (operation tokens survive,
+  spellings normalize) **50 classes span multiple programs and 4 span
+  both suites**. Largest: two 49-leaf ``*ForSequenceClassification
+  .forward`` bodies from different model families, structurally
+  identical — a derivation relationship recovered from structure + types
+  alone. The rest are shared-library bodies (mask construction, cache
+  init, chunked forward), i.e. the fragment-database density a
+  retrieval-composition compiler feeds on: one DB entry, one perf
+  measurement, many programs.
+* **Structural families** (greedy cosine over leaf+TIR+defect vectors):
+  37 families with ≥2 members across programs — RMSNorm bodies cluster
+  across 4 unrelated models at typed≈0.75; mask combinators, chunking
+  helpers, config plumbing each form clean families. Defect incidence is
+  a *family property*: the KV-cache-init family carries
+  ``host_sync_in_network`` in all 3 occurrences.
+* **Pair-edge metrics per family**: typed fraction varies by family
+  (0.0 for fake-tensor plumbing to 1.0 for mask combinators), so the
+  information-gain ranking is family-structured, not program-structured.
