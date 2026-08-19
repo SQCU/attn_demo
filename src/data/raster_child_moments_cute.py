@@ -21,10 +21,7 @@ from quack.cache import jit_cache
 from quack.compile_utils import make_fake_tensor as fake_tensor
 from quack.dsl import cute_op
 
-from .sparse_morton_cute import (
-    compact_rectangular_morton_rank,
-    inverse_compact_rectangular_morton,
-)
+from .sparse_morton_cute import inverse_compact_rectangular_morton
 
 
 _THREADS = 256
@@ -40,6 +37,7 @@ class RasterChildMomentWorkspace(NamedTuple):
     channels: int
     child_sums: torch.Tensor
     normalization_spans: torch.Tensor
+    pixel_sums: torch.Tensor
     pixel_square_sums: torch.Tensor
     document_square_sums: torch.Tensor
     document_rms: torch.Tensor
@@ -69,6 +67,13 @@ def allocate_raster_child_moment_workspace(
         normalization_spans=torch.empty(
             brick_capacity,
             cells_per_brick,
+            dtype=torch.float32,
+            device=device,
+        ),
+        pixel_sums=torch.empty(
+            brick_capacity,
+            cells_per_brick,
+            channels,
             dtype=torch.float32,
             device=device,
         ),
@@ -201,7 +206,7 @@ class RasterDocumentRMSFromMoments:
             )
 
 
-class RasterFinestChildMoments:
+class RasterFinestPyramidMoments:
     """Read each requested brick and publish its four RGB child moments."""
 
     def __init__(
@@ -226,8 +231,10 @@ class RasterFinestChildMoments:
         active_scale_count: cute.Tensor,
         work_group_ids: cute.Tensor,
         work_local_units: cute.Tensor,
+        work_group_offsets: cute.Tensor,
         child_sums: cute.Tensor,
         normalization_spans: cute.Tensor,
+        pixel_sums: cute.Tensor,
         pixel_square_sums: cute.Tensor,
         input_scale: Float32,
         stream: cuda.CUstream,
@@ -240,8 +247,10 @@ class RasterFinestChildMoments:
             active_scale_count,
             work_group_ids,
             work_local_units,
+            work_group_offsets,
             child_sums,
             normalization_spans,
+            pixel_sums,
             pixel_square_sums,
             input_scale,
         ).launch(
@@ -260,8 +269,10 @@ class RasterFinestChildMoments:
         active_scale_count: cute.Tensor,
         work_group_ids: cute.Tensor,
         work_local_units: cute.Tensor,
+        work_group_offsets: cute.Tensor,
         child_sums: cute.Tensor,
         normalization_spans: cute.Tensor,
+        pixel_sums: cute.Tensor,
         pixel_square_sums: cute.Tensor,
         input_scale: Float32,
     ):
@@ -398,11 +409,42 @@ class RasterFinestChildMoments:
             stride = stride >> Int32(1)
         if lane == 0:
             normalization_spans[work, cell] = Float32(span if cell_live else Int64(1))
-            pixel_square_sums[work, cell] = (
-                Float32(partial[component_base + Int32(12 * _SUBWARP)])
-                if cell_live
-                else Float32(0.0)
-            )
+            if cell_live:
+                row_major = coefficient_row * plane_width + coefficient_column
+                target_brick = row_major // Int64(self.cells_per_brick)
+                target_cell = row_major - target_brick * Int64(
+                    self.cells_per_brick
+                )
+                target_work = Int64(work_group_offsets[group]) + target_brick
+                pixel_square_sums[target_work, target_cell] = Float32(
+                    partial[component_base + Int32(12 * _SUBWARP)]
+                )
+                for channel in cutlass.range_constexpr(3):
+                    pixel_sums[target_work, target_cell, channel] = (
+                        Float32(
+                            partial[
+                                component_base + Int32(channel * _SUBWARP)
+                            ]
+                        )
+                        + Float32(
+                            partial[
+                                component_base
+                                + Int32((3 + channel) * _SUBWARP)
+                            ]
+                        )
+                        + Float32(
+                            partial[
+                                component_base
+                                + Int32((6 + channel) * _SUBWARP)
+                            ]
+                        )
+                        + Float32(
+                            partial[
+                                component_base
+                                + Int32((9 + channel) * _SUBWARP)
+                            ]
+                        )
+                    )
             for quadrant in cutlass.range_constexpr(4):
                 for channel in cutlass.range_constexpr(3):
                     component = quadrant * 3 + channel
@@ -413,7 +455,7 @@ class RasterFinestChildMoments:
                     )
 
 
-class RasterHierarchicalChildMoments:
+class RasterAffineHierarchyMoments:
     """Reduce the finest raster moments into every coarser scale in parallel."""
 
     def __init__(
@@ -438,6 +480,7 @@ class RasterHierarchicalChildMoments:
         work_group_ids: cute.Tensor,
         work_local_units: cute.Tensor,
         work_group_offsets: cute.Tensor,
+        pixel_sums: cute.Tensor,
         child_sums: cute.Tensor,
         normalization_spans: cute.Tensor,
         stream: cuda.CUstream,
@@ -450,6 +493,7 @@ class RasterHierarchicalChildMoments:
             work_group_ids,
             work_local_units,
             work_group_offsets,
+            pixel_sums,
             child_sums,
             normalization_spans,
         ).launch(
@@ -468,6 +512,7 @@ class RasterHierarchicalChildMoments:
         work_group_ids: cute.Tensor,
         work_local_units: cute.Tensor,
         work_group_offsets: cute.Tensor,
+        pixel_sums: cute.Tensor,
         child_sums: cute.Tensor,
         normalization_spans: cute.Tensor,
     ):
@@ -552,20 +597,16 @@ class RasterHierarchicalChildMoments:
                 + local_column
             )
             if fine_row < fine_height and fine_column < fine_width:
-                fine_rank = compact_rectangular_morton_rank(
-                    fine_row, fine_column, fine_height, fine_width
-                )
-                fine_brick = fine_rank // Int64(self.cells_per_brick)
-                fine_cell = fine_rank - fine_brick * Int64(
+                fine_linear = fine_row * fine_width + fine_column
+                fine_brick = fine_linear // Int64(self.cells_per_brick)
+                fine_cell = fine_linear - fine_brick * Int64(
                     self.cells_per_brick
                 )
                 fine_work = fine_group_begin + fine_brick
                 for channel in cutlass.range_constexpr(3):
-                    total = Float32(0.0)
-                    for child in cutlass.range_constexpr(4):
-                        total = total + Float32(
-                            child_sums[fine_work, fine_cell, child, channel]
-                        )
+                    total = Float32(
+                        pixel_sums[fine_work, fine_cell, channel]
+                    )
                     component = quadrant * Int64(3) + Int64(channel)
                     for candidate in cutlass.range_constexpr(_MOMENTS):
                         if component == Int64(candidate):
@@ -651,8 +692,9 @@ def _compile_raster_document_rms_from_moments(
 
 
 @jit_cache
-def _compile_raster_finest_child_moments(
+def _compile_raster_finest_pyramid_moments(
     document_capacity: int,
+    group_capacity: int,
     brick_capacity: int,
     cells_per_brick: int,
     channels: int,
@@ -662,11 +704,15 @@ def _compile_raster_finest_child_moments(
     levels = fake_tensor(Int64, (document_capacity,))
     scalar = fake_tensor(Int64, (1,))
     relation = fake_tensor(Int64, (brick_capacity,))
+    offsets = fake_tensor(Int64, (group_capacity + 1,))
     moments = fake_tensor(Float32, (brick_capacity, cells_per_brick, 4, channels))
     spans = fake_tensor(Float32, (brick_capacity, cells_per_brick))
+    pixel_sums = fake_tensor(
+        Float32, (brick_capacity, cells_per_brick, channels)
+    )
     square_sums = fake_tensor(Float32, (brick_capacity, cells_per_brick))
     return cute.compile(
-        RasterFinestChildMoments(
+        RasterFinestPyramidMoments(
             brick_capacity,
             document_capacity,
             cells_per_brick,
@@ -679,8 +725,10 @@ def _compile_raster_finest_child_moments(
         scalar,
         relation,
         relation,
+        offsets,
         moments,
         spans,
+        pixel_sums,
         square_sums,
         Float32(1.0),
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
@@ -689,7 +737,7 @@ def _compile_raster_finest_child_moments(
 
 
 @jit_cache
-def _compile_raster_hierarchical_child_moments(
+def _compile_raster_affine_hierarchy_moments(
     document_capacity: int,
     group_capacity: int,
     brick_capacity: int,
@@ -704,9 +752,12 @@ def _compile_raster_hierarchical_child_moments(
     moments = fake_tensor(
         Float32, (brick_capacity, cells_per_brick, 4, channels)
     )
+    pixel_sums = fake_tensor(
+        Float32, (brick_capacity, cells_per_brick, channels)
+    )
     spans = fake_tensor(Float32, (brick_capacity, cells_per_brick))
     return cute.compile(
-        RasterHierarchicalChildMoments(
+        RasterAffineHierarchyMoments(
             brick_capacity,
             document_capacity,
             cells_per_brick,
@@ -719,6 +770,7 @@ def _compile_raster_hierarchical_child_moments(
         relation,
         relation,
         offsets,
+        pixel_sums,
         moments,
         spans,
         cute.runtime.make_fake_stream(use_tvm_ffi_env_stream=True),
@@ -766,6 +818,7 @@ def raster_document_rms_from_moments_out(
     mutates_args=(
         "child_sums",
         "normalization_spans",
+        "pixel_sums",
         "pixel_square_sums",
     ),
     device_types="cuda",
@@ -781,12 +834,14 @@ def raster_child_moments_out(
     work_group_offsets: Tensor,
     child_sums: Tensor,
     normalization_spans: Tensor,
+    pixel_sums: Tensor,
     pixel_square_sums: Tensor,
     input_scale: float,
     channels: int,
 ) -> None:
-    _compile_raster_finest_child_moments(
+    _compile_raster_finest_pyramid_moments(
         image_sizes.shape[0],
+        work_group_offsets.shape[0] - 1,
         work_group_ids.shape[0],
         child_sums.shape[1],
         channels,
@@ -798,12 +853,14 @@ def raster_child_moments_out(
         active_scale_count.reshape(1),
         work_group_ids,
         work_local_units,
+        work_group_offsets,
         child_sums,
         normalization_spans,
+        pixel_sums,
         pixel_square_sums,
         input_scale,
     )
-    _compile_raster_hierarchical_child_moments(
+    _compile_raster_affine_hierarchy_moments(
         image_sizes.shape[0],
         work_group_offsets.shape[0] - 1,
         work_group_ids.shape[0],
@@ -817,6 +874,7 @@ def raster_child_moments_out(
         work_group_ids,
         work_local_units,
         work_group_offsets,
+        pixel_sums,
         child_sums,
         normalization_spans,
     )

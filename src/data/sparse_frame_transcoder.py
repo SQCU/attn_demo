@@ -97,6 +97,7 @@ def prepare_raster_sparse_haar_source(
         operands.work_group_offsets,
         moments.child_sums,
         moments.normalization_spans,
+        moments.pixel_sums,
         moments.pixel_square_sums,
         operands.input_scale,
         operands.channels,
