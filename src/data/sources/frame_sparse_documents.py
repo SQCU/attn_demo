@@ -229,6 +229,7 @@ def open_source(
             decode_span=int(values["decode_span"]),
             decoder_cache_size=int(values["decoder_cache_size"]),
             decode_worker_count=int(values["decode_worker_count"]),
+            decode_batch_group_size=int(values["decode_batch_group_size"]),
             sampling_seed=int(values["video_sampling_seed"]),
         ),
         target_coarsest_dimension=int(depth["target_coarsest_dimension"]),
