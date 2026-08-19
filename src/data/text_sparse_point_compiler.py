@@ -214,128 +214,18 @@ def _glyph_channel_sample_geometry(
     )
 
 
-@triton.jit
-def _coverage_channel_sample_geometry(
-    integer_parameter,
-    glyph_top,
-    glyph_left,
-    relative_row,
-    relative_column,
-    channel,
-    query_height,
-    query_width,
-    active,
-):
-    shift_x = tl.load(integer_parameter + 3, mask=active, other=0).to(
-        tl.float32
-    ) * (1.0 / 65536.0)
-    shift_y = tl.load(integer_parameter + 4, mask=active, other=0).to(
-        tl.float32
-    ) * (1.0 / 65536.0)
-    scene_height = tl.load(integer_parameter + 7, mask=active, other=1).to(
-        tl.int64
-    )
-    scene_width = tl.load(integer_parameter + 8, mask=active, other=1).to(
-        tl.int64
-    )
-    glyph_scale = tl.load(integer_parameter + 12, mask=active, other=65536).to(
-        tl.float32
-    ) * (1.0 / 65536.0)
-    glyph_offset_x = tl.load(
-        integer_parameter + 13, mask=active, other=0
-    ).to(tl.float32) * (1.0 / 65536.0)
-    glyph_offset_y = tl.load(
-        integer_parameter + 14, mask=active, other=0
-    ).to(tl.float32) * (1.0 / 65536.0)
-    channel_offset = channel - 1
-    source_row = glyph_top + relative_row
-    source_column = glyph_left + relative_column
-    scene_row_low = tl.ceil(
-        glyph_offset_y
-        + glyph_scale
-        * (source_row.to(tl.float32) + channel_offset * shift_y)
-    ).to(tl.int64)
-    scene_row_high = tl.ceil(
-        glyph_offset_y
-        + glyph_scale
-        * (source_row.to(tl.float32) + 1.0 + channel_offset * shift_y)
-    ).to(tl.int64) - 1
-    scene_column_low = tl.ceil(
-        glyph_offset_x
-        + glyph_scale
-        * (source_column.to(tl.float32) + channel_offset * shift_x)
-    ).to(tl.int64)
-    scene_column_high = tl.ceil(
-        glyph_offset_x
-        + glyph_scale
-        * (source_column.to(tl.float32) + 1.0 + channel_offset * shift_x)
-    ).to(tl.int64) - 1
-    row_start = tl.maximum(
-        0,
-        tl.ceil(
-            scene_row_low.to(tl.float32)
-            * query_height.to(tl.float32)
-            / scene_height.to(tl.float32)
-            - 0.5
-        ).to(tl.int64)
-        - 2,
-    )
-    row_stop = tl.minimum(
-        query_height - 1,
-        tl.ceil(
-            (scene_row_high + 1).to(tl.float32)
-            * query_height.to(tl.float32)
-            / scene_height.to(tl.float32)
-            - 0.5
-        ).to(tl.int64)
-        + 1,
-    )
-    column_start = tl.maximum(
-        0,
-        tl.ceil(
-            scene_column_low.to(tl.float32)
-            * query_width.to(tl.float32)
-            / scene_width.to(tl.float32)
-            - 0.5
-        ).to(tl.int64)
-        - 2,
-    )
-    column_stop = tl.minimum(
-        query_width - 1,
-        tl.ceil(
-            (scene_column_high + 1).to(tl.float32)
-            * query_width.to(tl.float32)
-            / scene_width.to(tl.float32)
-            - 0.5
-        ).to(tl.int64)
-        + 1,
-    )
-    return (
-        glyph_scale,
-        glyph_offset_x,
-        glyph_offset_y,
-        shift_x,
-        shift_y,
-        scene_height,
-        scene_width,
-        row_start,
-        column_start,
-        tl.maximum(row_stop - row_start + 1, 0),
-        tl.maximum(column_stop - column_start + 1, 0),
-    )
-
-
 @triton.jit(
     do_not_specialize=["documents", "glyph_capacity"],
     do_not_specialize_on_alignment=["glyph_capacity"],
 )
-def _count_text_coverage_occurrences_kernel(
+def _count_text_sample_candidates_kernel(
     document_integer_values,
     document_integer_offsets,
     artifact_integer_values,
     descriptors,
+    image_sizes,
     glyph_offsets,
-    coverage_counts,
+    candidate_counts,
     required_capacity,
     status,
     documents,
@@ -352,116 +242,33 @@ def _count_text_coverage_occurrences_kernel(
         document_integer_offsets + document, mask=live, other=0
     )
     integer_parameter = document_integer_values + integer_offset
-    record = integer_parameter + 15 + glyph_index * 3
-    phase_glyph = tl.load(record, mask=live, other=0).to(tl.int64)
-    descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
-    artifact = artifact_integer_values + tl.load(descriptor)
-    coverage_offsets = artifact + tl.load(artifact + 9)
-    coverage_start = tl.load(
-        coverage_offsets + phase_glyph, mask=live, other=0
-    ).to(tl.int64)
-    coverage_stop = tl.load(
-        coverage_offsets + phase_glyph + 1, mask=live, other=0
-    ).to(tl.int64)
-    tl.store(
-        coverage_counts + glyph,
-        tl.where(live, (coverage_stop - coverage_start) * CHANNELS_TL, 0),
-        mask=physical,
-    )
-    leader = tl.program_id(0) == 0
-    tl.atomic_max(required_capacity, glyph_total, mask=leader)
-    tl.atomic_or(status, 64, mask=leader & (glyph_total > glyph_capacity))
-
-
-@triton.jit(
-    do_not_specialize=["documents", "glyph_capacity", "coverage_capacity"],
-    do_not_specialize_on_alignment=["glyph_capacity", "coverage_capacity"],
-)
-def _count_text_sample_candidates_kernel(
-    document_integer_values,
-    document_integer_offsets,
-    artifact_integer_values,
-    descriptors,
-    image_sizes,
-    glyph_offsets,
-    coverage_prefix,
-    candidate_counts,
-    required_capacity,
-    status,
-    documents,
-    glyph_capacity,
-    coverage_capacity,
-    BLOCK: tl.constexpr,
-):
-    occurrence = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    physical = occurrence < coverage_capacity
-    glyph_total = tl.load(glyph_offsets + documents)
-    bounded_glyph_total = tl.minimum(glyph_total, glyph_capacity)
-    coverage_total = tl.load(coverage_prefix + glyph_capacity - 1)
-    live = physical & (occurrence < coverage_total)
-    glyph = _find_inclusive_prefix(
-        coverage_prefix, bounded_glyph_total, occurrence, live
-    )
-    glyph_start = tl.load(
-        coverage_prefix + glyph - 1,
-        mask=live & (glyph > 0),
-        other=0,
-    )
-    local = occurrence - glyph_start
-    document = _find_segment(glyph_offsets, documents, glyph, live)
-    glyph_index = glyph - tl.load(glyph_offsets + document, mask=live, other=0)
-    integer_offset = tl.load(
-        document_integer_offsets + document, mask=live, other=0
-    )
-    integer_parameter = document_integer_values + integer_offset
-    descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
-    artifact = artifact_integer_values + tl.load(descriptor)
-    coverage_offsets = artifact + tl.load(artifact + 9)
-    coverage_y = artifact + tl.load(artifact + 10)
-    coverage_x = artifact + tl.load(artifact + 11)
-    record = integer_parameter + 15 + glyph_index * 3
-    phase_glyph = tl.load(record, mask=live, other=0).to(tl.int64)
-    glyph_left = tl.load(record + 1, mask=live, other=0).to(tl.int64)
-    glyph_top = tl.load(record + 2, mask=live, other=0).to(tl.int64)
-    coverage_start = tl.load(
-        coverage_offsets + phase_glyph, mask=live, other=0
-    ).to(tl.int64)
-    channel = local % CHANNELS_TL
-    coverage = coverage_start + local // CHANNELS_TL
-    relative_row = tl.load(coverage_y + coverage, mask=live, other=0).to(
-        tl.int64
-    )
-    relative_column = tl.load(coverage_x + coverage, mask=live, other=0).to(
-        tl.int64
-    )
     query_height = tl.maximum(
         tl.load(image_sizes + document * 2, mask=live, other=1), 1
     ).to(tl.int64)
     query_width = tl.maximum(
         tl.load(image_sizes + document * 2 + 1, mask=live, other=1), 1
     ).to(tl.int64)
-    geometry = _coverage_channel_sample_geometry(
-        integer_parameter,
-        glyph_top,
-        glyph_left,
-        relative_row,
-        relative_column,
-        channel,
-        query_height,
-        query_width,
-        live,
-    )
-    count = geometry[9] * geometry[10]
-    tl.store(
-        candidate_counts + occurrence,
-        tl.where(live, count, 0),
-        mask=physical,
-    )
+    descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
+    artifact = artifact_integer_values + tl.load(descriptor)
+    phase_boxes = artifact + tl.load(artifact + 8)
+    dense_offsets = artifact + tl.load(artifact + 29)
+    count = tl.zeros(glyph.shape, tl.int64)
+    for channel in range(CHANNELS_TL):
+        geometry = _glyph_channel_sample_geometry(
+            integer_parameter,
+            phase_boxes,
+            dense_offsets,
+            glyph_index,
+            channel,
+            query_height,
+            query_width,
+            live,
+        )
+        count += geometry[14] * geometry[15]
+    tl.store(candidate_counts + glyph, tl.where(live, count, 0), mask=physical)
     leader = tl.program_id(0) == 0
-    tl.atomic_max(required_capacity, coverage_total, mask=leader)
-    tl.atomic_or(
-        status, 8, mask=leader & (coverage_total > coverage_capacity)
-    )
+    tl.atomic_max(required_capacity, glyph_total, mask=leader)
+    tl.atomic_or(status, 64, mask=leader & (glyph_total > glyph_capacity))
 
 
 @triton.jit(
@@ -475,7 +282,6 @@ def _emit_text_sample_candidates_kernel(
     descriptors,
     image_sizes,
     glyph_offsets,
-    coverage_prefix,
     candidate_prefix,
     output_documents,
     output_rows,
@@ -485,36 +291,24 @@ def _emit_text_sample_candidates_kernel(
     required_capacity,
     status,
     documents,
-    coverage_capacity,
+    glyph_capacity,
     candidate_capacity,
     BLOCK: tl.constexpr,
 ):
     candidate = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
     physical = candidate < candidate_capacity
-    coverage_total = tl.load(coverage_prefix + coverage_capacity - 1)
-    bounded_coverage_total = tl.minimum(coverage_total, candidate_capacity)
-    total = tl.load(candidate_prefix + candidate_capacity - 1)
+    total = tl.load(candidate_prefix + glyph_capacity - 1)
     live = physical & (candidate < total)
-    occurrence = _find_inclusive_prefix(
-        candidate_prefix, bounded_coverage_total, candidate, live
-    )
-    occurrence_start = tl.load(
-        candidate_prefix + occurrence - 1,
-        mask=live & (occurrence > 0),
-        other=0,
-    )
-    candidate_local = candidate - occurrence_start
     glyph_total = tl.load(glyph_offsets + documents)
-    bounded_glyph_total = tl.minimum(glyph_total, coverage_capacity)
     glyph = _find_inclusive_prefix(
-        coverage_prefix, bounded_glyph_total, occurrence, live
+        candidate_prefix, glyph_total, candidate, live
     )
     glyph_start = tl.load(
-        coverage_prefix + glyph - 1,
+        candidate_prefix + glyph - 1,
         mask=live & (glyph > 0),
         other=0,
     )
-    local = occurrence - glyph_start
+    local = candidate - glyph_start
     document = _find_segment(glyph_offsets, documents, glyph, live)
     glyph_index = glyph - tl.load(glyph_offsets + document, mask=live, other=0)
     integer_offset = tl.load(
@@ -529,68 +323,74 @@ def _emit_text_sample_candidates_kernel(
     ).to(tl.int64)
     descriptor = descriptors + TEXT_KIND_TL * DESCRIPTOR_WIDTH_TL
     artifact = artifact_integer_values + tl.load(descriptor)
-    coverage_offsets = artifact + tl.load(artifact + 9)
-    coverage_y = artifact + tl.load(artifact + 10)
-    coverage_x = artifact + tl.load(artifact + 11)
-    coverage_alpha = artifact + tl.load(artifact + 12)
+    phase_boxes = artifact + tl.load(artifact + 8)
+    dense_offsets = artifact + tl.load(artifact + 29)
+    dense_alpha = artifact + tl.load(artifact + 30)
     contrast = tl.load(artifact + 20).to(tl.float32) * (1.0 / 65536.0)
-    record = integer_parameter + 15 + glyph_index * 3
-    phase_glyph = tl.load(record, mask=live, other=0).to(tl.int64)
-    glyph_left = tl.load(record + 1, mask=live, other=0).to(tl.int64)
-    glyph_top = tl.load(record + 2, mask=live, other=0).to(tl.int64)
-    coverage_start = tl.load(
-        coverage_offsets + phase_glyph, mask=live, other=0
-    ).to(tl.int64)
-    channel = local % CHANNELS_TL
-    coverage = coverage_start + local // CHANNELS_TL
-    source_relative_row = tl.load(
-        coverage_y + coverage, mask=live, other=0
-    ).to(tl.int64)
-    source_relative_column = tl.load(
-        coverage_x + coverage, mask=live, other=0
-    ).to(tl.int64)
-    geometry = _coverage_channel_sample_geometry(
+    count0 = tl.zeros(candidate.shape, tl.int64)
+    count1 = tl.zeros(candidate.shape, tl.int64)
+    for channel in range(2):
+        geometry = _glyph_channel_sample_geometry(
+            integer_parameter,
+            phase_boxes,
+            dense_offsets,
+            glyph_index,
+            channel,
+            query_height,
+            query_width,
+            live,
+        )
+        channel_count = geometry[14] * geometry[15]
+        count0 = tl.where(channel == 0, channel_count, count0)
+        count1 = tl.where(channel == 1, channel_count, count1)
+    channel = tl.where(local < count0, 0, tl.where(local < count0 + count1, 1, 2))
+    channel_local = local - tl.where(channel == 0, 0, tl.where(channel == 1, count0, count0 + count1))
+    geometry = _glyph_channel_sample_geometry(
         integer_parameter,
-        glyph_top,
-        glyph_left,
-        source_relative_row,
-        source_relative_column,
+        phase_boxes,
+        dense_offsets,
+        glyph_index,
         channel,
         query_height,
         query_width,
         live,
     )
-    columns = geometry[10]
-    row = geometry[7] + candidate_local // tl.maximum(columns, 1)
-    column = geometry[8] + candidate_local % tl.maximum(columns, 1)
+    columns = geometry[15]
+    row = geometry[12] + channel_local // tl.maximum(columns, 1)
+    column = geometry[13] + channel_local % tl.maximum(columns, 1)
     sample_scene_row = tl.floor(
         (row.to(tl.float32) + 0.5)
-        * geometry[5].to(tl.float32)
+        * geometry[10].to(tl.float32)
         / query_height.to(tl.float32)
     )
     sample_scene_column = tl.floor(
         (column.to(tl.float32) + 0.5)
-        * geometry[6].to(tl.float32)
+        * geometry[11].to(tl.float32)
         / query_width.to(tl.float32)
     )
     channel_offset = channel - 1
     sample_row = tl.floor(
-        (sample_scene_row - geometry[2]) / geometry[0]
-        - channel_offset * geometry[4]
+        (sample_scene_row - geometry[7]) / geometry[5]
+        - channel_offset * geometry[9]
     ).to(tl.int64)
     sample_column = tl.floor(
-        (sample_scene_column - geometry[1]) / geometry[0]
-        - channel_offset * geometry[3]
+        (sample_scene_column - geometry[6]) / geometry[5]
+        - channel_offset * geometry[8]
     ).to(tl.int64)
-    relative_row = sample_row - glyph_top
-    relative_column = sample_column - glyph_left
+    relative_row = sample_row - geometry[2]
+    relative_column = sample_column - geometry[1]
     found = (
         live
-        & (relative_row == source_relative_row)
-        & (relative_column == source_relative_column)
+        & (relative_row >= 0)
+        & (relative_row < geometry[4])
+        & (relative_column >= 0)
+        & (relative_column < geometry[3])
     )
     source_alpha = tl.load(
-        coverage_alpha + coverage,
+        dense_alpha
+        + geometry[0]
+        + relative_row * geometry[3]
+        + relative_column,
         mask=found,
         other=0,
     ).to(tl.float32) * contrast
@@ -843,22 +643,6 @@ def compile_sparse_text_points(
         dim=0,
         out=document_glyph_offsets[1 : documents + 1],
     )
-    _count_text_coverage_occurrences_kernel[
-        (triton.cdiv(point_capacity, 128),)
-    ](
-        document_integer_values,
-        document_integer_offsets,
-        artifact_integer_values,
-        descriptors,
-        document_glyph_offsets,
-        point_rows,
-        required_text_point_capacity,
-        status,
-        documents,
-        point_capacity,
-        BLOCK=128,
-    )
-    torch.cumsum(point_rows, dim=0, out=point_columns)
     _count_text_sample_candidates_kernel[
         (triton.cdiv(candidate_capacity, 128),)
     ](
@@ -868,16 +652,14 @@ def compile_sparse_text_points(
         descriptors,
         image_sizes,
         document_glyph_offsets,
-        point_columns,
-        candidate_counts,
-        required_candidate_capacity,
+        point_rows,
+        required_text_point_capacity,
         status,
         documents,
         point_capacity,
-        candidate_capacity,
         BLOCK=128,
     )
-    torch.cumsum(candidate_counts, dim=0, out=candidate_prefix)
+    torch.cumsum(point_rows, dim=0, out=point_columns)
     _emit_text_sample_candidates_kernel[
         (triton.cdiv(candidate_capacity, 128),)
     ](
@@ -888,7 +670,6 @@ def compile_sparse_text_points(
         image_sizes,
         document_glyph_offsets,
         point_columns,
-        candidate_prefix,
         candidate_documents,
         candidate_rows,
         candidate_columns,
