@@ -163,7 +163,7 @@ def produce_analytic_sparse_haar_candidates(
         workspace.text_spatial_radix_workspace,
         workspace.required_work_capacity,
         workspace.required_text_point_capacity,
-        workspace.required_work_capacity,
+        workspace.required_row_capacity,
         workspace.status,
         coefficient_scale_count=maximum_scale_count,
         output_point_capacity=point_capacity,
