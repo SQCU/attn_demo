@@ -579,13 +579,13 @@ documents/s       rows/s       batch p50       batch p95
    3,284.32     2,516,275         26.56 ms       141.30 ms
 ```
 
-Increasing the configured decode lookahead from six to twelve workers is a
-forward experiment in
-`configs/data/cel_media_frames_sparse_multilod_workers12.json`; it does not
-rewrite earlier source configurations.  The long tail is now encoded-video
-decode/seek work: utilization samples reached 73--86% on the decoder engine
-while SM utilization varied between 10% and 73%.  The shared Haar median is no
-longer the sustained limit.
+Increasing configured decode lookahead from six to twelve workers was measured
+and rejected: it did not improve the long source-distribution receipt enough
+to justify twice the retained surface population.  The ablation is preserved
+in commit `380ffb6ff` rather than left as a selectable source profile.  The
+long tail is now encoded-video decode/seek work: utilization samples reached
+73--86% on the decoder engine while SM utilization varied between 10% and 73%.
+The shared Haar median is no longer the sustained limit.
 
 One scheduling experiment is retained as negative evidence.  Revision
 `e4282fa92` placed the two complete raster transforms on separate CUDA streams.
@@ -609,3 +609,21 @@ lines and still owns allocation, source construction, transform scheduling,
 and retirement.  Its required quotient is the already-named retained
 coefficient relation and its arrival/release operations—not a wrapper class,
 callback registry, or a second source interface.
+
+The final 100,608-document equal-PDF receipt at revision `05f727fa0` measured
+5,981.12 documents/s: video 2,700.54, text 9,088.76, and Dragon 47,044.78
+documents/s over 33,536 documents from each source.  This is effectively flat
+against the preceding 6,035.76-document/s aggregate while removing the large
+text candidate carrier and bounding RGB lifetime.  The next order of magnitude
+cannot honestly be attributed to another Haar tweak.  A direct RGB-versus-P010
+decoder receipt measured 1,796.82 versus 1,797.59 frames/s for one decoder;
+native surfaces do not change the encoded-video ceiling.
+
+The source boundary scales normally across accelerator-local media engines.
+Two concurrent, unmodified source pipelines on ws-2 measured 2,716.30 and
+2,726.36 video documents/s, or 5,442.66 documents/s in aggregate, without
+P2P transport or shared host objects.  Four training accelerators therefore
+provide approximately 10.9k video documents/s of aggregate input bandwidth at
+this corpus resolution.  A future dedicated-loader topology may transfer the
+already compact coefficient carrier over P2P; it must not transmit RGB or
+introduce a second video-to-Haar implementation.
