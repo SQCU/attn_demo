@@ -600,7 +600,7 @@ class RasterCoarseChildMoments:
                     )
             cute.arch.sync_threads()
             stride = stride >> Int32(1)
-        if lane == 0:
+        if lane == 0 and document_live:
             normalization_spans[work, cell] = Float32(
                 span if cell_live else Int64(1)
             )
