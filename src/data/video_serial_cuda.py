@@ -45,10 +45,30 @@ class AvcSliceDeviceRelation(NamedTuple):
     status: torch.Tensor
 
 
+class AvcProgramDeviceRelation(NamedTuple):
+    macroblocks: torch.Tensor
+    predictions: torch.Tensor
+    transforms: torch.Tensor
+    coefficient_positions: torch.Tensor
+    coefficient_values: torch.Tensor
+    logical_counts: torch.Tensor
+
+
+class AvcEntropyDeviceWorkspace(NamedTuple):
+    slice_ids: torch.Tensor
+    slice_count: torch.Tensor
+    state_arena: torch.Tensor
+    lane_status: torch.Tensor
+    overflow_status: torch.Tensor
+    program: AvcProgramDeviceRelation
+    maximum_macroblock_width: int
+
+
 class AvcSerialDecodeWorkspace(NamedTuple):
     nal: AvcNALDeviceRelation
     rbsp: AvcRBSPDeviceRelation
     slices: AvcSliceDeviceRelation
+    entropy: AvcEntropyDeviceWorkspace
 
 
 def artifact_key() -> str:
@@ -78,6 +98,12 @@ def allocate_avc_serial_decode_workspace(
     *,
     packet_capacity: int,
     length_size: int,
+    maximum_macroblock_width: int,
+    entropy_lane_capacity: int,
+    macroblock_capacity: int,
+    prediction_capacity: int,
+    transform_capacity: int,
+    coefficient_capacity: int,
 ) -> AvcSerialDecodeWorkspace:
     if packet_bytes.device.type != "cuda" or packet_bytes.dtype != torch.uint8:
         raise ValueError("direct AVC packet arena must be CUDA uint8")
@@ -87,6 +113,9 @@ def allocate_avc_serial_decode_workspace(
         packet_bytes.numel() // (length_size + 1) + packet_capacity + 1
     )
     device = packet_bytes.device
+    state_bytes = int(
+        torch.ops.attn_demo_video_cuda.avc_macroblock_state_bytes()
+    )
     nal = AvcNALDeviceRelation(
         byte_offsets=torch.empty(nal_capacity, dtype=torch.int64, device=device),
         byte_sizes=torch.empty(nal_capacity, dtype=torch.int64, device=device),
@@ -113,10 +142,46 @@ def allocate_avc_serial_decode_workspace(
             valid=torch.empty(nal_capacity, dtype=torch.uint8, device=device),
             status=torch.empty(nal_capacity, dtype=torch.int32, device=device),
         ),
+        entropy=AvcEntropyDeviceWorkspace(
+            slice_ids=torch.empty(
+                entropy_lane_capacity, dtype=torch.int64, device=device
+            ),
+            slice_count=torch.empty((), dtype=torch.int64, device=device),
+            state_arena=torch.empty(
+                entropy_lane_capacity,
+                maximum_macroblock_width,
+                state_bytes,
+                dtype=torch.uint8,
+                device=device,
+            ),
+            lane_status=torch.empty(
+                entropy_lane_capacity, dtype=torch.int32, device=device
+            ),
+            overflow_status=torch.empty((), dtype=torch.int32, device=device),
+            program=AvcProgramDeviceRelation(
+                macroblocks=torch.empty(
+                    macroblock_capacity, 12, dtype=torch.int64, device=device
+                ),
+                predictions=torch.empty(
+                    prediction_capacity, 14, dtype=torch.int64, device=device
+                ),
+                transforms=torch.empty(
+                    transform_capacity, 9, dtype=torch.int64, device=device
+                ),
+                coefficient_positions=torch.empty(
+                    coefficient_capacity, dtype=torch.uint8, device=device
+                ),
+                coefficient_values=torch.empty(
+                    coefficient_capacity, dtype=torch.int32, device=device
+                ),
+                logical_counts=torch.empty(4, dtype=torch.int64, device=device),
+            ),
+            maximum_macroblock_width=maximum_macroblock_width,
+        ),
     )
 
 
-def lower_avc_serial_headers_out(
+def lower_avc_serial_program_out(
     packet_bytes: torch.Tensor,
     packet_offsets: torch.Tensor,
     sequence_values: torch.Tensor,
@@ -124,7 +189,7 @@ def lower_avc_serial_headers_out(
     workspace: AvcSerialDecodeWorkspace,
     *,
     length_size: int,
-) -> AvcSliceDeviceRelation:
+) -> AvcProgramDeviceRelation:
     torch.ops.attn_demo_video_cuda.index_length_prefixed_avc_out(
         packet_bytes,
         packet_offsets,
@@ -155,15 +220,41 @@ def lower_avc_serial_headers_out(
         workspace.slices.valid,
         workspace.slices.status,
     )
-    return workspace.slices
+    entropy = workspace.entropy
+    program = entropy.program
+    torch.ops.attn_demo_video_cuda.decode_avc_program_out(
+        workspace.rbsp.bytes,
+        workspace.nal.byte_offsets,
+        workspace.rbsp.byte_sizes,
+        workspace.nal.packet_ids,
+        workspace.slices.values,
+        workspace.slices.valid,
+        sequence_values,
+        picture_values,
+        entropy.slice_ids,
+        entropy.slice_count.reshape(1),
+        entropy.state_arena,
+        entropy.maximum_macroblock_width,
+        program.macroblocks,
+        program.predictions,
+        program.transforms,
+        program.coefficient_positions,
+        program.coefficient_values,
+        program.logical_counts,
+        entropy.lane_status,
+        entropy.overflow_status.reshape(1),
+    )
+    return program
 
 
 __all__ = [
     "AvcNALDeviceRelation",
+    "AvcEntropyDeviceWorkspace",
+    "AvcProgramDeviceRelation",
     "AvcRBSPDeviceRelation",
     "AvcSerialDecodeWorkspace",
     "AvcSliceDeviceRelation",
     "allocate_avc_serial_decode_workspace",
     "load_video_decode_cuda_artifact",
-    "lower_avc_serial_headers_out",
+    "lower_avc_serial_program_out",
 ]

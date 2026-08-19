@@ -17,6 +17,7 @@ SOURCES = (
     ROOT / "native" / "video" / "avc_length_nal_cuda.cu",
     ROOT / "native" / "video" / "avc_rbsp_cuda.cu",
     ROOT / "native" / "video" / "avc_slice_header_cuda.cu",
+    ROOT / "native" / "video" / "avc_program_cuda.cu",
 )
 ARTIFACT_DIRECTORY = ROOT / "native" / "artifacts"
 MANIFEST = ARTIFACT_DIRECTORY / "video_decode_cuda_manifest.json"

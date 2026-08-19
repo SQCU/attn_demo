@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -8,9 +7,22 @@ namespace attn_demo::video {
 
 inline constexpr std::size_t kAvcCabacContextCount = 460;
 
+// One normative table serves both the host syntax reader and the device
+// entropy lanes.  CUDA places it in the constant cache; ordinary C++ sees
+// the same initializer as an inline constexpr array.
+#if defined(__CUDACC__)
+#define ATTN_AVC_CABAC_STORAGE __device__ __constant__
+#else
+#define ATTN_AVC_CABAC_STORAGE inline constexpr
+#endif
+
 // Normative initialization values from H.264 Tables 9-12 through 9-24.
-inline constexpr std::array<std::array<std::array<std::int8_t, 2>, 4>,
-    kAvcCabacContextCount> kAvcCabacContextInitialization{{
+struct AvcCabacInitializationRow {
+  std::int8_t values[4][2];
+};
+
+ATTN_AVC_CABAC_STORAGE AvcCabacInitializationRow
+    kAvcCabacContextInitialization[kAvcCabacContextCount] = {
     //0-10 Table 9-12
     {{{20, -15}, {20, -15}, {20, -15}, {20, -15}}},
     {{{2, 54}, {2, 54}, {2, 54}, {2, 54}}},
@@ -485,6 +497,8 @@ inline constexpr std::array<std::array<std::array<std::int8_t, 2>, 4>,
     {{{35, 20}, {61, 17}, {68, 10}, {37, 23}}},
     {{{29, 36}, {55, 34}, {66, 27}, {31, 38}}},
     {{{14, 67}, {42, 62}, {47, 57}, {20, 64}}},
-}};
+};
+
+#undef ATTN_AVC_CABAC_STORAGE
 
 }  // namespace attn_demo::video

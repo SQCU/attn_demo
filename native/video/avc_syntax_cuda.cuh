@@ -1,0 +1,620 @@
+#pragma once
+
+#include "avc_parameter_sets.h"
+#include "avc_residual_cuda.cuh"
+#include "avc_slice_headers.h"
+
+#include <cstdint>
+
+namespace attn_demo::video {
+
+struct AvcInterPartitionDevice {
+  std::int8_t x;
+  std::int8_t y;
+  std::int8_t width;
+  std::int8_t height;
+  std::int8_t group;
+  std::int8_t list_mask;
+  std::int8_t direct;
+  std::int8_t mode;
+};
+
+__device__ inline void initialize_avc_macroblock_state(
+    AvcMacroblockDeviceState* state) {
+  *state = AvcMacroblockDeviceState{};
+  for (int block = 0; block < 16; ++block) {
+    state->luma_prediction_modes[block] = -1;
+    state->reference_index[0][block] = -1;
+    state->reference_index[1][block] = -1;
+  }
+}
+
+__device__ inline bool avc_is_nxn(const AvcMacroblockDeviceState* state) {
+  return state != nullptr &&
+      (state->kind == avc_mb_intra4 || state->kind == avc_mb_intra8);
+}
+
+__device__ inline int avc_decode_intra_type(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts,
+    const AvcNeighborDeviceState& neighbor,
+    int base,
+    bool use_neighbors) {
+  const int increment = use_neighbors
+      ? static_cast<int>(neighbor.left != nullptr && !avc_is_nxn(neighbor.left)) +
+        static_cast<int>(neighbor.top != nullptr && !avc_is_nxn(neighbor.top))
+      : 0;
+  if (decoder->decode_bin(contexts + base + increment) == 0) {
+    return 0;
+  }
+  if (decoder->decode_terminate() != 0) {
+    return 25;
+  }
+  int type = 1;
+  const int cbp_luma_context = use_neighbors ? base + 3 : base + 1;
+  const int cbp_chroma_context = use_neighbors ? base + 4 : base + 2;
+  const int mode_context = use_neighbors ? base + 6 : base + 3;
+  type += 12 * decoder->decode_bin(contexts + cbp_luma_context);
+  if (decoder->decode_bin(contexts + cbp_chroma_context) != 0) {
+    type += 4;
+    const int second = use_neighbors ? base + 5 : cbp_chroma_context;
+    if (decoder->decode_bin(contexts + second) != 0) {
+      type += 4;
+    }
+  }
+  type += 2 * decoder->decode_bin(contexts + mode_context);
+  type += decoder->decode_bin(
+      contexts + (use_neighbors ? base + 7 : mode_context));
+  return type;
+}
+
+__device__ inline int avc_decode_p_macroblock_type(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts) {
+  if (decoder->decode_bin(contexts + 14) != 0) {
+    if (decoder->decode_bin(contexts + 17) == 0) {
+      return 5;
+    }
+    const int intra = avc_decode_intra_type(
+        decoder, contexts, AvcNeighborDeviceState{nullptr, nullptr}, 17, false);
+    return 5 + intra;
+  }
+  if (decoder->decode_bin(contexts + 15) != 0) {
+    return decoder->decode_bin(contexts + 17) != 0 ? 1 : 2;
+  }
+  return decoder->decode_bin(contexts + 16) != 0 ? 3 : 0;
+}
+
+__device__ inline int avc_decode_b_macroblock_type(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts,
+    const AvcNeighborDeviceState& neighbor) {
+  const int increment =
+      static_cast<int>(neighbor.left != nullptr && !neighbor.left->direct) +
+      static_cast<int>(neighbor.top != nullptr && !neighbor.top->direct);
+  if (decoder->decode_bin(contexts + 27 + increment) == 0) {
+    return 0;
+  }
+  if (decoder->decode_bin(contexts + 30) == 0) {
+    return 1 + decoder->decode_bin(contexts + 32);
+  }
+  int type = decoder->decode_bin(contexts + 31) << 3;
+  type |= decoder->decode_bin(contexts + 32) << 2;
+  type |= decoder->decode_bin(contexts + 32) << 1;
+  type |= decoder->decode_bin(contexts + 32);
+  if (type < 8) {
+    return type + 3;
+  }
+  if (type == 13) {
+    return 23 + avc_decode_intra_type(
+        decoder, contexts, AvcNeighborDeviceState{nullptr, nullptr}, 32, false);
+  }
+  if (type == 14) {
+    return 11;
+  }
+  if (type == 15) {
+    return 22;
+  }
+  type = (type << 1) | decoder->decode_bin(contexts + 32);
+  return type - 4;
+}
+
+__device__ inline int avc_decode_p_subtype(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts) {
+  if (decoder->decode_bin(contexts + 21) != 0) {
+    return 0;
+  }
+  if (decoder->decode_bin(contexts + 22) == 0) {
+    return 1;
+  }
+  return 3 - decoder->decode_bin(contexts + 23);
+}
+
+__device__ inline int avc_decode_b_subtype(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts) {
+  if (decoder->decode_bin(contexts + 36) == 0) {
+    return 0;
+  }
+  if (decoder->decode_bin(contexts + 37) == 0) {
+    return 1 + decoder->decode_bin(contexts + 39);
+  }
+  int type = 3;
+  if (decoder->decode_bin(contexts + 38) != 0) {
+    if (decoder->decode_bin(contexts + 39) != 0) {
+      return 11 + decoder->decode_bin(contexts + 39);
+    }
+    type += 4;
+  }
+  type += 2 * decoder->decode_bin(contexts + 39);
+  type += decoder->decode_bin(contexts + 39);
+  return type;
+}
+
+__device__ inline int avc_decode_skip_flag(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts,
+    const AvcNeighborDeviceState& neighbor,
+    bool b_slice) {
+  const int increment =
+      static_cast<int>(neighbor.left != nullptr && !neighbor.left->skipped) +
+      static_cast<int>(neighbor.top != nullptr && !neighbor.top->skipped);
+  return decoder->decode_bin(contexts + 11 + (b_slice ? 13 : 0) + increment);
+}
+
+__device__ inline int avc_decode_transform_8x8(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts,
+    const AvcNeighborDeviceState& neighbor) {
+  const int increment =
+      static_cast<int>(neighbor.left != nullptr && neighbor.left->transform_8x8) +
+      static_cast<int>(neighbor.top != nullptr && neighbor.top->transform_8x8);
+  return decoder->decode_bin(contexts + 399 + increment);
+}
+
+__device__ inline int avc_decode_luma_mode_syntax(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts) {
+  if (decoder->decode_bin(contexts + 68) != 0) {
+    return -1;
+  }
+  int mode = 0;
+  for (int bit = 0; bit < 3; ++bit) {
+    mode |= decoder->decode_bin(contexts + 69) << bit;
+  }
+  return mode;
+}
+
+__device__ inline int avc_neighbor_luma_mode(
+    const AvcMacroblockDeviceState& current,
+    const AvcNeighborDeviceState& neighbor,
+    int block,
+    bool top) {
+  int x = 0;
+  int y = 0;
+  avc_luma_block_xy(block, &x, &y);
+  if (top && y != 0) {
+    return current.luma_prediction_modes[avc_luma_xy_block(x, y - 1)];
+  }
+  if (!top && x != 0) {
+    return current.luma_prediction_modes[avc_luma_xy_block(x - 1, y)];
+  }
+  const AvcMacroblockDeviceState* external = top ? neighbor.top : neighbor.left;
+  if (external == nullptr) {
+    return -1;
+  }
+  if (!avc_is_nxn(external)) {
+    return 2;
+  }
+  return top
+      ? external->luma_prediction_modes[avc_luma_xy_block(x, 3)]
+      : external->luma_prediction_modes[avc_luma_xy_block(3, y)];
+}
+
+__device__ inline int avc_resolve_luma_mode(
+    AvcMacroblockDeviceState* current,
+    const AvcNeighborDeviceState& neighbor,
+    int block,
+    int syntax) {
+  const int left = avc_neighbor_luma_mode(*current, neighbor, block, false);
+  const int top = avc_neighbor_luma_mode(*current, neighbor, block, true);
+  const int predicted = left < 0 || top < 0 ? 2 : (left < top ? left : top);
+  const int mode = syntax < 0 ? predicted : syntax + (syntax >= predicted);
+  current->luma_prediction_modes[block] = mode;
+  return mode;
+}
+
+__device__ inline int avc_decode_chroma_mode(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts,
+    const AvcNeighborDeviceState& neighbor) {
+  const int increment =
+      static_cast<int>(neighbor.left != nullptr &&
+                       neighbor.left->chroma_prediction_mode != 0) +
+      static_cast<int>(neighbor.top != nullptr &&
+                       neighbor.top->chroma_prediction_mode != 0);
+  if (decoder->decode_bin(contexts + 64 + increment) == 0) {
+    return 0;
+  }
+  int mode = 1;
+  while (mode < 3 && decoder->decode_bin(contexts + 67) != 0) {
+    ++mode;
+  }
+  return mode;
+}
+
+__device__ inline int avc_decode_coded_block_pattern(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts,
+    const AvcNeighborDeviceState& neighbor,
+    bool has_chroma) {
+  const int top = neighbor.top == nullptr ? 0 : neighbor.top->coded_block_pattern;
+  const int left = neighbor.left == nullptr ? 0 : neighbor.left->coded_block_pattern;
+  int bits[4];
+  int increment =
+      static_cast<int>(neighbor.left != nullptr && (left & 2) == 0) +
+      2 * static_cast<int>(neighbor.top != nullptr && (top & 4) == 0);
+  bits[0] = decoder->decode_bin(contexts + 73 + increment);
+  increment = static_cast<int>(bits[0] == 0) +
+      2 * static_cast<int>(neighbor.top != nullptr && (top & 8) == 0);
+  bits[1] = decoder->decode_bin(contexts + 73 + increment);
+  increment = static_cast<int>(neighbor.left != nullptr && (left & 8) == 0) +
+      2 * static_cast<int>(bits[0] == 0);
+  bits[2] = decoder->decode_bin(contexts + 73 + increment);
+  increment = static_cast<int>(bits[2] == 0) +
+      2 * static_cast<int>(bits[1] == 0);
+  bits[3] = decoder->decode_bin(contexts + 73 + increment);
+  int pattern = bits[0] | (bits[1] << 1) | (bits[2] << 2) | (bits[3] << 3);
+  if (!has_chroma) {
+    return pattern;
+  }
+  increment = static_cast<int>(neighbor.left != nullptr && (left >> 4) != 0) +
+      2 * static_cast<int>(neighbor.top != nullptr && (top >> 4) != 0);
+  if (decoder->decode_bin(contexts + 77 + increment) == 0) {
+    return pattern;
+  }
+  increment = static_cast<int>(neighbor.left != nullptr && (left >> 4) == 2) +
+      2 * static_cast<int>(neighbor.top != nullptr && (top >> 4) == 2);
+  return pattern | ((1 + decoder->decode_bin(contexts + 81 + increment)) << 4);
+}
+
+__device__ inline int avc_decode_delta_qp(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts,
+    int previous_delta) {
+  if (decoder->decode_bin(contexts + 60 + (previous_delta != 0)) == 0) {
+    return 0;
+  }
+  int code = 1;
+  if (decoder->decode_bin(contexts + 62) != 0) {
+    ++code;
+    while (decoder->decode_bin(contexts + 63) != 0 && decoder->error == 0) {
+      ++code;
+    }
+  }
+  const int magnitude = (code + 1) >> 1;
+  return (code & 1) != 0 ? magnitude : -magnitude;
+}
+
+__device__ inline int avc_decode_reference_index(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts,
+    const AvcMacroblockDeviceState& current,
+    const AvcNeighborDeviceState& neighbor,
+    int list,
+    int x,
+    int y,
+    int active_reference_count,
+    bool b_slice) {
+  if (active_reference_count <= 1) {
+    return 0;
+  }
+  int left_ref = -1;
+  int top_ref = -1;
+  bool left_direct = false;
+  bool top_direct = false;
+  if (x != 0) {
+    const int cell = y * 4 + x - 1;
+    left_ref = current.reference_index[list][cell];
+    left_direct = current.direct_cell[cell] != 0;
+  } else if (neighbor.left != nullptr) {
+    const int cell = y * 4 + 3;
+    left_ref = neighbor.left->reference_index[list][cell];
+    left_direct = neighbor.left->direct_cell[cell] != 0;
+  }
+  if (y != 0) {
+    const int cell = (y - 1) * 4 + x;
+    top_ref = current.reference_index[list][cell];
+    top_direct = current.direct_cell[cell] != 0;
+  } else if (neighbor.top != nullptr) {
+    const int cell = 12 + x;
+    top_ref = neighbor.top->reference_index[list][cell];
+    top_direct = neighbor.top->direct_cell[cell] != 0;
+  }
+  int increment = static_cast<int>(left_ref > 0 && (!b_slice || !left_direct)) +
+      2 * static_cast<int>(top_ref > 0 && (!b_slice || !top_direct));
+  if (decoder->decode_bin(contexts + 54 + increment) == 0) {
+    return 0;
+  }
+  int reference = 1;
+  while (decoder->decode_bin(contexts + 58 + (reference > 1)) != 0 &&
+         decoder->error == 0) {
+    ++reference;
+  }
+  return reference;
+}
+
+__device__ inline int avc_decode_mvd(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts,
+    const AvcMacroblockDeviceState& current,
+    const AvcNeighborDeviceState& neighbor,
+    int list,
+    int x,
+    int y,
+    int component) {
+  int sum = 0;
+  if (x != 0) {
+    const int cell = y * 4 + x - 1;
+    if (current.reference_index[list][cell] >= 0) {
+      const int value = current.motion_difference[list][cell][component];
+      sum += value < 0 ? -value : value;
+    }
+  } else if (neighbor.left != nullptr) {
+    const int cell = y * 4 + 3;
+    if (neighbor.left->reference_index[list][cell] >= 0) {
+      const int value = neighbor.left->motion_difference[list][cell][component];
+      sum += value < 0 ? -value : value;
+    }
+  }
+  if (y != 0) {
+    const int cell = (y - 1) * 4 + x;
+    if (current.reference_index[list][cell] >= 0) {
+      const int value = current.motion_difference[list][cell][component];
+      sum += value < 0 ? -value : value;
+    }
+  } else if (neighbor.top != nullptr) {
+    const int cell = 12 + x;
+    if (neighbor.top->reference_index[list][cell] >= 0) {
+      const int value = neighbor.top->motion_difference[list][cell][component];
+      sum += value < 0 ? -value : value;
+    }
+  }
+  const int increment = sum < 3 ? 0 : (sum > 32 ? 2 : 1);
+  AvcCabacDeviceContext* base = contexts + 40 + component * 7;
+  if (decoder->decode_bin(base + increment) == 0) {
+    return 0;
+  }
+  static constexpr int position_context[8] = {0,1,2,3,3,3,3,3};
+  int code = 0;
+  int bin = 0;
+  for (; bin < 8; ++bin) {
+    if (decoder->decode_bin(base + 3 + position_context[bin]) == 0) {
+      break;
+    }
+    ++code;
+  }
+  if (bin == 8) {
+    int exponent = 3;
+    int suffix = 0;
+    while (decoder->decode_bypass() != 0 && exponent < 16) {
+      suffix += 1 << exponent;
+      ++exponent;
+    }
+    for (int bit = exponent - 1; bit >= 0; --bit) {
+      suffix |= decoder->decode_bypass() << bit;
+    }
+    code += suffix + 1;
+  }
+  int value = code + 1;
+  if (decoder->decode_bypass() != 0) {
+    value = -value;
+  }
+  return value;
+}
+
+__device__ inline void avc_fill_partition_state(
+    AvcMacroblockDeviceState* state,
+    int list,
+    const AvcInterPartitionDevice& part,
+    int reference,
+    int mvd_x,
+    int mvd_y) {
+  for (int y = part.y; y < part.y + part.height; ++y) {
+    for (int x = part.x; x < part.x + part.width; ++x) {
+      const int cell = y * 4 + x;
+      state->reference_index[list][cell] = reference;
+      state->motion_difference[list][cell][0] = mvd_x;
+      state->motion_difference[list][cell][1] = mvd_y;
+      state->direct_cell[cell] = part.direct;
+    }
+  }
+}
+
+__device__ inline int avc_b_list_mask(int type, int part) {
+  if (type == 0) return 0;
+  if (type == 1) return 1;
+  if (type == 2) return 2;
+  if (type == 3) return 3;
+  const int pair = (type - 4) >> 1;
+  const int masks[9][2] = {
+      {1,1},{2,2},{1,2},{2,1},{1,3},{2,3},{3,1},{3,2},{3,3}};
+  return masks[pair][part];
+}
+
+__device__ inline int avc_build_inter_partitions(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts,
+    int slice_type,
+    int macroblock_type,
+    AvcInterPartitionDevice* parts,
+    bool* no_small_subpart) {
+  *no_small_subpart = true;
+  if (slice_type == 0 && macroblock_type < 3) {
+    if (macroblock_type == 0) {
+      parts[0] = {0,0,4,4,0,1,0,macroblock_type};
+      return 1;
+    }
+    if (macroblock_type == 1) {
+      parts[0] = {0,0,4,2,0,1,0,macroblock_type};
+      parts[1] = {0,2,4,2,1,1,0,macroblock_type};
+      return 2;
+    }
+    parts[0] = {0,0,2,4,0,1,0,macroblock_type};
+    parts[1] = {2,0,2,4,1,1,0,macroblock_type};
+    return 2;
+  }
+  if (slice_type == 1 && macroblock_type < 22) {
+    if (macroblock_type == 0) {
+      parts[0] = {0,0,4,4,0,0,1,macroblock_type};
+      return 1;
+    }
+    if (macroblock_type <= 3) {
+      parts[0] = {0,0,4,4,0,
+          static_cast<std::int8_t>(avc_b_list_mask(macroblock_type,0)),
+          0,static_cast<std::int8_t>(macroblock_type)};
+      return 1;
+    }
+    const bool horizontal = (macroblock_type & 1) == 0;
+    for (int part = 0; part < 2; ++part) {
+      parts[part] = horizontal
+          ? AvcInterPartitionDevice{
+              0,static_cast<std::int8_t>(part*2),4,2,
+              static_cast<std::int8_t>(part),
+              static_cast<std::int8_t>(avc_b_list_mask(macroblock_type,part)),
+              0,static_cast<std::int8_t>(macroblock_type)}
+          : AvcInterPartitionDevice{
+              static_cast<std::int8_t>(part*2),0,2,4,
+              static_cast<std::int8_t>(part),
+              static_cast<std::int8_t>(avc_b_list_mask(macroblock_type,part)),
+              0,static_cast<std::int8_t>(macroblock_type)};
+    }
+    return 2;
+  }
+  int count = 0;
+  for (int group = 0; group < 4; ++group) {
+    const int subtype = slice_type == 0
+        ? avc_decode_p_subtype(decoder, contexts)
+        : avc_decode_b_subtype(decoder, contexts);
+    const int list_mask = slice_type == 0
+        ? 1
+        : (subtype == 0 ? 0
+           : subtype == 1 || subtype == 4 || subtype == 5 || subtype == 10 ? 1
+           : subtype == 2 || subtype == 6 || subtype == 7 || subtype == 11 ? 2
+           : 3);
+    const bool direct = slice_type == 1 && subtype == 0;
+    int width = 2;
+    int height = 2;
+    int sub_count = 1;
+    if (slice_type == 0) {
+      if (subtype == 1) { height = 1; sub_count = 2; }
+      if (subtype == 2) { width = 1; sub_count = 2; }
+      if (subtype == 3) { width = 1; height = 1; sub_count = 4; }
+    } else {
+      if (subtype == 4 || subtype == 6 || subtype == 8) {
+        height = 1; sub_count = 2;
+      } else if (subtype == 5 || subtype == 7 || subtype == 9) {
+        width = 1; sub_count = 2;
+      } else if (subtype >= 10) {
+        width = 1; height = 1; sub_count = 4;
+      }
+    }
+    *no_small_subpart &= sub_count == 1;
+    const int base_x = (group & 1) * 2;
+    const int base_y = (group >> 1) * 2;
+    for (int sub = 0; sub < sub_count; ++sub) {
+      const int x = base_x + (width == 1 ? sub % 2 : 0);
+      const int y = base_y + (height == 1 ? sub / (2 / width) : 0);
+      parts[count++] = AvcInterPartitionDevice{
+          static_cast<std::int8_t>(x),static_cast<std::int8_t>(y),
+          static_cast<std::int8_t>(width),static_cast<std::int8_t>(height),
+          static_cast<std::int8_t>(group),static_cast<std::int8_t>(list_mask),
+          static_cast<std::int8_t>(direct),static_cast<std::int8_t>(subtype)};
+    }
+  }
+  return count;
+}
+
+__device__ inline void avc_decode_inter_motion(
+    AvcCabacDeviceDecoder* decoder,
+    AvcCabacDeviceContext* contexts,
+    AvcProgramDeviceOutput* output,
+    std::int32_t* status,
+    AvcMacroblockDeviceState* current,
+    const AvcNeighborDeviceState& neighbor,
+    std::int64_t macroblock_identity,
+    int slice_type,
+    int reference_count_l0,
+    int reference_count_l1,
+    AvcInterPartitionDevice* parts,
+    int part_count) {
+  int group_reference[2][4];
+  for (int list = 0; list < 2; ++list) {
+    for (int group = 0; group < 4; ++group) {
+      group_reference[list][group] = -1;
+    }
+  }
+  for (int list = 0; list < (slice_type == 1 ? 2 : 1); ++list) {
+    for (int part = 0; part < part_count; ++part) {
+      const auto& item = parts[part];
+      if ((item.list_mask & (1 << list)) == 0 ||
+          group_reference[list][item.group] >= 0) {
+        continue;
+      }
+      const int reference = avc_decode_reference_index(
+          decoder, contexts, *current, neighbor, list,
+          item.x, item.y,
+          list == 0 ? reference_count_l0 : reference_count_l1,
+          slice_type == 1);
+      group_reference[list][item.group] = reference;
+      AvcInterPartitionDevice group_item = item;
+      for (int other = part + 1; other < part_count; ++other) {
+        if (parts[other].group == item.group) {
+          const int x0 = group_item.x < parts[other].x ? group_item.x : parts[other].x;
+          const int y0 = group_item.y < parts[other].y ? group_item.y : parts[other].y;
+          const int x1 = group_item.x + group_item.width >
+              parts[other].x + parts[other].width
+              ? group_item.x + group_item.width
+              : parts[other].x + parts[other].width;
+          const int y1 = group_item.y + group_item.height >
+              parts[other].y + parts[other].height
+              ? group_item.y + group_item.height
+              : parts[other].y + parts[other].height;
+          group_item.x = x0; group_item.y = y0;
+          group_item.width = x1 - x0; group_item.height = y1 - y0;
+        }
+      }
+      avc_fill_partition_state(current, list, group_item, reference, 0, 0);
+    }
+  }
+  for (int list = 0; list < (slice_type == 1 ? 2 : 1); ++list) {
+    for (int part = 0; part < part_count; ++part) {
+      const auto& item = parts[part];
+      if ((item.list_mask & (1 << list)) == 0 || item.direct) {
+        continue;
+      }
+      const int mvd_x = avc_decode_mvd(
+          decoder, contexts, *current, neighbor, list, item.x, item.y, 0);
+      const int mvd_y = avc_decode_mvd(
+          decoder, contexts, *current, neighbor, list, item.x, item.y, 1);
+      avc_fill_partition_state(
+          current, list, item, group_reference[list][item.group], mvd_x, mvd_y);
+    }
+  }
+  for (int part = 0; part < part_count; ++part) {
+    const auto& item = parts[part];
+    const int cell = item.y * 4 + item.x;
+    publish_avc_prediction(
+        output,status,macroblock_identity,
+        item.direct ? avc_mb_direct : avc_mb_inter,
+        item.x,item.y,item.width,item.height,item.list_mask,
+        current->reference_index[0][cell],current->reference_index[1][cell],
+        current->motion_difference[0][cell][0],
+        current->motion_difference[0][cell][1],
+        current->motion_difference[1][cell][0],
+        current->motion_difference[1][cell][1],item.mode);
+  }
+}
+
+}  // namespace attn_demo::video
