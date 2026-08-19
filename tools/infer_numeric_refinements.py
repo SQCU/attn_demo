@@ -151,12 +151,18 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
     LINEAR_TIR = ("T_Linear", "T_Conv1d", "T_Conv2d", "T_Conv3d", "T_NDLinear")
 
     def is_gemm_site(node_id: int, node) -> bool:
-        if classify(node, tir_by_node.get(node_id, [])) == "gemm":
+        kind = classify(node, tir_by_node.get(node_id, []))
+        if kind == "norm":
+            # Norm calls read typed weight members; the norm test must win
+            # over predecessor-typed GEMM detection.
+            return False
+        if kind == "gemm":
             return True
         # A module call is a GEMM when its callee attribute (a predecessor
         # in dataflow) is typed as a Linear/Conv: the call node itself
         # carries the *output* type.
-        if node["kind"] in ("call", "leaf") and "(" in (node.get("text") or ""):
+        text = node.get("text") or ""
+        if node["kind"] in ("call", "leaf") and "(" in text and "norm" not in text.split("(")[0].lower():
             return any(
                 t.startswith(LINEAR_TIR)
                 for p in preds.get(node_id, ())
