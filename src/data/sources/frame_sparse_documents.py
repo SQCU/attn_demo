@@ -871,7 +871,6 @@ def _produce_retained_batch(
     staged.sample_ids.copy_(schedule.sample_ids[begin:end])
     _stage_transform_batch(source, staged, source.prefetch_scale_count)
     coefficients = _retire_transform_batch(source, staged)
-    source.slots[transform_slot_index].released.set()
     _ensure_retained_capacity(source, retained, coefficients)
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
         publication = retain_sparse_haar_coefficients(
@@ -880,6 +879,7 @@ def _produce_retained_batch(
         )
         retained.ready.record(source.stream)
         _release_transform_batch(source, staged, source.stream)
+    source.slots[transform_slot_index].released.set()
     staged.frame_surfaces = ()
     retained.acquired = True
     retained.ordinal = ordinal
