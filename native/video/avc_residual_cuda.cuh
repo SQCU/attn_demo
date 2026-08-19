@@ -12,6 +12,11 @@ struct AvcNeighborDeviceState {
   const AvcMacroblockDeviceState* top;
 };
 
+struct AvcResidualDeviceScratch {
+  std::uint8_t positions[64];
+  std::int32_t values[64];
+};
+
 __device__ __constant__ std::int8_t kAvcMaximumScanPositionDevice[11] = {
     -1, 15, 14, 15, 3, 14, 63, 3, 3, 14, 14};
 __device__ __constant__ std::int8_t kAvcMaximumAbsoluteContextDevice[11] = {
@@ -229,6 +234,7 @@ __device__ inline void avc_decode_and_publish_residual(
     AvcCabacDeviceDecoder* decoder,
     AvcCabacDeviceContext* contexts,
     AvcProgramDeviceWriter* writer,
+    AvcResidualDeviceScratch* scratch,
     AvcMacroblockDeviceState* current,
     const AvcNeighborDeviceState& neighbor,
     std::int64_t macroblock_identity,
@@ -250,10 +256,8 @@ __device__ inline void avc_decode_and_publish_residual(
           *current, neighbor, block, true, current_intra);
   const bool coded = implicit_coded || avc_decode_coded_block_flag(
       decoder, contexts, category, left, top);
-  std::uint8_t positions[64];
-  std::int32_t values[64];
   const int count = avc_decode_residual_values(
-      decoder, contexts, category, coded, positions, values);
+      decoder,contexts,category,coded,scratch->positions,scratch->values);
   if (dc) {
     current->dc_nonzero[plane] = count != 0;
   } else if (transform_log2 == 3) {
@@ -273,9 +277,9 @@ __device__ inline void avc_decode_and_publish_residual(
   }
   for (int index = 0; index < count; ++index) {
     writer->output->coefficient_positions[coefficient_begin + index] =
-        positions[index];
+        scratch->positions[index];
     writer->output->coefficient_values[coefficient_begin + index] =
-        values[index];
+        scratch->values[index];
   }
   std::int64_t* row =
       writer->output->transforms +

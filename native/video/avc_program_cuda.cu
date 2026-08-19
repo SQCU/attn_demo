@@ -16,6 +16,13 @@ constexpr int kCabacContextStride =
     static_cast<int>(kAvcCabacContextCount * sizeof(AvcCabacDeviceContext));
 static_assert(sizeof(AvcMacroblockDeviceState) <= kMacroblockStateStride);
 
+struct AvcProgramKernelScratch {
+  AvcMacroblockDeviceState current;
+  AvcMacroblockDeviceState left;
+  AvcInterPartitionDevice partitions[16];
+  AvcResidualDeviceScratch residual;
+};
+
 __device__ const std::int64_t* avc_find_parameter_row(
     const std::int64_t* rows,
     std::int64_t count,
@@ -166,6 +173,7 @@ __device__ void avc_decode_macroblock_residuals(
     AvcCabacDeviceDecoder* decoder,
     AvcCabacDeviceContext* contexts,
     AvcProgramDeviceWriter* writer,
+    AvcResidualDeviceScratch* scratch,
     AvcMacroblockDeviceState* current,
     const AvcNeighborDeviceState& neighbor,
     std::int64_t identity,
@@ -177,12 +185,12 @@ __device__ void avc_decode_macroblock_residuals(
   const int chroma_pattern = current->coded_block_pattern >> 4;
   if (current->kind == avc_mb_intra16) {
     avc_decode_and_publish_residual(
-        decoder,contexts,writer,current,neighbor,identity,
+        decoder,contexts,writer,scratch,current,neighbor,identity,
         0,0,2,qp,1,false,true);
     if (luma_pattern != 0) {
       for (int block = 0; block < 16; ++block) {
         avc_decode_and_publish_residual(
-            decoder,contexts,writer,current,neighbor,identity,
+            decoder,contexts,writer,scratch,current,neighbor,identity,
             0,block,2,qp,2,false,true);
       }
     }
@@ -190,7 +198,7 @@ __device__ void avc_decode_macroblock_residuals(
     for (int block = 0; block < 4; ++block) {
       if ((luma_pattern & (1 << block)) != 0) {
         avc_decode_and_publish_residual(
-            decoder,contexts,writer,current,neighbor,identity,
+            decoder,contexts,writer,scratch,current,neighbor,identity,
             0,block,3,qp,6,true,intra);
       }
     }
@@ -198,28 +206,28 @@ __device__ void avc_decode_macroblock_residuals(
     for (int block = 0; block < 16; ++block) {
       if ((luma_pattern & (1 << (block >> 2))) != 0) {
         avc_decode_and_publish_residual(
-            decoder,contexts,writer,current,neighbor,identity,
+            decoder,contexts,writer,scratch,current,neighbor,identity,
             0,block,2,qp,3,false,intra);
       }
     }
   }
   if (chroma_pattern != 0) {
     avc_decode_and_publish_residual(
-        decoder,contexts,writer,current,neighbor,identity,
+        decoder,contexts,writer,scratch,current,neighbor,identity,
         1,16,2,qp_u,7,false,intra);
     avc_decode_and_publish_residual(
-        decoder,contexts,writer,current,neighbor,identity,
+        decoder,contexts,writer,scratch,current,neighbor,identity,
         2,20,2,qp_v,8,false,intra);
   }
   if (chroma_pattern == 2) {
     for (int block = 16; block < 20; ++block) {
       avc_decode_and_publish_residual(
-          decoder,contexts,writer,current,neighbor,identity,
+          decoder,contexts,writer,scratch,current,neighbor,identity,
           1,block,2,qp_u,9,false,intra);
     }
     for (int block = 20; block < 24; ++block) {
       avc_decode_and_publish_residual(
-          decoder,contexts,writer,current,neighbor,identity,
+          decoder,contexts,writer,scratch,current,neighbor,identity,
           2,block,2,qp_v,10,false,intra);
     }
   }
@@ -248,6 +256,7 @@ __global__ void decode_avc_program_kernel(
     return;
   }
   const std::int64_t nal = slice_ids[lane];
+  __shared__ AvcProgramKernelScratch scratch;
   const std::int64_t* slice = slices + nal * kAvcSliceHeaderWidth;
   auto* contexts = reinterpret_cast<AvcCabacDeviceContext*>(
       context_arena + lane * kCabacContextStride);
@@ -289,7 +298,7 @@ __global__ void decode_avc_program_kernel(
       slice[slice_data_bit_offset]);
   int current_qp = slice[slice_qp];
   int previous_delta_qp = 0;
-  AvcMacroblockDeviceState left_state{};
+  initialize_avc_macroblock_state(&scratch.left);
   bool left_valid = false;
   bool reached_end = false;
   const std::int64_t first = slice[slice_first_macroblock];
@@ -306,30 +315,30 @@ __global__ void decode_avc_program_kernel(
         reinterpret_cast<std::uint8_t*>(top_states) +
         x * kMacroblockStateStride);
     const AvcNeighborDeviceState neighbor{
-        left_valid ? &left_state : nullptr,
+        left_valid ? &scratch.left : nullptr,
         y != 0 && top_slot->decoded ? top_slot : nullptr};
-    AvcMacroblockDeviceState current;
-    initialize_avc_macroblock_state(&current);
+    AvcMacroblockDeviceState* current = &scratch.current;
+    initialize_avc_macroblock_state(current);
     const std::int64_t identity = avc_macroblock_identity(nal,address);
     const int normalized_slice_type = slice[slice_type];
     const bool p_slice = normalized_slice_type == 0;
     const bool b_slice = normalized_slice_type == 1;
     if ((p_slice || b_slice) && avc_decode_skip_flag(
             &decoder,contexts,neighbor,b_slice) != 0) {
-      current.kind = b_slice ? avc_mb_direct : avc_mb_skip;
-      current.skipped = 1;
-      current.direct = b_slice;
+      current->kind = b_slice ? avc_mb_direct : avc_mb_skip;
+      current->skipped = 1;
+      current->direct = b_slice;
       AvcInterPartitionDevice skipped{
           0,0,4,4,0,static_cast<std::int8_t>(b_slice ? 0 : 1),
           static_cast<std::int8_t>(b_slice),0};
       if (b_slice) {
-        avc_fill_partition_state(&current,0,skipped,0,0,0);
-        avc_fill_partition_state(&current,1,skipped,0,0,0);
+        avc_fill_partition_state(current,0,skipped,0,0,0);
+        avc_fill_partition_state(current,1,skipped,0,0,0);
       } else {
-        avc_fill_partition_state(&current,0,skipped,0,0,0);
+        avc_fill_partition_state(current,0,skipped,0,0,0);
       }
       publish_avc_prediction(
-          &writer,identity,current.kind,0,0,4,4,
+          &writer,identity,current->kind,0,0,4,4,
           b_slice ? 0 : 1,b_slice ? -1 : 0,-1,0,0,0,0,0);
       previous_delta_qp = 0;
     } else {
@@ -343,7 +352,7 @@ __global__ void decode_avc_program_kernel(
         macroblock_type = avc_decode_intra_type(
             &decoder,contexts,neighbor,3,true);
       }
-      current.syntax_type = macroblock_type;
+      current->syntax_type = macroblock_type;
       const bool intra = (!p_slice && !b_slice) ||
           (p_slice && macroblock_type >= 5) ||
           (b_slice && macroblock_type >= 23);
@@ -356,50 +365,49 @@ __global__ void decode_avc_program_kernel(
           break;
         }
         if (raw_type == 0) {
-          current.transform_8x8 = picture[pps_transform_8x8_mode]
+          current->transform_8x8 = picture[pps_transform_8x8_mode]
               ? avc_decode_transform_8x8(&decoder,contexts,neighbor)
               : 0;
-          current.kind = current.transform_8x8
+          current->kind = current->transform_8x8
               ? avc_mb_intra8 : avc_mb_intra4;
         } else {
-          current.kind = avc_mb_intra16;
+          current->kind = avc_mb_intra16;
         }
         avc_publish_intra_predictions(
-            &decoder,contexts,&writer,&current,neighbor,
-            identity,raw_type,current.transform_8x8);
-        current.chroma_prediction_mode = avc_decode_chroma_mode(
+            &decoder,contexts,&writer,current,neighbor,
+            identity,raw_type,current->transform_8x8);
+        current->chroma_prediction_mode = avc_decode_chroma_mode(
             &decoder,contexts,neighbor);
         if (raw_type == 0) {
-          current.coded_block_pattern = avc_decode_coded_block_pattern(
+          current->coded_block_pattern = avc_decode_coded_block_pattern(
               &decoder,contexts,neighbor,true);
         } else {
           const int pattern = (raw_type - 1) >> 2;
-          current.coded_block_pattern =
+          current->coded_block_pattern =
               (pattern >= 3 ? 15 : 0) | ((pattern % 3) << 4);
         }
       } else {
-        current.kind = macroblock_type == 0 && b_slice
+        current->kind = macroblock_type == 0 && b_slice
             ? avc_mb_direct : avc_mb_inter;
-        current.direct = current.kind == avc_mb_direct;
-        AvcInterPartitionDevice parts[16];
+        current->direct = current->kind == avc_mb_direct;
         bool no_small_subpart = true;
         const int part_count = avc_build_inter_partitions(
             &decoder,contexts,normalized_slice_type,macroblock_type,
-            parts,&no_small_subpart);
+            scratch.partitions,&no_small_subpart);
         avc_decode_inter_motion(
-            &decoder,contexts,&writer,&current,neighbor,identity,
+            &decoder,contexts,&writer,current,neighbor,identity,
             normalized_slice_type,slice[slice_reference_count_l0],
-            slice[slice_reference_count_l1],parts,part_count);
-        current.coded_block_pattern = avc_decode_coded_block_pattern(
+            slice[slice_reference_count_l1],scratch.partitions,part_count);
+        current->coded_block_pattern = avc_decode_coded_block_pattern(
             &decoder,contexts,neighbor,true);
-        if ((current.coded_block_pattern & 15) != 0 &&
+        if ((current->coded_block_pattern & 15) != 0 &&
             picture[pps_transform_8x8_mode] != 0 && no_small_subpart) {
-          current.transform_8x8 = avc_decode_transform_8x8(
+          current->transform_8x8 = avc_decode_transform_8x8(
               &decoder,contexts,neighbor);
         }
       }
-      if (current.coded_block_pattern != 0 ||
-          current.kind == avc_mb_intra16) {
+      if (current->coded_block_pattern != 0 ||
+          current->kind == avc_mb_intra16) {
         previous_delta_qp = avc_decode_delta_qp(
             &decoder,contexts,previous_delta_qp);
         current_qp = (current_qp + previous_delta_qp + 52) % 52;
@@ -411,16 +419,16 @@ __global__ void decode_avc_program_kernel(
       const int qp_v = avc_chroma_qp(
           current_qp,picture[pps_second_chroma_qp_offset]);
       avc_decode_macroblock_residuals(
-          &decoder,contexts,&writer,&current,neighbor,
+          &decoder,contexts,&writer,&scratch.residual,current,neighbor,
           identity,current_qp,qp_u,qp_v,intra);
     }
-    current.decoded = 1;
-    *top_slot = current;
-    left_state = current;
+    current->decoded = 1;
+    *top_slot = *current;
+    scratch.left = *current;
     left_valid = true;
     publish_avc_macroblock(
         &writer,nal_packet_ids[nal],nal,address,x,y,
-        slice[slice_type],current,current_qp);
+        slice[slice_type],*current,current_qp);
     if (decoder.decode_terminate() != 0) {
       reached_end = true;
       break;
