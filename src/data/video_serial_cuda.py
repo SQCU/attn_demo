@@ -67,6 +67,8 @@ class AvcEntropyDeviceWorkspace(NamedTuple):
     context_arena: torch.Tensor
     state_arena: torch.Tensor
     lane_status: torch.Tensor
+    lane_error_addresses: torch.Tensor
+    lane_error_bits: torch.Tensor
     overflow_status: torch.Tensor
     program: AvcProgramDeviceRelation
     maximum_macroblock_width: int
@@ -191,6 +193,12 @@ def allocate_avc_serial_decode_workspace(
             lane_status=torch.empty(
                 entropy_lane_capacity, dtype=torch.int32, device=device
             ),
+            lane_error_addresses=torch.empty(
+                entropy_lane_capacity, dtype=torch.int64, device=device
+            ),
+            lane_error_bits=torch.empty(
+                entropy_lane_capacity, dtype=torch.int64, device=device
+            ),
             overflow_status=torch.empty((), dtype=torch.int32, device=device),
             program=AvcProgramDeviceRelation(
                 macroblocks=torch.empty(
@@ -305,6 +313,8 @@ def lower_avc_serial_program_out(
         program.transform_page_lengths,
         program.coefficient_page_lengths,
         entropy.lane_status,
+        entropy.lane_error_addresses,
+        entropy.lane_error_bits,
         entropy.overflow_status.reshape(1),
     )
     return program

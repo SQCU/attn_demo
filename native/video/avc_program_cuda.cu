@@ -42,6 +42,8 @@ __global__ void initialize_avc_program_kernel(
     std::int64_t* page_counts,
     std::int32_t* overflow_status,
     std::int32_t* lane_status,
+    std::int64_t* lane_error_addresses,
+    std::int64_t* lane_error_bits,
     std::int64_t lane_capacity) {
   const std::int64_t row =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -55,6 +57,8 @@ __global__ void initialize_avc_program_kernel(
   }
   if (row < lane_capacity) {
     lane_status[row] = 0;
+    lane_error_addresses[row] = -1;
+    lane_error_bits[row] = -1;
   }
 }
 
@@ -291,7 +295,9 @@ __global__ void decode_avc_program_kernel(
     std::uint8_t* state_arena,
     std::int64_t maximum_macroblock_width,
     AvcProgramDeviceOutput output,
-    std::int32_t* lane_status) {
+    std::int32_t* lane_status,
+    std::int64_t* lane_error_addresses,
+    std::int64_t* lane_error_bits) {
   const std::int64_t lane = blockIdx.x;
   if (lane >= lane_capacity || lane >= *slice_count) {
     return;
@@ -350,9 +356,11 @@ __global__ void decode_avc_program_kernel(
   AvcMacroblockDeviceState skipped_run_state{};
   const std::int64_t first = slice[slice_first_macroblock];
   const std::int64_t macroblock_limit = width * height;
+  std::int64_t last_address = first - 1;
   for (std::int64_t address = first;
        address < macroblock_limit && decoder.error == 0 && *status == 0;
        ++address) {
+    last_address = address;
     const std::int64_t x = address % width;
     const std::int64_t y = address / width;
     if (x == 0) {
@@ -517,8 +525,12 @@ __global__ void decode_avc_program_kernel(
   }
   if (decoder.error != 0) {
     *status = decoder.error;
+    lane_error_addresses[lane] = last_address;
+    lane_error_bits[lane] = decoder.bit;
   } else if (!reached_end && *status == 0) {
     *status = -31;
+    lane_error_addresses[lane] = last_address;
+    lane_error_bits[lane] = decoder.bit;
   }
   finalize_avc_program_writer(&writer);
 }
@@ -549,6 +561,8 @@ void decode_avc_program_cuda_out(
     const at::Tensor& transform_page_lengths,
     const at::Tensor& coefficient_page_lengths,
     const at::Tensor& lane_status,
+    const at::Tensor& lane_error_addresses,
+    const at::Tensor& lane_error_bits,
     const at::Tensor& overflow_status) {
   TORCH_CHECK(rbsp.is_cuda() && rbsp.scalar_type() == at::kByte,
               "AVC RBSP must be CUDA uint8");
@@ -611,6 +625,10 @@ void decode_avc_program_cuda_out(
                   slice_count.is_cuda() && slice_count.scalar_type() == at::kLong,
               "AVC entropy lanes must be CUDA int64");
   TORCH_CHECK(lane_status.is_cuda() && lane_status.scalar_type() == at::kInt &&
+                  lane_error_addresses.is_cuda() &&
+                  lane_error_addresses.scalar_type() == at::kLong &&
+                  lane_error_bits.is_cuda() &&
+                  lane_error_bits.scalar_type() == at::kLong &&
                   overflow_status.is_cuda() &&
                   overflow_status.scalar_type() == at::kInt,
               "AVC program status must be CUDA int32");
@@ -624,7 +642,9 @@ void decode_avc_program_cuda_out(
       logical_counts.data_ptr<std::int64_t>(),
       page_counts.data_ptr<std::int64_t>(),
       overflow_status.data_ptr<std::int32_t>(),
-      lane_status.data_ptr<std::int32_t>(),lane_capacity);
+      lane_status.data_ptr<std::int32_t>(),
+      lane_error_addresses.data_ptr<std::int64_t>(),
+      lane_error_bits.data_ptr<std::int64_t>(),lane_capacity);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   const std::int64_t nal_capacity = slice_valid.numel();
   const int compact_blocks = static_cast<int>((nal_capacity + 255) / 256);
@@ -676,7 +696,9 @@ void decode_avc_program_cuda_out(
       pictures.data_ptr<std::int64_t>(),pictures.size(0),
       context_arena.data_ptr<std::uint8_t>(),
       state_arena.data_ptr<std::uint8_t>(),maximum_macroblock_width,
-      output,lane_status.data_ptr<std::int32_t>());
+      output,lane_status.data_ptr<std::int32_t>(),
+      lane_error_addresses.data_ptr<std::int64_t>(),
+      lane_error_bits.data_ptr<std::int64_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -705,7 +727,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor coefficient_values, Tensor logical_counts, Tensor page_counts, "
       "Tensor macroblock_page_lengths, Tensor prediction_page_lengths, "
       "Tensor transform_page_lengths, Tensor coefficient_page_lengths, "
-      "Tensor lane_status, "
+      "Tensor lane_status, Tensor lane_error_addresses, "
+      "Tensor lane_error_bits, "
       "Tensor overflow_status) -> ()");
 }
 
