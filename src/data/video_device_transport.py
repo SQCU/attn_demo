@@ -24,6 +24,7 @@ DeviceVideoWorker = SimpleNamespace
 
 
 class DecodedVideoBatch(NamedTuple):
+    ordinal: int
     sample_ids: torch.Tensor
     frames: tuple[torch.Tensor, ...]
     artifact_ids: tuple[int, ...]
@@ -152,6 +153,7 @@ def _decode_scheduled_batch(
         ready = torch.cuda.Event(blocking=False)
         ready.record(worker.stream)
     return DecodedVideoBatch(
+        ordinal=ordinal,
         sample_ids=sample_ids,
         frames=tuple(output),
         artifact_ids=tuple(artifact_ids),
@@ -224,7 +226,7 @@ def decode_device_video_batch(
     transport: DeviceVideoTransport,
     slot_index: int,
     sample_ids: torch.Tensor,
-) -> tuple[tuple[torch.Tensor, ...], tuple[int, ...]]:
+) -> DecodedVideoBatch:
     """Consume one planned decode while keeping all decoder workers ahead."""
 
     del slot_index
@@ -236,8 +238,16 @@ def decode_device_video_batch(
     decoded = future.result()
     with torch.cuda.device(transport.device):
         transport.stream.wait_event(decoded.ready)
+    return decoded
+
+
+def release_device_video_batch(
+    transport: DeviceVideoTransport,
+    ordinal: int,
+) -> None:
+    """Return one decoder worker after all consumers release its surfaces."""
+
     _submit_scheduled_batch(transport, ordinal + len(transport.workers))
-    return decoded.frames, decoded.artifact_ids
 
 
 __all__ = [
@@ -246,4 +256,5 @@ __all__ = [
     "decode_device_video_batch",
     "open_device_video_transport",
     "plan_device_video_transport",
+    "release_device_video_batch",
 ]

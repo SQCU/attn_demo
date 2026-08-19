@@ -37,6 +37,7 @@ from src.data.video_device_transport import (
     decode_device_video_batch,
     open_device_video_transport,
     plan_device_video_transport,
+    release_device_video_batch,
 )
 from src.data.video_manifest import load_video_population
 from src.data.sparse_coefficient_rejection_kernels import (
@@ -70,6 +71,7 @@ class StagedFrameSparseBatch:
         self.coefficients: PackedSparseHaarCoefficients | None = None
         self.reusing_slot = False
         self.decode_future = None
+        self.decode_ordinal = -1
         self.frame_surfaces: tuple[torch.Tensor, ...] = ()
 
 
@@ -272,6 +274,7 @@ def acquire_batch(
     staged.coefficients = None
     staged.reusing_slot = reusing
     staged.decode_future = None
+    staged.decode_ordinal = -1
     staged.frame_surfaces = ()
     return staged
 
@@ -289,11 +292,14 @@ def _decode_batch(
     staged: StagedFrameSparseBatch,
     slot: _FrameSlot,
 ) -> None:
-    frames, artifact_ids = decode_device_video_batch(
+    decoded = decode_device_video_batch(
         source.video_transport,
         staged.slot_index,
         staged.sample_ids,
     )
+    staged.decode_ordinal = decoded.ordinal
+    frames = decoded.frames
+    artifact_ids = decoded.artifact_ids
     staged.frame_surfaces = frames
     for document, (frame, artifact_id) in enumerate(
         zip(frames, artifact_ids, strict=True)
@@ -591,6 +597,10 @@ def retire_batch(
         )
         _bind_and_launch(source, staged, slot)
     row_count = int(slot.host_logical_row_count)
+    release_device_video_batch(
+        source.video_transport,
+        staged.decode_ordinal,
+    )
     coefficients = compact_sampled_epsilon_publication(
         staged.coefficients,
         row_count,
