@@ -283,3 +283,61 @@ coarsest-bisimulation residue rather than a conflict count; **DPO
 rewriting** as the formal semantics of composition (the fragment boundary
 cut is the interface graph K; the gluing condition is well-formedness of
 a proposed splice); equality saturation over the population e-graph.
+
+## The foreign type system as an unexploited vector space
+
+torch.compile's effective type lattice is FakeTensor (shape, dtype,
+stride, device) + SymInt ranges + functionalization's alias/mutation
+flags; everything else Inductor derives by local pattern matching inside
+one captured region. The Vine-side lattice carries dimensions orthogonal
+to all of that, none of which any existing fusion/scheduling/kernel
+strategy consumes:
+
+1. **Polarity** — every wire has demand and supply ends. License:
+   *global materialization elision* (deforestation, Wadler 1988): push a
+   consumer's restriction (slice, mask, reduction) through producers
+   across module and kernel boundaries, decided by types rather than
+   captured-region adjacency.
+2. **Per-interface liveness = activation-lifetime types.** The live-byte
+   cut at every stage boundary is a typed quantity. License: whole-model
+   fusion partitioning and exact rematerialization schedules, versus
+   greedy adjacent fusion and heuristic recompute.
+3. **Linearity / fork structure per wire.** A linear wire licenses
+   destructive update and buffer reuse statically; more importantly it is
+   the *seam condition for tile-level pipelining*: a boundary whose types
+   are linear and per-tile independent can be crossed by a
+   producer–consumer software pipeline with no materialization and no
+   sync. This is the quantitative payload of the DPO interface graph K —
+   the legality certificate for "compose k fast kernels with j glue".
+4. **Capacity/count refinements.** Sizes as types with counted prefixes:
+   guard trees collapse to one static graph per capacity epoch,
+   CUDA-graphability becomes unconditional (demonstrated empirically:
+   one-graph training; an exported program with `symbols []`).
+5. **Typed loop independence over module lists.** DOALL typing plus GVN
+   congruence of repeated bodies licenses horizontal batching across
+   ``nn.Module`` boundaries (N congruent small GEMMs → one batched GEMM)
+   — a merge no existing scheduler attempts because module calls are
+   opaque to it.
+
+### Roofline ascent as a typed cut problem
+
+The unifying analytic: the roofline position of a fused region is
+FLOPs(region) / bytes(∂region), and with liveness+shape types the
+boundary bytes are a *static edge weight*. Ascent is then a graph
+partition problem — partition the dataflow DAG to maximize the minimum
+arithmetic intensity of any region, subject to on-chip capacity bounding
+the live bytes interior to a region. Existing compilers approximate this
+with local pattern sets precisely because they lack trustworthy
+cross-boundary byte weights; the foreign type system makes the objective
+computable, turning the optimizer into a graph algorithm with a known
+family (min-cut / balanced partition) instead of a heuristic library.
+The measured kernel-time decomposition (GEMM fraction per program) gives
+each program's current roofline position; the typed partition gives its
+ceiling; the difference is the map of where the big wins are, program by
+program, on arbitrary DNN-shaped torch code.
+
+Instance-grounding note: architectures whose structure lives in module
+*trees* (config-built ``nn.Sequential``) are data, not code; the pair for
+such programs must be emitted from the instance's concrete class set
+(entries = classes present in the module tree), which the measurement
+harness already instantiates anyway.
