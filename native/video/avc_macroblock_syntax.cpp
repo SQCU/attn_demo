@@ -443,6 +443,7 @@ AvcIntraSliceBlockProgram decode_avc_intra_cabac_slice(
   for (std::int64_t address = slice[slice_first_macroblock];
        address < macroblock_count;
        ++address) {
+    decoder.set_syntax_address(address);
     const NeighborState neighbor = neighbors(states, address, width);
     MacroblockState& state = states[static_cast<std::size_t>(address)];
     const std::uint8_t raw_type = decode_intra_macroblock_type(
