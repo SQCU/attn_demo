@@ -481,14 +481,14 @@ void decode_avc_program_cuda_out(
   TORCH_CHECK(context_arena.is_cuda() &&
                   context_arena.scalar_type() == at::kByte,
               "AVC CABAC context arena must be CUDA uint8");
-  TORCH_CHECK(macroblocks.is_cuda() && macroblocks.scalar_type() == at::kLong &&
-                  macroblocks.size(1) == kAvcMacroblockProgramWidthDevice,
+  TORCH_CHECK(macroblocks.is_cuda() && macroblocks.scalar_type() == at::kByte &&
+                  macroblocks.size(1) == sizeof(AvcMacroblockProgramRow),
               "AVC macroblock program has the wrong carrier");
-  TORCH_CHECK(predictions.is_cuda() && predictions.scalar_type() == at::kLong &&
-                  predictions.size(1) == kAvcPredictionProgramWidthDevice,
+  TORCH_CHECK(predictions.is_cuda() && predictions.scalar_type() == at::kByte &&
+                  predictions.size(1) == sizeof(AvcPredictionProgramRow),
               "AVC prediction program has the wrong carrier");
-  TORCH_CHECK(transforms.is_cuda() && transforms.scalar_type() == at::kLong &&
-                  transforms.size(1) == kAvcTransformProgramWidthDevice,
+  TORCH_CHECK(transforms.is_cuda() && transforms.scalar_type() == at::kByte &&
+                  transforms.size(1) == sizeof(AvcTransformProgramRow),
               "AVC transform program has the wrong carrier");
   TORCH_CHECK(coefficient_positions.is_cuda() &&
                   coefficient_positions.scalar_type() == at::kByte &&
@@ -571,9 +571,12 @@ void decode_avc_program_cuda_out(
       state_arena.data_ptr<std::uint8_t>(),maximum_macroblock_width);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   AvcProgramDeviceOutput output{
-      macroblocks.data_ptr<std::int64_t>(),macroblocks.size(0),
-      predictions.data_ptr<std::int64_t>(),predictions.size(0),
-      transforms.data_ptr<std::int64_t>(),transforms.size(0),
+      reinterpret_cast<AvcMacroblockProgramRow*>(
+          macroblocks.data_ptr<std::uint8_t>()),macroblocks.size(0),
+      reinterpret_cast<AvcPredictionProgramRow*>(
+          predictions.data_ptr<std::uint8_t>()),predictions.size(0),
+      reinterpret_cast<AvcTransformProgramRow*>(
+          transforms.data_ptr<std::uint8_t>()),transforms.size(0),
       coefficient_positions.data_ptr<std::uint8_t>(),
       coefficient_values.data_ptr<std::int32_t>(),
       coefficient_positions.numel(),logical_counts.data_ptr<std::int64_t>(),

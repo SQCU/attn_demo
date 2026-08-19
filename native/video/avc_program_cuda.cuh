@@ -4,9 +4,6 @@
 
 namespace attn_demo::video {
 
-constexpr int kAvcMacroblockProgramWidthDevice = 12;
-constexpr int kAvcPredictionProgramWidthDevice = 14;
-constexpr int kAvcTransformProgramWidthDevice = 9;
 constexpr int kAvcProgramPageRows = 64;
 
 enum AvcDeviceMacroblockKind : std::uint8_t {
@@ -35,12 +32,61 @@ struct AvcMacroblockDeviceState {
   std::uint8_t direct_cell[16];
 };
 
+struct alignas(8) AvcMacroblockProgramRow {
+  std::int64_t identity;
+  std::int64_t packet;
+  std::uint16_t x;
+  std::uint16_t y;
+  std::int16_t qp;
+  std::uint8_t slice_type;
+  std::uint8_t kind;
+  std::uint8_t syntax_type;
+  std::uint8_t coded_block_pattern;
+  std::uint8_t transform_8x8;
+  std::uint8_t reserved[3];
+};
+
+struct alignas(8) AvcPredictionProgramRow {
+  std::int64_t macroblock_identity;
+  std::int16_t mvd_x0;
+  std::int16_t mvd_y0;
+  std::int16_t mvd_x1;
+  std::int16_t mvd_y1;
+  std::int8_t reference0;
+  std::int8_t reference1;
+  std::uint8_t kind;
+  std::uint8_t x4;
+  std::uint8_t y4;
+  std::uint8_t width4;
+  std::uint8_t height4;
+  std::uint8_t list_mask;
+  std::int8_t mode;
+  std::uint8_t reserved[7];
+};
+
+struct alignas(8) AvcTransformProgramRow {
+  std::int64_t macroblock_identity;
+  std::int64_t coefficient_begin;
+  std::int16_t block;
+  std::int16_t qp;
+  std::uint8_t plane;
+  std::uint8_t transform_log2;
+  std::uint8_t category;
+  std::uint8_t coefficient_count;
+  std::uint8_t scan_count;
+  std::uint8_t reserved[7];
+};
+
+static_assert(sizeof(AvcMacroblockProgramRow) == 32);
+static_assert(sizeof(AvcPredictionProgramRow) == 32);
+static_assert(sizeof(AvcTransformProgramRow) == 32);
+
 struct AvcProgramDeviceOutput {
-  std::int64_t* macroblocks;
+  AvcMacroblockProgramRow* macroblocks;
   std::int64_t macroblock_capacity;
-  std::int64_t* predictions;
+  AvcPredictionProgramRow* predictions;
   std::int64_t prediction_capacity;
-  std::int64_t* transforms;
+  AvcTransformProgramRow* transforms;
   std::int64_t transform_capacity;
   std::uint8_t* coefficient_positions;
   std::int32_t* coefficient_values;
@@ -161,20 +207,12 @@ __device__ inline void publish_avc_macroblock(
   if (row < 0) {
     return;
   }
-  std::int64_t* values =
-      writer->output->macroblocks + row * kAvcMacroblockProgramWidthDevice;
-  values[0] = avc_macroblock_identity(nal, address);
-  values[1] = packet;
-  values[2] = nal;
-  values[3] = address;
-  values[4] = x;
-  values[5] = y;
-  values[6] = slice_type;
-  values[7] = state.kind;
-  values[8] = state.syntax_type;
-  values[9] = state.coded_block_pattern;
-  values[10] = qp;
-  values[11] = state.transform_8x8;
+  writer->output->macroblocks[row] = AvcMacroblockProgramRow{
+      avc_macroblock_identity(nal,address),packet,
+      static_cast<std::uint16_t>(x),static_cast<std::uint16_t>(y),
+      static_cast<std::int16_t>(qp),static_cast<std::uint8_t>(slice_type),
+      state.kind,state.syntax_type,state.coded_block_pattern,
+      state.transform_8x8,{0,0,0}};
 }
 
 __device__ inline void publish_avc_prediction(
@@ -197,22 +235,17 @@ __device__ inline void publish_avc_prediction(
   if (row < 0) {
     return;
   }
-  std::int64_t* values =
-      writer->output->predictions + row * kAvcPredictionProgramWidthDevice;
-  values[0] = macroblock_identity;
-  values[1] = kind;
-  values[2] = x4;
-  values[3] = y4;
-  values[4] = width4;
-  values[5] = height4;
-  values[6] = list_mask;
-  values[7] = reference0;
-  values[8] = reference1;
-  values[9] = mvd_x0;
-  values[10] = mvd_y0;
-  values[11] = mvd_x1;
-  values[12] = mvd_y1;
-  values[13] = mode;
+  writer->output->predictions[row] = AvcPredictionProgramRow{
+      macroblock_identity,
+      static_cast<std::int16_t>(mvd_x0),static_cast<std::int16_t>(mvd_y0),
+      static_cast<std::int16_t>(mvd_x1),static_cast<std::int16_t>(mvd_y1),
+      static_cast<std::int8_t>(reference0),
+      static_cast<std::int8_t>(reference1),
+      static_cast<std::uint8_t>(kind),static_cast<std::uint8_t>(x4),
+      static_cast<std::uint8_t>(y4),static_cast<std::uint8_t>(width4),
+      static_cast<std::uint8_t>(height4),
+      static_cast<std::uint8_t>(list_mask),static_cast<std::int8_t>(mode),
+      {0,0,0,0,0,0,0}};
 }
 
 }  // namespace attn_demo::video

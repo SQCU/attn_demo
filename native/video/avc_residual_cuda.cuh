@@ -281,18 +281,13 @@ __device__ inline void avc_decode_and_publish_residual(
     writer->output->coefficient_values[coefficient_begin + index] =
         scratch->values[index];
   }
-  std::int64_t* row =
-      writer->output->transforms +
-      transform_row * kAvcTransformProgramWidthDevice;
-  row[0] = macroblock_identity;
-  row[1] = plane;
-  row[2] = block;
-  row[3] = transform_log2;
-  row[4] = qp;
-  row[5] = category;
-  row[6] = coefficient_begin;
-  row[7] = count;
-  row[8] = kAvcMaximumScanPositionDevice[category] + 1;
+  writer->output->transforms[transform_row] = AvcTransformProgramRow{
+      macroblock_identity,coefficient_begin,static_cast<std::int16_t>(block),
+      static_cast<std::int16_t>(qp),static_cast<std::uint8_t>(plane),
+      static_cast<std::uint8_t>(transform_log2),
+      static_cast<std::uint8_t>(category),static_cast<std::uint8_t>(count),
+      static_cast<std::uint8_t>(kAvcMaximumScanPositionDevice[category] + 1),
+      {0,0,0,0,0,0,0}};
 }
 
 }  // namespace attn_demo::video
