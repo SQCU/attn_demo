@@ -13,60 +13,46 @@ struct AvcCabacDeviceContext {
 };
 
 struct AvcCabacDeviceDecoder {
-  const std::uint8_t* cursor;
-  const std::uint8_t* end;
-  std::uint64_t reservoir;
-  std::int32_t available;
+  const std::uint8_t* bytes;
+  std::int64_t byte_size;
+  std::int64_t bit;
+  std::int64_t cached_byte_index;
+  std::uint8_t cached_byte;
   std::uint32_t range;
   std::uint32_t offset;
   std::int32_t error;
-
-  __device__ __forceinline__ void refill() {
-    reservoir = 0;
-    int loaded = 0;
-#pragma unroll
-    for (int index = 0; index < 8; ++index) {
-      if (cursor < end) {
-        reservoir = (reservoir << 8) | *cursor++;
-        ++loaded;
-      }
-    }
-    available = loaded * 8;
-    if (loaded == 0) {
-      error = 1;
-    }
-  }
 
   __device__ __forceinline__ void initialize(
       const std::uint8_t* input,
       std::int64_t size,
       std::int64_t bit_offset) {
-    cursor = input + (bit_offset >> 3);
-    end = input + size;
-    reservoir = 0;
-    available = 0;
+    bytes = input;
+    byte_size = size;
+    bit = bit_offset;
+    cached_byte_index = -1;
+    cached_byte = 0;
     error = 0;
-    refill();
-    available -= static_cast<std::int32_t>(bit_offset & 7);
     range = 510;
     offset = read_bits(9);
   }
 
   __device__ __forceinline__ std::uint8_t read_bit() {
-    if (available == 0) {
-      refill();
+    if (bit >= byte_size * 8) {
+      error = 1;
+      return 0;
     }
-    if (error != 0) return 0;
-    --available;
-    return static_cast<std::uint8_t>((reservoir >> available) & 1ull);
+    const std::int64_t byte_index = bit >> 3;
+    if (byte_index != cached_byte_index) {
+      cached_byte = bytes[byte_index];
+      cached_byte_index = byte_index;
+    }
+    const std::uint8_t value =
+        (cached_byte >> (7 - (bit & 7))) & 1;
+    ++bit;
+    return value;
   }
 
   __device__ __forceinline__ std::uint32_t read_bits(unsigned count) {
-    if (available >= static_cast<std::int32_t>(count)) {
-      available -= static_cast<std::int32_t>(count);
-      return static_cast<std::uint32_t>(
-          (reservoir >> available) & ((1ull << count) - 1ull));
-    }
     std::uint32_t value = 0;
     for (unsigned index = 0; index < count; ++index) {
       value = (value << 1) | read_bit();
@@ -75,10 +61,9 @@ struct AvcCabacDeviceDecoder {
   }
 
   __device__ __forceinline__ void renormalize() {
-    if (range < 256 && error == 0) {
-      const unsigned shifts = static_cast<unsigned>(__clz(range) - 23);
-      range <<= shifts;
-      offset = (offset << shifts) | read_bits(shifts);
+    while (range < 256 && error == 0) {
+      range <<= 1;
+      offset = (offset << 1) | read_bit();
     }
   }
 
