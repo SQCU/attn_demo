@@ -98,35 +98,28 @@ struct AvcCabacDeviceDecoder {
   }
 };
 
-__device__ inline void initialize_avc_cabac_device_contexts(
-    AvcCabacDeviceContext* contexts,
+__device__ inline AvcCabacDeviceContext initialize_avc_cabac_device_context(
+    int index,
     std::int64_t normalized_slice_type,
     std::int64_t cabac_init_idc,
-    std::int64_t slice_qp,
-    int lane,
-    int lane_count) {
+    std::int64_t slice_qp) {
   const int initialization =
       normalized_slice_type == 2 || normalized_slice_type == 4
       ? 0
       : static_cast<int>(cabac_init_idc + 1);
   const std::int64_t clipped_qp =
       slice_qp < 0 ? 0 : (slice_qp > 51 ? 51 : slice_qp);
-  for (int index = lane;
-       index < static_cast<int>(kAvcCabacContextCount);
-       index += lane_count) {
-    const auto row = kAvcCabacContextInitialization[index];
-    const std::int64_t slope = row.values[initialization][0];
-    const std::int64_t intercept = row.values[initialization][1];
-    std::int64_t state = ((slope * clipped_qp) >> 4) + intercept;
-    state = state < 1 ? 1 : (state > 126 ? 126 : state);
-    if (state <= 63) {
-      contexts[index] = AvcCabacDeviceContext{
-          static_cast<std::uint8_t>(63 - state), 0};
-    } else {
-      contexts[index] = AvcCabacDeviceContext{
-          static_cast<std::uint8_t>(state - 64), 1};
-    }
+  const auto row = kAvcCabacContextInitialization[index];
+  const std::int64_t slope = row.values[initialization][0];
+  const std::int64_t intercept = row.values[initialization][1];
+  std::int64_t state = ((slope * clipped_qp) >> 4) + intercept;
+  state = state < 1 ? 1 : (state > 126 ? 126 : state);
+  if (state <= 63) {
+    return AvcCabacDeviceContext{
+        static_cast<std::uint8_t>(63 - state), 0};
   }
+  return AvcCabacDeviceContext{
+      static_cast<std::uint8_t>(state - 64), 1};
 }
 
 }  // namespace attn_demo::video
