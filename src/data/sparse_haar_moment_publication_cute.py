@@ -475,7 +475,7 @@ def _compile_gather(
 
 
 @cute_op(
-    "attn_demo::publish_moment_haar_bricks_out",
+    "attn_demo::publish_child_moment_haar_bricks_out",
     mutates_args=(
         "output_scale_ids",
         "output_document_ids",
@@ -586,7 +586,7 @@ def transform_and_publish_child_moments(
 
 
 @cute_op(
-    "attn_demo::gather_moment_haar_bricks_out",
+    "attn_demo::gather_child_moment_haar_bricks_out",
     mutates_args=("output_values",),
     device_types="cuda",
 )
