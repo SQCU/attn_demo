@@ -152,7 +152,7 @@ def compile_video_sampling_schedule(
     ]
     decode_keys = (
         media_indices[decode_order] * (1 << 48)
-        + aligned_starts[decode_order]
+        + span_starts[decode_order]
     )
     batch_offsets = torch.arange(
         0,

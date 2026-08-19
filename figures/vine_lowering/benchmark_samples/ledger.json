@@ -1,0 +1,76 @@
+{
+ "rounds": [
+  {
+   "unix": 1787165409,
+   "seed": 2789508694,
+   "samples": [
+    {
+     "suite": "timm",
+     "entry": "models.sequencer:Downsample2d.forward"
+    },
+    {
+     "suite": "timm",
+     "entry": "models.metaformer:Stem.forward"
+    },
+    {
+     "suite": "transformers",
+     "entry": "models.deimv2.modeling_deimv2:Deimv2Integral.forward"
+    },
+    {
+     "suite": "transformers",
+     "entry": "models.phi4_multimodal.modeling_phi4_multimodal:Phi4MultimodalAudioNemoConvSubsampling.forward"
+    }
+   ],
+   "results": [
+    {
+     "suite": "timm",
+     "entry": "models.sequencer:Downsample2d.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/models_sequencer__Downsample2d_forward",
+     "stages": {
+      "emit": {
+       "ok": false,
+       "seconds": 14.2,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/models_sequencer__Downsample2d_forward/emit.log"
+      }
+     }
+    },
+    {
+     "suite": "timm",
+     "entry": "models.metaformer:Stem.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/models_metaformer__Stem_forward",
+     "stages": {
+      "emit": {
+       "ok": false,
+       "seconds": 14.1,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/models_metaformer__Stem_forward/emit.log"
+      }
+     }
+    },
+    {
+     "suite": "transformers",
+     "entry": "models.deimv2.modeling_deimv2:Deimv2Integral.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/models_deimv2_modeling_deimv2__Deimv2Integral_forward",
+     "stages": {
+      "emit": {
+       "ok": false,
+       "seconds": 14.4,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/models_deimv2_modeling_deimv2__Deimv2Integral_forward/emit.log"
+      }
+     }
+    },
+    {
+     "suite": "transformers",
+     "entry": "models.phi4_multimodal.modeling_phi4_multimodal:Phi4MultimodalAudioNemoConvSubsampling.forward",
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/models_phi4_multimodal_modeling_phi4_multimodal__Phi4MultimodalAudioNemoConvSubs",
+     "stages": {
+      "emit": {
+       "ok": false,
+       "seconds": 14.1,
+       "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/models_phi4_multimodal_modeling_phi4_multimodal__Phi4MultimodalAudioNemoConvSubs/emit.log"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}

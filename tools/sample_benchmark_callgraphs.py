@@ -60,7 +60,7 @@ def scan_forward_classes(package_root: Path, module_prefix: str, file_filter=Non
             tree = ast.parse(path.read_text(encoding="utf-8"))
         except (OSError, SyntaxError, UnicodeDecodeError):
             continue
-        relative = path.relative_to(package_root.parent)
+        relative = path.relative_to(site_packages())
         module = ".".join(relative.with_suffix("").parts)
         if module.endswith(".__init__"):
             module = module[: -len(".__init__")]
