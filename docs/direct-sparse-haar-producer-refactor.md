@@ -198,6 +198,51 @@ a retained accelerator media stream or as persisted outputs of the same
 ground-truth Haar/ZTC function; repeatedly decoding PNG and rediscovering an
 unchanged field during training cannot be presented as the sparse data engine.
 
+### Counted-capacity and retained-video receipt
+
+The next pass changed storage and scheduling without changing source meaning.
+Counted intermediate arenas now reserve measured high water plus one eighth
+rather than doubling every physical relation.  Raster scale zero and scale one
+share the identical four child moments from which their approximation and
+detail projections are formed.  Raster contribution publication initializes
+only keys before a producer which overwrites every emitted value.  The video
+ring retains six two-batch decode groups; this is the measured point which
+amortizes one 256-frame encoded span without retaining the failed sixteen-batch
+surface population.
+
+On one SM120 accelerator, the individual steady receipts became:
+
+```text
+source          documents/s       rows/s       batch p50
+video              3,123.57    2,395,781          24.37 ms
+text               9,207.22      898,906          13.86 ms
+Dragon            47,006.62    1,385,458           2.72 ms
+```
+
+A fresh equal-PDF run over 100,608 documents at revision `37e2b93a2`, using
+33,536 documents from each source, measured 6,035.76 documents/s in aggregate.
+Its longer video span measured 2,752.95 documents/s and 2,107,889 rows/s; text
+measured 8,888.01 documents/s and 864,248 rows/s; Dragon measured 46,991.96
+documents/s and 1,385,458 rows/s.  Against the earlier 3,855.75-document/s
+100,608-document receipt, the composed distribution is 1.565 times faster.
+
+Two tempting changes were rejected by end-to-end receipts.  Replacing the
+width-16 shared reduction with register shuffles preserved its 8/4/2/1
+arithmetic tree but reduced video throughput to 2,909.90 documents/s; register
+occupancy cost more than the removed barriers.  Changing the decoder ring to
+eight one-batch workers reduced retained surfaces but destroyed encoded-span
+amortization, yielding 1,863.93 documents/s and a 103.15 ms batch median.
+
+The remaining video tail is visible rather than hidden: the accepted long run
+has a 24.66 ms median and 112.29 ms p95.  Decode futures currently retain full
+RGB surfaces until the two-slot source caller asks for their coefficient
+publication.  The next material pipeline change is therefore to consume a
+planned decoded span immediately through the already-shared raster-to-Haar,
+ZTC, rejection, and compaction functions, retain only the compact counted
+coefficient result, and release the RGB surfaces.  This increases the legal
+lookahead horizon without increasing resident raster storage or introducing a
+second transform implementation.
+
 ## The useful strategy
 
 The transcript already supplied the constructive algorithm:
