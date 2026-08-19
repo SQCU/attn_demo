@@ -405,7 +405,7 @@ __device__ inline int avc_decode_mvd(
     for (int bit = exponent - 1; bit >= 0; --bit) {
       suffix |= decoder->decode_bypass() << bit;
     }
-    code += suffix + 1;
+    code += suffix;
   }
   int value = code + 1;
   if (decoder->decode_bypass() != 0) {
