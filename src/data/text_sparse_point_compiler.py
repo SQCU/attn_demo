@@ -628,7 +628,6 @@ def compile_sparse_text_points(
     documents = image_sizes.shape[0]
     candidate_capacity = candidate_documents.shape[0]
     point_capacity = point_documents.shape[0]
-    sentinel = 0x7FFFFFFFFFFFFFFF
     document_glyph_offsets[0].zero_()
     _count_document_glyphs_kernel[(triton.cdiv(documents, 128),)](
         document_kind_ids,
@@ -683,11 +682,6 @@ def compile_sparse_text_points(
         BLOCK=128,
     )
     torch.cumsum(candidate_counts, dim=0, out=candidate_prefix)
-    point_documents.fill_(sentinel)
-    point_rows.fill_(sentinel)
-    point_columns.fill_(sentinel)
-    point_densities.zero_()
-    point_count.zero_()
     _compact_text_sample_candidates_kernel[
         (triton.cdiv(candidate_capacity, 256),)
     ](
