@@ -2,7 +2,7 @@
   "artifacts": {
     "darwin-arm64-torch2.13.0-cpu-cxx11abi1": {
       "path": "video-bitstream-darwin-arm64-torch2.13.0-cpu-cxx11abi1.so",
-      "sha256": "6367ebab59bfd200c564a08f8beb1c44edc2d29037c102c94edd488a58f73449"
+      "sha256": "0deb550f3dc7cd00d03205ca47b906366af9f7897fe37a2e571969906534fdd8"
     },
     "linux-x86_64-torch2.13.0-cu13.0-cxx11abi1": {
       "path": "video-bitstream-linux-x86_64-torch2.13.0-cu13.0-cxx11abi1.so",
