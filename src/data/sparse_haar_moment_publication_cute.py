@@ -179,7 +179,7 @@ class PublishChildMomentHaarBricks:
             Float32, cute.make_layout((_THREADS,)), byte_alignment=16
         )
         destination = smem.allocate_tensor(
-            Int64, cute.make_layout((1,)), byte_alignment=16
+            Int64, cute.make_layout((2,)), byte_alignment=16
         )
         support[thread] = Float32(
             1.0 if component_live and magnitude > threshold else 0.0
@@ -195,6 +195,19 @@ class PublishChildMomentHaarBricks:
             stride = stride >> Int32(1)
         retained = brick_live and (scale == 0 or Float32(support[0]) > 0.0)
         if thread == 0:
+            approximation_target = Int64(-1)
+            if brick_live and scale == 1:
+                approximation_target = cute.arch.atomic_add(
+                    utils.elem_pointer(required_capacity, 0), Int64(1)
+                )
+                if approximation_target < self.row_capacity:
+                    output_scale_ids[approximation_target] = Int64(0)
+                    output_document_ids[approximation_target] = document
+                    output_ordinals[approximation_target] = ordinal
+                else:
+                    cute.arch.atomic_add(
+                        utils.elem_pointer(status, 0), Int32(1)
+                    )
             target = Int64(-1)
             if retained:
                 target = cute.arch.atomic_add(
@@ -206,9 +219,33 @@ class PublishChildMomentHaarBricks:
                     output_ordinals[target] = ordinal
                 else:
                     cute.arch.atomic_add(utils.elem_pointer(status, 0), Int32(1))
-            destination[0] = target
+            destination[0] = approximation_target
+            destination[1] = target
         cute.arch.sync_threads()
-        target = Int64(destination[0])
+        approximation_target = Int64(destination[0])
+        target = Int64(destination[1])
+        approximation_component_count = Int32(
+            self.channels * self.cells_per_brick
+        )
+        if (
+            brick_live
+            and scale == 1
+            and thread < approximation_component_count
+            and approximation_target < self.row_capacity
+        ):
+            channel = thread // Int32(self.cells_per_brick)
+            cell = thread - channel * Int32(self.cells_per_brick)
+            output_values[approximation_target, thread] = (
+                haar_coefficient_from_child_moments(
+                    child_sums,
+                    normalization_spans,
+                    work,
+                    cell,
+                    Int64(0),
+                    Int32(0),
+                    channel,
+                )
+            )
         if component_live and retained and target < self.row_capacity:
             output_values[target, thread] = value
 
@@ -310,6 +347,12 @@ class GatherChildMomentHaarBricks:
             document = Int64(document_ids[row])
             ordinal = Int64(ordinals[row])
         group = scale * Int64(self.document_capacity) + document
+        if live and scale == 0:
+            root_empty = Int64(group_offsets[group + Int64(1)]) == Int64(
+                group_offsets[group]
+            )
+            if root_empty:
+                group = Int64(self.document_capacity) + document
         work = Int64(0)
         if live:
             work = Int64(group_offsets[group]) + ordinal

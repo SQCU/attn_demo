@@ -51,6 +51,8 @@ def _maximum_units_by_scale(
         rounding_mode="floor",
     )
     units = torch.where(scales <= level_rows, units, 0)
+    if scale_capacity > 1:
+        units[0].zero_()
     return units.amax(dim=1)
 
 
