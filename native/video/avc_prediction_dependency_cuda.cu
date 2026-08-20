@@ -34,6 +34,7 @@ struct AvcDependencyClosure {
   std::int64_t* unique_count;
   std::int64_t unique_capacity;
   std::int64_t* inserted_count;
+  std::int64_t* changed_count;
   std::int32_t* status;
   const AvcMacroblockTopologyRow* topology_macroblocks;
   std::int64_t topology_macroblock_capacity;
@@ -73,8 +74,10 @@ __device__ inline void insert_avc_macroblock_dependency(
       closure.unique_sample_requirements + unique,sample_requirement);
   if (!inserted && (prior & sample_requirement) != sample_requirement) {
     atomicAdd(
-        reinterpret_cast<unsigned long long*>(closure.inserted_count),1ull);
+        reinterpret_cast<unsigned long long*>(closure.changed_count),1ull);
   }
+  if (inserted) atomicAdd(
+      reinterpret_cast<unsigned long long*>(closure.changed_count),1ull);
   if (inserted) closure.unique_program_rows[unique] = topology_row;
 }
 
@@ -232,11 +235,12 @@ __global__ void close_avc_prediction_dependencies_kernel(
       static_cast<std::int64_t>(gridDim.x) * blockDim.x;
   if (global_thread == 0) {
     *initial_unique_count = *closure.unique_count;
+    *closure.inserted_count = 0;
     *complete = 0;
   }
   grid.sync();
   while (true) {
-    if (global_thread == 0) *closure.inserted_count = 0;
+    if (global_thread == 0) *closure.changed_count = 0;
     grid.sync();
     const std::int64_t terminal = *closure.unique_count;
     for (std::int64_t unique = global_thread;
@@ -307,7 +311,7 @@ __global__ void close_avc_prediction_dependencies_kernel(
     }
     grid.sync();
     if (global_thread == 0) {
-      *complete = *closure.inserted_count == 0 ? 1 : 0;
+      *complete = *closure.changed_count == 0 ? 1 : 0;
     }
     grid.sync();
     if (*complete != 0) return;
@@ -330,6 +334,7 @@ void close_avc_prediction_dependencies_cuda_out(
     const at::Tensor& unique_count,
     const at::Tensor& initial_unique_count,
     const at::Tensor& inserted_count,
+    const at::Tensor& changed_count,
     const at::Tensor& complete,
     const at::Tensor& status,
     std::int64_t worker_blocks) {
@@ -383,6 +388,7 @@ void close_avc_prediction_dependencies_cuda_out(
       processed_sample_requirements.data_ptr<std::int32_t>(),
       unique_count.data_ptr<std::int64_t>(),capacity,
       inserted_count.data_ptr<std::int64_t>(),
+      changed_count.data_ptr<std::int64_t>(),
       status.data_ptr<std::int32_t>(),topology_macroblock_rows,
       topology_macroblocks.size(0),
       topology_macroblocks_per_packet};
@@ -424,7 +430,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(e!) unique_sample_requirements, "
       "Tensor(f!) processed_sample_requirements, Tensor(g!) unique_count, "
       "Tensor(h!) initial_unique_count, Tensor(i!) inserted_count, "
-      "Tensor(j!) complete, Tensor(k!) status, "
+      "Tensor(j!) changed_count, Tensor(k!) complete, Tensor(l!) status, "
       "int worker_blocks) -> ()");
 }
 
