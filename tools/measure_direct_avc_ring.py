@@ -12,6 +12,10 @@ from src.data.video_bitstream_aot import (
     parse_avc_parameter_sets,
 )
 from src.data.video_manifest import VideoMediaRecord
+from src.data.video_sampling_schedule import (
+    compile_video_media_catalog,
+    compile_video_sampling_schedule,
+)
 from src.data.video_moment_query import (
     allocate_avc_moment_query_workspace,
     compile_avc_moment_demand_out,
@@ -33,6 +37,7 @@ from src.data.video_serial_ring import (
 )
 from src.data.video_serial_schedule import (
     VideoAccessUnitDemand,
+    compile_access_unit_demand,
     compile_serial_media_relation,
 )
 from src.data.video_reference_program import (
@@ -260,6 +265,7 @@ def main() -> None:
     parser.add_argument("--assemble-residual-program", action="store_true")
     parser.add_argument("--reconstruct-samples", action="store_true")
     parser.add_argument("--expand-prediction-dependencies", action="store_true")
+    parser.add_argument("--sampled-presentation", action="store_true")
     parser.add_argument("--report-unresolved-queries", action="store_true")
     parser.add_argument("--report-program-nal", type=int)
     parser.add_argument("--report-program-address", type=int)
@@ -270,7 +276,31 @@ def main() -> None:
     index = index_matroska_video(arguments.path)
     parameters = parse_avc_parameter_sets(index.codec_private)
     frame_count = min(arguments.frames, index.packet_sizes.shape[0])
-    if (
+    record = VideoMediaRecord(
+        path=str(arguments.path),
+        artifact_id=0,
+        frame_count=index.packet_sizes.shape[0],
+        width=int(parameters.sequence_values[0, 27]),
+        height=int(parameters.sequence_values[0, 28]),
+    )
+    media = compile_serial_media_relation((index,))
+    if arguments.sampled_presentation:
+        sample_ids = torch.arange(frame_count, dtype=torch.int64)[None]
+        sampling = compile_video_sampling_schedule(
+            sample_ids,
+            compile_video_media_catalog(((record,),)),
+            population_stride=1 << 40,
+            decode_span=256,
+            sampling_seed=20260818,
+        )
+        demands = (
+            compile_access_unit_demand(
+                sampling,
+                media,
+                torch.zeros(frame_count, dtype=torch.int64),
+            ),
+        )
+    elif (
         arguments.resolve_reference_program or
         arguments.expand_prediction_dependencies
     ):
@@ -331,14 +361,6 @@ def main() -> None:
         maximum_macroblock_width=maximum_width,
         topology_macroblocks_per_packet=maximum_macroblocks_per_packet,
     )
-    record = VideoMediaRecord(
-        path=str(arguments.path),
-        artifact_id=0,
-        frame_count=index.packet_sizes.shape[0],
-        width=int(parameters.sequence_values[0, 27]),
-        height=int(parameters.sequence_values[0, 28]),
-    )
-    media = compile_serial_media_relation((index,))
     descriptors = open_video_packet_descriptors((record,))
     query_operands = None
     macroblock_residuals = ()
@@ -357,24 +379,51 @@ def main() -> None:
         device="cuda",
     )
     if arguments.compile_moment_prefix:
-        work_capacity = packet_capacity
+        document_capacities = tuple(
+            demand.sampled_packet_ids.shape[0]
+            if arguments.sampled_presentation
+            else demand.access_unit_packet_ids.shape[0]
+            for demand in demands
+        )
+        document_capacity = max(document_capacities)
+        work_capacity = document_capacity
         cells_per_brick = 16
         query_capacity = work_capacity * cells_per_brick * 4
         image_size = torch.tensor(
             (record.height, record.width), dtype=torch.int64, device="cuda"
         )
         levels = max((min(record.height, record.width) // 16).bit_length() - 1, 1)
-        documents = torch.arange(packet_capacity, dtype=torch.int64, device="cuda")
+        documents = torch.arange(
+            document_capacity, dtype=torch.int64, device="cuda"
+        )
+        document_packet_ids = tuple(
+            (
+                demand.demand_access_unit_offsets[
+                    demand.sampled_demand_ids
+                ]
+                + demand.sampled_packet_ids
+                - demand.demand_keyframe_packets[
+                    demand.sampled_demand_ids
+                ]
+            ).to(device="cuda", non_blocking=True)
+            if arguments.sampled_presentation
+            else torch.arange(
+                demand.access_unit_packet_ids.shape[0],
+                dtype=torch.int64,
+                device="cuda",
+            )
+            for demand in demands
+        )
         query_operands = (
             tuple(
                 allocate_avc_moment_query_workspace(
                     reference,
                     work_capacity=work_capacity,
-                    document_capacity=packet_capacity,
+                    document_capacity=document_capacity,
                     cells_per_brick=cells_per_brick,
                     contribution_capacity=query_capacity,
                     unique_macroblock_capacity=(
-                        packet_capacity
+                        document_capacity
                         * arguments.unique_macroblocks_per_frame_capacity
                         if arguments.expand_prediction_dependencies
                         else query_capacity
@@ -384,20 +433,20 @@ def main() -> None:
             ),
             image_size[None].expand(packet_capacity, -1).contiguous(),
             torch.full(
-                (packet_capacity,), levels, dtype=torch.int64, device="cuda"
+                (document_capacity,), levels, dtype=torch.int64, device="cuda"
             ),
-            tuple(documents for _ in demands),
+            document_packet_ids,
             tuple(
                 torch.tensor(
-                    demand.access_unit_packet_ids.shape[0],
+                    document_capacities[ordinal],
                     dtype=torch.int64,
                     device="cuda",
                 )
-                for demand in demands
+                for ordinal, _demand in enumerate(demands)
             ),
             torch.tensor(2, dtype=torch.int64, device="cuda"),
-            documents + packet_capacity,
-            torch.zeros(packet_capacity, dtype=torch.int64, device="cuda"),
+            documents + document_capacity,
+            torch.zeros(document_capacity, dtype=torch.int64, device="cuda"),
         )
         publications = tuple(
             compile_avc_moment_demand_out(
@@ -432,7 +481,7 @@ def main() -> None:
             device="cuda",
         )
         color_transform = limited_range_bt709[None].expand(
-            packet_capacity, -1, -1
+            document_capacity, -1, -1
         ).contiguous()
         if arguments.assemble_residual_program:
             macroblock_residuals = tuple(
@@ -651,7 +700,11 @@ def main() -> None:
             end.synchronize()
             elapsed.append(start.elapsed_time(end))
         median = statistics.median(elapsed)
-        print("access_units", frame_count)
+        decoded_access_units = sum(
+            demand.access_unit_packet_ids.shape[0] for demand in demands
+        )
+        print("sampled_documents", frame_count)
+        print("decoded_access_units", decoded_access_units)
         print("milliseconds_median", median)
         print("milliseconds_min", min(elapsed))
         print("milliseconds_max", max(elapsed))
@@ -659,7 +712,11 @@ def main() -> None:
             "milliseconds_coefficient_of_variation",
             statistics.pstdev(elapsed) / statistics.mean(elapsed),
         )
-        print("access_units_per_second", frame_count * 1_000.0 / median)
+        print("sampled_documents_per_second", frame_count * 1_000.0 / median)
+        print(
+            "decoded_access_units_per_second",
+            decoded_access_units * 1_000.0 / median,
+        )
         print("program_counts", tuple(
             item.program.decoded.blocks.logical_counts.tolist()
             for item in staged
