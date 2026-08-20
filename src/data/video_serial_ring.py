@@ -25,8 +25,10 @@ from .video_serial_cuda import (
 class AvcSerialProgramSlot(NamedTuple):
     host_packet_bytes: torch.Tensor
     host_packet_offsets: torch.Tensor
+    host_demand_access_unit_offsets: torch.Tensor
     device_packet_bytes: torch.Tensor
     device_packet_offsets: torch.Tensor
+    device_demand_access_unit_offsets: torch.Tensor
     workspace: AvcSerialDecodeWorkspace
     producer_stream: torch.cuda.Stream
     ready: torch.cuda.Event
@@ -40,11 +42,17 @@ class AvcSerialProgramRing(NamedTuple):
     length_size: int
 
 
+class AvcScheduledVideoProgram(NamedTuple):
+    demand_access_unit_offsets: torch.Tensor
+    decoded: AvcDecodedVideoProgram
+
+
 class StagedAvcSerialProgram(NamedTuple):
-    program: AvcDecodedVideoProgram
+    program: AvcScheduledVideoProgram
     ready: torch.cuda.Event
     slot_ordinal: int
     packet_count: int
+    demand_count: int
     byte_count: int
 
 
@@ -69,10 +77,16 @@ def _allocate_program_slot(
     host_packet_offsets = torch.empty(
         packet_capacity + 1, dtype=torch.int64, pin_memory=True
     )
+    host_demand_access_unit_offsets = torch.empty(
+        packet_capacity + 1, dtype=torch.int64, pin_memory=True
+    )
     device_packet_bytes = torch.empty(
         packet_byte_capacity, dtype=torch.uint8, device=device
     )
     device_packet_offsets = torch.empty(
+        packet_capacity + 1, dtype=torch.int64, device=device
+    )
+    device_demand_access_unit_offsets = torch.empty(
         packet_capacity + 1, dtype=torch.int64, device=device
     )
     producer_stream = torch.cuda.Stream(device=device)
@@ -94,8 +108,10 @@ def _allocate_program_slot(
     return AvcSerialProgramSlot(
         host_packet_bytes=host_packet_bytes,
         host_packet_offsets=host_packet_offsets,
+        host_demand_access_unit_offsets=host_demand_access_unit_offsets,
         device_packet_bytes=device_packet_bytes,
         device_packet_offsets=device_packet_offsets,
+        device_demand_access_unit_offsets=device_demand_access_unit_offsets,
         workspace=workspace,
         producer_stream=producer_stream,
         ready=ready,
@@ -174,6 +190,7 @@ def stage_avc_serial_program(
     slot_ordinal: int,
     *,
     packet_count: int,
+    demand_count: int,
     byte_count: int,
     publication: AvcMacroblockPublicationOperand,
 ) -> StagedAvcSerialProgram:
@@ -190,13 +207,20 @@ def stage_avc_serial_program(
     device_offsets = slot.device_packet_offsets.narrow(
         0, 0, packet_count + 1
     )
+    host_demand_offsets = slot.host_demand_access_unit_offsets.narrow(
+        0, 0, demand_count + 1
+    )
+    device_demand_offsets = slot.device_demand_access_unit_offsets.narrow(
+        0, 0, demand_count + 1
+    )
     with torch.cuda.device(device_bytes.device), torch.cuda.stream(
         slot.producer_stream
     ):
         slot.producer_stream.wait_event(slot.reusable)
         device_bytes.copy_(host_bytes, non_blocking=True)
         device_offsets.copy_(host_offsets, non_blocking=True)
-        program = lower_avc_serial_program_out(
+        device_demand_offsets.copy_(host_demand_offsets, non_blocking=True)
+        lowered = lower_avc_serial_program_out(
             device_bytes,
             device_offsets,
             ring.sequence_values,
@@ -205,12 +229,17 @@ def stage_avc_serial_program(
             slot.workspace,
             length_size=ring.length_size,
         )
+        program = AvcScheduledVideoProgram(
+            demand_access_unit_offsets=device_demand_offsets,
+            decoded=lowered,
+        )
         slot.ready.record(slot.producer_stream)
     return StagedAvcSerialProgram(
         program=program,
         ready=slot.ready,
         slot_ordinal=slot_ordinal,
         packet_count=packet_count,
+        demand_count=demand_count,
         byte_count=byte_count,
     )
 
@@ -219,7 +248,7 @@ def await_avc_serial_program(
     ring: AvcSerialProgramRing,
     staged: StagedAvcSerialProgram,
     consumer_stream: torch.cuda.Stream,
-) -> AvcDecodedVideoProgram:
+) -> AvcScheduledVideoProgram:
     """Install the producer dependency on a consumer CUDA stream."""
 
     slot = ring.slots[staged.slot_ordinal % len(ring.slots)]
@@ -241,6 +270,7 @@ def release_avc_serial_program(
 __all__ = [
     "AvcSerialProgramRing",
     "AvcSerialProgramSlot",
+    "AvcScheduledVideoProgram",
     "StagedAvcSerialProgram",
     "allocate_avc_serial_program_ring",
     "await_avc_serial_program",

@@ -40,10 +40,15 @@ def stage_access_unit_demand(
         slot.host_packet_bytes,
         slot.host_packet_offsets,
     )
+    demand_count = demand.demand_access_unit_offsets.shape[0] - 1
+    slot.host_demand_access_unit_offsets.narrow(
+        0, 0, demand_count + 1
+    ).copy_(demand.demand_access_unit_offsets)
     return stage_avc_serial_program(
         ring,
         slot_ordinal,
         packet_count=packet_count,
+        demand_count=demand_count,
         byte_count=byte_count,
         publication=publication,
     )
