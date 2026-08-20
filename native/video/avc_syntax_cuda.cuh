@@ -429,7 +429,7 @@ __device__ inline AvcMotionDifferenceDeviceResult avc_decode_mvd(
       bypass_bits = static_cast<std::uint16_t>(
           (bypass_bits << 1) | bypass);
       ++bypass_count;
-      suffix |= bypass << bit;
+      suffix += bypass << bit;
     }
     code += suffix;
     int value = code + 1;
