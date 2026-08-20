@@ -43,6 +43,7 @@ def instance_entries(name: str) -> tuple[str, list[str], dict[str, list[str]]]:
         f"{type(m).__module__}:{type(m).__qualname__}.forward"
         for m in model.modules()
         if type(m).__module__.startswith("timm.")
+        and "forward" in type(m).__dict__  # inherited forwards are not entry symbols
     })
     hints: dict[str, list[str]] = {}
     for module in model.modules():
