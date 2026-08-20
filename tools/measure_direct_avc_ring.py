@@ -271,6 +271,13 @@ def main() -> None:
                             )
                         ),
                     )
+                    print(
+                        "failed_slice_headers",
+                        ordinal,
+                        terminal_host_tensor(
+                            slot.workspace.slices.values[failed_nals]
+                        ),
+                    )
                     packet_nal_counts, packet_nal_frequencies = torch.unique(
                         slot.workspace.nal.packet_counts[: staged[ordinal].packet_count],
                         return_counts=True,
