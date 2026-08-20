@@ -64,9 +64,7 @@ class AvcProgramDeviceRelation(NamedTuple):
 class AvcEntropyDeviceWorkspace(NamedTuple):
     slice_ids: torch.Tensor
     slice_count: torch.Tensor
-    context_arena: torch.Tensor
     state_arena: torch.Tensor
-    scratch_arena: torch.Tensor
     lane_status: torch.Tensor
     lane_error_addresses: torch.Tensor
     lane_error_bits: torch.Tensor
@@ -143,12 +141,6 @@ def allocate_avc_serial_decode_workspace(
     state_bytes = int(
         torch.ops.attn_demo_video_cuda.avc_macroblock_state_bytes()
     )
-    context_bytes = int(
-        torch.ops.attn_demo_video_cuda.avc_cabac_context_bytes()
-    )
-    scratch_bytes = int(
-        torch.ops.attn_demo_video_cuda.avc_program_scratch_bytes()
-    )
     nal = AvcNALDeviceRelation(
         packet_counts=torch.empty(
             packet_capacity, dtype=torch.int64, device=device
@@ -186,22 +178,10 @@ def allocate_avc_serial_decode_workspace(
                 entropy_lane_capacity, dtype=torch.int64, device=device
             ),
             slice_count=torch.empty((), dtype=torch.int64, device=device),
-            context_arena=torch.empty(
-                entropy_lane_capacity,
-                context_bytes,
-                dtype=torch.uint8,
-                device=device,
-            ),
             state_arena=torch.empty(
                 entropy_lane_capacity,
                 maximum_macroblock_width,
                 state_bytes,
-                dtype=torch.uint8,
-                device=device,
-            ),
-            scratch_arena=torch.empty(
-                entropy_lane_capacity,
-                scratch_bytes,
                 dtype=torch.uint8,
                 device=device,
             ),
@@ -313,9 +293,7 @@ def lower_avc_serial_program_out(
         picture_values,
         entropy.slice_ids,
         entropy.slice_count.reshape(1),
-        entropy.context_arena,
         entropy.state_arena,
-        entropy.scratch_arena,
         entropy.maximum_macroblock_width,
         program.macroblocks,
         program.predictions,
