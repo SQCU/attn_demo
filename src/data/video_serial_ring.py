@@ -14,8 +14,8 @@ from typing import NamedTuple
 import torch
 
 from .video_serial_cuda import (
+    AvcDecodedVideoProgram,
     AvcMacroblockPublicationOperand,
-    AvcProgramDeviceRelation,
     AvcSerialDecodeWorkspace,
     allocate_avc_serial_decode_workspace,
     lower_avc_serial_program_out,
@@ -41,7 +41,7 @@ class AvcSerialProgramRing(NamedTuple):
 
 
 class StagedAvcSerialProgram(NamedTuple):
-    program: AvcProgramDeviceRelation
+    program: AvcDecodedVideoProgram
     ready: torch.cuda.Event
     slot_ordinal: int
     packet_count: int
@@ -219,7 +219,7 @@ def await_avc_serial_program(
     ring: AvcSerialProgramRing,
     staged: StagedAvcSerialProgram,
     consumer_stream: torch.cuda.Stream,
-) -> AvcProgramDeviceRelation:
+) -> AvcDecodedVideoProgram:
     """Install the producer dependency on a consumer CUDA stream."""
 
     slot = ring.slots[staged.slot_ordinal % len(ring.slots)]

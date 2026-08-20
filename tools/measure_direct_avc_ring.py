@@ -229,7 +229,7 @@ def main() -> None:
         print("milliseconds_max", max(elapsed))
         print("access_units_per_second", frame_count * 1_000.0 / median)
         print("program_counts", tuple(
-            item.program.logical_counts.tolist() for item in staged
+            item.program.blocks.logical_counts.tolist() for item in staged
         ))
         print("lane_status", tuple(
             torch.unique(

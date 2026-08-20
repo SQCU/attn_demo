@@ -69,6 +69,15 @@ class AvcProgramDeviceRelation(NamedTuple):
     coefficient_page_lengths: torch.Tensor
 
 
+class AvcDecodedVideoProgram(NamedTuple):
+    nal: AvcNALDeviceRelation
+    slices: AvcSliceDeviceRelation
+    prediction_metadata: AvcPredictionMetadataDeviceRelation
+    blocks: AvcProgramDeviceRelation
+    sequence_values: torch.Tensor
+    picture_values: torch.Tensor
+
+
 class AvcMacroblockPublicationOperand(NamedTuple):
     hash_keys: torch.Tensor
     hash_rows: torch.Tensor
@@ -326,7 +335,7 @@ def lower_avc_serial_program_out(
     workspace: AvcSerialDecodeWorkspace,
     *,
     length_size: int,
-) -> AvcProgramDeviceRelation:
+) -> AvcDecodedVideoProgram:
     torch.ops.attn_demo_video_cuda.index_length_prefixed_avc_out(
         packet_bytes,
         packet_offsets,
@@ -401,12 +410,20 @@ def lower_avc_serial_program_out(
         entropy.lane_error_bits,
         entropy.overflow_status.reshape(1),
     )
-    return program
+    return AvcDecodedVideoProgram(
+        nal=workspace.nal,
+        slices=workspace.slices,
+        prediction_metadata=workspace.prediction_metadata,
+        blocks=program,
+        sequence_values=sequence_values,
+        picture_values=picture_values,
+    )
 
 
 __all__ = [
     "AvcNALDeviceRelation",
     "AvcEntropyDeviceWorkspace",
+    "AvcDecodedVideoProgram",
     "AvcMacroblockPublicationOperand",
     "AvcProgramDeviceRelation",
     "AvcRBSPDeviceRelation",
