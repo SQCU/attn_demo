@@ -286,9 +286,9 @@ def main() -> None:
         if arguments.expand_prediction_dependencies:
             dependency_states = tuple(
                 allocate_avc_prediction_dependency_state(
-                    reference,
+                    workspace,
                 )
-                for _ in query_operands[0]
+                for workspace in query_operands[0]
             )
 
     def compile_query_demand(ordinal: int) -> None:
