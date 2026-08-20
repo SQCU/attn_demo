@@ -156,7 +156,7 @@ __device__ void avc_publish_intra_predictions(
     }
     publish_avc_prediction(
         writer,identity,avc_mb_intra16,
-        0,0,4,4,0,-1,-1,0,0,0,0,0,mode);
+        0,0,4,4,0,-1,-1,0,0,0,0,mode);
     return;
   }
   const int mode_count = transform_8x8 ? 4 : 16;
@@ -177,7 +177,7 @@ __device__ void avc_publish_intra_predictions(
         writer,identity,
         transform_8x8 ? avc_mb_intra8 : avc_mb_intra4,
         x,y,transform_8x8 ? 2 : 1,transform_8x8 ? 2 : 1,
-        0,-1,-1,0,0,0,0,0,mode);
+        0,-1,-1,0,0,0,0,mode);
   }
 }
 
@@ -458,7 +458,7 @@ __global__ void decode_avc_program_kernel(
             current,&scratch->current_motion,1,skipped,0,0,0,0,0);
         publish_avc_prediction(
             &writer,identity,avc_mb_direct,0,0,4,4,0,
-            0,0,0,0,0,0,0,0);
+            0,0,0,0,0,0,0);
       } else {
         const AvcMotionCandidate left = avc_motion_candidate(
             *current,scratch->current_motion,neighbor,0,-1,0);
@@ -480,7 +480,7 @@ __global__ void decode_avc_program_kernel(
             0,skipped,0,0,0,motion_x,motion_y);
         publish_avc_prediction(
             &writer,identity,avc_mb_skip,0,0,4,4,1,
-            0,-1,motion_x,motion_y,0,0,0,0);
+            0,-1,motion_x,motion_y,0,0,0);
       }
       previous_delta_qp = 0;
     } else {

@@ -17,8 +17,10 @@ struct AvcInterPartitionDevice {
   std::int8_t list_mask;
   std::int8_t direct;
   std::int8_t mode;
-  std::uint8_t motion_y_contexts[5];
-  std::int16_t motion_difference_y0;
+  std::uint16_t motion_y_context_terminal_bit;
+  std::uint16_t motion_y_terminal_bit;
+  std::uint16_t motion_y_bypass_bits;
+  std::uint8_t motion_y_bypass_count;
 };
 
 __device__ inline void initialize_avc_macroblock_state(
@@ -344,7 +346,15 @@ __device__ inline int avc_decode_reference_index(
   return reference;
 }
 
-__device__ inline int avc_decode_mvd(
+struct AvcMotionDifferenceDeviceResult {
+  int value;
+  std::uint16_t context_terminal_bit;
+  std::uint16_t terminal_bit;
+  std::uint16_t bypass_bits;
+  std::uint8_t bypass_count;
+};
+
+__device__ inline AvcMotionDifferenceDeviceResult avc_decode_mvd(
     AvcCabacDeviceDecoder* decoder,
     AvcCabacDeviceContext* contexts,
     const AvcMacroblockDeviceState& current,
@@ -384,7 +394,8 @@ __device__ inline int avc_decode_mvd(
   const int increment = sum < 3 ? 0 : (sum > 32 ? 2 : 1);
   AvcCabacDeviceContext* base = contexts + 40 + component * 7;
   if (decoder->decode_bin(base + increment) == 0) {
-    return 0;
+    const auto bit = static_cast<std::uint16_t>(decoder->bit);
+    return AvcMotionDifferenceDeviceResult{0,bit,bit,0,0};
   }
   static constexpr int position_context[8] = {0,1,2,3,3,3,3,3};
   int code = 0;
@@ -396,22 +407,54 @@ __device__ inline int avc_decode_mvd(
     ++code;
   }
   if (bin == 8) {
+    const std::uint16_t context_terminal_bit =
+        static_cast<std::uint16_t>(decoder->bit);
     int exponent = 3;
     int suffix = 0;
-    while (decoder->decode_bypass() != 0 && exponent < 16) {
+    std::uint16_t bypass_bits = 0;
+    std::uint8_t bypass_count = 0;
+    std::uint8_t bypass = decoder->decode_bypass();
+    bypass_bits = bypass;
+    ++bypass_count;
+    while (bypass != 0 && exponent < 16) {
       suffix += 1 << exponent;
       ++exponent;
+      bypass = decoder->decode_bypass();
+      bypass_bits = static_cast<std::uint16_t>(
+          (bypass_bits << 1) | bypass);
+      ++bypass_count;
     }
     for (int bit = exponent - 1; bit >= 0; --bit) {
-      suffix |= decoder->decode_bypass() << bit;
+      bypass = decoder->decode_bypass();
+      bypass_bits = static_cast<std::uint16_t>(
+          (bypass_bits << 1) | bypass);
+      ++bypass_count;
+      suffix |= bypass << bit;
     }
     code += suffix;
+    int value = code + 1;
+    bypass = decoder->decode_bypass();
+    bypass_bits = static_cast<std::uint16_t>(
+        (bypass_bits << 1) | bypass);
+    ++bypass_count;
+    if (bypass != 0) {
+      value = -value;
+    }
+    return AvcMotionDifferenceDeviceResult{
+        value,context_terminal_bit,
+        static_cast<std::uint16_t>(decoder->bit),
+        bypass_bits,bypass_count};
   }
   int value = code + 1;
-  if (decoder->decode_bypass() != 0) {
+  const std::uint16_t context_terminal_bit =
+      static_cast<std::uint16_t>(decoder->bit);
+  const std::uint8_t bypass = decoder->decode_bypass();
+  if (bypass != 0) {
     value = -value;
   }
-  return value;
+  return AvcMotionDifferenceDeviceResult{
+      value,context_terminal_bit,
+      static_cast<std::uint16_t>(decoder->bit),bypass,1};
 }
 
 struct AvcMotionCandidate {
@@ -732,23 +775,21 @@ __device__ inline AvcCabacDevicePosition avc_decode_inter_motion(
       if ((item.list_mask & (1 << list)) == 0 || item.direct) {
         continue;
       }
-      const int mvd_x = avc_decode_mvd(
+      const AvcMotionDifferenceDeviceResult mvd_x_result = avc_decode_mvd(
           decoder, contexts, *current, neighbor, list, item.x, item.y, 0);
+      const int mvd_x = mvd_x_result.value;
       if (list == 0 && part == 0) {
         first_motion_x_exit = decoder->position();
       }
-      if (list == 0) {
-        constexpr int motion_y_context_indices[5] = {47,50,51,52,53};
-        for (int index = 0; index < 5; ++index) {
-          const auto& context = contexts[motion_y_context_indices[index]];
-          item.motion_y_contexts[index] =
-              context.probability_state * 2 + context.most_probable_symbol;
-        }
-      }
-      const int mvd_y = avc_decode_mvd(
+      const AvcMotionDifferenceDeviceResult mvd_y_result = avc_decode_mvd(
           decoder, contexts, *current, neighbor, list, item.x, item.y, 1);
+      const int mvd_y = mvd_y_result.value;
       if (list == 0) {
-        item.motion_difference_y0 = static_cast<std::int16_t>(mvd_y);
+        item.motion_y_context_terminal_bit =
+            mvd_y_result.context_terminal_bit;
+        item.motion_y_terminal_bit = mvd_y_result.terminal_bit;
+        item.motion_y_bypass_bits = mvd_y_result.bypass_bits;
+        item.motion_y_bypass_count = mvd_y_result.bypass_count;
       }
       int prediction_x = 0;
       int prediction_y = 0;
@@ -773,16 +814,22 @@ __device__ inline AvcCabacDevicePosition avc_decode_inter_motion(
         current_motion->values[0][cell][1],
         current_motion->values[1][cell][0],
         current_motion->values[1][cell][1],
-        current->motion_difference[0][cell][1],item.mode);
+        item.mode);
     if (prediction_row >= 0) {
       auto& prediction = writer->output->predictions[prediction_row];
-      for (int index = 0; index < 5; ++index) {
-        prediction.motion_y_contexts[index] = item.motion_y_contexts[index];
-      }
-      prediction.motion_difference_y0[0] =
-          static_cast<std::uint8_t>(item.motion_difference_y0);
-      prediction.motion_difference_y0[1] =
-          static_cast<std::uint8_t>(item.motion_difference_y0 >> 8);
+      prediction.motion_y_context_terminal_bit[0] =
+          static_cast<std::uint8_t>(item.motion_y_context_terminal_bit);
+      prediction.motion_y_context_terminal_bit[1] =
+          static_cast<std::uint8_t>(item.motion_y_context_terminal_bit >> 8);
+      prediction.motion_y_terminal_bit[0] =
+          static_cast<std::uint8_t>(item.motion_y_terminal_bit);
+      prediction.motion_y_terminal_bit[1] =
+          static_cast<std::uint8_t>(item.motion_y_terminal_bit >> 8);
+      prediction.motion_y_bypass_bits[0] =
+          static_cast<std::uint8_t>(item.motion_y_bypass_bits);
+      prediction.motion_y_bypass_bits[1] =
+          static_cast<std::uint8_t>(item.motion_y_bypass_bits >> 8);
+      prediction.motion_y_bypass_count = item.motion_y_bypass_count;
     }
   }
   return first_motion_x_exit;
