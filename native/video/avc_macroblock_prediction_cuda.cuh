@@ -1,7 +1,6 @@
 #pragma once
 
 #include "avc_parameter_sets.h"
-#include "avc_interpolation_tile_cuda.cuh"
 #include "avc_prediction_metadata_cuda.cuh"
 #include "avc_program_cuda.cuh"
 #include "avc_sample_prediction_cuda.cuh"
@@ -453,79 +452,39 @@ __device__ inline void avc_prepare_inter_prediction(
   }
 }
 
-__device__ inline void avc_prepare_inter_prediction_tile(
+__device__ inline int avc_inter_prediction_sample(
     const AvcSparseSampleStorage& storage,
     const AvcPreparedInterPrediction& prediction,
-    const std::uint8_t* reference_window,
-    int list,
-    int macroblock_x,
-    int macroblock_y,
-    int luma_x,
-    int luma_y,
-    int luma_width,
-    int luma_height,
-    int* diagonal_scratch,
-    std::uint8_t* output) {
-  const int motion_x = prediction.motion_x[list];
-  const int motion_y = prediction.motion_y[list];
-  const int luma_coordinate_x =
-      (macroblock_x * 16 + luma_x) * 4 + motion_x;
-  const int luma_coordinate_y =
-      (macroblock_y * 16 + luma_y) * 4 + motion_y;
-  const int luma_base_x = avc_floor_divide(luma_coordinate_x,4);
-  const int luma_base_y = avc_floor_divide(luma_coordinate_y,4);
-  const int luma_fraction_x = luma_coordinate_x - luma_base_x * 4;
-  const int luma_fraction_y = luma_coordinate_y - luma_base_y * 4;
-  AvcInterSampleFetch luma_fetch{
-      &storage,
-      prediction.references + list,
-      reference_window,
-      0,
-  };
-  avc_prepare_luma_prediction_tile(
-      luma_fetch,luma_base_x,luma_base_y,luma_width,luma_height,
-      luma_fraction_x,luma_fraction_y,diagonal_scratch,output);
-  const int chroma_x = luma_x >> 1;
-  const int chroma_y = luma_y >> 1;
-  const int chroma_width = luma_width >> 1;
-  const int chroma_height = luma_height >> 1;
-  const int chroma_coordinate_x =
-      (macroblock_x * 8 + chroma_x) * 8 + motion_x;
-  const int chroma_coordinate_y =
-      (macroblock_y * 8 + chroma_y) * 8 + motion_y;
-  const int chroma_base_x = avc_floor_divide(chroma_coordinate_x,8);
-  const int chroma_base_y = avc_floor_divide(chroma_coordinate_y,8);
-  const int chroma_fraction_x = chroma_coordinate_x - chroma_base_x * 8;
-  const int chroma_fraction_y = chroma_coordinate_y - chroma_base_y * 8;
-  for (int plane = 1; plane < 3; ++plane) {
-    AvcInterSampleFetch chroma_fetch{
-        &storage,
-        prediction.references + list,
-        reference_window,
-        plane,
-    };
-    avc_prepare_chroma_prediction_tile(
-        chroma_fetch,chroma_base_x,chroma_base_y,chroma_width,chroma_height,
-        chroma_fraction_x,chroma_fraction_y,
-        output + kAvcPredictionTileLumaSamples +
-            (plane - 1) * kAvcPredictionTileChromaSamples);
-  }
-  __syncthreads();
-}
-
-__device__ inline int avc_inter_prediction_tile_sample(
-    const AvcPreparedInterPrediction& prediction,
-    const std::uint8_t* prediction_tiles,
+    const std::uint8_t* reference_windows,
     int plane,
-    int local_sample) {
+    int x,
+    int y) {
   int samples[2] = {0,0};
   for (int list = 0; list < 2; ++list) {
     if (!prediction.used[list]) continue;
-    const int plane_begin = plane == 0 ? 0 :
-        kAvcPredictionTileLumaSamples +
-            (plane - 1) * kAvcPredictionTileChromaSamples;
-    samples[list] = prediction_tiles[
-        list * kAvcPredictionTileSamples + plane_begin + local_sample];
+    AvcInterSampleFetch fetch{
+        &storage,
+        prediction.references + list,
+        reference_windows + list * kAvcInterReferenceWindowSamples,
+        plane,
+    };
+    if (plane == 0) {
+      const int coordinate_x = x * 4 + prediction.motion_x[list];
+      const int coordinate_y = y * 4 + prediction.motion_y[list];
+      const int integer_x = avc_floor_divide(coordinate_x,4);
+      const int integer_y = avc_floor_divide(coordinate_y,4);
+      samples[list] = avc_luma_interpolate(
+          fetch,integer_x,integer_y,
+          coordinate_x - integer_x * 4,coordinate_y - integer_y * 4);
+    } else {
+      const int coordinate_x = x * 8 + prediction.motion_x[list];
+      const int coordinate_y = y * 8 + prediction.motion_y[list];
+      const int integer_x = avc_floor_divide(coordinate_x,8);
+      const int integer_y = avc_floor_divide(coordinate_y,8);
+      samples[list] = avc_chroma_interpolate(
+          fetch,integer_x,integer_y,
+          coordinate_x - integer_x * 8,coordinate_y - integer_y * 8);
+    }
   }
   return avc_weight_prediction(
       samples[0],samples[1],prediction.used[0],prediction.used[1],
@@ -544,8 +503,6 @@ __device__ inline void avc_reconstruct_macroblock_samples(
     AvcIntraReferenceSamples* shared_reference,
     AvcPreparedInterPrediction* shared_inter,
     std::uint8_t* shared_inter_windows,
-    std::uint8_t* shared_prediction_tiles,
-    int* shared_diagonal_scratch,
     int sample_partition = 0,
     int sample_partition_count = 1) {
   const std::int64_t key = storage.unique_keys[unique];
@@ -680,16 +637,9 @@ __device__ inline void avc_reconstruct_macroblock_samples(
               storage,shared_inter->references[list],
               shared_inter_windows +
                   list * kAvcInterReferenceWindowSamples);
-          __syncthreads();
-          avc_prepare_inter_prediction_tile(
-              storage,*shared_inter,
-              shared_inter_windows +
-                  list * kAvcInterReferenceWindowSamples,
-              list,macroblock_x,macroblock_y,luma_x,luma_y,
-              luma_width,luma_height,shared_diagonal_scratch,
-              shared_prediction_tiles + list * kAvcPredictionTileSamples);
         }
       }
+      __syncthreads();
       const int chroma_x = luma_x >> 1;
       const int chroma_y = luma_y >> 1;
       const int chroma_width = luma_width >> 1;
@@ -718,12 +668,14 @@ __device__ inline void avc_reconstruct_macroblock_samples(
           destination = avc_sample_plane_offset(plane) +
               (chroma_y + y) * 8 + chroma_x + x;
         }
+        const int plane_x = plane == 0 ? luma_x : chroma_x;
+        const int plane_y = plane == 0 ? luma_y : chroma_y;
+        const int plane_macroblock_width = plane == 0 ? 16 : 8;
         output[destination] = avc_clip_sample(
-            avc_inter_prediction_tile_sample(
-                *shared_inter,shared_prediction_tiles,plane,
-                plane == 0 ? sample :
-                    sample - luma_sample_count -
-                        (plane - 1) * chroma_sample_count) +
+            avc_inter_prediction_sample(
+                storage,*shared_inter,shared_inter_windows,plane,
+                macroblock_x * plane_macroblock_width + plane_x + x,
+                macroblock_y * plane_macroblock_width + plane_y + y) +
             residual[destination]);
       }
       if (sample_partition_count > 1) {
