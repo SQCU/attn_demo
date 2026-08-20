@@ -363,7 +363,19 @@ def _expression_type(
         ) or _expression_type(
             expression.orelse, module, local_types, functions, classes
         )
+    if isinstance(expression, ast.Attribute) and expression.attr[:1].isupper():
+        # Bare external class reference ("linear_layer = nn.Linear").
+        return "external:" + expression.attr
+    if isinstance(expression, ast.Name) and expression.id[:1].isupper():
+        candidate = local_types.get(expression.id)
+        if candidate is None and expression.id not in ("True", "False", "None"):
+            return "external:" + expression.id
     if isinstance(expression, ast.Call):
+        if isinstance(expression.func, ast.Name):
+            factory = local_types.get(expression.func.id)
+            if factory and factory.startswith("external:"):
+                # Calling a factory-typed local constructs that class.
+                return factory
         if isinstance(expression.func, ast.Name) and expression.func.id == "cast":
             if expression.args:
                 return _annotation_type(expression.args[0], module, functions, classes)
@@ -511,6 +523,27 @@ def _local_types(
         )
         if inferred is not None:
             result[argument.arg] = inferred
+    # Default-informed typing: factory parameters carry their class in the
+    # default value ("act_layer=nn.GELU", "norm_layer=LayerNorm") -- use it
+    # as nominal evidence when the annotation gave nothing.
+    positional = [*symbol.node.args.posonlyargs, *symbol.node.args.args]
+    defaults = symbol.node.args.defaults
+    paired_defaults = list(zip(positional[len(positional) - len(defaults):], defaults))
+    paired_defaults += [
+        (argument, default)
+        for argument, default in zip(symbol.node.args.kwonlyargs, symbol.node.args.kw_defaults)
+        if default is not None
+    ]
+    for argument, default in paired_defaults:
+        if argument.arg in result:
+            continue
+        name = None
+        if isinstance(default, ast.Attribute):
+            name = default.attr
+        elif isinstance(default, ast.Name):
+            name = default.id
+        if name and name[:1].isupper():
+            result[argument.arg] = f"external:{name}"
     for node in ast.walk(symbol.node):
         if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             inferred = _annotation_type(
