@@ -269,6 +269,7 @@ def main() -> None:
     parser.add_argument("--report-unresolved-queries", action="store_true")
     parser.add_argument("--report-program-nal", type=int)
     parser.add_argument("--report-program-address", type=int)
+    parser.add_argument("--report-stage-timing", action="store_true")
     arguments = parser.parse_args()
 
     load_video_bitstream_artifact()
@@ -632,10 +633,26 @@ def main() -> None:
         start = torch.cuda.Event(enable_timing=True)
         end = torch.cuda.Event(enable_timing=True)
         elapsed = []
+        stage_names = (
+            "query_demand",
+            "serial_program",
+            "reference_program",
+            "dependency_closure",
+            "query_resolution",
+            "sample_schedule",
+            "residual_program",
+            "sample_reconstruction",
+            "child_moments",
+        )
+        stage_elapsed = {name: [] for name in stage_names}
         for _ in range(arguments.repetitions):
+            boundaries = [torch.cuda.Event(enable_timing=True)]
             start.record()
+            boundaries[0].record()
             for ordinal in range(len(demands)):
                 compile_query_demand(ordinal)
+            boundaries.append(torch.cuda.Event(enable_timing=True))
+            boundaries[-1].record()
             staged = tuple(
                 stage_access_unit_demand(
                     ring, descriptors, media, demand, publications[ordinal], ordinal
@@ -644,6 +661,8 @@ def main() -> None:
             )
             for item in staged:
                 torch.cuda.current_stream().wait_event(item.ready)
+            boundaries.append(torch.cuda.Event(enable_timing=True))
+            boundaries[-1].record()
             for ordinal, item in enumerate(staged):
                 if reference_programs:
                     resolve_avc_reference_program_out(
@@ -654,6 +673,9 @@ def main() -> None:
                         reference_programs[ordinal],
                         direct_prediction_status[ordinal],
                     )
+            boundaries.append(torch.cuda.Event(enable_timing=True))
+            boundaries[-1].record()
+            for ordinal, item in enumerate(staged):
                 if dependency_states:
                     expand_avc_prediction_dependencies_out(
                         item.program.decoded.topology,
@@ -664,38 +686,57 @@ def main() -> None:
                         query_operands[1],
                         dependency_states[ordinal],
                     )
+            boundaries.append(torch.cuda.Event(enable_timing=True))
+            boundaries[-1].record()
+            for ordinal, _item in enumerate(staged):
                 resolve_query_program(ordinal)
+            boundaries.append(torch.cuda.Event(enable_timing=True))
+            boundaries[-1].record()
+            for ordinal, _item in enumerate(staged):
                 if macroblock_residuals:
                     compile_avc_sample_schedule_out(
                         query_operands[0][ordinal].relation,
                         query_operands[1],
                         sample_schedules[ordinal],
                     )
+            boundaries.append(torch.cuda.Event(enable_timing=True))
+            boundaries[-1].record()
+            for ordinal, item in enumerate(staged):
+                if macroblock_residuals:
                     assemble_avc_macroblock_residuals_out(
                         item.program.decoded.topology,
                         item.program.decoded.blocks,
                         macroblock_residuals[ordinal],
                     )
-                    if macroblock_samples:
-                        reconstruct_avc_macroblock_samples_out(
-                            item.program,
-                            query_operands[0][ordinal],
-                            sample_schedules[ordinal],
-                            reference_programs[ordinal],
-                            macroblock_residuals[ordinal],
-                            query_operands[1],
-                            ring.picture_values,
-                            macroblock_samples[ordinal],
-                        )
-                        avc_query_child_moments_out(
-                            query_operands[0][ordinal],
-                            macroblock_samples[ordinal],
-                            query_operands[1],
-                            query_operands[6],
-                            query_operands[5],
-                            color_transform,
-                            moment_workspaces[ordinal],
-                        )
+            boundaries.append(torch.cuda.Event(enable_timing=True))
+            boundaries[-1].record()
+            for ordinal, item in enumerate(staged):
+                if macroblock_samples:
+                    reconstruct_avc_macroblock_samples_out(
+                        item.program,
+                        query_operands[0][ordinal],
+                        sample_schedules[ordinal],
+                        reference_programs[ordinal],
+                        macroblock_residuals[ordinal],
+                        query_operands[1],
+                        ring.picture_values,
+                        macroblock_samples[ordinal],
+                    )
+            boundaries.append(torch.cuda.Event(enable_timing=True))
+            boundaries[-1].record()
+            for ordinal, _item in enumerate(staged):
+                if macroblock_samples:
+                    avc_query_child_moments_out(
+                        query_operands[0][ordinal],
+                        macroblock_samples[ordinal],
+                        query_operands[1],
+                        query_operands[6],
+                        query_operands[5],
+                        color_transform,
+                        moment_workspaces[ordinal],
+                    )
+            boundaries.append(torch.cuda.Event(enable_timing=True))
+            boundaries[-1].record()
             for item in staged:
                 release_avc_serial_program(
                     ring, item, torch.cuda.current_stream()
@@ -703,6 +744,11 @@ def main() -> None:
             end.record()
             end.synchronize()
             elapsed.append(start.elapsed_time(end))
+            if arguments.report_stage_timing:
+                for name, first, terminal in zip(
+                    stage_names, boundaries, boundaries[1:]
+                ):
+                    stage_elapsed[name].append(first.elapsed_time(terminal))
         median = statistics.median(elapsed)
         decoded_access_units = sum(
             demand.access_unit_packet_ids.shape[0] for demand in demands
@@ -716,6 +762,11 @@ def main() -> None:
             "milliseconds_coefficient_of_variation",
             statistics.pstdev(elapsed) / statistics.mean(elapsed),
         )
+        if arguments.report_stage_timing:
+            print("stage_milliseconds_median", {
+                name: statistics.median(values)
+                for name, values in stage_elapsed.items()
+            })
         print("sampled_documents_per_second", frame_count * 1_000.0 / median)
         print(
             "decoded_access_units_per_second",
