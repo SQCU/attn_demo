@@ -193,9 +193,6 @@ def main() -> None:
     worst = 0.0
     for document in identity_docs:
         exported = export_module.export_document(document)
-        for _, block in exported["video"]:
-            for index, frame in enumerate(block):
-                pass
         cursor = 0
         for _, block in sorted(exported["video"]):
             for frame in block:
