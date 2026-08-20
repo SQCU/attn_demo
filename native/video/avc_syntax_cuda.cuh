@@ -244,15 +244,9 @@ __device__ inline int avc_decode_coded_block_pattern(
     AvcCabacDeviceDecoder* decoder,
     AvcCabacDeviceContext* contexts,
     const AvcNeighborDeviceState& neighbor,
-    bool has_chroma,
-    bool current_intra) {
-  const int unavailable_pattern = current_intra ? 0x20 : 0;
-  const int top = neighbor.top == nullptr
-      ? unavailable_pattern
-      : neighbor.top->coded_block_pattern;
-  const int left = neighbor.left == nullptr
-      ? unavailable_pattern
-      : neighbor.left->coded_block_pattern;
+    bool has_chroma) {
+  const int top = neighbor.top == nullptr ? 0 : neighbor.top->coded_block_pattern;
+  const int left = neighbor.left == nullptr ? 0 : neighbor.left->coded_block_pattern;
   int bits[4];
   int increment =
       static_cast<int>(neighbor.left != nullptr && (left & 2) == 0) +
