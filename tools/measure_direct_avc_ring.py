@@ -250,12 +250,49 @@ def main() -> None:
                     missing_packets, missing_counts = torch.unique(
                         keys[missing] >> 32, return_counts=True
                     )
-                    print(
-                        "unresolved_packets",
-                        ordinal,
-                        terminal_host_tensor(
-                            torch.stack((missing_packets, missing_counts), dim=1)
+                    packet_summary = torch.stack(
+                        (missing_packets, missing_counts), dim=1
+                    )
+                    missing_keys = keys[missing]
+                    positions = torch.searchsorted(
+                        staged[ordinal].index.macroblock_keys,
+                        missing_keys,
+                        right=True,
+                    ) - 1
+                    positions.clamp_(min=0)
+                    predecessor_keys = staged[ordinal].index.macroblock_keys[
+                        positions
+                    ]
+                    predecessor_rows = staged[ordinal].index.macroblock_rows[
+                        positions
+                    ]
+                    row_bytes = staged[ordinal].program.macroblocks[
+                        predecessor_rows.clamp(min=0)
+                    ]
+                    run_lengths = (
+                        row_bytes[:, 28].to(torch.int64)
+                        | (row_bytes[:, 29].to(torch.int64) << 8)
+                    )
+                    detail = torch.stack(
+                        (
+                            missing_keys >> 32,
+                            missing_keys & 0xFFFFFFFF,
+                            predecessor_keys >> 32,
+                            predecessor_keys & 0xFFFFFFFF,
+                            run_lengths,
                         ),
+                        dim=1,
+                    )
+                    print("unresolved_packet_count", ordinal, packet_summary.shape[0])
+                    print(
+                        "unresolved_packets_first",
+                        ordinal,
+                        terminal_host_tensor(packet_summary[:16]),
+                    )
+                    print(
+                        "unresolved_predecessors_first",
+                        ordinal,
+                        terminal_host_tensor(detail[:32]),
                     )
     finally:
         close_video_packet_descriptors(descriptors)
