@@ -326,6 +326,8 @@ def main() -> None:
                             )[:64]
                         ),
                     )
+                    if missing_packets.numel() == 0:
+                        continue
                     first_missing_packet = missing_packets[0]
                     program_packet_mask = (
                         (staged[ordinal].index.macroblock_keys >> 32)
