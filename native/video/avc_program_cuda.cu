@@ -516,7 +516,7 @@ __global__ void decode_avc_program_kernel(
           if (raw_type == 0) {
             decoder.enter_phase(14);
             current->coded_block_pattern = avc_decode_coded_block_pattern(
-                &decoder,contexts,neighbor,true);
+                &decoder,contexts,neighbor,true,true);
           } else {
             const int pattern = (raw_type - 1) >> 2;
             current->coded_block_pattern =
@@ -540,7 +540,7 @@ __global__ void decode_avc_program_kernel(
             slice[slice_reference_count_l1],scratch->partitions,part_count);
         decoder.enter_phase(14);
         current->coded_block_pattern = avc_decode_coded_block_pattern(
-            &decoder,contexts,neighbor,true);
+            &decoder,contexts,neighbor,true,false);
         if ((current->coded_block_pattern & 15) != 0 &&
             picture[pps_transform_8x8_mode] != 0 && no_small_subpart) {
           decoder.enter_phase(15);
