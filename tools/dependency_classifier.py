@@ -48,7 +48,19 @@ IDENTITY_LABELS = {
     "F.silu", "torch.sigmoid", "F.sigmoid", "torch.tanh", "method:add_",
     "method:mul_", "method:mul", "method:add", "method:clamp", "method:to",
     "torch.where", "method:masked_fill", "F.dropout", "method:float",
+    "method:div_", "method:sub_", "method:sigmoid", "method:tanh",
+    "method:exp", "method:abs", "method:neg", "method:relu", "method:gelu",
+    "method:type_as", "method:clone", "method:detach", "method:half",
+    "method:bfloat16", "method:sign", "method:reciprocal", "method:rsqrt",
+    "method:sqrt", "method:log", "method:pow", "op:mod", "op:floordiv",
 }
+ALLOC_LABELS = {
+    "method:new_empty", "method:new_full", "method:new_zeros",
+    "method:new_ones", "torch.empty", "torch.zeros", "torch.ones",
+    "torch.full", "torch.zeros_like", "torch.ones_like", "torch.empty_like",
+    "torch.full_like", "method:zeros_like",
+}
+METADATA_TOKENS = ("shape", "dtype", "device", "ndim", "numel", "size", "stride", "is_cuda", "item", "dim")
 LOW_RANK_LABELS = {
     "F.softmax", "method:softmax", "F.layer_norm", "F.batch_norm",
     "F.group_norm", "method:mean", "method:sum", "torch.sum", "method:amax",
@@ -76,6 +88,16 @@ SPARSE_LABELS = {
 
 def classify_node(node, tir_types: list[str], pred_tir: list[str]) -> str:
     label = operator_label(node)
+    text = (node.get("text") or "").strip()
+    head = text.split("(")[0]
+    # dispositions before class tests: metadata reads and bare SSA
+    # mentions are not seams; allocators are capacity events.
+    if label == "attribute" and head.rsplit(".", 1)[-1] in METADATA_TOKENS:
+        return "not_a_seam"
+    if "(" not in text and " " not in text and "[" not in text:
+        return "not_a_seam"  # bare name/attr mention (SSA plumbing)
+    if label in ALLOC_LABELS or head.rsplit(".", 1)[-1] in ("new_empty", "new_full", "new_zeros", "zeros_like", "empty_like", "full_like"):
+        return "alloc"
     if label in CONTRACTION_LABELS:
         return "contraction"
     if label in LOW_RANK_LABELS:
@@ -130,8 +152,13 @@ def carry_affine(update_source: str, carry_name: str) -> bool | None:
 
 def scan_certificates(pair: PairGraph) -> list[dict]:
     certificates = []
+    SCALARISH = ("N32", "F32", "Bool", "()", "String")
     for loop in pair.paired.get("loops", []):
-        carried = loop.get("carried_locals") or list((loop.get("carried_types") or {}).keys())
+        carried_types = loop.get("carried_types") or {}
+        carried = [
+            local for local, ty in carried_types.items()
+            if ty and ty.replace("Option[", "").startswith("T_") and "T_Any" not in ty
+        ] or []
         if not carried or loop.get("iterations_independent"):
             continue
         text = loop.get("text") or ""
@@ -166,15 +193,35 @@ def analyze(sample_dir: Path) -> dict | None:
     counts: Counter = Counter()
     segment = []
     segments = []
-    RECOVERABLE = {"identity", "bijection", "low_rank", "bounded_shift"}
+    RECOVERABLE = {"identity", "bijection", "low_rank", "bounded_shift", "alloc"}
     ordered = sorted(
         (n for n in pair.nodes.values() if n["kind"] in ("leaf", "call")),
         key=lambda n: ((n.get("py") or {}).get("file") or "", (n.get("py") or {}).get("line") or 0),
     )
+    TENSORISH = ("T_Tensor", "T_Linear", "T_Conv", "T_LayerNorm", "T_BatchNorm",
+                 "T_GroupNorm", "T_RmsNorm", "T_GELU", "T_SiLU", "T_ReLU",
+                 "T_Softmax", "T_Dropout", "T_Identity")
+    audit = []
     for node in ordered:
-        cls = classify_node(node, pair.merged_tir(node["id"]), pair.pred_tir(node["id"]))
-        if cls == "unclassified" and not (node.get("text") or "").strip():
+        tir = pair.merged_tir(node["id"])
+        pred = pair.pred_tir(node["id"])
+        cls = classify_node(node, tir, pred)
+        if cls == "not_a_seam":
             continue
+        if cls == "unclassified":
+            # in-set call nodes pass through to their callee's own seams
+            head = (node.get("text") or "").split("(")[0]
+            if node["kind"] == "call" and ("self." in head or head.replace("_", "").isalnum()):
+                counts["inset_call_passthrough"] += 1
+                continue
+            # Tensor-typed denominator: only seams that provably carry
+            # tensors stay in the census; the rest is host plumbing.
+            if not any(t.startswith(TENSORISH) for t in tir + pred):
+                continue
+            audit.append({
+                "function": (node.get("function") or "").split(":")[-1][:40],
+                "text": (node.get("text") or "")[:60],
+            })
         counts[cls] += 1
         if cls in RECOVERABLE or cls == "contraction":
             segment.append(cls)
@@ -188,6 +235,8 @@ def analyze(sample_dir: Path) -> dict | None:
     total = sum(counts.values())
     return {
         "sample": sample_dir.name,
+        "audit_unclassified_tensor": audit[:10],
+        "audit_count": len(audit),
         "seams": total,
         "classes": dict(counts),
         "locality_recoverable_fraction": round(
@@ -224,10 +273,12 @@ def main() -> None:
     print(f"{len(rows)} programs, {total} classified seams")
     for cls, count in aggregate.most_common():
         print(f"  {cls:15s} {count:6d}  ({count/total:.1%})")
-    recoverable = sum(v for k, v in aggregate.items() if k in ("identity", "bijection", "low_rank", "bounded_shift"))
+    recoverable = sum(v for k, v in aggregate.items() if k in ("identity", "bijection", "low_rank", "bounded_shift", "alloc"))
     print(f"locality-recoverable: {recoverable/total:.1%}; contraction {aggregate['contraction']/total:.1%}; unclassified {aggregate['unclassified']/total:.1%}")
     print(f"programs with macro segments (>=4 recoverable seams): {sum(1 for r in rows if r['macro_segments_ge4'])} / {len(rows)}; longest segment {max((r['longest_segment'] for r in rows), default=0)}")
-    print(f"scan certificates found: {len(scan_hits)}")
+    audit_total = sum(r.get("audit_count", 0) for r in rows)
+    print(f"coverage contract: classified={total - aggregate['unclassified']} audit_residual={audit_total} (enumerated per program)")
+    print(f"scan certificates found (tensor carries only): {len(scan_hits)}")
     for s in scan_hits[:6]:
         print("  scan:", s["function"], "carry:", s["carry"])
     out = SAMPLES / "dependency_census.json"
