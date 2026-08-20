@@ -32,6 +32,10 @@ Conventions recorded from the shared contract:
   temporal-approximation cell's data rows carry
   ``TABLE_SPATIAL_DETAIL`` and temporal-detail cells carry
   ``TABLE_TEMPORAL_DETAIL``.
+- Every span-frame of one temporal block carries the BLOCK start in
+  its PTS word (the grammar's presentation-time block); the cell's own
+  start time is block PTS plus temporal_ordinal times the cell span,
+  and the duration word remains the cell span.
 - Canonical document order sorts span-frames by (pts_microseconds,
   modality, temporal_scale, temporal_ordinal), stable.
 """
@@ -236,7 +240,7 @@ def produce_video_spans(
                 ]
                 cell_header = span_frame_types.make_header(
                     modality=span_frame_types.MODALITY_VIDEO,
-                    pts_microseconds=cell_start,
+                    pts_microseconds=block_start,
                     duration_microseconds=cell_end - cell_start,
                     extent_0=height,
                     extent_1=width,

@@ -202,16 +202,19 @@ def produce_audio_spans(
     return frames
 
 
-def synthesize_audio_span(frame: SpanFrame, scale_count: int) -> torch.Tensor:
+def synthesize_audio_span(frame: SpanFrame) -> torch.Tensor:
     """Exact inverse of one audio span-frame back to samples.
 
-    Scatters the coarsest-first support/rows into dense per-scale detail
-    arrays (unretained cells are zero), then applies the inverse Haar
+    The analysis depth is read from the span header's depth word, which
+    is authoritative; no caller-supplied depth participates.  Scatters
+    the coarsest-first support/rows into dense per-scale detail arrays
+    (unretained cells are zero), then applies the inverse Haar
     butterflies coarsest to finest: even = (low + high) *
     ORTHONORMAL_SCALE, odd = (low - high) * ORTHONORMAL_SCALE.
     """
 
     span_samples = int(frame.header[span_frame_types.HEADER_EXTENT_0].item())
+    scale_count = int(frame.header[span_frame_types.HEADER_DEPTH].item())
     approximation_cells = span_samples >> scale_count
     current = frame.approximation.reshape(-1)
     cursor = 0

@@ -170,8 +170,9 @@ def descendant_maxima_2d(details) -> list[torch.Tensor]:
             hh.abs(),
         )
         if running is not None:
-            size = running.shape[0] // 2
-            pooled = running.view(size, 2, size, 2).amax(dim=(1, 3))
+            height = running.shape[0] // 2
+            width = running.shape[1] // 2
+            pooled = running.view(height, 2, width, 2).amax(dim=(1, 3))
             magnitude = torch.maximum(magnitude, pooled)
         running = magnitude
         maxima.append(magnitude)
@@ -211,23 +212,31 @@ def sparse_rows_from_details(details, masks):
 def details_from_sparse_rows(
     support,
     rows: torch.Tensor,
-    finest_grid: int,
+    finest_height: int,
+    finest_width: int,
     levels: int,
     dtype: torch.dtype = torch.float64,
 ):
-    """Scatter (support, rows) back to dense detail grids, finest first."""
+    """Scatter (support, rows) back to dense detail grids, finest first.
+
+    Grids may be rectangular; ordinals are row-major within each scale's
+    (height, width) grid, coarsest scale first in ``support``.
+    """
 
     details = []
     cursor = 0
-    grids = [finest_grid >> (levels - 1 - j) for j in range(levels)]
+    shapes = [
+        (finest_height >> (levels - 1 - j), finest_width >> (levels - 1 - j))
+        for j in range(levels)
+    ]
     for scale_index, ordinals in enumerate(support):
-        grid = grids[scale_index]
+        height, width = shapes[scale_index]
         block = rows[cursor : cursor + ordinals.shape[0]]
         cursor += ordinals.shape[0]
         planes = []
         for channel in range(3):
-            flat = torch.zeros(grid * grid, dtype=dtype)
+            flat = torch.zeros(height * width, dtype=dtype)
             flat[ordinals] = block[:, channel]
-            planes.append(flat.reshape(grid, grid))
+            planes.append(flat.reshape(height, width))
         details.append(tuple(planes))
     return list(reversed(details))

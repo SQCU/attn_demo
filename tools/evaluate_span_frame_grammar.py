@@ -211,14 +211,8 @@ def main() -> None:
     rent = span_pack_tables.table_accounting(routed)
 
     # --- Terminal export and per-modality round-trip -----------------
-    exported_thumbnail_audio = span_frame_export.export_document(
-        thumbnail_audio,
-        arguments.audio_scale_count,
-    )
-    exported_video = span_frame_export.export_document(
-        video_document,
-        arguments.audio_scale_count,
-    )
+    exported_thumbnail_audio = span_frame_export.export_document(thumbnail_audio)
+    exported_video = span_frame_export.export_document(video_document)
 
     image_round_trip = max_abs(
         exported_thumbnail_audio["images"][0][1] - still_board

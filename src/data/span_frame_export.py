@@ -31,7 +31,8 @@ Conventions honored here, refining the shared contract:
 
 Audio synthesis is delegated to the sibling module
 ``audio_span_producer`` via the shared loader; its
-``synthesize_audio_span(span_frame, audio_scale_count)`` returns the
+``synthesize_audio_span(span_frame)`` reads its depth from the span
+header (the header is authoritative) and returns the
 reconstructed sample tensor for one root span.
 
 Times are integer microseconds; content is single-channel float64.
@@ -167,7 +168,6 @@ def _synthesize_video_block(
 
 def export_document(
     document: span_frame_types.Document,
-    audio_scale_count: int,
 ) -> dict:
     """Reconstruct every signal of ``document``, block-causally.
 
@@ -202,7 +202,7 @@ def export_document(
             for frame in block:
                 audio.append((
                     pts_microseconds,
-                    audio_span_producer.synthesize_audio_span(frame, audio_scale_count),
+                    audio_span_producer.synthesize_audio_span(frame),
                 ))
         else:
             video.append((pts_microseconds, _synthesize_video_block(block)))
