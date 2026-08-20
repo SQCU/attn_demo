@@ -452,13 +452,17 @@ __global__ void decode_avc_program_kernel(
           0,0,4,4,0,static_cast<std::int8_t>(b_slice ? 0 : 1),
           static_cast<std::int8_t>(b_slice),0};
       if (b_slice) {
-        avc_fill_partition_state(
-            current,&scratch->current_motion,0,skipped,0,0,0,0,0);
-        avc_fill_partition_state(
-            current,&scratch->current_motion,1,skipped,0,0,0,0,0);
+        if (slice[slice_direct_spatial_mv_prediction] != 0) {
+          avc_resolve_spatial_direct_partition(
+              current,&scratch->current_motion,neighbor,&skipped);
+        }
         publish_avc_prediction(
-            &writer,identity,avc_mb_direct,0,0,4,4,0,
-            0,0,0,0,0,0,0);
+            &writer,identity,avc_mb_direct,0,0,4,4,skipped.list_mask,
+            current->reference_index[0][0],current->reference_index[1][0],
+            scratch->current_motion.values[0][0][0],
+            scratch->current_motion.values[0][0][1],
+            scratch->current_motion.values[1][0][0],
+            scratch->current_motion.values[1][0][1],0);
       } else {
         const AvcMotionCandidate left = avc_motion_candidate(
             *current,scratch->current_motion,neighbor,0,-1,0);
@@ -548,7 +552,9 @@ __global__ void decode_avc_program_kernel(
             normalized_slice_type,
             normalized_slice_type == 0 && macroblock_type == 4,
             slice[slice_reference_count_l0],
-            slice[slice_reference_count_l1],scratch->partitions,part_count);
+            slice[slice_reference_count_l1],
+            slice[slice_direct_spatial_mv_prediction] != 0,
+            scratch->partitions,part_count);
         decoder.enter_phase(14);
         current->coded_block_pattern = avc_decode_coded_block_pattern(
             &decoder,contexts,neighbor,true);

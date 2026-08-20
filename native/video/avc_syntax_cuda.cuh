@@ -618,6 +618,59 @@ __device__ inline int avc_b_list_mask(int type, int part) {
   return masks[pair][part];
 }
 
+__device__ inline int avc_min_positive_reference(
+    int first,
+    int second) {
+  if (first < 0) return second;
+  if (second < 0) return first;
+  return first < second ? first : second;
+}
+
+__device__ inline void avc_resolve_spatial_direct_partition(
+    AvcMacroblockDeviceState* current,
+    AvcMotionVectorDeviceState* current_motion,
+    const AvcNeighborDeviceState& neighbor,
+    AvcInterPartitionDevice* part) {
+  const AvcInterPartitionDevice predictor_part{0,0,4,4,0,0,1,0};
+  int references[2] = {-1,-1};
+  for (int list = 0; list < 2; ++list) {
+    const AvcMotionCandidate left = avc_motion_candidate(
+        *current,*current_motion,neighbor,list,-1,0);
+    const AvcMotionCandidate top = avc_motion_candidate(
+        *current,*current_motion,neighbor,list,0,-1);
+    AvcMotionCandidate diagonal = avc_motion_candidate(
+        *current,*current_motion,neighbor,list,4,-1);
+    if (!diagonal.available) {
+      diagonal = avc_motion_candidate(
+          *current,*current_motion,neighbor,list,-1,-1);
+    }
+    references[list] = avc_min_positive_reference(
+        left.reference,
+        avc_min_positive_reference(top.reference,diagonal.reference));
+  }
+  const bool direct_zero = references[0] < 0 && references[1] < 0;
+  if (direct_zero) {
+    references[0] = 0;
+    references[1] = 0;
+  }
+  int list_mask = 0;
+  for (int list = 0; list < 2; ++list) {
+    if (references[list] < 0) continue;
+    int motion_x = 0;
+    int motion_y = 0;
+    if (!direct_zero) {
+      avc_motion_vector_prediction(
+          *current,*current_motion,neighbor,list,predictor_part,
+          references[list],&motion_x,&motion_y);
+    }
+    avc_fill_partition_state(
+        current,current_motion,list,*part,references[list],0,0,
+        motion_x,motion_y);
+    list_mask |= 1 << list;
+  }
+  part->list_mask = static_cast<std::int8_t>(list_mask);
+}
+
 __device__ inline int avc_build_inter_partitions(
     AvcCabacDeviceDecoder* decoder,
     AvcCabacDeviceContext* contexts,
@@ -724,12 +777,21 @@ __device__ inline AvcCabacDevicePosition avc_decode_inter_motion(
     bool force_reference_zero,
     int reference_count_l0,
     int reference_count_l1,
+    bool direct_spatial,
     AvcInterPartitionDevice* parts,
     int part_count) {
   int group_reference[2][4];
   for (int list = 0; list < 2; ++list) {
     for (int group = 0; group < 4; ++group) {
       group_reference[list][group] = -1;
+    }
+  }
+  if (direct_spatial) {
+    for (int part = 0; part < part_count; ++part) {
+      if (parts[part].direct) {
+        avc_resolve_spatial_direct_partition(
+            current,current_motion,neighbor,parts + part);
+      }
     }
   }
   for (int list = 0; list < (slice_type == 1 ? 2 : 1); ++list) {
