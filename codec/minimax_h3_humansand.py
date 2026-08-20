@@ -60,6 +60,15 @@ class H3HumanSandCompiledStudent(NamedTuple):
     ffn: H3HumanSandFFNArtifact
 
 
+class H3HumanSandSwiGLUOperands(NamedTuple):
+    gate_up_forward: tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+    down_forward: tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+    gate_up_transpose: tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+    down_transpose: tuple[torch.Tensor, torch.Tensor, torch.Tensor]
+    workspace: torch.Tensor
+    controls: torch.Tensor
+
+
 class H3HumanSandProjectionPacker(torch.nn.Module):
     """Pack one input-output master in the authored forward or transpose chart."""
 
@@ -308,28 +317,21 @@ class _H3HumanSandGroupedSwiGLU(torch.autograd.Function):
         gate_up_bias,
         grouped_experts,
         terminal_offsets,
-        gate_up_forward_packed,
-        gate_up_forward_scales,
-        gate_up_forward_amax,
-        down_forward_packed,
-        down_forward_scales,
-        down_forward_amax,
-        gate_up_transpose_packed,
-        gate_up_transpose_scales,
-        gate_up_transpose_amax,
-        down_transpose_packed,
-        down_transpose_scales,
-        down_transpose_amax,
-        workspace,
-        controls,
+        operands,
     ):
+        gate_up_forward_packed, gate_up_forward_scales, gate_up_forward_amax = (
+            operands.gate_up_forward
+        )
+        down_forward_packed, down_forward_scales, down_forward_amax = (
+            operands.down_forward
+        )
         gate_up = torch.ops.dc_attention.hsand_grouped_linear(
             rows,
             gate_up_forward_packed,
             gate_up_forward_scales,
             gate_up_forward_amax,
             terminal_offsets,
-            workspace,
+            operands.workspace,
         )
         gate_up.add_(gate_up_bias.index_select(0, grouped_experts).to(gate_up.dtype))
         activated = torch.ops.dc_attention.hsand_silu_mul(gate_up)
@@ -339,7 +341,7 @@ class _H3HumanSandGroupedSwiGLU(torch.autograd.Function):
             down_forward_scales,
             down_forward_amax,
             terminal_offsets,
-            workspace,
+            operands.workspace,
         )
         context.save_for_backward(
             rows,
@@ -347,15 +349,8 @@ class _H3HumanSandGroupedSwiGLU(torch.autograd.Function):
             activated,
             grouped_experts,
             terminal_offsets,
-            gate_up_transpose_packed,
-            gate_up_transpose_scales,
-            gate_up_transpose_amax,
-            down_transpose_packed,
-            down_transpose_scales,
-            down_transpose_amax,
-            workspace,
-            controls,
         )
+        context.operands = operands
         return output
 
     @staticmethod
@@ -366,15 +361,11 @@ class _H3HumanSandGroupedSwiGLU(torch.autograd.Function):
             activated,
             grouped_experts,
             terminal_offsets,
-            gate_up_transpose_packed,
-            gate_up_transpose_scales,
-            gate_up_transpose_amax,
-            down_transpose_packed,
-            down_transpose_scales,
-            down_transpose_amax,
-            workspace,
-            controls,
         ) = context.saved_tensors
+        operands = context.operands
+        down_transpose_packed, down_transpose_scales, down_transpose_amax = (
+            operands.down_transpose
+        )
         activated_gradient, down_gradient = torch.ops.dc_attention.hsand_grouped_backward(
             activated,
             output_gradient.to(torch.bfloat16).contiguous(),
@@ -382,12 +373,15 @@ class _H3HumanSandGroupedSwiGLU(torch.autograd.Function):
             down_transpose_scales,
             down_transpose_amax,
             terminal_offsets,
-            workspace,
-            controls,
+            operands.workspace,
+            operands.controls,
         )
         gate_up_gradient = torch.ops.dc_attention.hsand_silu_mul_backward(
             activated_gradient,
             gate_up,
+        )
+        gate_up_transpose_packed, gate_up_transpose_scales, gate_up_transpose_amax = (
+            operands.gate_up_transpose
         )
         rows_gradient, gate_up_gradient_weight = (
             torch.ops.dc_attention.hsand_grouped_backward(
@@ -397,8 +391,8 @@ class _H3HumanSandGroupedSwiGLU(torch.autograd.Function):
                 gate_up_transpose_scales,
                 gate_up_transpose_amax,
                 terminal_offsets,
-                workspace,
-                controls,
+                operands.workspace,
+                operands.controls,
             )
         )
         bias_gradient = torch.zeros(
@@ -412,19 +406,6 @@ class _H3HumanSandGroupedSwiGLU(torch.autograd.Function):
             gate_up_gradient_weight.float(),
             down_gradient.float(),
             bias_gradient,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
             None,
             None,
             None,
@@ -525,6 +506,30 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
             grouped_experts,
             minlength=int(self.gate_up_master.shape[0]),
         ).cumsum(0).to(torch.int32)
+        operands = H3HumanSandSwiGLUOperands(
+            (
+                self.gate_up_forward_packed,
+                self.gate_up_forward_scales,
+                self.gate_up_forward_amax,
+            ),
+            (
+                self.down_forward_packed,
+                self.down_forward_scales,
+                self.down_forward_amax,
+            ),
+            (
+                self.gate_up_transpose_packed,
+                self.gate_up_transpose_scales,
+                self.gate_up_transpose_amax,
+            ),
+            (
+                self.down_transpose_packed,
+                self.down_transpose_scales,
+                self.down_transpose_amax,
+            ),
+            self.workspace,
+            self.controls,
+        )
         grouped_output = _H3HumanSandGroupedSwiGLU.apply(
             grouped_rows,
             self.gate_up_master,
@@ -532,20 +537,7 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
             self.gate_up_bias,
             grouped_experts,
             terminal_offsets,
-            self.gate_up_forward_packed,
-            self.gate_up_forward_scales,
-            self.gate_up_forward_amax,
-            self.down_forward_packed,
-            self.down_forward_scales,
-            self.down_forward_amax,
-            self.gate_up_transpose_packed,
-            self.gate_up_transpose_scales,
-            self.gate_up_transpose_amax,
-            self.down_transpose_packed,
-            self.down_transpose_scales,
-            self.down_transpose_amax,
-            self.workspace,
-            self.controls,
+            operands,
         )
         selected = torch.empty_like(grouped_output).index_copy(
             0,
@@ -582,6 +574,7 @@ __all__ = [
     "H3HumanSandCompiledStudent",
     "H3HumanSandProjectionMetric",
     "H3HumanSandProjectionPacker",
+    "H3HumanSandSwiGLUOperands",
     "construct_h3_humansand_ffn_artifact",
     "construct_h3_humansand_compiled_student",
     "construct_h3_humansand_packing_program",
