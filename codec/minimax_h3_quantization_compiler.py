@@ -183,70 +183,45 @@ def construct_semantic_swiglu_swizzle_candidates(
     ) @ severity_weights
     sorted_experts = torch.argsort(raw_expert_coordinate, stable=True)
 
-    channel_schedules = [channel_ids, sorted_channels]
-    screening_objectives = [
-        _semantic_block_objective(joint, channel_ids),
-        _semantic_block_objective(joint, sorted_channels),
+    schedule = [
+        (channel_ids, _semantic_block_objective(joint, channel_ids)),
+        (sorted_channels, _semantic_block_objective(joint, sorted_channels)),
     ]
     current = sorted_channels
     for _ in range(local_swap_rounds):
         current = _balanced_adjacent_block_swap(joint, current)
-        channel_schedules.append(current)
-        screening_objectives.append(_semantic_block_objective(joint, current))
+        schedule.append((current, _semantic_block_objective(joint, current)))
 
     balanced = sensitivity_balanced_swiglu_gauge(
         weights,
         input_sensitivity,
         output_sensitivity,
     )
-    gauges: list[H3SwiGLUGauge] = []
-    objectives: list[torch.Tensor] = []
-    for channel_schedule, objective in zip(
-        channel_schedules,
-        screening_objectives,
-        strict=True,
-    ):
-        for expert_schedule in (expert_ids, sorted_experts):
-            gauges.append(
-                H3SwiGLUGauge(
-                    expert_schedule,
-                    channel_schedule.index_select(0, expert_schedule),
-                    balanced.up_scale,
-                )
-            )
-            objectives.append(objective)
-    return H3SwiGLUSwizzleCandidates(
-        statistics,
-        tuple(gauges),
-        torch.stack(objectives),
+    expert_schedules = (expert_ids, sorted_experts)
+    gauges = tuple(
+        H3SwiGLUGauge(
+            expert_schedule,
+            channel_schedule.index_select(0, expert_schedule),
+            balanced.up_scale,
+        )
+        for channel_schedule, _ in schedule
+        for expert_schedule in expert_schedules
     )
+    objectives = torch.stack(
+        tuple(
+            objective
+            for _, objective in schedule
+            for _ in expert_schedules
+        )
+    )
+    return H3SwiGLUSwizzleCandidates(statistics, gauges, objectives)
 
 
-def _semantic_block_objective(
+def _semantic_block_statistics(
     joint: torch.Tensor,
     channel_permutation: torch.Tensor,
-) -> torch.Tensor:
-    """Within-block joint log-dispersion for exact 16-channel ownership."""
-
-    ordered = joint.gather(
-        1,
-        channel_permutation[:, :, None].expand(-1, -1, joint.shape[-1]),
-    )
-    blocks = ordered.reshape(
-        ordered.shape[0],
-        -1,
-        _HUMANSAND_SCALE_BLOCK_WIDTH,
-        ordered.shape[-1],
-    )
-    centered = blocks - blocks.mean(dim=2, keepdim=True)
-    return centered.square().mean(dim=2).sum()
-
-
-def _balanced_adjacent_block_swap(
-    joint: torch.Tensor,
-    channel_permutation: torch.Tensor,
-) -> torch.Tensor:
-    """Apply one best improving channel exchange per expert, keeping 16-wide blocks."""
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Materialize the one semantic 16-wide block relation used by the solver."""
 
     ordered = joint.gather(
         1,
@@ -260,6 +235,34 @@ def _balanced_adjacent_block_swap(
     )
     block_sum = blocks.sum(dim=2)
     block_square_sum = blocks.square().sum(dim=2)
+    block_objective = (
+        blocks - blocks.mean(dim=2, keepdim=True)
+    ).square().mean(dim=2).sum(dim=-1)
+    return blocks, block_sum, block_square_sum, block_objective
+
+
+def _semantic_block_objective(
+    joint: torch.Tensor,
+    channel_permutation: torch.Tensor,
+) -> torch.Tensor:
+    """Within-block joint log-dispersion for exact 16-channel ownership."""
+
+    _, _, _, block_objective = _semantic_block_statistics(
+        joint,
+        channel_permutation,
+    )
+    return block_objective.sum()
+
+
+def _balanced_adjacent_block_swap(
+    joint: torch.Tensor,
+    channel_permutation: torch.Tensor,
+) -> torch.Tensor:
+    """Apply one best improving channel exchange per expert, keeping 16-wide blocks."""
+
+    blocks, block_sum, block_square_sum, block_objective = (
+        _semantic_block_statistics(joint, channel_permutation)
+    )
     left_value = blocks[:, :-1, :, None, :]
     right_value = blocks[:, 1:, None, :, :]
     left_sum = block_sum[:, :-1, None, None, :]
@@ -281,10 +284,7 @@ def _balanced_adjacent_block_swap(
         + exchanged_right_square_sum
         - inverse_width * exchanged_right_sum.square()
     ).sum(dim=-1)
-    current_cost = (
-        block_square_sum
-        - inverse_width * block_sum.square()
-    ).sum(dim=-1)
+    current_cost = block_objective * _HUMANSAND_SCALE_BLOCK_WIDTH
     delta = exchanged_cost - (
         current_cost[:, :-1] + current_cost[:, 1:]
     )[:, :, None, None]
