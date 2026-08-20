@@ -499,7 +499,9 @@ __global__ void resolve_avc_reference_program_kernel(
             reference_modification_page_next,nal_page_heads,list1,&count1);
       }
       const int requested0 = static_cast<int>(slice[slice_reference_count_l0]);
-      const int requested1 = static_cast<int>(slice[slice_reference_count_l1]);
+      const int requested1 = normalized_slice_type == 1
+          ? static_cast<int>(slice[slice_reference_count_l1])
+          : 0;
       const int output0 = count0 < requested0 ? count0 : requested0;
       const int output1 = count1 < requested1 ? count1 : requested1;
       slice_reference_counts[nal * 2] = output0;
