@@ -275,7 +275,7 @@ def main() -> None:
                 for _ in demands
             )
 
-    def compile_query_prefix(staged, ordinal: int) -> None:
+    def compile_query_demand(ordinal: int) -> None:
         if query_operands is None:
             return
         (
@@ -288,11 +288,25 @@ def main() -> None:
             work_group_ids,
             work_local_units,
         ) = query_operands
-        resolve_avc_moment_queries_out(
-            workspaces[ordinal]
+        compile_avc_moment_demand_out(
+            workspaces[ordinal],
+            image_sizes=image_sizes,
+            levels=levels,
+            document_packet_ids=document_packet_ids[ordinal],
+            active_document_count=active_document_counts[ordinal],
+            active_scale_count=active_scale_count,
+            work_group_ids=work_group_ids,
+            work_local_units=work_local_units,
         )
 
+    def resolve_query_program(ordinal: int) -> None:
+        if query_operands is None:
+            return
+        resolve_avc_moment_queries_out(query_operands[0][ordinal])
+
     try:
+        for ordinal in range(len(demands)):
+            compile_query_demand(ordinal)
         warm_staged = tuple(
             stage_access_unit_demand(
                 ring, descriptors, media, demand, publications[ordinal], ordinal
@@ -309,7 +323,7 @@ def main() -> None:
             arguments.expand_prediction_dependencies
         ) else ()
         for ordinal, item in enumerate(warm_staged):
-            compile_query_prefix(item, ordinal)
+            resolve_query_program(ordinal)
             if reference_programs:
                 resolve_avc_reference_program_out(
                     item.program, reference_programs[ordinal]
@@ -341,6 +355,8 @@ def main() -> None:
         elapsed = []
         for _ in range(arguments.repetitions):
             start.record()
+            for ordinal in range(len(demands)):
+                compile_query_demand(ordinal)
             staged = tuple(
                 stage_access_unit_demand(
                     ring, descriptors, media, demand, publications[ordinal], ordinal
@@ -350,7 +366,7 @@ def main() -> None:
             for item in staged:
                 torch.cuda.current_stream().wait_event(item.ready)
             for ordinal, item in enumerate(staged):
-                compile_query_prefix(item, ordinal)
+                resolve_query_program(ordinal)
                 if reference_programs:
                     resolve_avc_reference_program_out(
                         item.program, reference_programs[ordinal]
