@@ -50,3 +50,38 @@ frames, 21,840 tree cells per frame, seed 0.
   and random projections preserve norms, so the epsilon-head target is
   partially available at weight initialization; training owes only the
   brick-boundary and subband-mixing fine structure.
+
+## Gauged-carrier extension: hand-written gauges lose
+
+Producing script: `tools/render_spinner_gauged_carrier_probe.py`; evidence
+under `figures/training_evidence/spinner_gauged_carrier_probe/`.  The pose
+was canonicalized per frame by exact lattice permutations (90-degree
+signed permutation, Paeth three-shear residual rotation, merged scene
+unshear; two transmitted scalars per frame), with recovery max-abs error
+exactly 0.0 and mean canonicalization residual 0.077.
+
+| carrier | mean retained rows (mid anchor) |
+| --- | ---: |
+| identity (no gauge) | 3,885 |
+| integer permutation gauge | 4,808 |
+| half-pel gauge (2x lattice, analysis-only) | 5,838 |
+| support tube, identity / gauged | 21,840 / 13,824 |
+
+Escalating classical compensation lost to no compensation at every rung.
+Integer rounding turns smooth anti-aliased diagonal edges into
+row-jittering staircases whose subpixel phase noise costs more support
+than pose misalignment; the half-pel arm worsens it because permuting the
+fine lattice misaligns the pooling windows, showing that sub-pel
+compensation demands jointly designed interpolation filters, which is a
+regress of hand co-design, not a fix.
+
+Reading: the gauge slot is structural, the gauge content is not.  Lifting
+admits an arbitrary learned predictor with unconditional exact
+invertibility, so the predictor is weights, and gauge tokens carry learned
+RVQ semantics rather than hand parameters.  The closed-form audio gauge
+won because its predictor matched a content class; no closed form matches
+anti-aliased edges under continuous pose.  The hand-written gauges of
+this probe are retained as evaluation oracles only: the canonical-pose
+support floor (428 rows) and the two-scalar-per-frame program rate are
+the regret baselines for a learned encoder/decoder, and no task-specific
+canonicalizer is admitted into any production path.
