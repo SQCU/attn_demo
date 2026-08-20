@@ -476,3 +476,34 @@ The ladder, each rung typed-licensed and parity-gated:
    fragment DB with WL/GVN signatures and the parity/benchmark validator
    stack. Certificates and gates make the depth of the lowering
    irrelevant to safety.
+
+### Persistent macrokernels: measured mechanism (device-level, model-free)
+
+Two microbenchmarks on the accelerator (no model fitted, no samples
+spent) resolved the boundary-tax hypothesis into a precise mechanism:
+
+* **Refuted**: full-device memory-bound stages + ``grid.sync()``
+  persistence — 0.73–0.83x vs both chain and cudagraph. On this
+  driver/silicon, back-to-back full-device kernels cost almost nothing at
+  the boundary (chain ≈ graph), and a grid barrier is itself a boundary
+  that also forfeits the hardware scheduler's tail overlap.
+* **Confirmed**: the under-filled regime (small stages, the shape of
+  small-model kernels) with **tile-local dependencies and zero barriers**
+  — each persistent block pipes its tile through all stages privately:
+  **1.57–1.72x over cudagraph replay** at 8–18 µs stages x 60.
+* **Open**: neighbor (halo) dependencies with naive spin-flag barriers
+  eat the whole win (0.96x). Dataflow barriers need Citadel-grade
+  engineering (Jia et al., arXiv:1804.06826 — flag coalescing, membar
+  scope, retire-order scheduling); such stage fragments belong in the
+  fragment DB as measured SASS/CuTe entries with occupancy/register
+  metadata.
+
+The compiler-side condition selecting macrokernelization is *typed*: a
+maximal callgraph segment qualifies iff its inter-stage dependencies are
+tile-local (linearity + per-tile independence — the same seam condition
+as §linearity-typed pipelining), and its working set carries the
+L2-residency certificate. Depthwise/1x1-dominated families (lcnet,
+mobilenet-class) are natively tile-local; 3x3 convs need halo staging.
+Macrokernel scope is invisible to Python-level tooling by construction —
+it is exactly the "larger sections of a callgraph than normally
+detectable" that the pair's whole-program view exists to see.
