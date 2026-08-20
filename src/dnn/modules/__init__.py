@@ -83,6 +83,25 @@ _MODULE_EXPORTS = {
         "PackedPatchField",
         "patches_to_coefficients",
     ),
+    "minimax_h3_sparse_ffn": (
+        "AdaLNFreeH3SparseBlock",
+        "CompiledH3SparseSwiGLU",
+        "H3ConditionExpertRouter",
+        "H3ExpertRouting",
+        "H3FourierTimestepCarrier",
+        "H3SparseBlockOutput",
+        "H3SparseFFNOutput",
+        "reference_selected_h3_swiglu",
+    ),
+    "minimax_h3_sparse_attention": (
+        "CompiledH3BidirectionalSparseAttention",
+        "H3IndexerSelection",
+        "H3SparseAttentionOperands",
+    ),
+    "minimax_h3_sparse_model": (
+        "AdaLNFreeSparseH3Denoiser",
+        "SparseH3DenoiserOutput",
+    ),
     "normalization": (
         "CausalSourceRelativeRMSGate",
         "RMSPostNorm",
