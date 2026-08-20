@@ -91,50 +91,6 @@ __global__ void initialize_avc_moment_query_kernel(
   }
 }
 
-__device__ inline std::int64_t insert_avc_query_key(
-    std::int64_t key,
-    std::int64_t* hash_keys,
-    std::int64_t* hash_rows,
-    std::int64_t hash_capacity,
-    std::int64_t* unique_keys,
-    std::int64_t* unique_count,
-    std::int64_t unique_capacity,
-    std::int32_t* status) {
-  const std::uint64_t mask = static_cast<std::uint64_t>(hash_capacity - 1);
-  std::uint64_t slot =
-      avc_sparse_demand_hash(static_cast<std::uint64_t>(key)) & mask;
-  for (std::int64_t probe = 0; probe < hash_capacity; ++probe) {
-    const auto prior = atomicCAS(
-        reinterpret_cast<unsigned long long*>(hash_keys + slot),
-        static_cast<unsigned long long>(kAvcSparseDemandEmptyKey),
-        static_cast<unsigned long long>(key));
-    const std::int64_t prior_key = static_cast<std::int64_t>(prior);
-    if (prior_key == kAvcSparseDemandEmptyKey) {
-      const std::int64_t row = atomicAdd(
-          reinterpret_cast<unsigned long long*>(unique_count),1ull);
-      if (row >= unique_capacity) {
-        atomicExch(status,2);
-        hash_rows[slot] = -2;
-        return -1;
-      }
-      unique_keys[row] = key;
-      __threadfence();
-      hash_rows[slot] = row;
-      return row;
-    }
-    if (prior_key == key) {
-      std::int64_t row;
-      do {
-        row = *reinterpret_cast<volatile std::int64_t*>(hash_rows + slot);
-      } while (row == -1);
-      return row >= 0 ? row : -1;
-    }
-    slot = (slot + 1) & mask;
-  }
-  atomicExch(status,3);
-  return -1;
-}
-
 __global__ void compile_avc_moment_queries_kernel(
     const std::int64_t* image_sizes,
     const std::int64_t* levels,
@@ -273,9 +229,9 @@ __global__ void compile_avc_moment_queries_kernel(
         macroblock_column_begin + local % macroblock_column_count;
     const std::int64_t address = row * macroblock_width + column;
     const std::int64_t key = (packet << 32) | (address & 0xffffffffll);
-    const std::int64_t unique = insert_avc_query_key(
+    const std::int64_t unique = avc_sparse_demand_insert(
         key,hash_keys,hash_rows,hash_capacity,
-        unique_keys,unique_count,unique_capacity,status);
+        unique_keys,nullptr,unique_count,unique_capacity,nullptr,status);
     const std::int64_t target = contribution_begin + local;
     if (target < contribution_capacity) {
       contribution_unique_rows[target] = unique;
