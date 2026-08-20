@@ -7,7 +7,12 @@
 
 namespace attn_demo::video {
 
-inline constexpr std::int64_t kAvcCabacZeroPaddingBits = 16;
+// CABAC renormalization is allowed to read a bounded zero tail beyond the
+// final encoded byte.  Keep the tail virtual: no padded packet carrier is
+// materialized, and a lane that never observes end_of_slice_flag still fails
+// at the picture boundary.  Sixty-four bytes matches the input-buffer tail
+// required by the codec kernels that produce the packet relation.
+inline constexpr std::int64_t kAvcCabacZeroPaddingBits = 64 * 8;
 
 struct AvcCabacDeviceContext {
   std::uint8_t probability_state;
