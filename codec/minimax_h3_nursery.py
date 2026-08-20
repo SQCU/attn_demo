@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 import torch
 
-from codec.minimax_h3_sparse_compiler import H3SparseFFNWeights
+from codec.minimax_h3_sparse_compiler import H3CompiledRoutes, H3SparseFFNWeights
 
 
 FREE_EXPERT = 0
@@ -38,6 +38,51 @@ class H3NurseryInstallation(NamedTuple):
 
     weights: H3SparseFFNWeights
     lifecycle: H3ExpertLifecycle
+
+
+class H3NurseryProgram(NamedTuple):
+    """Fixed candidate ownership and support budget for one residual migration."""
+
+    candidate_experts: torch.Tensor
+    anchor_experts: torch.Tensor
+    condition_owner: torch.Tensor
+    generation: torch.Tensor
+    selection_steps: int
+    minimum_gain: torch.Tensor
+
+
+def construct_h3_expert_lifecycle(
+    routes: H3CompiledRoutes,
+    generation: torch.Tensor,
+) -> H3ExpertLifecycle:
+    """Derive committed, shared, and genuinely unused capacity from birth routes."""
+
+    expert_count = routes.utility.shape[1]
+    state = torch.full(
+        (expert_count,),
+        FREE_EXPERT,
+        device=routes.utility.device,
+        dtype=torch.int64,
+    )
+    committed = torch.unique(routes.routed_experts)
+    state = state.index_fill(0, committed, COMMITTED_EXPERT)
+    state = state.index_fill(0, routes.shared_experts, SHARED_EXPERT)
+    best_condition = routes.utility.transpose(0, 1).argsort(
+        dim=1,
+        descending=True,
+        stable=True,
+    )[:, 0]
+    condition_owner = torch.where(
+        state == FREE_EXPERT,
+        torch.full_like(best_condition, -1),
+        best_condition,
+    )
+    generations = torch.where(
+        state == FREE_EXPERT,
+        torch.full_like(state, -1),
+        generation.to(torch.int64).expand_as(state),
+    )
+    return H3ExpertLifecycle(state, condition_owner, generations)
 
 
 def _joint_block_refit(
@@ -212,14 +257,43 @@ def install_zero_sum_nursery_down(
     )
 
 
+def migrate_h3_residual_to_nursery(
+    candidate_features: torch.Tensor,
+    target_residual: torch.Tensor,
+    weights: H3SparseFFNWeights,
+    lifecycle: H3ExpertLifecycle,
+    program: H3NurseryProgram,
+) -> H3NurseryInstallation:
+    """Jointly refit a fixed support and install it through a zero-sum birth."""
+
+    omp = block_orthogonal_matching_pursuit(
+        candidate_features,
+        target_residual,
+        program.selection_steps,
+        program.minimum_gain,
+    )
+    return install_zero_sum_nursery_down(
+        weights,
+        lifecycle,
+        program.candidate_experts,
+        program.anchor_experts,
+        program.condition_owner,
+        program.generation,
+        omp,
+    )
+
+
 __all__ = [
     "COMMITTED_EXPERT",
     "FREE_EXPERT",
     "H3BlockOMPResult",
     "H3ExpertLifecycle",
     "H3NurseryInstallation",
+    "H3NurseryProgram",
     "NURSERY_EXPERT",
     "SHARED_EXPERT",
     "block_orthogonal_matching_pursuit",
+    "construct_h3_expert_lifecycle",
     "install_zero_sum_nursery_down",
+    "migrate_h3_residual_to_nursery",
 ]

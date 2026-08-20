@@ -8,7 +8,7 @@ import torch
 
 
 class H3IndexerSelection(NamedTuple):
-    """Indexer scores plus padded ragged key referents for every query row."""
+    """Selected utilities plus padded ragged key referents for every query row."""
 
     scores: torch.Tensor
     indices: torch.Tensor
@@ -20,6 +20,8 @@ class H3IndexerOperands(NamedTuple):
 
     features: torch.Tensor
     retained_fraction: torch.Tensor
+    positions: torch.Tensor
+    candidate_bounds: torch.Tensor
 
 
 class H3SparseAttentionOperands(NamedTuple):

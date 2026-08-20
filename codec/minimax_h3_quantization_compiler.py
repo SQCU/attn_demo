@@ -13,6 +13,10 @@ from typing import NamedTuple
 import torch
 
 from codec.minimax_h3_sparse_compiler import H3SparseFFNWeights
+from codec.minimax_h3_sparse_compiler import (
+    H3CompiledRoutes,
+    H3FFNCompilation,
+)
 
 
 class H3SwiGLUGauge(NamedTuple):
@@ -321,6 +325,30 @@ def remap_expert_referents(
     return old_to_new[expert_referents]
 
 
+def apply_exact_swiglu_gauge_to_compilation(
+    compilation: H3FFNCompilation,
+    gauge: H3SwiGLUGauge,
+) -> H3FFNCompilation:
+    """Carry one exact expert gauge through weights and every route referent."""
+
+    permutation = gauge.expert_permutation
+    routes = compilation.routes
+    remapped = H3CompiledRoutes(
+        remap_expert_referents(routes.shared_experts, permutation),
+        remap_expert_referents(routes.routed_candidates, permutation),
+        remap_expert_referents(routes.routed_experts, permutation),
+        remap_expert_referents(routes.selected_experts, permutation),
+        routes.amplitudes.index_select(1, permutation),
+        routes.utility.index_select(1, permutation),
+    )
+    return H3FFNCompilation(
+        apply_exact_swiglu_gauge(compilation.anchor_weights, gauge),
+        apply_exact_swiglu_gauge(compilation.weights, gauge),
+        compilation.signatures,
+        remapped,
+    )
+
+
 def evaluate_exact_packed_gauges(
     weights: H3SparseFFNWeights,
     gauges: tuple[H3SwiGLUGauge, ...],
@@ -367,6 +395,7 @@ __all__ = [
     "H3SwiGLUSwizzleCandidates",
     "H3SwiGLUSwizzleStatistics",
     "apply_exact_swiglu_gauge",
+    "apply_exact_swiglu_gauge_to_compilation",
     "construct_semantic_swiglu_swizzle_candidates",
     "evaluate_exact_packed_gauges",
     "h3_swiglu_swizzle_statistics",
