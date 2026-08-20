@@ -23,6 +23,7 @@ SOURCES = (
     ROOT / "native" / "video" / "avc_prediction_dependency_cuda.cu",
     ROOT / "native" / "video" / "avc_query_child_moments_cuda.cu",
     ROOT / "native" / "video" / "avc_sample_schedule_cuda.cu",
+    ROOT / "native" / "video" / "avc_reconstruction_schedule_cuda.cu",
     ROOT / "native" / "video" / "avc_sample_reconstruction_cuda.cu",
     ROOT / "native" / "video" / "avc_moment_query_cuda.cu",
     ROOT / "native" / "video" / "avc_reference_program_cuda.cu",
