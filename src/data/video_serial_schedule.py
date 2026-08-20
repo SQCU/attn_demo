@@ -138,7 +138,7 @@ def compile_access_unit_demand(
     ))
     terminals = torch.cat((
         starts[1:],
-        torch.tensor((ordered_keys.shape[0],), dtype=torch.int64),
+        torch.tensor((order.shape[0],), dtype=torch.int64),
     ))
     demand_media_ids = sampled_media_ids[order[starts]]
     demand_keyframe_packets = sampled_roots[order[starts]]
