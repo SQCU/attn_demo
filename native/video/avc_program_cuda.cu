@@ -554,7 +554,11 @@ __global__ void decode_avc_program_kernel(
       }
     }
     current->decoded = 1;
-    scratch->top_left = *top_slot;
+    scratch->top_left.decoded = top_slot->decoded;
+    for (int list = 0; list < 2; ++list) {
+      scratch->top_left.reference_index[list][15] =
+          top_slot->reference_index[list][15];
+    }
     if (y != 0 && top_slot->decoded) {
       for (int list = 0; list < 2; ++list) {
         constexpr int cell = 15;
