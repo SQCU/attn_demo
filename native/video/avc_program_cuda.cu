@@ -302,6 +302,7 @@ __global__ void decode_avc_program_kernel(
     std::int64_t publication_hash_capacity,
     std::int64_t* publication_program_rows,
     const std::uint8_t* publish_all,
+    const std::uint8_t* publish_topology,
     std::uint8_t* context_arena,
     std::uint8_t* state_arena,
     std::int16_t* motion_arena,
@@ -414,6 +415,7 @@ __global__ void decode_avc_program_kernel(
         publication_key,publication_hash_keys,publication_hash_rows,
         publication_hash_capacity);
     writer.enabled = *publish_all != 0 || writer.publication_unique >= 0;
+    writer.topology_enabled = *publish_topology != 0;
     const std::int64_t prediction_begin =
         avc_program_begin_contiguous(&writer,1,16);
     const std::int64_t transform_begin =
@@ -588,7 +590,7 @@ __global__ void decode_avc_program_kernel(
     scratch->left = *current;
     scratch->left_motion = scratch->current_motion;
     left_valid = true;
-    if (writer.enabled) {
+    if (writer.enabled || writer.topology_enabled) {
       publish_avc_macroblock(
           &writer,nal_packet_ids[nal],nal,address,x,y,
           slice[slice_type],*current,current_qp,
@@ -625,6 +627,7 @@ void decode_avc_program_cuda_out(
     const at::Tensor& publication_hash_rows,
     const at::Tensor& publication_program_rows,
     const at::Tensor& publish_all,
+    const at::Tensor& publish_topology,
     const at::Tensor& slice_ids,
     const at::Tensor& slice_count,
     const at::Tensor& context_arena,
@@ -666,7 +669,9 @@ void decode_avc_program_cuda_out(
           (publication_hash_keys.numel() &
               (publication_hash_keys.numel() - 1)) == 0 &&
           publish_all.is_cuda() && publish_all.scalar_type() == at::kByte &&
-          publish_all.numel() == 1,
+          publish_all.numel() == 1 && publish_topology.is_cuda() &&
+          publish_topology.scalar_type() == at::kByte &&
+          publish_topology.numel() == 1,
       "AVC publication operand must be a device hash and scalar predicate");
   TORCH_CHECK(
       state_arena.is_cuda() && state_arena.scalar_type() == at::kByte &&
@@ -813,6 +818,7 @@ void decode_avc_program_cuda_out(
       publication_hash_keys.numel(),
       publication_program_rows.data_ptr<std::int64_t>(),
       publish_all.data_ptr<std::uint8_t>(),
+      publish_topology.data_ptr<std::uint8_t>(),
       context_arena.data_ptr<std::uint8_t>(),
       state_arena.data_ptr<std::uint8_t>(),
       motion_arena.data_ptr<std::int16_t>(),
@@ -848,6 +854,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor slice_valid, Tensor sequences, Tensor pictures, "
       "Tensor publication_hash_keys, Tensor publication_hash_rows, "
       "Tensor publication_program_rows, Tensor publish_all, "
+      "Tensor publish_topology, "
       "Tensor slice_ids, Tensor slice_count, Tensor context_arena, "
       "Tensor state_arena, Tensor motion_arena, Tensor scratch_arena, "
       "int maximum_macroblock_width, Tensor macroblocks, "

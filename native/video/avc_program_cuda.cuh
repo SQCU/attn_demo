@@ -119,6 +119,7 @@ struct AvcProgramDeviceWriter {
   AvcProgramDeviceOutput* output;
   std::int32_t* status;
   bool enabled;
+  bool topology_enabled;
   std::int64_t publication_unique;
   std::int64_t* publication_program_rows;
   std::int64_t page[4];
@@ -151,6 +152,7 @@ __device__ inline void initialize_avc_program_writer(
   writer->output = output;
   writer->status = status;
   writer->enabled = true;
+  writer->topology_enabled = false;
   writer->publication_unique = -1;
   writer->publication_program_rows = nullptr;
   for (int kind = 0; kind < 4; ++kind) {
@@ -164,7 +166,7 @@ __device__ inline std::int64_t avc_program_reserve(
     AvcProgramDeviceWriter* writer,
   int kind,
   int count) {
-  if (!writer->enabled) return -1;
+  if (!writer->enabled && !(writer->topology_enabled && kind < 2)) return -1;
   if (count > kAvcProgramPageRows) {
     *writer->status = -21;
     return -1;

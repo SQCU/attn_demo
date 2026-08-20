@@ -140,6 +140,7 @@ def main() -> None:
     parser.add_argument("--inverse-transform-program", action="store_true")
     parser.add_argument("--assemble-residual-program", action="store_true")
     parser.add_argument("--expand-prediction-dependencies", action="store_true")
+    parser.add_argument("--publish-prediction-topology", action="store_true")
     parser.add_argument("--report-unresolved-queries", action="store_true")
     arguments = parser.parse_args()
 
@@ -211,6 +212,11 @@ def main() -> None:
     publications = tuple(
         allocate_dense_avc_publication_operand(reference) for _ in demands
     )
+    publish_topology = torch.tensor(
+        arguments.publish_prediction_topology,
+        dtype=torch.uint8,
+        device="cuda",
+    )
     if arguments.compile_moment_prefix:
         work_capacity = packet_capacity
         cells_per_brick = 16
@@ -261,6 +267,7 @@ def main() -> None:
                 active_scale_count=query_operands[5],
                 work_group_ids=query_operands[6],
                 work_local_units=query_operands[7],
+                publish_topology=publish_topology,
             )
             for ordinal in range(len(demands))
         )
@@ -297,6 +304,7 @@ def main() -> None:
             active_scale_count=active_scale_count,
             work_group_ids=work_group_ids,
             work_local_units=work_local_units,
+            publish_topology=publish_topology,
         )
 
     def resolve_query_program(ordinal: int) -> None:
