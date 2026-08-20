@@ -1,0 +1,388 @@
+[
+ {
+  "model": "eva02_base_patch16_clip_224",
+  "batch": 8,
+  "inductor_compile_s": 7.55,
+  "inductor_ms": 2.84,
+  "inductor_kernels": 335,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:SwiGLU.forward@158",
+     "basis": "inductor est 4.61e+00s"
+    },
+    {
+     "site": "timm.layers.mlp:SwiGLU.forward@159",
+     "basis": "inductor est 4.61e+00s"
+    },
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "basis": "inductor est 8.44e-03s"
+    }
+   ],
+   "vetoed": 6,
+   "veto_reasons": [
+    "seam bytes 4096 below threshold",
+    "seam bytes 4096 below threshold",
+    "no inductor kernel matched",
+    "no inductor kernel matched",
+    "no inductor kernel matched",
+    "no inductor kernel matched"
+   ]
+  },
+  "typed_compile_s": 5.15,
+  "typed_ms": 2.89,
+  "rewrites": {
+   "fp8_linear": 24,
+   "fp8_matmul": 0,
+   "linear_gelu": 0,
+   "skipped": 0
+  },
+  "typed_vs_inductor": 0.983,
+  "parity_max_rel": 0.09439,
+  "typed_rolled_back": "parity 0.09439 > 0.05",
+  "ro_compile_s": 5.77,
+  "ro_ms": 2.841,
+  "portfolio": {
+   "candidates": {
+    "inductor": 2.84,
+    "reduce-overhead": 2.841
+   },
+   "choice": "inductor",
+   "gain_vs_inductor": 1.0,
+   "reduce_overhead_authorized": true
+  }
+ },
+ {
+  "model": "convnext_nano",
+  "batch": 8,
+  "inductor_compile_s": 4.53,
+  "inductor_ms": 0.853,
+  "inductor_kernels": 150,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": "inductor est 1.79e-02s"
+    }
+   ],
+   "vetoed": 1,
+   "veto_reasons": [
+    "seam bytes 51200 below threshold"
+   ]
+  },
+  "typed_compile_s": 0.98,
+  "typed_ms": 0.856,
+  "rewrites": {
+   "fp8_linear": 0,
+   "fp8_matmul": 0,
+   "linear_gelu": 0,
+   "skipped": 0
+  },
+  "typed_vs_inductor": 0.996,
+  "parity_max_rel": 0.0,
+  "ro_compile_s": 2.06,
+  "ro_ms": 0.867,
+  "portfolio": {
+   "candidates": {
+    "inductor": 0.853,
+    "typed": 0.856,
+    "reduce-overhead": 0.867
+   },
+   "choice": "inductor",
+   "gain_vs_inductor": 1.0,
+   "reduce_overhead_authorized": true
+  }
+ },
+ {
+  "model": "shvit_s2",
+  "batch": 8,
+  "inductor_compile_s": 7.71,
+  "inductor_ms": 1.28,
+  "inductor_kernels": 280,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.models.shvit:FFN.forward@173",
+     "basis": "inductor est 1.38e-01s"
+    }
+   ],
+   "vetoed": 1,
+   "veto_reasons": [
+    "seam bytes 65536 below threshold"
+   ]
+  },
+  "typed_compile_s": 1.61,
+  "typed_ms": 1.274,
+  "rewrites": {
+   "fp8_linear": 0,
+   "fp8_matmul": 0,
+   "linear_gelu": 0,
+   "skipped": 0
+  },
+  "typed_vs_inductor": 1.005,
+  "parity_max_rel": 0.0,
+  "ro_compile_s": 5.11,
+  "ro_ms": 0.834,
+  "portfolio": {
+   "candidates": {
+    "inductor": 1.28,
+    "typed": 1.274,
+    "reduce-overhead": 0.834
+   },
+   "choice": "reduce-overhead",
+   "gain_vs_inductor": 1.535,
+   "reduce_overhead_authorized": true
+  }
+ },
+ {
+  "model": "regnetx_004",
+  "batch": 8,
+  "inductor_compile_s": 4.26,
+  "inductor_ms": 2.256,
+  "inductor_kernels": 213,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+     "basis": "inductor est 2.15e-01s"
+    },
+    {
+     "site": "timm.models.regnet:Bottleneck.forward@366",
+     "basis": "inductor est 2.15e-01s"
+    },
+    {
+     "site": "timm.models.regnet:Bottleneck.forward@367",
+     "basis": "inductor est 2.15e-01s"
+    },
+    {
+     "site": "timm.models.regnet:Bottleneck.forward@369",
+     "basis": "inductor est 1.07e-01s"
+    },
+    {
+     "site": "timm.models.regnet:Bottleneck.forward@373",
+     "basis": "inductor est 4.78e-02s"
+    }
+   ],
+   "vetoed": 2,
+   "veto_reasons": [
+    "seam bytes 2048 below threshold",
+    "seam bytes 2048 below threshold"
+   ]
+  },
+  "typed_compile_s": 1.68,
+  "typed_ms": 2.255,
+  "rewrites": {
+   "fp8_linear": 0,
+   "fp8_matmul": 0,
+   "linear_gelu": 0,
+   "skipped": 0
+  },
+  "typed_vs_inductor": 1.0,
+  "parity_max_rel": 0.0,
+  "ro_compile_s": 3.28,
+  "ro_ms": 0.824,
+  "portfolio": {
+   "candidates": {
+    "inductor": 2.256,
+    "typed": 2.255,
+    "reduce-overhead": 0.824
+   },
+   "choice": "reduce-overhead",
+   "gain_vs_inductor": 2.738,
+   "reduce_overhead_authorized": true
+  }
+ },
+ {
+  "model": "resnet50x16_clip_gap",
+  "batch": 8,
+  "inductor_compile_s": 7.93,
+  "inductor_ms": 8.982,
+  "inductor_kernels": 385,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+     "basis": "inductor est 4.55e+01s"
+    }
+   ],
+   "vetoed": 0,
+   "veto_reasons": []
+  },
+  "typed_compile_s": 3.14,
+  "typed_ms": 8.966,
+  "rewrites": {
+   "fp8_linear": 0,
+   "fp8_matmul": 0,
+   "linear_gelu": 0,
+   "skipped": 0
+  },
+  "typed_vs_inductor": 1.002,
+  "parity_max_rel": 0.0,
+  "ro_compile_s": 6.35,
+  "ro_ms": 8.969,
+  "portfolio": {
+   "candidates": {
+    "inductor": 8.982,
+    "typed": 8.966,
+    "reduce-overhead": 8.969
+   },
+   "choice": "typed",
+   "gain_vs_inductor": 1.002,
+   "reduce_overhead_authorized": true
+  }
+ },
+ {
+  "model": "focalnet_small_lrf",
+  "batch": 8,
+  "inductor_compile_s": 11.76,
+  "inductor_ms": 2.864,
+  "inductor_kernels": 639,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": "inductor est 2.15e-02s"
+    },
+    {
+     "site": "timm.models.focalnet:Downsample.forward@330",
+     "basis": "inductor est 1.34e-02s"
+    },
+    {
+     "site": "timm.models.focalnet:FocalModulation.forward@91",
+     "basis": "inductor est 8.78e-01s"
+    },
+    {
+     "site": "timm.models.focalnet:FocalModulation.forward@107",
+     "basis": "inductor est 2.15e-02s"
+    }
+   ],
+   "vetoed": 1,
+   "veto_reasons": [
+    "seam bytes 73728 below threshold"
+   ]
+  },
+  "typed_compile_s": 2.89,
+  "typed_ms": 2.883,
+  "rewrites": {
+   "fp8_linear": 0,
+   "fp8_matmul": 0,
+   "linear_gelu": 0,
+   "skipped": 0
+  },
+  "typed_vs_inductor": 0.993,
+  "parity_max_rel": 0.0,
+  "ro_compile_s": 9.09,
+  "ro_ms": 2.79,
+  "portfolio": {
+   "candidates": {
+    "inductor": 2.864,
+    "typed": 2.883,
+    "reduce-overhead": 2.79
+   },
+   "choice": "reduce-overhead",
+   "gain_vs_inductor": 1.027,
+   "reduce_overhead_authorized": true
+  }
+ },
+ {
+  "model": "vit_small_r26_s32_224",
+  "batch": 8,
+  "inductor_compile_s": 8.37,
+  "inductor_ms": 1.625,
+  "inductor_kernels": 325,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": "inductor est 4.39e-01s"
+    }
+   ],
+   "vetoed": 3,
+   "veto_reasons": [
+    "seam bytes 3072 below threshold",
+    "no inductor kernel matched",
+    "no inductor kernel matched"
+   ]
+  },
+  "typed_compile_s": 1.41,
+  "typed_ms": 1.606,
+  "rewrites": {
+   "fp8_linear": 0,
+   "fp8_matmul": 0,
+   "linear_gelu": 0,
+   "skipped": 0
+  },
+  "typed_vs_inductor": 1.012,
+  "parity_max_rel": 0.0,
+  "ro_compile_s": 5.69,
+  "ro_ms": 1.608,
+  "portfolio": {
+   "candidates": {
+    "inductor": 1.625,
+    "typed": 1.606,
+    "reduce-overhead": 1.608
+   },
+   "choice": "typed",
+   "gain_vs_inductor": 1.012,
+   "reduce_overhead_authorized": true
+  }
+ },
+ {
+  "model": "seresnext101_32x4d",
+  "batch": 8,
+  "inductor_compile_s": 8.83,
+  "inductor_ms": 2.572,
+  "inductor_kernels": 571,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [],
+   "vetoed": 0,
+   "veto_reasons": []
+  },
+  "typed_row": "skipped: no authorized interventions (correct null behavior)",
+  "ro_compile_s": 6.97,
+  "ro_ms": 2.543,
+  "portfolio": {
+   "candidates": {
+    "inductor": 2.572,
+    "reduce-overhead": 2.543
+   },
+   "choice": "reduce-overhead",
+   "gain_vs_inductor": 1.011,
+   "reduce_overhead_authorized": true
+  }
+ },
+ {
+  "model": "seresnet200d",
+  "batch": 8,
+  "inductor_compile_s": 16.08,
+  "inductor_ms": 4.816,
+  "inductor_kernels": 1141,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [],
+   "vetoed": 0,
+   "veto_reasons": []
+  },
+  "typed_row": "skipped: no authorized interventions (correct null behavior)",
+  "ro_compile_s": 14.0,
+  "ro_ms": 4.759,
+  "portfolio": {
+   "candidates": {
+    "inductor": 4.816,
+    "reduce-overhead": 4.759
+   },
+   "choice": "reduce-overhead",
+   "gain_vs_inductor": 1.012,
+   "reduce_overhead_authorized": true
+  }
+ }
+]
