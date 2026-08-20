@@ -39,6 +39,9 @@ from src.data.video_reference_program import (
     allocate_avc_reference_program,
     resolve_avc_reference_program_out,
 )
+from src.data.video_direct_prediction import (
+    resolve_avc_direct_predictions_out,
+)
 from src.data.video_macroblock_residual import (
     allocate_avc_macroblock_residual_relation,
     assemble_avc_macroblock_residuals_out,
@@ -514,10 +517,19 @@ def main() -> None:
             arguments.resolve_reference_program or
             arguments.expand_prediction_dependencies
         ) else ()
+        direct_prediction_status = tuple(
+            torch.empty((), dtype=torch.int32, device="cuda")
+            for _ in reference_programs
+        )
         for ordinal, item in enumerate(warm_staged):
             if reference_programs:
                 resolve_avc_reference_program_out(
                     item.program, reference_programs[ordinal]
+                )
+                resolve_avc_direct_predictions_out(
+                    item.program,
+                    reference_programs[ordinal],
+                    direct_prediction_status[ordinal],
                 )
             if dependency_states:
                 expand_avc_prediction_dependencies_out(
@@ -586,6 +598,11 @@ def main() -> None:
                 if reference_programs:
                     resolve_avc_reference_program_out(
                         item.program, reference_programs[ordinal]
+                    )
+                    resolve_avc_direct_predictions_out(
+                        item.program,
+                        reference_programs[ordinal],
+                        direct_prediction_status[ordinal],
                     )
                 if dependency_states:
                     expand_avc_prediction_dependencies_out(
@@ -674,6 +691,11 @@ def main() -> None:
             )
             for index, _ in enumerate(staged)
         ))
+        if reference_programs:
+            print("direct_prediction_status", tuple(
+                terminal_host_tensor(value)
+                for value in direct_prediction_status
+            ))
         if (
             arguments.report_program_address is not None
         ):

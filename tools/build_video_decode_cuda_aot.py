@@ -18,6 +18,7 @@ SOURCES = (
     ROOT / "native" / "video" / "avc_rbsp_cuda.cu",
     ROOT / "native" / "video" / "avc_slice_header_cuda.cu",
     ROOT / "native" / "video" / "avc_program_cuda.cu",
+    ROOT / "native" / "video" / "avc_direct_prediction_cuda.cu",
     ROOT / "native" / "video" / "avc_macroblock_residual_cuda.cu",
     ROOT / "native" / "video" / "avc_prediction_dependency_cuda.cu",
     ROOT / "native" / "video" / "avc_packed_wave_tasks_cuda.cu",
