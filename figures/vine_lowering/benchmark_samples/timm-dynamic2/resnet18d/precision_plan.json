@@ -1,0 +1,7 @@
+{
+ "sample": "resnet18d",
+ "gemm_sites": 0,
+ "rungs": {},
+ "fused_chains": [],
+ "plan": []
+}

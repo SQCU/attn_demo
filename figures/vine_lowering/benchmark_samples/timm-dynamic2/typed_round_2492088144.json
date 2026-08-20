@@ -1,0 +1,110 @@
+[
+ {
+  "model": "dm_nfnet_f4",
+  "batch": 8,
+  "bf16_eager_ms": 30.616,
+  "bf16_decomposition": {
+   "gemm_fraction": 0.5
+  },
+  "bf16_compile_s": 26.86,
+  "bf16_compiled_ms": 22.258,
+  "swapped_sites": 0,
+  "swapped_examples": []
+ },
+ {
+  "model": "gmlp_ti16_224",
+  "batch": 8,
+  "bf16_eager_ms": 3.317,
+  "bf16_decomposition": {
+   "gemm_fraction": 0.416
+  },
+  "bf16_compile_s": 6.22,
+  "bf16_compiled_ms": 1.277,
+  "swapped_sites": 0,
+  "swapped_examples": []
+ },
+ {
+  "model": "convnextv2_femto",
+  "batch": 8,
+  "bf16_eager_ms": 1.842,
+  "bf16_decomposition": {
+   "gemm_fraction": 0.164
+  },
+  "bf16_compile_s": 4.34,
+  "bf16_compiled_ms": 0.672,
+  "swapped_sites": 0,
+  "swapped_examples": []
+ },
+ {
+  "model": "tf_efficientnet_em",
+  "batch": 8,
+  "bf16_eager_ms": 2.226,
+  "bf16_decomposition": {
+   "gemm_fraction": 0.444
+  },
+  "bf16_compile_s": 5.27,
+  "bf16_compiled_ms": 1.016,
+  "swapped_sites": 0,
+  "swapped_examples": []
+ },
+ {
+  "model": "resnet18d",
+  "batch": 8,
+  "bf16_eager_ms": 0.94,
+  "bf16_decomposition": {
+   "gemm_fraction": 0.479
+  },
+  "bf16_compile_s": 2.39,
+  "bf16_compiled_ms": 0.461,
+  "swapped_sites": 0,
+  "swapped_examples": []
+ },
+ {
+  "model": "eva_large_patch14_336",
+  "batch": 8,
+  "bf16_eager_ms": 20.589,
+  "bf16_decomposition": {
+   "gemm_fraction": 0.835
+  },
+  "bf16_compile_s": 5.89,
+  "bf16_compiled_ms": 19.19,
+  "swapped_sites": 0,
+  "swapped_examples": []
+ },
+ {
+  "model": "vit_base_patch16_224",
+  "batch": 8,
+  "bf16_eager_ms": 2.723,
+  "bf16_decomposition": {
+   "gemm_fraction": 0.731
+  },
+  "bf16_compile_s": 3.26,
+  "bf16_compiled_ms": 2.603,
+  "swapped_sites": 0,
+  "swapped_examples": []
+ },
+ {
+  "model": "convnextv2_atto",
+  "batch": 8,
+  "bf16_eager_ms": 1.852,
+  "bf16_decomposition": {
+   "gemm_fraction": 0.16
+  },
+  "bf16_compile_s": 3.93,
+  "bf16_compiled_ms": 0.667,
+  "swapped_sites": 0,
+  "swapped_examples": []
+ },
+ {
+  "model": "vit_so400m_patch14_siglip_gap_378",
+  "batch": 8,
+  "bf16_eager_ms": 42.013,
+  "bf16_decomposition": {
+   "gemm_fraction": 0.728
+  },
+  "bf16_compile_s": 7.88,
+  "bf16_compiled_ms": 35.379,
+  "swapped_sites": 0,
+  "swapped_examples": []
+ }
+]

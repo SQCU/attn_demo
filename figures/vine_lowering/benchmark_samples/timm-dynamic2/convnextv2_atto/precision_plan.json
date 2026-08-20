@@ -1,0 +1,7 @@
+{
+ "sample": "convnextv2_atto",
+ "gemm_sites": 0,
+ "rungs": {},
+ "fused_chains": [],
+ "plan": []
+}

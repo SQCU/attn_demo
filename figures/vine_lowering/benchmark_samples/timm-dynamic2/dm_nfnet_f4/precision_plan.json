@@ -1,0 +1,7 @@
+{
+ "sample": "dm_nfnet_f4",
+ "gemm_sites": 0,
+ "rungs": {},
+ "fused_chains": [],
+ "plan": []
+}

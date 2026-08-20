@@ -1,0 +1,50 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 65,
+  "torch_functional": 10
+ },
+ "counts": {
+  "scalar_structure_leak": 1
+ },
+ "annotations": [
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "timm.layers.drop:drop_path",
+   "py": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:172",
+   "statement": "x.new_empty(shape)",
+   "origin": "(x.shape[0],) + (1,) * (x.ndim - 1)",
+   "origin_py": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:171",
+   "evidence_path": [
+    286,
+    285,
+    294,
+    295
+   ],
+   "vine_tir": {
+    "286": [
+     "Bool",
+     "(T_Any,)",
+     "T_Any",
+     "T_Parameter"
+    ],
+    "285": [
+     "()",
+     "Bool"
+    ],
+    "295": [
+     "T_Parameter",
+     "T_Any",
+     "Bool"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  }
+ ]
+}

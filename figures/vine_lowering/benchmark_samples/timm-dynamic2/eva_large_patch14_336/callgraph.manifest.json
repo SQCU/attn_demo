@@ -1,0 +1,869 @@
+{
+  "entries": [
+    "timm.models.vision_transformer:VisionTransformer.forward",
+    "timm.layers.attention:Attention.forward",
+    "timm.layers.mlp:Mlp.forward",
+    "timm.layers.norm:LayerNorm.forward",
+    "timm.layers.patch_embed:PatchEmbed.forward",
+    "timm.models.vision_transformer:Block.forward"
+  ],
+  "bodies": {
+    "timm.layers.attention:Attention.forward": {
+      "constructs": {
+        "call": 2,
+        "if": 2,
+        "if_expression": 2,
+        "leaf_call": 42
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 2,
+      "python_locals": 10
+    },
+    "timm.layers.mlp:Mlp.forward": {
+      "constructs": {
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.norm:LayerNorm.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 10
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.patch_embed:PatchEmbed.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 6,
+        "leaf_call": 64
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 6
+    },
+    "timm.models.vision_transformer:Block.forward": {
+      "constructs": {
+        "call": 8,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 13,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.models.vision_transformer:VisionTransformer.forward": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.layers.attention:maybe_add_mask": {
+      "constructs": {
+        "if_expression": 1,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.attention:resolve_self_attn_mask": {
+      "constructs": {
+        "if": 3,
+        "leaf_call": 11
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.layers.drop:DropPath.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.fast_norm:fast_layer_norm": {
+      "constructs": {
+        "call": 2,
+        "if": 3,
+        "if_expression": 2,
+        "leaf_call": 16,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 2,
+      "python_locals": 1
+    },
+    "timm.layers.format:nchw_to": {
+      "constructs": {
+        "if": 3,
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.layer_scale:LayerScale.forward": {
+      "constructs": {
+        "if_expression": 1,
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.vision_transformer:VisionTransformer.forward_features": {
+      "constructs": {
+        "call": 4,
+        "for": 1,
+        "if": 2,
+        "leaf_call": 10,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 15,
+      "static_edges": 2,
+      "python_locals": 1
+    },
+    "timm.models.vision_transformer:VisionTransformer.forward_head": {
+      "constructs": {
+        "call": 2,
+        "if_expression": 1,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.drop:drop_path": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 14,
+        "return": 1,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "timm.layers.fast_norm:get_autocast_dtype": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.fast_norm:is_autocast_enabled": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models._manipulate:checkpoint_seq": {
+      "constructs": {
+        "call": 1,
+        "for": 1,
+        "if": 6,
+        "leaf_call": 22,
+        "nested_definition_skipped": 1,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "timm.models.vision_transformer:VisionTransformer._pos_embed": {
+      "constructs": {
+        "call": 1,
+        "if": 7,
+        "if_expression": 1,
+        "leaf_call": 51,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 11,
+      "static_edges": 1,
+      "python_locals": 7
+    },
+    "timm.models.vision_transformer:VisionTransformer.pool": {
+      "constructs": {
+        "call": 2,
+        "if": 2,
+        "if_expression": 1,
+        "leaf_call": 10,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 11,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.layers.attention_pool:AttentionPoolPrr.forward": {
+      "constructs": {
+        "if": 3,
+        "leaf_call": 29
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 0,
+      "python_locals": 5
+    },
+    "timm.layers.config:use_reentrant_ckpt": {
+      "constructs": {},
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.pos_embed:resample_abs_pos_embed": {
+      "constructs": {
+        "if": 5,
+        "leaf_call": 36,
+        "return": 1,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 11,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "timm.models.vision_transformer:global_pool_nlc": {
+      "constructs": {
+        "if": 5,
+        "if_expression": 1,
+        "leaf_call": 13,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 12,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.layers.attention:Attention.forward",
+      "vine": "m_timm_layers_attention::f_Attention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Attention"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_attn_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_is_causal",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.attention:maybe_add_mask",
+        "timm.layers.attention:resolve_self_attn_mask"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/attention.py",
+      "line": 111
+    },
+    {
+      "key": "timm.layers.mlp:Mlp.forward",
+      "vine": "m_timm_layers_mlp::f_Mlp_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Mlp"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/mlp.py",
+      "line": 47
+    },
+    {
+      "key": "timm.layers.norm:LayerNorm.forward",
+      "vine": "m_timm_layers_norm::f_LayerNorm_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LayerNorm"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.fast_norm:fast_layer_norm"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/norm.py",
+      "line": 85
+    },
+    {
+      "key": "timm.layers.patch_embed:PatchEmbed.forward",
+      "vine": "m_timm_layers_patch_embed::f_PatchEmbed_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PatchEmbed"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.format:nchw_to"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/patch_embed.py",
+      "line": 117
+    },
+    {
+      "key": "timm.models.vision_transformer:Block.forward",
+      "vine": "m_timm_models_vision_transformer::f_Block_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Block"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_attn_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_is_causal",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.drop:DropPath.forward",
+        "timm.layers.layer_scale:LayerScale.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/vision_transformer.py",
+      "line": 206
+    },
+    {
+      "key": "timm.models.vision_transformer:VisionTransformer.forward",
+      "vine": "m_timm_models_vision_transformer::f_VisionTransformer_forward",
+      "params": [
+        [
+          "p_self",
+          "T_VisionTransformer"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_attn_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_is_causal",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.vision_transformer:VisionTransformer.forward_features",
+        "timm.models.vision_transformer:VisionTransformer.forward_head"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/vision_transformer.py",
+      "line": 1294
+    },
+    {
+      "key": "timm.layers.attention:maybe_add_mask",
+      "vine": "m_timm_layers_attention::f_maybe_add_mask",
+      "params": [
+        [
+          "p_scores",
+          "T_Tensor"
+        ],
+        [
+          "p_attn_mask",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/attention.py",
+      "line": 17
+    },
+    {
+      "key": "timm.layers.attention:resolve_self_attn_mask",
+      "vine": "m_timm_layers_attention::f_resolve_self_attn_mask",
+      "params": [
+        [
+          "p_seq_len",
+          "N32"
+        ],
+        [
+          "p_attn",
+          "T_Tensor"
+        ],
+        [
+          "p_attn_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_is_causal",
+          "Bool"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/attention.py",
+      "line": 23
+    },
+    {
+      "key": "timm.layers.drop:DropPath.forward",
+      "vine": "m_timm_layers_drop::f_DropPath_forward",
+      "params": [
+        [
+          "p_self",
+          "T_DropPath"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:drop_path"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 186
+    },
+    {
+      "key": "timm.layers.fast_norm:fast_layer_norm",
+      "vine": "m_timm_layers_fast_norm::f_fast_layer_norm",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_normalized_shape",
+          "List[N32]"
+        ],
+        [
+          "p_weight",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_bias",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_eps",
+          "F32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.fast_norm:get_autocast_dtype",
+        "timm.layers.fast_norm:is_autocast_enabled"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/fast_norm.py",
+      "line": 91
+    },
+    {
+      "key": "timm.layers.format:nchw_to",
+      "vine": "m_timm_layers_format::f_nchw_to",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_fmt",
+          "T_Format"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/format.py",
+      "line": 57
+    },
+    {
+      "key": "timm.layers.layer_scale:LayerScale.forward",
+      "vine": "m_timm_layers_layer_scale::f_LayerScale_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LayerScale"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/layer_scale.py",
+      "line": 26
+    },
+    {
+      "key": "timm.models.vision_transformer:VisionTransformer.forward_features",
+      "vine": "m_timm_models_vision_transformer::f_VisionTransformer_forward_features",
+      "params": [
+        [
+          "p_self",
+          "T_VisionTransformer"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_attn_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_is_causal",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models._manipulate:checkpoint_seq",
+        "timm.models.vision_transformer:VisionTransformer._pos_embed"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/vision_transformer.py",
+      "line": 1231
+    },
+    {
+      "key": "timm.models.vision_transformer:VisionTransformer.forward_head",
+      "vine": "m_timm_models_vision_transformer::f_VisionTransformer_forward_head",
+      "params": [
+        [
+          "p_self",
+          "T_VisionTransformer"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.vision_transformer:VisionTransformer.pool"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/vision_transformer.py",
+      "line": 1279
+    },
+    {
+      "key": "timm.layers.drop:drop_path",
+      "vine": "m_timm_layers_drop::f_drop_path",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_drop_prob",
+          "F32"
+        ],
+        [
+          "p_training",
+          "Bool"
+        ],
+        [
+          "p_scale_by_keep",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 158
+    },
+    {
+      "key": "timm.layers.fast_norm:get_autocast_dtype",
+      "vine": "m_timm_layers_fast_norm::f_get_autocast_dtype",
+      "params": [
+        [
+          "p_device",
+          "String"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/fast_norm.py",
+      "line": 33
+    },
+    {
+      "key": "timm.layers.fast_norm:is_autocast_enabled",
+      "vine": "m_timm_layers_fast_norm::f_is_autocast_enabled",
+      "params": [
+        [
+          "p_device",
+          "String"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/fast_norm.py",
+      "line": 45
+    },
+    {
+      "key": "timm.models._manipulate:checkpoint_seq",
+      "vine": "m_timm_models__manipulate::f_checkpoint_seq",
+      "params": [
+        [
+          "p_functions",
+          "T_Any"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_every",
+          "N32"
+        ],
+        [
+          "p_flatten",
+          "Bool"
+        ],
+        [
+          "p_skip_last",
+          "Bool"
+        ],
+        [
+          "p_use_reentrant",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.config:use_reentrant_ckpt"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+      "line": 213
+    },
+    {
+      "key": "timm.models.vision_transformer:VisionTransformer._pos_embed",
+      "vine": "m_timm_models_vision_transformer::f_VisionTransformer__pos_embed",
+      "params": [
+        [
+          "p_self",
+          "T_VisionTransformer"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.pos_embed:resample_abs_pos_embed"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/vision_transformer.py",
+      "line": 1038
+    },
+    {
+      "key": "timm.models.vision_transformer:VisionTransformer.pool",
+      "vine": "m_timm_models_vision_transformer::f_VisionTransformer_pool",
+      "params": [
+        [
+          "p_self",
+          "T_VisionTransformer"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pool_type",
+          "Option[String]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.attention_pool:AttentionPoolPrr.forward",
+        "timm.models.vision_transformer:global_pool_nlc"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/vision_transformer.py",
+      "line": 1255
+    },
+    {
+      "key": "timm.layers.attention_pool:AttentionPoolPrr.forward",
+      "vine": "m_timm_layers_attention_pool::f_AttentionPoolPrr_forward",
+      "params": [
+        [
+          "p_self",
+          "T_AttentionPoolPrr"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/attention_pool.py",
+      "line": 180
+    },
+    {
+      "key": "timm.layers.config:use_reentrant_ckpt",
+      "vine": "m_timm_layers_config::f_use_reentrant_ckpt",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+      "line": 159
+    },
+    {
+      "key": "timm.layers.pos_embed:resample_abs_pos_embed",
+      "vine": "m_timm_layers_pos_embed::f_resample_abs_pos_embed",
+      "params": [
+        [
+          "p_posemb",
+          "T_Tensor"
+        ],
+        [
+          "p_new_size",
+          "List[N32]"
+        ],
+        [
+          "p_old_size",
+          "Option[List[N32]]"
+        ],
+        [
+          "p_num_prefix_tokens",
+          "N32"
+        ],
+        [
+          "p_interpolation",
+          "String"
+        ],
+        [
+          "p_antialias",
+          "Bool"
+        ],
+        [
+          "p_verbose",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/pos_embed.py",
+      "line": 19
+    },
+    {
+      "key": "timm.models.vision_transformer:global_pool_nlc",
+      "vine": "m_timm_models_vision_transformer::f_global_pool_nlc",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pool_type",
+          "String"
+        ],
+        [
+          "p_num_prefix_tokens",
+          "N32"
+        ],
+        [
+          "p_reduce_include_prefix",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/vision_transformer.py",
+      "line": 686
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_Attention": "opaque: class timm.layers.attention:Attention",
+    "T_AttentionPoolPrr": "opaque: class timm.layers.attention_pool:AttentionPoolPrr",
+    "T_Block": "opaque: class timm.models.vision_transformer:Block",
+    "T_DropPath": "opaque: class timm.layers.drop:DropPath",
+    "T_Dropout": "opaque: class attribute external:Dropout",
+    "T_Format": "opaque: class timm.layers.format:Format",
+    "T_LayerNorm": "opaque: class timm.layers.norm:LayerNorm",
+    "T_LayerScale": "opaque: class timm.layers.layer_scale:LayerScale",
+    "T_Linear": "opaque: class attribute external:Linear",
+    "T_Mlp": "opaque: class timm.layers.mlp:Mlp",
+    "T_NCHW": "opaque: class attribute external:NCHW",
+    "T_Parameter": "opaque: class attribute external:Parameter",
+    "T_PatchEmbed": "opaque: class timm.layers.patch_embed:PatchEmbed; class attribute external:PatchEmbed",
+    "T_Sequential": "opaque: class attribute external:Sequential",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor",
+    "T_VisionTransformer": "opaque: class timm.models.vision_transformer:VisionTransformer"
+  },
+  "class_decisions": {
+    "timm.layers.attention:Attention": "opaque struct T_Attention",
+    "timm.layers.attention_pool:AttentionPoolPrr": "opaque struct T_AttentionPoolPrr",
+    "timm.layers.drop:DropPath": "opaque struct T_DropPath",
+    "timm.layers.format:Format": "opaque struct T_Format",
+    "timm.layers.layer_scale:LayerScale": "opaque struct T_LayerScale",
+    "timm.layers.mlp:Mlp": "opaque struct T_Mlp",
+    "timm.layers.norm:LayerNorm": "opaque struct T_LayerNorm",
+    "timm.layers.patch_embed:PatchEmbed": "opaque struct T_PatchEmbed",
+    "timm.models.vision_transformer:Block": "opaque struct T_Block",
+    "timm.models.vision_transformer:VisionTransformer": "opaque struct T_VisionTransformer"
+  },
+  "unmapped_annotations": {}
+}

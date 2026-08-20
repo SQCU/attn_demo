@@ -1,0 +1,611 @@
+{
+  "entries": [
+    "timm.models.convnext:ConvNeXt.forward",
+    "timm.layers.activations:GELU.forward",
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+    "timm.layers.classifier:NormMlpClassifierHead.forward",
+    "timm.layers.grn:GlobalResponseNorm.forward",
+    "timm.layers.mlp:GlobalResponseNormMlp.forward",
+    "timm.layers.norm:LayerNorm2d.forward",
+    "timm.models.convnext:ConvNeXtBlock.forward",
+    "timm.models.convnext:ConvNeXtStage.forward"
+  ],
+  "bodies": {
+    "timm.layers.activations:GELU.forward": {
+      "constructs": {
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward": {
+      "constructs": {
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.classifier:NormMlpClassifierHead.forward": {
+      "constructs": {
+        "call": 2,
+        "if": 1,
+        "leaf_call": 4,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.grn:GlobalResponseNorm.forward": {
+      "constructs": {
+        "leaf_call": 16
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "timm.layers.mlp:GlobalResponseNormMlp.forward": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 4
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.norm:LayerNorm2d.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 12
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.convnext:ConvNeXt.forward": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.models.convnext:ConvNeXtBlock.forward": {
+      "constructs": {
+        "call": 5,
+        "if": 2,
+        "leaf_call": 12
+      },
+      "holes_at_type_conflicts": 13,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "timm.models.convnext:ConvNeXtStage.forward": {
+      "constructs": {
+        "call": 3,
+        "if": 1,
+        "leaf_call": 4,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.drop:DropPath.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.fast_norm:fast_layer_norm": {
+      "constructs": {
+        "call": 2,
+        "if": 3,
+        "if_expression": 2,
+        "leaf_call": 16,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 10,
+      "static_edges": 2,
+      "python_locals": 1
+    },
+    "timm.models._manipulate:checkpoint_seq": {
+      "constructs": {
+        "call": 1,
+        "for": 1,
+        "if": 6,
+        "leaf_call": 22,
+        "nested_definition_skipped": 1,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "timm.models.convnext:ConvNeXt.forward_features": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.convnext:ConvNeXt.forward_head": {
+      "constructs": {
+        "call": 2,
+        "if_expression": 1
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.config:use_reentrant_ckpt": {
+      "constructs": {},
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.drop:drop_path": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 14,
+        "return": 1,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "timm.layers.fast_norm:get_autocast_dtype": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.fast_norm:is_autocast_enabled": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.layers.activations:GELU.forward",
+      "vine": "m_timm_layers_activations::f_GELU_forward",
+      "params": [
+        [
+          "p_self",
+          "T_GELU"
+        ],
+        [
+          "p_input",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/activations.py",
+      "line": 144
+    },
+    {
+      "key": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "vine": "m_timm_layers_adaptive_avgmax_pool::f_SelectAdaptivePool2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SelectAdaptivePool2d"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+      "line": 171
+    },
+    {
+      "key": "timm.layers.classifier:NormMlpClassifierHead.forward",
+      "vine": "m_timm_layers_classifier::f_NormMlpClassifierHead_forward",
+      "params": [
+        [
+          "p_self",
+          "T_NormMlpClassifierHead"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+      "line": 211
+    },
+    {
+      "key": "timm.layers.grn:GlobalResponseNorm.forward",
+      "vine": "m_timm_layers_grn::f_GlobalResponseNorm_forward",
+      "params": [
+        [
+          "p_self",
+          "T_GlobalResponseNorm"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/grn.py",
+      "line": 44
+    },
+    {
+      "key": "timm.layers.mlp:GlobalResponseNormMlp.forward",
+      "vine": "m_timm_layers_mlp::f_GlobalResponseNormMlp_forward",
+      "params": [
+        [
+          "p_self",
+          "T_GlobalResponseNormMlp"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.grn:GlobalResponseNorm.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/mlp.py",
+      "line": 283
+    },
+    {
+      "key": "timm.layers.norm:LayerNorm2d.forward",
+      "vine": "m_timm_layers_norm::f_LayerNorm2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LayerNorm2d"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.fast_norm:fast_layer_norm"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/norm.py",
+      "line": 127
+    },
+    {
+      "key": "timm.models.convnext:ConvNeXt.forward",
+      "vine": "m_timm_models_convnext::f_ConvNeXt_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvNeXt"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.convnext:ConvNeXt.forward_features",
+        "timm.models.convnext:ConvNeXt.forward_head"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/convnext.py",
+      "line": 625
+    },
+    {
+      "key": "timm.models.convnext:ConvNeXtBlock.forward",
+      "vine": "m_timm_models_convnext::f_ConvNeXtBlock_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvNeXtBlock"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.drop:DropPath.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/convnext.py",
+      "line": 197
+    },
+    {
+      "key": "timm.models.convnext:ConvNeXtStage.forward",
+      "vine": "m_timm_models_convnext::f_ConvNeXtStage_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvNeXtStage"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models._manipulate:checkpoint_seq"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/convnext.py",
+      "line": 300
+    },
+    {
+      "key": "timm.layers.drop:DropPath.forward",
+      "vine": "m_timm_layers_drop::f_DropPath_forward",
+      "params": [
+        [
+          "p_self",
+          "T_DropPath"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:drop_path"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 186
+    },
+    {
+      "key": "timm.layers.fast_norm:fast_layer_norm",
+      "vine": "m_timm_layers_fast_norm::f_fast_layer_norm",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_normalized_shape",
+          "List[N32]"
+        ],
+        [
+          "p_weight",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_bias",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_eps",
+          "F32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.fast_norm:get_autocast_dtype",
+        "timm.layers.fast_norm:is_autocast_enabled"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/fast_norm.py",
+      "line": 91
+    },
+    {
+      "key": "timm.models._manipulate:checkpoint_seq",
+      "vine": "m_timm_models__manipulate::f_checkpoint_seq",
+      "params": [
+        [
+          "p_functions",
+          "T_Any"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_every",
+          "N32"
+        ],
+        [
+          "p_flatten",
+          "Bool"
+        ],
+        [
+          "p_skip_last",
+          "Bool"
+        ],
+        [
+          "p_use_reentrant",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.config:use_reentrant_ckpt"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+      "line": 213
+    },
+    {
+      "key": "timm.models.convnext:ConvNeXt.forward_features",
+      "vine": "m_timm_models_convnext::f_ConvNeXt_forward_features",
+      "params": [
+        [
+          "p_self",
+          "T_ConvNeXt"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/convnext.py",
+      "line": 606
+    },
+    {
+      "key": "timm.models.convnext:ConvNeXt.forward_head",
+      "vine": "m_timm_models_convnext::f_ConvNeXt_forward_head",
+      "params": [
+        [
+          "p_self",
+          "T_ConvNeXt"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.classifier:NormMlpClassifierHead.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/convnext.py",
+      "line": 613
+    },
+    {
+      "key": "timm.layers.config:use_reentrant_ckpt",
+      "vine": "m_timm_layers_config::f_use_reentrant_ckpt",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+      "line": 159
+    },
+    {
+      "key": "timm.layers.drop:drop_path",
+      "vine": "m_timm_layers_drop::f_drop_path",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_drop_prob",
+          "F32"
+        ],
+        [
+          "p_training",
+          "Bool"
+        ],
+        [
+          "p_scale_by_keep",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 158
+    },
+    {
+      "key": "timm.layers.fast_norm:get_autocast_dtype",
+      "vine": "m_timm_layers_fast_norm::f_get_autocast_dtype",
+      "params": [
+        [
+          "p_device",
+          "String"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/fast_norm.py",
+      "line": 33
+    },
+    {
+      "key": "timm.layers.fast_norm:is_autocast_enabled",
+      "vine": "m_timm_layers_fast_norm::f_is_autocast_enabled",
+      "params": [
+        [
+          "p_device",
+          "String"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/fast_norm.py",
+      "line": 45
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_ConvNeXt": "opaque: class timm.models.convnext:ConvNeXt",
+    "T_ConvNeXtBlock": "opaque: class timm.models.convnext:ConvNeXtBlock",
+    "T_ConvNeXtStage": "opaque: class timm.models.convnext:ConvNeXtStage",
+    "T_DropPath": "opaque: class timm.layers.drop:DropPath",
+    "T_GELU": "opaque: class timm.layers.activations:GELU",
+    "T_GlobalResponseNorm": "opaque: class timm.layers.grn:GlobalResponseNorm",
+    "T_GlobalResponseNormMlp": "opaque: class timm.layers.mlp:GlobalResponseNormMlp",
+    "T_LayerNorm2d": "opaque: class timm.layers.norm:LayerNorm2d",
+    "T_NormMlpClassifierHead": "opaque: class timm.layers.classifier:NormMlpClassifierHead",
+    "T_Parameter": "opaque: class attribute external:Parameter",
+    "T_SelectAdaptivePool2d": "opaque: class timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d",
+    "T_Sequential": "opaque: class attribute external:Sequential",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.layers.activations:GELU": "opaque struct T_GELU",
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d": "opaque struct T_SelectAdaptivePool2d",
+    "timm.layers.classifier:NormMlpClassifierHead": "opaque struct T_NormMlpClassifierHead",
+    "timm.layers.drop:DropPath": "opaque struct T_DropPath",
+    "timm.layers.grn:GlobalResponseNorm": "opaque struct T_GlobalResponseNorm",
+    "timm.layers.mlp:GlobalResponseNormMlp": "opaque struct T_GlobalResponseNormMlp",
+    "timm.layers.norm:LayerNorm2d": "opaque struct T_LayerNorm2d",
+    "timm.models.convnext:ConvNeXt": "opaque struct T_ConvNeXt",
+    "timm.models.convnext:ConvNeXtBlock": "opaque struct T_ConvNeXtBlock",
+    "timm.models.convnext:ConvNeXtStage": "opaque struct T_ConvNeXtStage"
+  },
+  "unmapped_annotations": {}
+}
