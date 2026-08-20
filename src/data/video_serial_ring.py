@@ -213,10 +213,12 @@ def stage_avc_serial_program(
     device_demand_offsets = slot.device_demand_access_unit_offsets.narrow(
         0, 0, demand_count + 1
     )
+    operand_stream = torch.cuda.current_stream(device_bytes.device)
     with torch.cuda.device(device_bytes.device), torch.cuda.stream(
         slot.producer_stream
     ):
         slot.producer_stream.wait_event(slot.reusable)
+        slot.producer_stream.wait_stream(operand_stream)
         device_bytes.copy_(host_bytes, non_blocking=True)
         device_offsets.copy_(host_offsets, non_blocking=True)
         device_demand_offsets.copy_(host_demand_offsets, non_blocking=True)
