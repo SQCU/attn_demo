@@ -118,7 +118,7 @@ def run_stage(command: list[str], log_path: Path, timeout: int) -> dict:
     return {"ok": ok, "seconds": round(time.perf_counter() - started, 1), "log": str(log_path)}
 
 
-def pipeline(entry: str, suite: str, out_dir: Path, extra_entries: list[str] | None = None, dispatch_hints: Path | None = None) -> dict:
+def pipeline(entry: str, suite: str, out_dir: Path, extra_entries: list[str] | None = None, dispatch_hints: Path | None = None, slug: str | None = None) -> dict:
     """Run emit -> lower -> pair -> roster -> bundle for one program.
 
     ``extra_entries`` supports instance-grounded emission: architectures
@@ -127,7 +127,7 @@ def pipeline(entry: str, suite: str, out_dir: Path, extra_entries: list[str] | N
     so the callgraph covers the compute the instance actually runs.
     """
 
-    slug = entry.replace(":", "__").replace(".", "_")[:80]
+    slug = slug or entry.replace(":", "__").replace(".", "_")[:80]
     directory = out_dir / suite / slug
     directory.mkdir(parents=True, exist_ok=True)
     name = "callgraph"

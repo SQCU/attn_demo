@@ -28,7 +28,7 @@ def main() -> None:
         hints_path.write_text(json.dumps(hints, indent=1))
         static = pipeline(
             main_entry, "timm-dynamic2", OUT_ROOT,
-            extra_entries=classes, dispatch_hints=hints_path,
+            extra_entries=classes, dispatch_hints=hints_path, slug=name,
         )
         record["static"] = {k: v for k, v in static.items() if k != "dir"}
         record["dir"] = static["dir"]

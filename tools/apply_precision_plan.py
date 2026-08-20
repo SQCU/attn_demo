@@ -59,22 +59,123 @@ class Fp8RowwiseLinear(nn.Module):
         return out.reshape(*shape[:-1], self.out_features)
 
 
+_CUTILE_KERNEL = None
+
+
+def _cutile_kernel():
+    """Compile the fused GEMM+GELU tile kernel once (bf16 in/out, fp32 acc)."""
+
+    global _CUTILE_KERNEL
+    if _CUTILE_KERNEL is None:
+        import cuda.tile as ct
+
+        @ct.kernel
+        def gemm_gelu(A, B, C, tm: ct.Constant, tn: ct.Constant, tk: ct.Constant):
+            bi = ct.bid(0)
+            bj = ct.bid(1)
+            acc = ct.zeros((tm, tn), dtype=ct.float32)
+            for k in range(ct.num_tiles(A, axis=1, shape=(tm, tk))):
+                a = ct.load(A, index=(bi, k), shape=(tm, tk))
+                b = ct.load(B, index=(k, bj), shape=(tk, tn))
+                acc = ct.mma(a, b, acc)
+            x = ct.astype(acc, ct.float32)
+            g = 0.5 * x * (1.0 + ct.tanh(0.7978845608 * (x + 0.044715 * x * x * x)))
+            ct.store(C, index=(bi, bj), tile=ct.astype(g, ct.bfloat16))
+
+        _CUTILE_KERNEL = (ct, gemm_gelu)
+    return _CUTILE_KERNEL
+
+
+class CuTileLinearGelu(nn.Module):
+    """One tile-stage region kernel: Linear + GELU epilogue, bf16, fp32 acc.
+
+    Capacity discipline at the row axis: M pads up to the tile multiple,
+    the dead tail is sliced off after the kernel (rows are independent).
+    """
+
+    TM, TN, TK = 128, 128, 64
+
+    def __init__(self, linear: nn.Linear) -> None:
+        super().__init__()
+        self.register_buffer("weight_t", linear.weight.data.t().contiguous().to(torch.bfloat16))
+        if linear.bias is not None:
+            self.register_buffer("bias", linear.bias.data.to(torch.bfloat16))
+        else:
+            self.bias = None
+        self.out_features = linear.out_features
+        self.in_features = linear.in_features
+
+    @staticmethod
+    def eligible(linear: nn.Linear) -> bool:
+        return (
+            linear.in_features % CuTileLinearGelu.TK == 0
+            and linear.out_features % CuTileLinearGelu.TN == 0
+            and linear.bias is None  # v1: bias folds into epilogue next round
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        ct, kernel = _cutile_kernel()
+        shape = x.shape
+        flat = x.reshape(-1, shape[-1]).to(torch.bfloat16)
+        rows = flat.shape[0]
+        padded = (rows + self.TM - 1) // self.TM * self.TM
+        if padded != rows:
+            buffer = flat.new_zeros((padded, flat.shape[1]))
+            buffer[:rows] = flat
+            flat = buffer
+        out = torch.empty((padded, self.out_features), device=flat.device, dtype=torch.bfloat16)
+        grid = (padded // self.TM, self.out_features // self.TN, 1)
+        ct.launch(torch.cuda.current_stream(), grid, kernel, (flat, self.weight_t, out, self.TM, self.TN, self.TK))
+        out = out[:rows]
+        return out.reshape(*shape[:-1], self.out_features)
+
+
+class CuTileLinearGeluBias(CuTileLinearGelu):
+    """Bias variant: bias added before GELU outside the kernel (v1)."""
+
+    @staticmethod
+    def eligible(linear: nn.Linear) -> bool:
+        return (
+            linear.in_features % CuTileLinearGelu.TK == 0
+            and linear.out_features % CuTileLinearGelu.TN == 0
+        )
+
+
 def apply_plan(model: nn.Module, plan: dict) -> list[str]:
     """Swap certified sites; return the module paths swapped."""
 
-    targets: set[tuple[str, str]] = set()
+    fp8_targets: set[tuple[str, str]] = set()
     for entry in plan.get("plan", []):
         if entry.get("rung") not in ("fp8_e4m3", "nvfp4"):
             continue
         owner = entry.get("site", "").split(":")[-1].split(".")[0]
         match = SELF_ATTR.search(entry.get("statement", ""))
         if owner and match:
-            targets.add((owner, match.group(1)))
+            fp8_targets.add((owner, match.group(1)))
+    # Fused chains take precedence over unfused fp8 on the same site: the
+    # composed policy prefers the region kernel where a chain is proven.
+    fused_targets: dict[tuple[str, str], dict] = {}
+    for chain in plan.get("fused_chains", []):
+        if chain.get("activation") in ("gelu", "quickgelu"):
+            fused_targets[(chain["owner"], chain["linear_attr"])] = chain
     swapped: list[str] = []
     for path, module in model.named_modules():
         owner = type(module).__qualname__
-        for target_owner, attribute in targets:
+        for (target_owner, attribute), chain in list(fused_targets.items()):
+            linear = getattr(module, attribute, None)
+            if owner == target_owner and isinstance(linear, nn.Linear):
+                if linear.bias is None and CuTileLinearGelu.eligible(linear):
+                    setattr(module, attribute, CuTileLinearGelu(linear))
+                elif CuTileLinearGeluBias.eligible(linear):
+                    continue  # bias epilogue lands next round; leave for fp8
+                else:
+                    continue
+                act_attr = chain.get("activation_attr")
+                if act_attr and hasattr(module, act_attr):
+                    setattr(module, act_attr, nn.Identity())
+                swapped.append(f"{path}.{attribute}[cutile_gelu]")
+        for target_owner, attribute in fp8_targets:
             if owner == target_owner and isinstance(getattr(module, attribute, None), nn.Linear):
                 setattr(module, attribute, Fp8RowwiseLinear(getattr(module, attribute)))
-                swapped.append(f"{path}.{attribute}")
+                swapped.append(f"{path}.{attribute}[fp8_rowwise]")
     return swapped

@@ -27,6 +27,7 @@ from __future__ import annotations
 from argparse import ArgumentParser
 from collections import defaultdict, deque
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -212,10 +213,59 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
             "weight_static": weight_static,
             "certificate": certificate,
         })
+    # Fused-region chains: a module-call GEMM whose single-consumer chain
+    # (within the body) reaches an activation call -- the canonical
+    # epilogue-fusible region the tile stage lowers as one kernel.
+    ACTIVATION_TIR = ("T_GELU", "T_SiLU", "T_ReLU", "T_Hardswish", "T_QuickGELU")
+    ACTIVATION_LABELS = {"F.gelu", "F.silu", "F.relu", "torch.sigmoid", "F.sigmoid"}
+
+    def activation_name(node_id: int) -> str | None:
+        node = nodes[node_id]
+        label = operator_label(node)
+        if label in ACTIVATION_LABELS:
+            return label.split(".")[-1]
+        for p in preds.get(node_id, ()):
+            for t in tir_by_node.get(p, ()):
+                for prefix in ACTIVATION_TIR:
+                    if t.startswith(prefix):
+                        return prefix[2:].lower()
+        return None
+
+    fused_chains = []
+    for entry in plan:
+        match = re.match(r"self\.([A-Za-z_][A-Za-z_0-9]*)\(", entry["statement"])
+        if not match:
+            continue
+        # find the plan node id back from evidence: reparse via site line
+        site_line = entry["site"].rsplit("@", 1)[-1]
+        candidates = [
+            nid for nid, n in nodes.items()
+            if str((n.get("py") or {}).get("line")) == site_line
+            and (n.get("text") or "").startswith(f"self.{match.group(1)}(")
+        ]
+        for gemm_id in candidates[:1]:
+            current = gemm_id
+            for _hop in range(4):
+                consumers = succs.get(current, ())
+                if len(consumers) != 1:
+                    break
+                current = consumers[0]
+                act = activation_name(current)
+                if act:
+                    act_match = re.match(r"self\.([A-Za-z_][A-Za-z_0-9]*)\(", nodes[current].get("text") or "")
+                    fused_chains.append({
+                        "owner": entry["site"].split(":")[-1].split(".")[0],
+                        "linear_attr": match.group(1),
+                        "activation": act,
+                        "activation_attr": act_match.group(1) if act_match else None,
+                        "rung": entry["rung"],
+                    })
+                    break
+
     summary = defaultdict(int)
     for entry in plan:
         summary[entry["rung"]] += 1
-    return {"sample": sample_dir.name, "gemm_sites": len(plan), "rungs": dict(summary), "plan": plan}
+    return {"sample": sample_dir.name, "gemm_sites": len(plan), "rungs": dict(summary), "fused_chains": fused_chains, "plan": plan}
 
 
 def main() -> None:
