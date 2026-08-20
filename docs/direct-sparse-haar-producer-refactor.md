@@ -759,3 +759,24 @@ coefficient of variation.  The remaining image decode work is reference-sample
 prediction, deblocking, RGB child-moment accumulation, and shared Haar
 publication; none licenses expansion into raster frames or dense spatial
 coefficient rows.
+
+Reference-sample closure distinguishes two requirements on the same sparse
+macroblock key.  A prediction dependency needs the neighbor's pre-deblock
+samples.  An inter reference needs its deblocked samples, which additionally
+closes over only that macroblock's filter neighbors.  Treating both as one
+untyped edge recursively grew the requested relation toward whole frames and
+is retained only as rejected evidence.  The typed monotone relation closes
+194,304--246,400 roots to 437,179--732,760 rows across the four full-horizon
+slots.
+
+The device fixed point now carries two counted frontier queues rather than
+rescanning all accumulated rows after each wave.  One queued bit coalesces
+concurrent requirement upgrades, while one device scalar broadcasts the next
+frontier count to the cooperative grid.  The latter is essential: allowing
+each block to read a counter while block zero reset it produced a semantically
+incomplete 462,260-row first slot and is preserved in the rejected
+`655c93bfa` revision.  The corrected full path measured 1,436.92 ms,
+9,578.09 access units/s, and 5.55% latency coefficient of variation.  This is
+only about 1.5% faster than the correct whole-relation scan; it removes
+asymptotic repeated work but does not pretend closure bookkeeping is the next
+throughput lever.
