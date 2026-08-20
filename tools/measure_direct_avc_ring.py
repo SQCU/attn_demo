@@ -283,6 +283,7 @@ def main() -> None:
         demand.access_unit_packet_ids.shape[0] for demand in demands
     )
     maximum_width = int(parameters.sequence_values[:, 18].max())
+    maximum_height = int(parameters.sequence_values[:, 19].max())
     maximum_macroblocks_per_packet = int(
         (
             parameters.sequence_values[:, 18]
@@ -404,6 +405,8 @@ def main() -> None:
                     workspace.relation,
                     packet_capacity=slot_properties[ordinal].packet_capacity,
                     macroblocks_per_packet=maximum_macroblocks_per_packet,
+                    maximum_macroblock_height=maximum_height,
+                    maximum_macroblock_width=maximum_width,
                 )
                 for ordinal, workspace in enumerate(query_operands[0])
             )
@@ -490,6 +493,8 @@ def main() -> None:
             if macroblock_residuals:
                 compile_avc_sample_schedule_out(
                     query_operands[0][ordinal].relation,
+                    item.program.demand_access_unit_offsets,
+                    query_operands[1],
                     sample_schedules[ordinal],
                 )
                 assemble_avc_macroblock_residuals_out(
@@ -546,6 +551,8 @@ def main() -> None:
                 if macroblock_residuals:
                     compile_avc_sample_schedule_out(
                         query_operands[0][ordinal].relation,
+                        item.program.demand_access_unit_offsets,
+                        query_operands[1],
                         sample_schedules[ordinal],
                     )
                     assemble_avc_macroblock_residuals_out(
@@ -754,7 +761,7 @@ def main() -> None:
         if sample_schedules:
             print("sample_schedule_status", tuple(
                 (
-                    int(schedule.tile_offsets[-1]),
+                    int(schedule.wave_offsets[-1]),
                     int(schedule.status),
                 )
                 for schedule in sample_schedules

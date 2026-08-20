@@ -10,15 +10,16 @@ from .video_moment_query import AvcMomentQueryRelation
 
 
 class AvcSampleScheduleRelation(NamedTuple):
-    tile_counts: torch.Tensor
-    tile_offsets: torch.Tensor
-    tile_cursors: torch.Tensor
-    tile_rows: torch.Tensor
+    wave_counts: torch.Tensor
+    wave_offsets: torch.Tensor
+    wave_cursors: torch.Tensor
+    wave_rows: torch.Tensor
     scan_workspace: torch.Tensor
+    maximum_packet_depth: torch.Tensor
     status: torch.Tensor
     packet_capacity: int
     macroblocks_per_packet: int
-    tile_count: int
+    wave_count: int
 
 
 def allocate_avc_sample_schedule_relation(
@@ -26,53 +27,67 @@ def allocate_avc_sample_schedule_relation(
     *,
     packet_capacity: int,
     macroblocks_per_packet: int,
+    maximum_macroblock_height: int,
+    maximum_macroblock_width: int,
 ) -> AvcSampleScheduleRelation:
-    tile_count = (macroblocks_per_packet + 4095) // 4096
-    bucket_count = packet_capacity * tile_count
-    tile_counts = torch.empty(
+    wave_count = (
+        2 * (maximum_macroblock_height - 1)
+        + maximum_macroblock_width
+    )
+    bucket_count = packet_capacity * wave_count
+    wave_counts = torch.empty(
         bucket_count,
         dtype=torch.int64,
         device=queries.unique_macroblock_keys.device,
     )
     workspace_bytes = int(
         torch.ops.attn_demo_video_cuda
-        .avc_sample_schedule_workspace_bytes(tile_counts)
+        .avc_sample_schedule_workspace_bytes(wave_counts)
     )
     return AvcSampleScheduleRelation(
-        tile_counts=tile_counts,
-        tile_offsets=torch.empty(
+        wave_counts=wave_counts,
+        wave_offsets=torch.empty(
             bucket_count + 1,
             dtype=torch.int64,
-            device=tile_counts.device,
+            device=wave_counts.device,
         ),
-        tile_cursors=torch.empty_like(tile_counts),
-        tile_rows=torch.empty_like(queries.unique_macroblock_keys),
+        wave_cursors=torch.empty_like(wave_counts),
+        wave_rows=torch.empty_like(queries.unique_macroblock_keys),
         scan_workspace=torch.empty(
             workspace_bytes,
             dtype=torch.uint8,
-            device=tile_counts.device,
+            device=wave_counts.device,
         ),
-        status=torch.empty((), dtype=torch.int32, device=tile_counts.device),
+        maximum_packet_depth=torch.empty(
+            (), dtype=torch.int64, device=wave_counts.device
+        ),
+        status=torch.empty((), dtype=torch.int32, device=wave_counts.device),
         packet_capacity=packet_capacity,
         macroblocks_per_packet=macroblocks_per_packet,
-        tile_count=tile_count,
+        wave_count=wave_count,
     )
 
 
 def compile_avc_sample_schedule_out(
     queries: AvcMomentQueryRelation,
+    demand_offsets: torch.Tensor,
+    image_sizes: torch.Tensor,
     output: AvcSampleScheduleRelation,
 ) -> AvcSampleScheduleRelation:
     torch.ops.attn_demo_video_cuda.compile_avc_sample_schedule_out(
         queries.unique_count,
         queries.unique_macroblock_keys,
+        demand_offsets,
+        image_sizes,
         output.packet_capacity,
         output.macroblocks_per_packet,
-        output.tile_counts,
-        output.tile_offsets,
-        output.tile_cursors,
-        output.tile_rows,
+        output.wave_count,
+        output.wave_counts,
+        output.wave_offsets,
+        output.wave_cursors,
+        output.wave_rows,
         output.scan_workspace,
+        output.maximum_packet_depth,
         output.status,
     )
     return output
