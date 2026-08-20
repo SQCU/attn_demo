@@ -47,7 +47,7 @@ import re
 from cutile_kernels import FP8_RUNGS
 # Device facts live in device_model; the ridge is re-exported here because
 # typed_backend imports BF16_RIDGE_FLOPS_PER_BYTE from this module.
-from device_model import BF16_RIDGE_FLOPS_PER_BYTE, RIDGE_MARGIN
+from device_model import BF16_RIDGE_FLOPS_PER_BYTE, RIDGE_MARGIN, HBM_BW_BYTES_PER_US, MIN_SEAM_SAVED_US, BOUNDARY_US
 from direct_style import attempt, error_string
 
 FILE_LINE = re.compile(r'File "([^"]+)", line (\d+)')
@@ -277,15 +277,22 @@ def predict_interventions(plan: dict, snapshot: dict, shapes: dict | None = None
             detail = _capture_errors(unknown, "write_bytes:") or "no byte hint recorded"
             authorized["vetoed"].append({"kind": "chain", "site": chain["site"], "reason": f"seam bytes unknown (capture error: {detail})"})
             continue
-        seam_bytes = min(kernel["write_bytes"] for kernel in open_kernels) if open_kernels else 0
-        if seam_bytes < SEAM_BYTES_THRESHOLD:
-            authorized["vetoed"].append({"kind": "chain", "site": chain["site"], "reason": f"seam bytes {seam_bytes} below threshold ({len(open_kernels)} open instances)"})
+        # Profitability in TIME across ALL open instances (device_model):
+        # each closed seam saves the intermediate's write+readback traffic
+        # plus one launch boundary. The old per-instance byte threshold
+        # vetoed many-small-seam chains whose TOTAL saving is real — the
+        # 10-50ms window-attention regime the expectation ranking flags.
+        total_bytes = sum(kernel["write_bytes"] for kernel in open_kernels)
+        predicted_us = (2 * total_bytes) / HBM_BW_BYTES_PER_US + len(open_kernels) * BOUNDARY_US
+        if predicted_us < MIN_SEAM_SAVED_US:
+            authorized["vetoed"].append({"kind": "chain", "site": chain["site"], "reason": f"predicted {predicted_us:.1f}us saved below {MIN_SEAM_SAVED_US}us ({len(open_kernels)} open instances, {total_bytes} bytes)"})
             continue
         authorized["cutile_chain"].append({
             "site": chain["site"],
             "open_instances": len(open_kernels),
             "fused_instances": fused_instances,
-            "predicted_seam_bytes_saved": seam_bytes,
+            "predicted_seam_bytes_saved": total_bytes,
+            "predicted_us_saved": round(predicted_us, 1),
         })
     for entry in plan.get("plan", []):
         if entry.get("rung") not in FP8_RUNGS:

@@ -190,3 +190,41 @@ def measure_rows(items, measure_one, out_path, cleanup=None) -> list:
         print(json.dumps(row), flush=True)
         write_json_atomic(out_path, rows)
     return rows
+
+
+def graphed_call(function, example):
+    """Manual CUDA-graph wrap of a compiled callable: ``(replay, error)``.
+
+    The composition mechanism: any surviving candidate (typed FX graph,
+    future macrokernels) can be graph-captured without a second dynamo
+    JIT — capture replays only device work, so the candidate's kernels
+    ride under one launch. Inference, static shapes, single tensor
+    argument. Failure returns the error channel; callers record it and
+    the portfolio floor is untouched.
+    """
+
+    from direct_style import error_string
+
+    try:
+        static_in = example.clone()
+        side = torch.cuda.Stream()
+        side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(side):
+            for _ in range(3):
+                function(static_in)
+        torch.cuda.current_stream().wait_stream(side)
+        torch.cuda.synchronize()
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph):
+            static_out = function(static_in)
+
+        def replay(argument):
+            static_in.copy_(argument)
+            graph.replay()
+            return static_out
+
+        replay(example)
+        torch.cuda.synchronize()
+        return replay, None
+    except Exception as error:
+        return None, error_string(error)

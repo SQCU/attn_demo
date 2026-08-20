@@ -120,6 +120,30 @@ def _ensure_ops() -> None:
     def _(x, weight_t, bias2d, kernel_index):
         return x.new_empty(*x.shape[:-1], weight_t.shape[1])
 
+    @torch.library.custom_op("typed_lowering::fp8_conv1x1", mutates_args=())
+    def fp8_conv1x1(x: torch.Tensor, w8: torch.Tensor, wscale: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
+        # A 1x1/stride-1/groups-1 conv IS a GEMM by dependency relation:
+        # NHWC-flatten, contract over channels, restore layout.
+        n, c, h, w_ = x.shape
+        flat = x.permute(0, 2, 3, 1).reshape(-1, c)
+        out = fp8_rowwise_forward(flat, w8, wscale, bias)
+        return out.reshape(n, h, w_, w8.shape[0]).permute(0, 3, 1, 2).contiguous()
+
+    @fp8_conv1x1.register_fake
+    def _(x, w8, wscale, bias):
+        return x.new_empty(x.shape[0], w8.shape[0], x.shape[2], x.shape[3])
+
+    @torch.library.custom_op("typed_lowering::tile_conv1x1", mutates_args=())
+    def tile_conv1x1(x: torch.Tensor, weight_t: torch.Tensor, bias2d: torch.Tensor | None, kernel_index: int) -> torch.Tensor:
+        n, c, h, w_ = x.shape
+        flat = x.permute(0, 2, 3, 1).reshape(-1, c)
+        out = tile_epilogue_forward(flat, weight_t, bias2d, EPILOGUE_KERNELS[kernel_index])
+        return out.reshape(n, h, w_, weight_t.shape[1]).permute(0, 3, 1, 2).contiguous()
+
+    @tile_conv1x1.register_fake
+    def _(x, weight_t, bias2d, kernel_index):
+        return x.new_empty(x.shape[0], weight_t.shape[1], x.shape[2], x.shape[3])
+
     @torch.library.custom_op("typed_lowering::fetch_const", mutates_args=())
     def fetch_const(index: int) -> torch.Tensor:
         return CONSTANTS[index]
@@ -193,7 +217,7 @@ def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cuti
     """
 
     fp8_sites, chain_sites = _site_index(plan)
-    report = {"fp8_linear": 0, "fp8_matmul": 0, "tile_epilogue": 0, "skipped": 0, "skip_reasons": []}
+    report = {"fp8_linear": 0, "fp8_matmul": 0, "fp8_conv1x1": 0, "tile_epilogue": 0, "skipped": 0, "skip_reasons": []}
 
     def skip(reason: str) -> None:
         report["skipped"] += 1
@@ -208,6 +232,50 @@ def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cuti
     def add_constant(tensor: torch.Tensor) -> int:
         CONSTANTS.append(tensor)
         return len(CONSTANTS) - 1
+
+    def walk_pointwise_chain(seed) -> tuple:
+        """Maximal sole-consumer pointwise chain from ``seed`` via the
+        synthesis vocabulary (total op map, never an activation list),
+        with the parameterized-pointwise guard: non-default args end the
+        region rather than miscompile-and-rollback."""
+
+        chain_ops: list[str] = []
+        chain_nodes: list = []
+        cursor = seed
+        while True:
+            users = list(cursor.users)
+            if len(users) != 1 or users[0].op not in ("call_function", "call_method"):
+                break
+            candidate = users[0]
+            key, _reason = classify_op(_target_name(candidate))
+            if key is None:
+                break
+            extra_args = list(candidate.args[1:])
+            kwargs = dict(candidate.kwargs)
+            approximate = kwargs.pop("approximate", None)
+            kwargs.pop("inplace", None)
+            if extra_args or kwargs:
+                break
+            if approximate == "tanh" and key == "gelu":
+                key = "gelu_tanh"
+            elif approximate not in (None, "none"):
+                break
+            cursor = candidate
+            chain_ops.append(key)
+            chain_nodes.append(cursor)
+        return chain_ops, chain_nodes
+
+    def synthesize_chain_kernel(chain_ops, has_bias) -> tuple:
+        """(kernel_index, error): content-addressed synth + load + register."""
+
+        kernel_path, _sig, synth_error = write_kernel(tuple(chain_ops), has_bias, KERNEL_DIR)
+        if kernel_path is None:
+            return None, synth_error
+        kernel, load_error = load_kernel(kernel_path)
+        if kernel is None:
+            return None, load_error
+        EPILOGUE_KERNELS.append(kernel)
+        return len(EPILOGUE_KERNELS) - 1, None
 
     for node in list(graph.nodes):
         if node.op != "call_function":
@@ -228,47 +296,12 @@ def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cuti
             # never an activation name list) and synthesize its epilogue
             # kernel. Rejections are named in skip_reasons — the FX-time
             # half of the region dump's reject-and-log contract.
-            chain_ops: list[str] = []
-            chain_nodes: list = []
-            cursor = node
-            while True:
-                users = list(cursor.users)
-                if len(users) != 1 or users[0].op not in ("call_function", "call_method"):
-                    break
-                candidate = users[0]
-                key, _reason = classify_op(_target_name(candidate))
-                if key is None:
-                    break
-                # Parameterized-pointwise guard: our expressions encode the
-                # DEFAULT parameterization (leaky_relu slope 0.01, elu alpha
-                # 1.0, ...). A call carrying extra positional args or
-                # non-benign kwargs is a different function — stop the walk
-                # rather than miscompile-and-rollback.
-                extra_args = list(candidate.args[1:])
-                kwargs = dict(candidate.kwargs)
-                approximate = kwargs.pop("approximate", None)
-                kwargs.pop("inplace", None)
-                if extra_args or kwargs:
-                    break
-                if approximate == "tanh" and key == "gelu":
-                    key = "gelu_tanh"
-                elif approximate not in (None, "none"):
-                    break
-                cursor = candidate
-                chain_ops.append(key)
-                chain_nodes.append(cursor)
+            chain_ops, chain_nodes = walk_pointwise_chain(node)
             if use_cutile and chain_certified:
                 eligible = tile_eligible(int(weight.shape[1]), int(weight.shape[0]))
                 if chain_ops and eligible:
-                    kernel_path, sig, synth_error = write_kernel(
-                        tuple(chain_ops), bias is not None, KERNEL_DIR
-                    )
-                    kernel, load_error = (None, synth_error)
-                    if kernel_path is not None:
-                        kernel, load_error = load_kernel(kernel_path)
-                    if kernel is not None:
-                        EPILOGUE_KERNELS.append(kernel)
-                        kernel_index = len(EPILOGUE_KERNELS) - 1
+                    kernel_index, load_error = synthesize_chain_kernel(chain_ops, bias is not None)
+                    if kernel_index is not None:
                         wt = add_constant(weight.detach().t().contiguous().to(torch.bfloat16).cuda())
                         with graph.inserting_before(node):
                             wt_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (wt,))
@@ -330,6 +363,95 @@ def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cuti
                 node.replace_all_uses_with(replaced)
                 graph.erase_node(node)
                 report["fp8_linear"] += 1
+        elif name == "conv2d":
+            # Contraction recognition by dependency relation, not spelling:
+            # a 1x1 / stride-1 / pad-0 / dilation-1 / groups-1 conv IS a
+            # GEMM over NHWC-flattened rows. This unlocks the fp8 and
+            # synthesized-epilogue paths for the convnet population whose
+            # authorized sites the linear-only matcher walked past
+            # (round 3967109433: regnety chain 81 instances, 0 firings).
+            def _pair(value):
+                if isinstance(value, (tuple, list)):
+                    return tuple(int(v) for v in value)
+                return (int(value), int(value))
+
+            weight = _resolve_tensor(gm, node.args[1] if len(node.args) > 1 else node.kwargs.get("weight"), placeholder_values)
+            bias_node = node.args[2] if len(node.args) > 2 else node.kwargs.get("bias")
+            bias = _resolve_tensor(gm, bias_node, placeholder_values) if bias_node is not None else None
+            stride = _pair(node.args[3]) if len(node.args) > 3 else _pair(node.kwargs.get("stride", 1))
+            padding = node.args[4] if len(node.args) > 4 else node.kwargs.get("padding", 0)
+            dilation = _pair(node.args[5]) if len(node.args) > 5 else _pair(node.kwargs.get("dilation", 1))
+            groups = int(node.args[6]) if len(node.args) > 6 else int(node.kwargs.get("groups", 1))
+            fp8_certified = _matches(node, fp8_sites)
+            chain_certified = _matches(node, chain_sites)
+            if not (fp8_certified or chain_certified):
+                continue
+            if weight is None:
+                skip(f"{node.name}: unresolvable conv weight")
+                continue
+            is_gemm = (
+                tuple(weight.shape[2:]) == (1, 1)
+                and stride == (1, 1)
+                and (padding in (0, "valid") or _pair(padding) == (0, 0))
+                and dilation == (1, 1)
+                and groups == 1
+            )
+            if not is_gemm:
+                skip(f"{node.name}: conv site not a pure contraction (k={tuple(weight.shape[2:])}, s={stride}, g={groups})")
+                continue
+            out_channels, in_channels = int(weight.shape[0]), int(weight.shape[1])
+            w2d = weight.detach().reshape(out_channels, in_channels)
+            chain_ops, chain_nodes = walk_pointwise_chain(node)
+            if use_cutile and chain_certified and chain_ops and tile_eligible(in_channels, out_channels):
+                kernel_index, load_error = synthesize_chain_kernel(chain_ops, bias is not None)
+                if kernel_index is not None:
+                    wt = add_constant(w2d.t().contiguous().to(torch.bfloat16).cuda())
+                    with graph.inserting_before(node):
+                        wt_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (wt,))
+                        if bias is not None:
+                            b2 = add_constant(bias.detach().reshape(1, -1).contiguous().to(torch.bfloat16).cuda())
+                            b2_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (b2,))
+                        else:
+                            b2_node = None
+                        fused = graph.call_function(
+                            torch.ops.typed_lowering.tile_conv1x1.default,
+                            (node.args[0], wt_node, b2_node, kernel_index),
+                        )
+                    terminal = chain_nodes[-1]
+                    terminal.replace_all_uses_with(fused)
+                    for dead in reversed(chain_nodes):
+                        graph.erase_node(dead)
+                    graph.erase_node(node)
+                    report["tile_epilogue"] += 1
+                    continue
+                skip(f"{node.name}: conv epilogue ({','.join(chain_ops)}) synthesis/load failed: {load_error}")
+
+            def _conv_ai_gate() -> bool:
+                meta = node.args[0].meta.get("example_value", None) if hasattr(node.args[0], "meta") else None
+                if meta is None or not hasattr(meta, "shape") or len(meta.shape) != 4:
+                    return False
+                m = int(meta.shape[0]) * int(meta.shape[2]) * int(meta.shape[3])
+                return ai_pays(m, in_channels, out_channels)
+
+            if fp8_certified and in_channels % 16 == 0 and out_channels % 16 == 0:
+                if _conv_ai_gate():
+                    w8, scale = quantize_rowwise_fp8(w2d)
+                    w8_index = add_constant(w8.cuda())
+                    ws_index = add_constant(scale.cuda())
+                    with graph.inserting_before(node):
+                        w8_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (w8_index,))
+                        ws_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (ws_index,))
+                        replaced = graph.call_function(
+                            torch.ops.typed_lowering.fp8_conv1x1.default,
+                            (node.args[0], w8_node, ws_node, bias_node),
+                        )
+                    node.replace_all_uses_with(replaced)
+                    graph.erase_node(node)
+                    report["fp8_conv1x1"] += 1
+                else:
+                    meta = node.args[0].meta.get("example_value", None) if hasattr(node.args[0], "meta") else None
+                    shape = tuple(meta.shape) if meta is not None and hasattr(meta, "shape") else "?"
+                    skip(f"{node.name}: conv1x1 ai-gate veto (x={shape}, k={in_channels}, n={out_channels})")
         elif name == "matmul" and _matches(node, fp8_sites):
             with graph.inserting_before(node):
                 replaced = graph.call_function(
@@ -371,7 +493,7 @@ def merged_report(reports: list[dict]) -> dict:
     """Sum rewrite/skip counts and concatenate skip reasons across a
     model's compiled graphs."""
 
-    merged = {"fp8_linear": 0, "fp8_matmul": 0, "tile_epilogue": 0, "skipped": 0, "skip_reasons": []}
+    merged = {"fp8_linear": 0, "fp8_matmul": 0, "fp8_conv1x1": 0, "tile_epilogue": 0, "skipped": 0, "skip_reasons": []}
     for report in reports:
         for key, count in report.items():
             merged[key] = merged.get(key, 0) + count

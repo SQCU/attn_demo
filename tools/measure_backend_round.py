@@ -32,12 +32,13 @@ from harness_numerics import (  # noqa: E402
     model_and_batch,
     parity_max_rel,
     timed_first_call,
+    graphed_call,
 )
 
 NUMERIC_CONFIG = apply_numeric_config()
 
 
-def measure(name: str, plan: dict) -> dict:
+def measure(name: str, plan: dict, allow_reduce_overhead: bool = False) -> dict:
     record: dict[str, object] = {"model": name, "batch": BATCH, "numeric_config": NUMERIC_CONFIG}
     model, batch, _input_size = model_and_batch(name)
     call = autocast_call(model)
@@ -84,6 +85,7 @@ def measure(name: str, plan: dict) -> dict:
             fields["typed_ms"] = median_ms(typed, batch)
             outputs = typed(batch).float()
         fields["rewrites"] = merged_report(typed_reports)
+        fields["_survivor"] = typed  # graph-capture target; popped before the row persists
         fields["typed_vs_inductor"] = round(record["inductor_ms"] / fields["typed_ms"], 3)
         fields["parity_max_rel"] = parity_max_rel(outputs, reference)
         if fields["parity_max_rel"] > PARITY_TOLERANCE:
@@ -124,6 +126,7 @@ def measure(name: str, plan: dict) -> dict:
                         fields["rewrites"] = merged_report(half_reports)
                         fields.pop("typed_rolled_back", None)
                         fields["typed_salvaged"] = f"half set ({len(half)} sites)"
+                        fields["_survivor"] = half_typed
                 except Exception as error:
                     fields["half_error"] = error_string(error)
         return fields
@@ -133,8 +136,31 @@ def measure(name: str, plan: dict) -> dict:
     fields, typed_error = attempt(typed_phase)
     if typed_error is not None:
         record["typed_error"] = typed_error
-    else:
-        record.update(fields)
+        return record
+    survivor = fields.pop("_survivor", None)
+    record.update(fields)
+    # Composition candidate: graph-capture the SURVIVING typed callable.
+    # Zero extra JITs — capture replays only device work — so the typed
+    # rewrites and the launch-collapse mechanism stack instead of
+    # competing as separate portfolio rows. Parity-gated like everything.
+    if (
+        allow_reduce_overhead
+        and survivor is not None
+        and record.get("typed_ms") is not None
+        and "typed_rolled_back" not in record
+    ):
+        replay, graph_error = graphed_call(survivor, batch)
+        if replay is None:
+            record["typed_graph_error"] = graph_error
+        else:
+            with torch.inference_mode():
+                graph_out = replay(batch).float()
+            graph_parity = parity_max_rel(graph_out, reference)
+            if graph_parity <= PARITY_TOLERANCE:
+                record["typed_graph_ms"] = median_ms(replay, batch)
+                record["typed_graph_parity"] = graph_parity
+            else:
+                record["typed_graph_error"] = f"parity {graph_parity} > {PARITY_TOLERANCE}"
     return record
 
 
@@ -143,10 +169,12 @@ def measure_portfolio(name: str, plan: dict, allow_reduce_overhead: bool) -> dic
     select by measurement with parity gates. min() over candidates that
     include the baseline can never lose to the baseline."""
 
-    record = measure(name, plan)
+    record = measure(name, plan, allow_reduce_overhead)
     candidates = {"inductor": record.get("inductor_ms")}
     if record.get("typed_ms") is not None and "typed_rolled_back" not in record:
         candidates["typed"] = record["typed_ms"]
+    if record.get("typed_graph_ms") is not None:
+        candidates["typed-graph"] = record["typed_graph_ms"]
     if allow_reduce_overhead and record.get("inductor_ms") is not None:
         model, batch, _input_size = model_and_batch(name)
         call = autocast_call(model)

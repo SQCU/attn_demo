@@ -15,3 +15,8 @@ SMEM_BYTES = 227 * (1 << 10)   # per-SM usable shared (sm_120)
 BOUNDARY_US = 3.0              # conservative per-kernel launch+drain estimate
 BF16_RIDGE_FLOPS_PER_BYTE = 117.0  # ~209 TF/s over ~1.79 TB/s (device bf16 dense)
 RIDGE_MARGIN = 2.0             # fp8 authorization: intensity must clear margin x ridge
+
+# Seam economics: closing one open producer->consumer seam saves the
+# intermediate's write+readback traffic plus one kernel launch boundary.
+HBM_BW_BYTES_PER_US = 1.79e6   # ~1.79 TB/s device bandwidth
+MIN_SEAM_SAVED_US = 25.0       # authorize fusion only above this predicted saving

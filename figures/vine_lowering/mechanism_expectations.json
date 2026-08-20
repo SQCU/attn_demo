@@ -1,0 +1,52 @@
+{
+ "rows": 59,
+ "mechanisms": {
+  "reduce-overhead": {
+   "coverage": 0.559,
+   "expected_gain": 1.212,
+   "p_win": 0.424,
+   "geomean": 1.166,
+   "n": 33
+  },
+  "typed(fp8/tile)": {
+   "coverage": 0.797,
+   "expected_gain": 0.989,
+   "p_win": 0.106,
+   "geomean": 0.988,
+   "n": 47
+  },
+  "portfolio": {
+   "coverage": 0.559,
+   "expected_gain": 1.217,
+   "p_win": 0.485,
+   "geomean": 1.172,
+   "n": 33
+  }
+ },
+ "by_bucket": {
+  "1-10ms": {
+   "reduce-overhead": 1.138,
+   "typed(fp8/tile)": 0.989,
+   "portfolio": 1.14,
+   "n": 35
+  },
+  "10-50ms": {
+   "reduce-overhead": 1.009,
+   "typed(fp8/tile)": 0.959,
+   "portfolio": 1.022,
+   "n": 8
+  },
+  "50ms+ (giant)": {
+   "reduce-overhead": 1.537,
+   "typed(fp8/tile)": 1.044,
+   "portfolio": 1.537,
+   "n": 3
+  },
+  "sub-1ms (launch-tax regime)": {
+   "reduce-overhead": 1.217,
+   "typed(fp8/tile)": 0.998,
+   "portfolio": 1.231,
+   "n": 13
+  }
+ }
+}
