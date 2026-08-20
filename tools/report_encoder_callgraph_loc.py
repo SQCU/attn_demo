@@ -1,22 +1,21 @@
-"""Report logarithmic source size for the trainer encoder call graph.
+"""Symbol tables and call-graph resolution for the trainer encoder call graph.
 
-This is a static health check.  It parses source with :mod:`ast`; it never
-imports the trainer, model, CUDA extensions, or their dependencies.
+The original LOC-report CLI is retired; this module is the ``ast``-only
+symbol library behind ``tools/emit_encoder_callgraph_vine.py``.  It parses
+source with :mod:`ast`; it never imports the trainer, model, CUDA
+extensions, or their dependencies.
 """
 
 from __future__ import annotations
 
-from argparse import ArgumentParser
 import ast
-from collections import defaultdict, deque
+from collections import deque
 import importlib.util
-import math
 from pathlib import Path
 import sys
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CALLER = "tools.train_sit_sparse_multilod:train"
 DEFAULT_ENTRY = "codec.sit_capacity_execution:execute_sit_with_capacity_growth"
 
 
@@ -121,6 +120,14 @@ def _resolve_relative_import(module: SourceModule, node: ast.ImportFrom) -> str:
         return ""
 
 
+def safe_unparse(node: ast.AST) -> str:
+    """``ast.unparse`` for labels; degrade to the node class name on failure."""
+    try:
+        return ast.unparse(node)
+    except (ValueError, RecursionError):
+        return type(node).__name__
+
+
 def _parse_modules(paths: dict[str, Path]) -> dict[str, SourceModule]:
     modules: dict[str, SourceModule] = {}
     for name, path in paths.items():
@@ -131,7 +138,6 @@ def _parse_modules(paths: dict[str, Path]) -> dict[str, SourceModule]:
             print(f"warning: cannot parse {path}: {error}", file=sys.stderr)
             continue
         module = SourceModule(name=name, path=path, source=source, tree=tree)
-        _MODULE_REGISTRY[name] = module
         for statement in tree.body:
             if isinstance(statement, ast.Import):
                 for alias in statement.names:
@@ -191,7 +197,7 @@ def _populate_class_bases(
     }
     for key, class_symbol in classes.items():
         for base in class_nodes[key].bases:
-            resolved = _annotation_type(base, class_symbol.module, {}, classes)
+            resolved = _annotation_type(base, class_symbol.module, {}, classes, modules)
             if resolved is not None:
                 class_symbol.bases.append(resolved)
 
@@ -236,14 +242,12 @@ def _class_attribute_type(
     return None
 
 
-_MODULE_REGISTRY: dict[str, "SourceModule"] = {}
-
-
 def _imported_key(
     module: SourceModule,
     name: str,
     functions: dict[str, FunctionSymbol],
     classes: dict[str, ClassSymbol],
+    modules: dict[str, SourceModule],
 ) -> str | None:
     imported = module.imports.get(name)
     if imported is None:
@@ -260,7 +264,7 @@ def _imported_key(
         key = f"{current_module}:{member}"
         if key in functions or key in classes:
             return key
-        target = _MODULE_REGISTRY.get(current_module)
+        target = modules.get(current_module)
         if target is None:
             break
         nested = target.imports.get(member)
@@ -287,6 +291,7 @@ def _annotation_type(
     module: SourceModule,
     functions: dict[str, FunctionSymbol],
     classes: dict[str, ClassSymbol],
+    modules: dict[str, SourceModule],
 ) -> str | None:
     if annotation is None:
         return None
@@ -296,7 +301,7 @@ def _annotation_type(
         except SyntaxError:
             return None
     if isinstance(annotation, ast.Name):
-        key = _imported_key(module, annotation.id, functions, classes)
+        key = _imported_key(module, annotation.id, functions, classes, modules)
         return key if key in classes else None
     if isinstance(annotation, ast.Attribute):
         parts = _attribute_parts(annotation)
@@ -304,11 +309,11 @@ def _annotation_type(
             key = _resolve_qualified(parts, module, functions, classes)
             return key if key in classes else None
     if isinstance(annotation, ast.Subscript):
-        return _annotation_type(annotation.slice, module, functions, classes)
+        return _annotation_type(annotation.slice, module, functions, classes, modules)
     if isinstance(annotation, ast.BinOp) and isinstance(annotation.op, ast.BitOr):
         return _annotation_type(
-            annotation.left, module, functions, classes
-        ) or _annotation_type(annotation.right, module, functions, classes)
+            annotation.left, module, functions, classes, modules
+        ) or _annotation_type(annotation.right, module, functions, classes, modules)
     return None
 
 
@@ -356,12 +361,13 @@ def _expression_type(
     local_types: dict[str, str],
     functions: dict[str, FunctionSymbol],
     classes: dict[str, ClassSymbol],
+    modules: dict[str, SourceModule],
 ) -> str | None:
     if isinstance(expression, ast.IfExp):
         return _expression_type(
-            expression.body, module, local_types, functions, classes
+            expression.body, module, local_types, functions, classes, modules
         ) or _expression_type(
-            expression.orelse, module, local_types, functions, classes
+            expression.orelse, module, local_types, functions, classes, modules
         )
     if isinstance(expression, ast.Attribute) and expression.attr[:1].isupper():
         # Bare external class reference ("linear_layer = nn.Linear").
@@ -378,14 +384,16 @@ def _expression_type(
                 return factory
         if isinstance(expression.func, ast.Name) and expression.func.id == "cast":
             if expression.args:
-                return _annotation_type(expression.args[0], module, functions, classes)
+                return _annotation_type(
+                    expression.args[0], module, functions, classes, modules
+                )
         if isinstance(expression.func, ast.Attribute) and expression.func.attr in {
             "to",
             "train",
             "eval",
         }:
             return _expression_type(
-                expression.func.value, module, local_types, functions, classes
+                expression.func.value, module, local_types, functions, classes, modules
             )
         resolved = _resolve_callable(
             expression.func,
@@ -394,6 +402,7 @@ def _expression_type(
             local_types,
             functions,
             classes,
+            modules,
         )
         if resolved in classes:
             return resolved
@@ -413,6 +422,7 @@ def _expression_type(
                     local_types,
                     functions,
                     classes,
+                    modules,
                 )
                 if contained in classes:
                     return contained
@@ -467,6 +477,7 @@ def _resolve_callable(
     local_types: dict[str, str],
     functions: dict[str, FunctionSymbol],
     classes: dict[str, ClassSymbol],
+    modules: dict[str, SourceModule],
 ) -> str | None:
     if isinstance(callable_node, ast.Name):
         variable_type = local_types.get(callable_node.id)
@@ -477,7 +488,7 @@ def _resolve_callable(
             call = _class_method(variable_type, "__call__", classes)
             if call is not None:
                 return call
-        return _imported_key(module, callable_node.id, functions, classes)
+        return _imported_key(module, callable_node.id, functions, classes, modules)
     parts = _attribute_parts(callable_node)
     if not parts:
         return None
@@ -510,6 +521,7 @@ def _local_types(
     symbol: FunctionSymbol,
     functions: dict[str, FunctionSymbol],
     classes: dict[str, ClassSymbol],
+    modules: dict[str, SourceModule],
 ) -> dict[str, str]:
     result: dict[str, str] = {}
     arguments = [
@@ -519,7 +531,7 @@ def _local_types(
     ]
     for argument in arguments:
         inferred = _annotation_type(
-            argument.annotation, symbol.module, functions, classes
+            argument.annotation, symbol.module, functions, classes, modules
         )
         if inferred is not None:
             result[argument.arg] = inferred
@@ -547,7 +559,7 @@ def _local_types(
     for node in ast.walk(symbol.node):
         if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             inferred = _annotation_type(
-                node.annotation, symbol.module, functions, classes
+                node.annotation, symbol.module, functions, classes, modules
             )
             if inferred is not None:
                 result[node.target.id] = inferred
@@ -558,6 +570,7 @@ def _local_types(
                 result,
                 functions,
                 classes,
+                modules,
             )
             if inferred is not None:
                 for target in node.targets:
@@ -592,14 +605,16 @@ def _local_types(
 
 
 def _populate_class_attributes(
-    functions: dict[str, FunctionSymbol], classes: dict[str, ClassSymbol]
+    functions: dict[str, FunctionSymbol],
+    classes: dict[str, ClassSymbol],
+    modules: dict[str, SourceModule],
 ) -> None:
     for class_symbol in classes.values():
         initializer_key = class_symbol.methods.get("__init__")
         if initializer_key is None:
             continue
         initializer = functions[initializer_key]
-        local_types = _local_types(initializer, functions, classes)
+        local_types = _local_types(initializer, functions, classes, modules)
         for node in ast.walk(initializer.node):
             if not isinstance(node, (ast.Assign, ast.AnnAssign)):
                 continue
@@ -613,6 +628,7 @@ def _populate_class_attributes(
                 local_types,
                 functions,
                 classes,
+                modules,
             )
             if inferred is None:
                 continue
@@ -623,10 +639,12 @@ def _populate_class_attributes(
 
 
 def _populate_calls(
-    functions: dict[str, FunctionSymbol], classes: dict[str, ClassSymbol]
+    functions: dict[str, FunctionSymbol],
+    classes: dict[str, ClassSymbol],
+    modules: dict[str, SourceModule],
 ) -> None:
     for symbol in functions.values():
-        local_types = _local_types(symbol, functions, classes)
+        local_types = _local_types(symbol, functions, classes, modules)
         for node in ast.walk(symbol.node):
             if not isinstance(node, ast.Call):
                 continue
@@ -637,6 +655,7 @@ def _populate_calls(
                 local_types,
                 functions,
                 classes,
+                modules,
             )
             if (
                 resolved in classes
@@ -657,10 +676,26 @@ def _populate_calls(
             elif resolved in functions:
                 symbol.calls.add(resolved)
             else:
-                try:
-                    symbol.unresolved_calls.add(ast.unparse(node.func))
-                except Exception:
-                    symbol.unresolved_calls.add(type(node.func).__name__)
+                symbol.unresolved_calls.add(safe_unparse(node.func))
+
+
+def build_symbols(
+    paths: dict[str, Path],
+) -> tuple[
+    dict[str, SourceModule], dict[str, FunctionSymbol], dict[str, ClassSymbol]
+]:
+    """Parse sources and cross-link the symbol tables in one pass.
+
+    The populate passes mutate the symbol objects in place and must run
+    exactly once, in this order; building everything here makes that
+    cardinality contract structural instead of a call-site convention.
+    """
+    modules = _parse_modules(paths)
+    functions, classes = _collect_symbols(modules)
+    _populate_class_bases(modules, classes)
+    _populate_class_attributes(functions, classes, modules)
+    _populate_calls(functions, classes, modules)
+    return modules, functions, classes
 
 
 def _reachable(
@@ -692,134 +727,3 @@ def _display_path(path: Path, project_root: Path) -> str:
         return str(path.relative_to(project_root))
     except ValueError:
         return str(path)
-
-
-def _line_counts(source: str) -> tuple[int, int]:
-    lines = source.splitlines()
-    source_lines = sum(
-        1 for line in lines if line.strip() and not line.lstrip().startswith("#")
-    )
-    return len(lines), source_lines
-
-
-def _report(
-    caller: str | None,
-    entries: list[str],
-    modules: dict[str, SourceModule],
-    functions: dict[str, FunctionSymbol],
-    depth: dict[str, int],
-    project_root: Path,
-    *,
-    show_edges: bool,
-    show_unresolved: bool,
-) -> None:
-    file_functions: dict[Path, set[str]] = defaultdict(set)
-    file_depth: dict[Path, int] = {}
-    file_edges: dict[Path, set[Path]] = defaultdict(set)
-    for key, symbol_depth in depth.items():
-        symbol = functions[key]
-        file_functions[symbol.module.path].add(key)
-        file_depth[symbol.module.path] = min(
-            symbol_depth, file_depth.get(symbol.module.path, symbol_depth)
-        )
-        for callee in symbol.calls:
-            if callee not in depth:
-                continue
-            target_path = functions[callee].module.path
-            if target_path != symbol.module.path:
-                file_edges[symbol.module.path].add(target_path)
-    if caller is not None:
-        if caller not in functions:
-            raise SystemExit(f"unknown caller symbol: {caller}")
-        caller_path = functions[caller].module.path
-        file_functions[caller_path].add(caller)
-        file_depth[caller_path] = -1
-
-    rows = []
-    for path, symbols in file_functions.items():
-        module = next(module for module in modules.values() if module.path == path)
-        loc, sloc = _line_counts(module.source)
-        rows.append((loc, sloc, file_depth[path], path, symbols))
-    rows.sort(key=lambda row: (-row[0], _display_path(row[3], project_root)))
-    total_loc = sum(row[0] for row in rows)
-    total_sloc = sum(row[1] for row in rows)
-
-    print(f"caller: {caller or '-'}")
-    print("entry:  " + ", ".join(entries))
-    print(
-        f"reachable: {len(depth)} functions in {len(rows)} files; "
-        f"{total_loc} physical LOC, {total_sloc} nonblank/noncomment LOC"
-    )
-    print()
-    print("  LOC   SLOC DEPTH FUNCS  LOG2(LOC+1)  FILE")
-    for loc, sloc, symbol_depth, path, symbols in rows:
-        magnitude = math.log2(loc + 1)
-        bar = "█" * max(1, math.ceil(magnitude * 3.0))
-        depth_label = "call" if symbol_depth < 0 else str(symbol_depth)
-        print(
-            f"{loc:5d} {sloc:6d} {depth_label:>5} {len(symbols):5d}  "
-            f"{magnitude:10.3f} {bar}  {_display_path(path, project_root)}"
-        )
-
-    if show_edges:
-        print("\nfile edges:")
-        for source in sorted(file_edges, key=lambda path: str(path)):
-            for destination in sorted(file_edges[source], key=lambda path: str(path)):
-                print(
-                    f"  {_display_path(source, project_root)} -> "
-                    f"{_display_path(destination, project_root)}"
-                )
-    if show_unresolved:
-        print("\nunresolved dynamic/external calls:")
-        for key in sorted(depth):
-            unresolved = functions[key].unresolved_calls
-            if unresolved:
-                print(f"  {key}: {', '.join(sorted(unresolved))}")
-
-
-def main() -> None:
-    parser = ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--caller",
-        default=DEFAULT_CALLER,
-        help="upstream caller shown in the report but not recursively traversed",
-    )
-    parser.add_argument(
-        "--entry",
-        action="append",
-        dest="entries",
-        help="module:function call-graph root; repeat for multiple roots",
-    )
-    parser.add_argument(
-        "--source-root",
-        action="append",
-        type=Path,
-        default=[],
-        help="additional top-level Python package directory",
-    )
-    parser.add_argument("--edges", action="store_true")
-    parser.add_argument("--unresolved", action="store_true")
-    arguments = parser.parse_args()
-
-    paths = _source_files(PROJECT_ROOT, arguments.source_root)
-    modules = _parse_modules(paths)
-    functions, classes = _collect_symbols(modules)
-    _populate_class_bases(modules, classes)
-    _populate_class_attributes(functions, classes)
-    _populate_calls(functions, classes)
-    entries = arguments.entries or [DEFAULT_ENTRY]
-    depth, _ = _reachable(entries, functions)
-    _report(
-        arguments.caller or None,
-        entries,
-        modules,
-        functions,
-        depth,
-        PROJECT_ROOT,
-        show_edges=arguments.edges,
-        show_unresolved=arguments.unresolved,
-    )
-
-
-if __name__ == "__main__":
-    main()

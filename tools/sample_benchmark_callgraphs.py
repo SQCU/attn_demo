@@ -7,12 +7,14 @@ architectures, HuggingFace ``transformers`` modeling classes, TorchBench
 models when the repo is present), with two anti-fakery rules:
 
 1. **Fresh samples every round**: the sampling seed defaults to entropy,
-   is recorded, and every drawn (suite, entry) pair is written to a
-   ledger; later rounds exclude everything previously drawn, so no test
-   or retest ever reuses material the tooling might have been tuned on.
+   is recorded, and every drawn entry is written to a ledger; later
+   rounds — static and dynamic alike — exclude every entry name
+   previously drawn in any ledgered section, so no test or retest ever
+   reuses material the tooling might have been tuned on.
 2. **Uniform over the population**: entries are Module classes with a
    ``forward`` discovered by AST scan of the installed package — no
-   hand-curated shortlists.
+   hand-curated shortlists. Files the scan cannot parse are counted into
+   the population report, never silently dropped.
 
 For each sampled entry the full pipeline runs (emit → vine lowering dump
 → pair → transform roster → bundle), entirely AST-static (no GPU, no
@@ -34,12 +36,14 @@ import os
 from pathlib import Path
 import random
 import subprocess
-import sys
 import time
+
+from direct_style import attempt
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUT_ROOT = PROJECT_ROOT / "figures" / "vine_lowering" / "benchmark_samples"
 LEDGER = OUT_ROOT / "ledger.json"
+SUITE_DYNAMIC = "timm-dynamic2"  # the dynamic-round sample suite under OUT_ROOT
 
 
 def ledger_append(section: str, record: dict) -> dict:
@@ -66,21 +70,64 @@ PYTHON = str(PROJECT_ROOT / ".venv" / "bin" / "python")
 DUMP = str(PROJECT_ROOT / "tools" / "vine_lowering" / "target" / "release" / "vine-lowering-dump")
 
 
+def _used_entries(ledger: dict, sections) -> set[str]:
+    """Entry names already drawn in the given ledger sections."""
+
+    return {
+        sample["entry"]
+        for section in sections
+        for round_ in ledger.get(section, [])
+        for sample in round_["samples"]
+    }
+
+
+def fresh_draw(sections, population, count, seed=None):
+    """One ledgered fresh draw -> ``(seed, chosen)``; the protocol's mechanism.
+
+    ``seed`` defaults to entropy and is returned so the round records it.
+    The used-set is bare entry names across ALL given ledger ``sections``
+    — the stricter of the two readings that had diverged (run_dynamic_round
+    excluded by name over rounds+dynamic_rounds; this file excluded
+    (suite, entry) pairs over rounds only): once an entry is drawn in any
+    listed section it is never drawable again.
+    """
+
+    if seed is None:
+        seed = int.from_bytes(os.urandom(4), "big")
+    ledger = json.loads(LEDGER.read_text()) if LEDGER.exists() else {"rounds": []}
+    used = _used_entries(ledger, sections)
+    fresh = [entry for entry in population if entry not in used]
+    random.Random(seed).shuffle(fresh)
+    return seed, fresh[:count]
+
+
 def site_packages() -> Path:
     import sysconfig
 
     return Path(sysconfig.get_paths()["purelib"])
 
 
-def scan_forward_classes(package_root: Path, module_prefix: str, file_filter=None):
-    """Yield (module, class) for every class defining ``forward``, by AST."""
+def _parse_python(path: Path) -> ast.Module:
+    return ast.parse(path.read_text(encoding="utf-8"))
 
+
+def scan_forward_classes(package_root: Path, file_filter=None):
+    """Every class defining ``forward`` under ``package_root``, by AST.
+
+    Returns ``(entries, skipped)``: the sorted entry list plus one
+    ``{"file", "error"}`` record per file that failed to read or parse.
+    Skips are counted into the population report — an invisible shrink of
+    the population would undermine the uniform-sampling claim.
+    """
+
+    entries: set[str] = set()
+    skipped: list[dict] = []
     for path in sorted(package_root.rglob("*.py")):
         if file_filter is not None and not file_filter(path):
             continue
-        try:
-            tree = ast.parse(path.read_text(encoding="utf-8"))
-        except (OSError, SyntaxError, UnicodeDecodeError):
+        tree, error = attempt(_parse_python, path)
+        if error is not None:
+            skipped.append({"file": str(path), "error": error})
             continue
         relative = path.relative_to(site_packages())
         module = ".".join(relative.with_suffix("").parts)
@@ -91,36 +138,30 @@ def scan_forward_classes(package_root: Path, module_prefix: str, file_filter=Non
                 isinstance(item, ast.FunctionDef) and item.name == "forward"
                 for item in statement.body
             ):
-                yield f"{module}:{statement.name}.forward"
+                entries.add(f"{module}:{statement.name}.forward")
+    return sorted(entries), skipped
 
 
-def populations() -> dict[str, list[str]]:
+def populations() -> dict[str, tuple[list[str], list[dict]]]:
+    """Per suite: ``(entries, parse_skipped)`` from the installed packages."""
+
     packages = site_packages()
-    suites: dict[str, list[str]] = {}
+    suites: dict[str, tuple[list[str], list[dict]]] = {}
     timm_root = packages / "timm" / "models"
     if timm_root.exists():
-        suites["timm"] = sorted(
-            set(scan_forward_classes(timm_root, "timm.models"))
-        )
+        suites["timm"] = scan_forward_classes(timm_root)
     transformers_root = packages / "transformers" / "models"
     if transformers_root.exists():
-        suites["transformers"] = sorted(
-            set(
-                scan_forward_classes(
-                    transformers_root,
-                    "transformers.models",
-                    file_filter=lambda p: p.name.startswith("modeling_")
-                    and "flax" not in p.name
-                    and "tf_" not in p.name,
-                )
-            )
+        suites["transformers"] = scan_forward_classes(
+            transformers_root,
+            file_filter=lambda p: p.name.startswith("modeling_")
+            and "flax" not in p.name
+            and "tf_" not in p.name,
         )
     for candidate in (Path.home() / "benchmark", Path.home() / "torchbench"):
         models = candidate / "torchbenchmark" / "models"
         if models.exists():
-            suites["torchbench"] = sorted(
-                set(scan_forward_classes(models, "torchbenchmark.models"))
-            )
+            suites["torchbench"] = scan_forward_classes(models)
             break
     return suites
 
@@ -138,6 +179,10 @@ def run_stage(command: list[str], log_path: Path, timeout: int) -> dict:
         ok, tail = False, f"timeout after {timeout}s"
     log_path.write_text(tail)
     return {"ok": ok, "seconds": round(time.perf_counter() - started, 1), "log": str(log_path)}
+
+
+def _read_artifact(path: Path) -> dict:
+    return json.loads(path.read_text())
 
 
 def pipeline(entry: str, suite: str, out_dir: Path, extra_entries: list[str] | None = None, dispatch_hints: Path | None = None, slug: str | None = None) -> dict:
@@ -183,23 +228,38 @@ def pipeline(entry: str, suite: str, out_dir: Path, extra_entries: list[str] | N
             [PYTHON, "tools/vine_bundle.py", "--dir", str(directory), "--name", name],
             directory / "bundle.log", 600,
         )
+    # A corrupt stage artifact (e.g. from a killed stage) is data about the
+    # round, not an excuse to crash out before the draw reaches the ledger:
+    # each read travels the direct_style channel into record["artifact_error"].
+    artifact_errors: list[str] = []
     roster_path = directory / f"{name}.transform_roster.json"
     if roster_path.exists():
-        roster = json.loads(roster_path.read_text())
-        record["surfaces"] = roster.get("leaf_surfaces")
-        record["roster_counts"] = roster.get("counts")
+        roster, error = attempt(_read_artifact, roster_path)
+        if error is not None:
+            artifact_errors.append(f"{roster_path.name}: {error}")
+        else:
+            record["surfaces"] = roster.get("leaf_surfaces")
+            record["roster_counts"] = roster.get("counts")
     pygraph_path = directory / f"{name}.pygraph.json"
     if pygraph_path.exists():
-        pygraph = json.loads(pygraph_path.read_text())
-        record["nodes"] = len(pygraph.get("nodes", []))
-        record["type_conflicts"] = len(pygraph.get("type_conflicts", []))
+        pygraph, error = attempt(_read_artifact, pygraph_path)
+        if error is not None:
+            artifact_errors.append(f"{pygraph_path.name}: {error}")
+        else:
+            record["nodes"] = len(pygraph.get("nodes", []))
+            record["type_conflicts"] = len(pygraph.get("type_conflicts", []))
     paired_path = directory / f"{name}.paired.json"
     if paired_path.exists():
-        paired = json.loads(paired_path.read_text())
-        fanout = paired.get("local_fanout", [])
-        typed = sum(1 for r in fanout if r.get("ty") not in (None, "T_Any"))
-        record["locals"] = len(fanout)
-        record["typed_locals_fraction"] = round(typed / len(fanout), 3) if fanout else None
+        paired, error = attempt(_read_artifact, paired_path)
+        if error is not None:
+            artifact_errors.append(f"{paired_path.name}: {error}")
+        else:
+            fanout = paired.get("local_fanout", [])
+            typed = sum(1 for r in fanout if r.get("ty") not in (None, "T_Any"))
+            record["locals"] = len(fanout)
+            record["typed_locals_fraction"] = round(typed / len(fanout), 3) if fanout else None
+    if artifact_errors:
+        record["artifact_error"] = "; ".join(artifact_errors)
     return record
 
 
@@ -213,38 +273,47 @@ def main() -> None:
 
     suites = populations()
     if arguments.list_populations:
-        for suite, entries in suites.items():
-            print(f"{suite}: {len(entries)} forward-bearing classes")
+        for suite, (entries, skipped) in suites.items():
+            print(f"{suite}: {len(entries)} forward-bearing classes ({len(skipped)} files parse-skipped)")
         return
-    seed = arguments.seed if arguments.seed is not None else int.from_bytes(os.urandom(4), "big")
-    rng = random.Random(seed)
-    ledger = json.loads(LEDGER.read_text()) if LEDGER.exists() else {"rounds": []}
-    used = {(r["suite"], r["entry"]) for round_ in ledger["rounds"] for r in round_["samples"]}
 
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
-    chosen = []
-    for suite, entries in suites.items():
+    sections = ("rounds", "dynamic_rounds")  # cross-section exclusion: see fresh_draw
+    seed = arguments.seed
+    chosen: list[tuple[str, str]] = []
+    for suite, (entries, _skipped) in suites.items():
         if arguments.suites and suite not in arguments.suites:
             continue
-        fresh = [e for e in entries if (suite, e) not in used]
-        rng.shuffle(fresh)
-        chosen += [(suite, e) for e in fresh[: arguments.per_suite]]
+        seed, picks = fresh_draw(sections, entries, arguments.per_suite, seed)
+        chosen += [(suite, entry) for entry in picks]
 
     results = []
     for suite, entry in chosen:
         print(f"[{suite}] {entry}", flush=True)
-        record = pipeline(entry, suite, OUT_ROOT)
+        record, error = attempt(pipeline, entry, suite, OUT_ROOT)
+        if error is not None:
+            # The failed sample still lands in results and the ledger below:
+            # a crash must never un-draw material (fresh-sample protocol).
+            record = {"suite": suite, "entry": entry, "error": error}
+            results.append(record)
+            print(f"  ERROR {error}", flush=True)
+            continue
         results.append(record)
         state = " ".join(f"{k}:{'ok' if v['ok'] else 'FAIL'}" for k, v in record["stages"].items())
         print(f"  {state}  nodes={record.get('nodes')} conflicts={record.get('type_conflicts')} typed={record.get('typed_locals_fraction')}", flush=True)
 
-    ledger_append("rounds", {
+    ledger = ledger_append("rounds", {
         "unix": int(time.time()),
         "seed": seed,
+        "populations": {
+            suite: {"entries": len(entries), "parse_skipped": len(skipped)}
+            for suite, (entries, skipped) in suites.items()
+        },
         "samples": [{"suite": s, "entry": e} for s, e in chosen],
         "results": results,
     })
-    print(f"round recorded (seed {seed}); ledger now excludes {len(used) + len(chosen)} entries")
+    excluded = _used_entries(ledger, sections)
+    print(f"round recorded (seed {seed}); ledger now excludes {len(excluded)} entries")
 
 
 if __name__ == "__main__":

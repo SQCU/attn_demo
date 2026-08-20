@@ -20,6 +20,25 @@ direct style as the house pattern, not accidental continuation passing.
 
 from __future__ import annotations
 
+import json
+import os
+
+
+def write_json_atomic(path, value, indent: int = 1) -> None:
+    """Publish a JSON artifact atomically: sibling temp file + os.replace.
+
+    The one write mechanism for ledgered artifacts (the publish step of
+    sample_benchmark_callgraphs.ledger_append, factored out): a crash
+    mid-write leaves the previous artifact intact, never a truncated one.
+    The temp file is a sibling of ``path`` so the replace stays on one
+    filesystem.
+    """
+
+    temp = f"{path}.tmp"
+    with open(temp, "w") as handle:
+        handle.write(json.dumps(value, indent=indent) + "\n")
+    os.replace(temp, path)
+
 
 def error_string(error: BaseException, limit: int = 300) -> str:
     """The error formatter: one shape, one truncation, every ledger row."""

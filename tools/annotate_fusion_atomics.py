@@ -4,9 +4,10 @@ A lookup table of *fusion atomics* is matched against the loop records that
 ``tools/pair_vine_pygraph.py`` derives from Vine's lowering (loop kind,
 independent-vs-carried iterations from the analyzer's per-interface
 liveness, the ordered kernel sequence of the body, borrowed containers).
-Each match is written back onto the Python graph node it pairs with, so the
-annotation addresses the exact Python statement a rewrite has to touch and
-the VIR stages/interfaces that evidence it.
+Each match is recorded with the ``py_node`` id of the Python graph node it
+pairs with, so ``{name}.fusion_annotations.json`` — the one output channel —
+addresses the exact Python statement a rewrite has to touch and the VIR
+stages/interfaces that evidence it.
 
 The atomics are structural claims, not rewrites; a rewrite for an atomic is
 a separate change measured by its own benchmark
@@ -21,11 +22,13 @@ from pathlib import Path
 import re
 from typing import NamedTuple
 
+from direct_style import write_json_atomic
+from pair_vine_pygraph import PLUMBING_PREFIXES, SITE_PACKAGES_PREFIX
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DIR = PROJECT_ROOT / "figures" / "vine_lowering" / "encoder_callgraph"
 
-PLUMBING_PREFIXES = ("k_op_unpack", "k_getattr", "k_op_getitem", "k_int_", "k_len_", "k_min_", "k_max_", "k_triton_cdiv", "k_m_stride", "k_m_shape", "k_m_append")
 POINTWISE_PREFIXES = ("k_op_", "k_m_to_", "k_m_square", "k_torch_where", "k_m_float", "k_m_int")
 
 
@@ -113,8 +116,6 @@ def main() -> None:
     parser.add_argument("--name", default="encoder_callgraph_flow")
     arguments = parser.parse_args()
     paired = json.loads((arguments.dir / f"{arguments.name}.paired.json").read_text())
-    pygraph = json.loads((arguments.dir / f"{arguments.name}.pygraph.json").read_text())
-    nodes = {node["id"]: node for node in pygraph["nodes"]}
 
     annotations = []
     unmatched = []
@@ -138,7 +139,6 @@ def main() -> None:
         record["atomic"] = atomic
         record["rewrite"] = ATOMICS[atomic].rewrite
         annotations.append(record)
-        nodes[loop["py_node"]]["fusion_atomic"] = atomic
 
     out = {
         "atomics": {name: {"description": a.description, "rewrite": a.rewrite} for name, a in ATOMICS.items()},
@@ -146,12 +146,12 @@ def main() -> None:
         "unmatched_loops": unmatched,
     }
     out_path = arguments.dir / f"{arguments.name}.fusion_annotations.json"
-    out_path.write_text(json.dumps(out, indent=1) + "\n")
+    write_json_atomic(out_path, out)
     print(f"{len(annotations)} annotated loops, {len(unmatched)} unmatched")
     for record in sorted(annotations, key=lambda r: (r["atomic"], r["python"])):
-        print(f"  {record['atomic']:36s} {record['python'].replace('.venv/lib/python3.12/site-packages/', '')}  carried={record['evidence']['carried'][:4]} launches={record['evidence']['launches']} calls={record['evidence']['in_set_calls'][:2]}")
+        print(f"  {record['atomic']:36s} {record['python'].replace(SITE_PACKAGES_PREFIX, '')}  carried={record['evidence']['carried'][:4]} launches={record['evidence']['launches']} calls={record['evidence']['in_set_calls'][:2]}")
     for record in unmatched:
-        print(f"  {'-':36s} {record['python'].replace('.venv/lib/python3.12/site-packages/', '')}  indep={record['iterations_independent']} compute={record['evidence']['compute'][:4]}")
+        print(f"  {'-':36s} {record['python'].replace(SITE_PACKAGES_PREFIX, '')}  indep={record['iterations_independent']} compute={record['evidence']['compute'][:4]}")
     print(f"wrote {out_path}")
 
 

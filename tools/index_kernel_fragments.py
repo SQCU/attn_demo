@@ -39,42 +39,21 @@ from argparse import ArgumentParser
 from collections import Counter, defaultdict
 import hashlib
 import json
-import math
 from pathlib import Path
-import sys
+
+from direct_style import attempt
+# node_surface/feature_hash/cosine live in pair_analysis_common (the shared
+# pair-analysis vocabulary) so they cannot drift per stage.
+from pair_analysis_common import cosine, feature_hash, node_surface, tir_by_node
+from vine_bundle import load
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT / "tools"))
-
-from vine_bundle import load  # noqa: E402
-
-
-def node_surface(text: str) -> str:
-    """Boundary class of one leaf node from its source-expression text."""
-
-    if "_kernel[" in text:
-        return "triton_launch"
-    if ".apply(" in text or text.endswith(".apply"):
-        return "autograd_function"
-    if "cute" in text.split(".")[0:1] or text.startswith("cute."):
-        return "cute_compiled"
-    if text.startswith("torch.ops."):
-        return "aten_op"
-    if "CUDAGraph" in text:
-        return "cuda_graph"
-    if text.startswith("torch."):
-        return "torch_functional"
-    if "_native" in text:
-        return "native_module_method"
-    return "python_plumbing"
-
 DEFAULT_BUNDLE = (
     PROJECT_ROOT
     / "figures" / "vine_lowering" / "encoder_callgraph"
     / "encoder_callgraph_flow.bundle.tar.gz"
 )
 WINDOW_SIZES = (2, 3, 4, 6)
-VECTOR_DIM = 256
 
 
 def leaf_name(node) -> str:
@@ -82,35 +61,17 @@ def leaf_name(node) -> str:
     return text[:48]
 
 
-def feature_hash(features: list[str], dim: int = VECTOR_DIM) -> list[float]:
-    vector = [0.0] * dim
-    for feature in features:
-        digest = int(hashlib.md5(feature.encode()).hexdigest()[:8], 16)
-        vector[digest % dim] += (1.0 if (digest >> 31) & 1 == 0 else -1.0)
-    norm = math.sqrt(sum(v * v for v in vector)) or 1.0
-    return [round(v / norm, 5) for v in vector]
-
-
-def cosine(a: list[float], b: list[float]) -> float:
-    return sum(x * y for x, y in zip(a, b))
-
-
-def build_index(bundle_path: Path) -> dict:
+def build_index(bundle_path: Path, capture_path: Path | None = None) -> dict:
     bundle = load(bundle_path)
     pygraph = bundle.pygraph
     roster = bundle.roster
     paired = bundle.paired
     nodes = {n["id"]: n for n in pygraph["nodes"]}
 
-    # TIR types per node (same join as the roster).
-    tir_by_node: dict[int, list[str]] = defaultdict(list)
-    for fragment in paired.get("fragments", []):
-        for line in fragment.get("lines", {}).values():
-            tys = [e.get("ty") for e in line.get("tir", []) if e.get("ty")]
-            for node_id in line.get("py_nodes", []):
-                for ty in tys:
-                    if ty not in tir_by_node[node_id]:
-                        tir_by_node[node_id].append(ty)
+    # TIR types per node: the shared deduplicated fragment join. Node ids
+    # stay RAW here — defect evidence_path ids and dataflow-cut joins below
+    # address the bundle's un-merged pygraph ids.
+    tir_types = tir_by_node(paired, dedup=True)
 
     # Defect classes per node id.
     defects_by_node: dict[int, set[str]] = defaultdict(set)
@@ -125,12 +86,15 @@ def build_index(bundle_path: Path) -> dict:
         out_edges[edge["from"]].append(edge["to"])
         in_edges[edge["to"]].append(edge["from"])
 
-    # Perf: function-level medians from the capture harness, if present.
+    # Perf: function-level medians from an explicitly named capture
+    # artifact (previously a hardcoded host-and-run-specific filename that
+    # any other capture run silently missed). The path — or its absence —
+    # is recorded in the index output for provenance.
     perf: dict[str, float] = {}
-    capture_path = bundle_path.parent / "launch_capture_ws1_6s.json"
-    if capture_path.exists():
-        capture = json.loads(capture_path.read_text())
-        for target, record in capture.get("targets", {}).items():
+    perf_error = None
+    if capture_path is not None:
+        capture, perf_error = attempt(lambda: json.loads(Path(capture_path).read_text()))
+        for target, record in (capture or {}).get("targets", {}).items():
             perf[target.replace("src.", "").split(":")[-1]] = record["median_us"]
 
     # Leaf sequences per function, source-ordered.
@@ -144,7 +108,7 @@ def build_index(bundle_path: Path) -> dict:
     def window_record(function: str, window: list[dict], kind: str) -> dict:
         ids = {n["id"] for n in window}
         sequence = [leaf_name(n) for n in window]
-        tir = [t for n in window for t in tir_by_node.get(n["id"], [])]
+        tir = [t for n in window for t in tir_types.get(n["id"], [])]
         surfaces = Counter(node_surface((n.get("text") or "")) for n in window)
         defect_classes = sorted({d for n in window for d in defects_by_node.get(n["id"], ())})
         cut_in = sum(1 for n in window for p in in_edges.get(n["id"], ()) if p not in ids)
@@ -187,7 +151,6 @@ def build_index(bundle_path: Path) -> dict:
             for start in range(0, max(0, len(interesting) - size + 1)):
                 fragments.append(window_record(function, interesting[start:start + size], f"window{size}"))
     for loop in paired.get("loops", []):
-        node_ids = set()
         loop_node = loop.get("py_node")
         if loop_node is None:
             continue
@@ -206,6 +169,8 @@ def build_index(bundle_path: Path) -> dict:
 
     return {
         "bundle": str(bundle_path),
+        "capture": str(capture_path) if capture_path is not None else None,
+        "perf_error": perf_error,
         "fragments": fragments,
         "lookup": {
             "by_sequence": {k: v for k, v in by_sequence.items() if len(v) > 1},
@@ -217,6 +182,8 @@ def build_index(bundle_path: Path) -> dict:
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE)
+    parser.add_argument("--capture", type=Path, default=None,
+                        help="launch-capture JSON to join perf_us from (recorded into the index)")
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--similar", type=int, default=None)
     parser.add_argument("--compose", default=None)
@@ -226,7 +193,7 @@ def main() -> None:
     if out.exists() and (arguments.similar is not None or arguments.compose):
         index = json.loads(out.read_text())
     else:
-        index = build_index(arguments.bundle)
+        index = build_index(arguments.bundle, arguments.capture)
         out.write_text(json.dumps(index) + "\n")
         cross = sum(
             1 for ids in index["lookup"]["by_sequence"].values()

@@ -29,19 +29,13 @@ from __future__ import annotations
 
 from argparse import ArgumentParser
 import ast
-from collections import Counter, defaultdict
-import json
+from collections import Counter
 from pathlib import Path
 import re
-import sys
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT / "tools"))
-
-from graph_congruence import operator_label  # noqa: E402
-from pair_analysis_common import PairGraph  # noqa: E402
-
-SAMPLES = PROJECT_ROOT / "figures" / "vine_lowering" / "benchmark_samples"
+from direct_style import write_json_atomic
+from pair_analysis_common import PairGraph, artifact_path, iter_sample_dirs, operator_label
+from sample_benchmark_callgraphs import OUT_ROOT, SUITE_DYNAMIC
 
 IDENTITY_LABELS = {
     "op:add", "op:sub", "op:mul", "op:div", "op:pow", "F.gelu", "F.relu",
@@ -99,6 +93,11 @@ NOMINAL_CLASS = (
     (("LayerNorm", "BatchNorm", "GroupNorm", "RmsNorm", "RMSNorm", "Softmax"), "low_rank"),
     (("GELU", "QuickGELU", "SiLU", "ReLU", "Sigmoid", "Tanh", "Hardswish", "Identity", "Dropout", "DropPath"), "identity"),
 )
+
+# Locality-recoverable seam classes (everything except contraction,
+# sparse_gather, scan, and unclassified): the one authority for analyze()'s
+# segments and main()'s aggregate line, which previously re-spelled the set.
+RECOVERABLE = {"identity", "bijection", "low_rank", "bounded_shift", "alloc"}
 
 
 def classify_node(node, tir_types: list[str], pred_tir: list[str], attribute_nominals=None) -> str:
@@ -191,13 +190,12 @@ def carry_affine(update_source: str, carry_name: str) -> bool | None:
 
 def scan_certificates(pair: PairGraph) -> list[dict]:
     certificates = []
-    SCALARISH = ("N32", "F32", "Bool", "()", "String")
     for loop in pair.paired.get("loops", []):
         carried_types = loop.get("carried_types") or {}
         carried = [
             local for local, ty in carried_types.items()
             if ty and ty.replace("Option[", "").startswith("T_") and "T_Any" not in ty
-        ] or []
+        ]
         if not carried or loop.get("iterations_independent"):
             continue
         text = loop.get("text") or ""
@@ -226,18 +224,13 @@ def scan_certificates(pair: PairGraph) -> list[dict]:
 
 
 def analyze(sample_dir: Path) -> dict | None:
-    if not (sample_dir / "callgraph.pygraph.json").exists():
+    if not artifact_path(sample_dir, "pygraph").exists():
         return None
     pair = PairGraph(sample_dir)
-    attribute_nominals = {}
-    for class_key, attributes in pair.manifest.get("class_attribute_types", {}).items():
-        owner = class_key.split(":")[-1]
-        for attribute, nominal in attributes.items():
-            attribute_nominals[(owner, attribute)] = nominal.split(":")[-1]
+    attribute_nominals = pair.attribute_nominals
     counts: Counter = Counter()
     segment = []
     segments = []
-    RECOVERABLE = {"identity", "bijection", "low_rank", "bounded_shift", "alloc"}
     ordered = sorted(
         (n for n in pair.nodes.values() if n["kind"] in ("leaf", "call")),
         key=lambda n: ((n.get("py") or {}).get("file") or "", (n.get("py") or {}).get("line") or 0),
@@ -295,20 +288,15 @@ def analyze(sample_dir: Path) -> dict | None:
 
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--suites", nargs="*", default=["timm-dynamic2", "timm-dynamic", "timm", "transformers"])
+    parser.add_argument("--suites", nargs="*", default=[SUITE_DYNAMIC, "timm-dynamic", "timm", "transformers"])
     parser.add_argument("--audit-budget", type=int, default=None,
                         help="fail (exit 1) if any program's audit residual exceeds this")
     arguments = parser.parse_args()
     rows = []
-    for suite in arguments.suites:
-        suite_dir = SAMPLES / suite
-        if not suite_dir.exists():
-            continue
-        for sample_dir in sorted(suite_dir.iterdir()):
-            if sample_dir.is_dir():
-                row = analyze(sample_dir)
-                if row and row["seams"]:
-                    rows.append(row)
+    for _suite, sample_dir in iter_sample_dirs(arguments.suites):
+        row = analyze(sample_dir)
+        if row and row["seams"]:
+            rows.append(row)
     aggregate: Counter = Counter()
     scan_hits = []
     for row in rows:
@@ -319,7 +307,7 @@ def main() -> None:
     print(f"{len(rows)} programs, {total} classified seams")
     for cls, count in aggregate.most_common():
         print(f"  {cls:15s} {count:6d}  ({count/total:.1%})")
-    recoverable = sum(v for k, v in aggregate.items() if k in ("identity", "bijection", "low_rank", "bounded_shift", "alloc"))
+    recoverable = sum(v for k, v in aggregate.items() if k in RECOVERABLE)
     print(f"locality-recoverable: {recoverable/total:.1%}; contraction {aggregate['contraction']/total:.1%}; unclassified {aggregate['unclassified']/total:.1%}")
     print(f"programs with macro segments (>=4 recoverable seams): {sum(1 for r in rows if r['macro_segments_ge4'])} / {len(rows)}; longest segment {max((r['longest_segment'] for r in rows), default=0)}")
     audit_total = sum(r.get("audit_count", 0) for r in rows)
@@ -327,8 +315,8 @@ def main() -> None:
     print(f"scan certificates found (tensor carries only): {len(scan_hits)}")
     for s in scan_hits[:6]:
         print("  scan:", s["function"], "carry:", s["carry"])
-    out = SAMPLES / "dependency_census.json"
-    out.write_text(json.dumps(rows, indent=1) + "\n")
+    out = OUT_ROOT / "dependency_census.json"
+    write_json_atomic(out, rows)
     print(f"wrote {out}")
     if arguments.audit_budget is not None:
         violators = [(r["sample"], r["audit_count"]) for r in rows if r.get("audit_count", 0) > arguments.audit_budget]

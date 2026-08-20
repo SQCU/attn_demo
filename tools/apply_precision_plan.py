@@ -7,18 +7,18 @@ whose ``<attr>`` is an ``nn.Linear`` is replaced according to the rung:
 * ``fp8_e4m3`` — rowwise-scaled fp8 GEMM via ``torch._scaled_mm``:
   weights pre-quantized with per-output-channel scales (static range
   witness), activations quantized per-row with dynamic scales (the
-  runtime witness), fp32 accumulation, output in the incoming dtype.
+  runtime witness), fp32 accumulation, output cast back to the incoming
+  dtype (``cutile_kernels.fp8_rowwise_forward``, the unified numerics).
 * ``nvfp4`` — falls back to fp8 until the tile-stage lowerer supplies a
-  block-scaled kernel; flagged in the report.
+  block-scaled kernel (its swap row reads ``[fp8_rowwise]``).
 * ``bf16`` / ``bf16_unknown`` — left untouched.
 
 Returns the list of swapped module paths so measurement rows can record
-exactly what changed.
+exactly what changed. Certified-but-unapplied work rides the same list
+as sentinel rows (see ``apply_plan``) so plan coverage is never silent.
 """
 
 from __future__ import annotations
-
-import re
 
 import torch
 import torch.nn as nn
@@ -27,17 +27,23 @@ import sys as _sys
 from pathlib import Path as _Path
 
 _sys.path.insert(0, str(_Path(__file__).resolve().parent))
-from cutile_kernels import FP8_MAX, TM as _TM, TN as _TN, TK as _TK  # single authority
-SELF_ATTR = re.compile(r"self\.([A-Za-z_][A-Za-z_0-9]*)\(")
+from cutile_kernels import (  # single authority for tile/format numerics
+    FP8_RUNGS,
+    cutile_linear_gelu_forward,
+    fp8_rowwise_forward,
+    quantize_rowwise_fp8,
+    tile_eligible,
+)
+from pair_analysis_common import SELF_ATTR, site_owner  # plan-site grammar authority
 
 
 class Fp8RowwiseLinear(nn.Module):
+    """Buffer holder over ``cutile_kernels`` fp8 rowwise numerics."""
+
     def __init__(self, linear: nn.Linear) -> None:
         super().__init__()
-        weight = linear.weight.data
-        amax = weight.abs().amax(dim=1, keepdim=True).clamp(min=1e-8).float()
-        scale = amax / FP8_MAX
-        self.register_buffer("weight_fp8", (weight / scale).to(torch.float8_e4m3fn))
+        w8, scale = quantize_rowwise_fp8(linear.weight.data)
+        self.register_buffer("weight_fp8", w8)
         self.register_buffer("weight_scale", scale)
         if linear.bias is not None:
             self.register_buffer("bias", linear.bias.data.clone())
@@ -46,115 +52,83 @@ class Fp8RowwiseLinear(nn.Module):
         self.out_features = linear.out_features
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        shape = x.shape
-        flat = x.reshape(-1, shape[-1])
-        amax = flat.abs().amax(dim=1, keepdim=True).clamp(min=1e-6).float()
-        scale = amax / FP8_MAX
-        quant = (flat / scale.to(flat.dtype)).to(torch.float8_e4m3fn)
-        out = torch._scaled_mm(
-            quant,
-            self.weight_fp8.t(),
-            scale_a=scale,
-            scale_b=self.weight_scale.t(),
-            out_dtype=x.dtype if x.dtype in (torch.bfloat16, torch.float16) else torch.bfloat16,
-        )
-        if self.bias is not None:
-            out = out + self.bias
-        return out.reshape(*shape[:-1], self.out_features)
-
-
-_CUTILE_KERNEL = None
-
-
-def _cutile_kernel():
-    """Load the canonical tile kernels (real-file source: cutile_kernels)."""
-
-    global _CUTILE_KERNEL
-    if _CUTILE_KERNEL is None:
-        import cuda.tile as ct
-        from cutile_kernels import gemm_bias_gelu, gemm_gelu
-
-        _CUTILE_KERNEL = (ct, gemm_gelu, gemm_bias_gelu)
-    return _CUTILE_KERNEL
+        # Out-dtype divergence with the old inline body is resolved inside
+        # fp8_rowwise_forward (casts back to x.dtype, the live round path).
+        return fp8_rowwise_forward(x, self.weight_fp8, self.weight_scale, self.bias)
 
 
 class CuTileLinearGelu(nn.Module):
     """One tile-stage region kernel: Linear + GELU epilogue, bf16, fp32 acc.
 
-    Capacity discipline at the row axis: M pads up to the tile multiple,
-    the dead tail is sliced off after the kernel (rows are independent).
+    Thin buffer holder over ``cutile_kernels.cutile_linear_gelu_forward``,
+    which owns the row padding, launch, slice, and the one lazy kernel
+    cache (the per-file ``_CUTILE_KERNEL`` cache this module used to keep
+    is gone).
     """
-
-    TM, TN, TK = _TM, _TN, _TK
 
     def __init__(self, linear: nn.Linear) -> None:
         super().__init__()
         self.register_buffer("weight_t", linear.weight.data.t().contiguous().to(torch.bfloat16))
         if linear.bias is not None:
-            self.register_buffer("bias", linear.bias.data.to(torch.bfloat16))
             self.register_buffer("bias_2d", linear.bias.data.to(torch.bfloat16).reshape(1, -1).contiguous())
         else:
-            self.bias = None
+            self.bias_2d = None
         self.out_features = linear.out_features
         self.in_features = linear.in_features
 
     @staticmethod
     def eligible(linear: nn.Linear) -> bool:
-        return (
-            linear.in_features % CuTileLinearGelu.TK == 0
-            and linear.out_features % CuTileLinearGelu.TN == 0
-        )
+        return tile_eligible(linear.in_features, linear.out_features)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        ct, kernel, bias_kernel = _cutile_kernel()
-        shape = x.shape
-        flat = x.reshape(-1, shape[-1]).to(torch.bfloat16)
-        rows = flat.shape[0]
-        padded = (rows + self.TM - 1) // self.TM * self.TM
-        if padded != rows:
-            buffer = flat.new_zeros((padded, flat.shape[1]))
-            buffer[:rows] = flat
-            flat = buffer
-        out = torch.empty((padded, self.out_features), device=flat.device, dtype=torch.bfloat16)
-        grid = (padded // self.TM, self.out_features // self.TN, 1)
-        if self.bias is None:
-            ct.launch(torch.cuda.current_stream(), grid, kernel, (flat, self.weight_t, out, self.TM, self.TN, self.TK))
-        else:
-            ct.launch(
-                torch.cuda.current_stream(), grid, bias_kernel,
-                (flat, self.weight_t, self.bias_2d, out, self.TM, self.TN, self.TK),
-            )
-        out = out[:rows]
-        return out.reshape(*shape[:-1], self.out_features)
+        # Out-dtype divergence with the old inline body is resolved inside
+        # cutile_linear_gelu_forward (casts back to x.dtype, the live path).
+        return cutile_linear_gelu_forward(x, self.weight_t, self.bias_2d)
 
 
 def apply_plan(model: nn.Module, plan: dict) -> list[str]:
-    """Swap certified sites; return the module paths swapped."""
+    """Swap certified sites; return the module paths swapped.
 
+    Certified-but-unapplied work is returned in the same list as sentinel
+    rows — the caller-compatible honest channel (one list of strings):
+
+    * ``plan:<site>[unaddressable:no_self_attr_receiver]`` — an fp8 plan
+      entry whose statement has no ``self.<attr>(...)`` receiver, so no
+      module attribute can be addressed;
+    * ``<path>.<attr>[skipped:not_tile_divisible]`` — a chain-certified
+      Linear that fails tile eligibility (it may still be swapped to fp8
+      below if the site also carries an fp8 rung).
+    """
+
+    swapped: list[str] = []
     fp8_targets: set[tuple[str, str]] = set()
     for entry in plan.get("plan", []):
-        if entry.get("rung") not in ("fp8_e4m3", "nvfp4"):
+        if entry.get("rung") not in FP8_RUNGS:
             continue
-        owner = entry.get("site", "").split(":")[-1].split(".")[0]
+        owner = site_owner(entry.get("site", ""))
         match = SELF_ATTR.search(entry.get("statement", ""))
         if owner and match:
             fp8_targets.add((owner, match.group(1)))
+        else:
+            # certified rung the applier cannot address: recorded, not silent
+            swapped.append(f"plan:{entry.get('site', '?')}[unaddressable:no_self_attr_receiver]")
     # Fused chains take precedence over unfused fp8 on the same site: the
     # composed policy prefers the region kernel where a chain is proven.
     fused_targets: dict[tuple[str, str], dict] = {}
     for chain in plan.get("fused_chains", []):
         if chain.get("activation") in ("gelu", "quickgelu"):
             fused_targets[(chain["owner"], chain["linear_attr"])] = chain
-    swapped: list[str] = []
     for path, module in model.named_modules():
         owner = type(module).__qualname__
         for (target_owner, attribute), chain in list(fused_targets.items()):
             linear = getattr(module, attribute, None)
             if owner == target_owner and isinstance(linear, nn.Linear):
-                if CuTileLinearGelu.eligible(linear):
-                    setattr(module, attribute, CuTileLinearGelu(linear))
-                else:
+                if not tile_eligible(linear.in_features, linear.out_features):
+                    # chain certified, kernel shape misfit: leave the Linear
+                    # in place (fp8 may still claim it) but record the miss
+                    swapped.append(f"{path}.{attribute}[skipped:not_tile_divisible]")
                     continue
+                setattr(module, attribute, CuTileLinearGelu(linear))
                 act_attr = chain.get("activation_attr")
                 if act_attr and hasattr(module, act_attr):
                     setattr(module, act_attr, nn.Identity())

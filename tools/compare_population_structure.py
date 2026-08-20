@@ -30,44 +30,48 @@ import hashlib
 import json
 import re
 from pathlib import Path
-import sys
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT / "tools"))
-
-from index_kernel_fragments import feature_hash, cosine, node_surface  # noqa: E402
-
-SAMPLES = PROJECT_ROOT / "figures" / "vine_lowering" / "benchmark_samples"
+from direct_style import attempt, write_json_atomic
+from pair_analysis_common import (
+    PairGraph,
+    artifact_path,
+    cosine,
+    feature_hash,
+    function_key_map,
+    iter_sample_dirs,
+    node_surface,
+)
+from sample_benchmark_callgraphs import OUT_ROOT
 
 
 def body_records(sample_dir: Path):
     """Yield one record per function body in one aligned pair."""
 
-    try:
-        pygraph = json.loads((sample_dir / "callgraph.pygraph.json").read_text())
-        paired = json.loads((sample_dir / "callgraph.paired.json").read_text())
-    except (OSError, json.JSONDecodeError):
+    # Twin-merged pair (PairGraph): TIR evidence attached to either
+    # call/leaf twin lands on the one canonical leaf the sequences read.
+    pair, error = attempt(PairGraph, sample_dir)
+    if error is not None:
         return
-    roster_path = sample_dir / "callgraph.transform_roster.json"
-    roster = json.loads(roster_path.read_text()) if roster_path.exists() else {"annotations": []}
-
-    tir_by_node: dict[int, list[str]] = defaultdict(list)
-    for fragment in paired.get("fragments", []):
-        for line in fragment.get("lines", {}).values():
-            tys = [e.get("ty") for e in line.get("tir", []) if e.get("ty")]
-            for node_id in line.get("py_nodes", []):
-                tir_by_node[node_id].extend(tys)
-
-    def python_key_of_vine(path: str) -> str:
-        # "#callgraph::m_pkg_mod::f_Class_method" -> "pkg_mod:Class_method"
-        parts = path.split("::")
-        module = parts[1][2:] if len(parts) > 1 else ""
-        name = parts[-1][2:] if parts else ""
-        return f"{module}:{name}"
+    # Roster load guarded through the same channel as the pair load
+    # (previously the pair load was guarded but a corrupt roster aborted
+    # the whole population run).
+    roster, roster_error = attempt(
+        lambda: json.loads(artifact_path(sample_dir, "transform_roster").read_text())
+    )
+    if roster_error is not None:
+        roster = {"annotations": []}
 
     typed_by_function: dict[str, list[int]] = defaultdict(lambda: [0, 0])
-    for record in paired.get("local_fanout", []):
-        counts = typed_by_function[python_key_of_vine(record["function"])]
+    # Exact vine<->python join through the manifest table; fragment
+    # function paths carry a leading "#<name>" segment, stripped here.
+    key_map = function_key_map(pair.manifest)
+    for record in pair.paired.get("local_fanout", []):
+        path = record["function"]
+        vine = path.split("::", 1)[1] if path.startswith("#") else path
+        python_key = key_map.get(vine)
+        if python_key is None:
+            continue
+        counts = typed_by_function[python_key]
         counts[1] += 1
         if record.get("ty") not in (None, "T_Any"):
             counts[0] += 1
@@ -77,12 +81,12 @@ def body_records(sample_dir: Path):
         defects_by_function[(annotation.get("function"), annotation["defect"])] += 1
 
     conflicts_by_function: Counter = Counter()
-    for conflict in pygraph.get("type_conflicts", []):
+    for conflict in pair.raw.get("type_conflicts", []):
         site = conflict.get("site") or ""
         conflicts_by_function[site.split(" ")[0]] += 1
 
     by_function: dict[str, list[dict]] = defaultdict(list)
-    for node in pygraph["nodes"]:
+    for node in pair.nodes.values():
         if node["kind"] == "leaf":
             by_function[node.get("function") or "?"].append(node)
 
@@ -94,7 +98,7 @@ def body_records(sample_dir: Path):
         if len(sequence) < 3:
             continue
         tir = sorted(
-            Counter(t for node in leaf_nodes for t in tir_by_node.get(node["id"], ())).items()
+            Counter(t for node in leaf_nodes for t in pair.tir.get(node["id"], ())).items()
         )
         surfaces = Counter(node_surface(node.get("text") or "") for node in leaf_nodes)
         signature = hashlib.md5(
@@ -109,13 +113,12 @@ def body_records(sample_dir: Path):
             for token in sequence
         ]
         canonical = hashlib.md5("|".join(canonical_tokens).encode()).hexdigest()[:16]
-        flattened_key = function.replace(".", "_").replace(":", ":", 1)
-        flattened_key = function.split(":")[0].replace(".", "_") + ":" + function.split(":")[-1].replace(".", "_")
         defect_names = sorted(
             defect for (fn, defect), _count in defects_by_function.items() if fn == function
         )
-        typed, total = typed_by_function.get(flattened_key, (0, 0))
-        # Vine-side path for matching against paired fragments if needed.
+        # The manifest key IS the pygraph function name: exact join, no
+        # string surgery.
+        typed, total = typed_by_function.get(function, (0, 0))
         yield {
             "function": function,
             "sample": sample_dir.parent.name + "/" + sample_dir.name,
@@ -140,15 +143,12 @@ def body_records(sample_dir: Path):
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--threshold", type=float, default=0.92)
-    parser.add_argument("--out", type=Path, default=SAMPLES / "population_structure.json")
+    parser.add_argument("--out", type=Path, default=OUT_ROOT / "population_structure.json")
     arguments = parser.parse_args()
 
     bodies: list[dict] = []
-    for suite_dir in sorted(SAMPLES.iterdir()):
-        if not suite_dir.is_dir():
-            continue
-        for sample_dir in sorted(suite_dir.iterdir()):
-            bodies.extend(body_records(sample_dir))
+    for _suite, sample_dir in iter_sample_dirs():
+        bodies.extend(body_records(sample_dir))
     print(f"{len(bodies)} function bodies across the population")
 
     # 1. exact congruence across distinct modules
@@ -182,7 +182,6 @@ def main() -> None:
     # 2. greedy cosine clustering into structural families
     order = sorted(range(len(bodies)), key=lambda i: -bodies[i]["leaves"])
     families: list[dict] = []
-    assignment = [-1] * len(bodies)
     for index in order:
         body = bodies[index]
         best, best_score = None, arguments.threshold
@@ -192,10 +191,8 @@ def main() -> None:
                 best, best_score = family, score
         if best is None:
             families.append({"exemplar": index, "members": [index]})
-            assignment[index] = len(families) - 1
         else:
             best["members"].append(index)
-            assignment[index] = families.index(best)
 
     # 3. pair-edge metrics per family
     family_rows = []
@@ -248,7 +245,7 @@ def main() -> None:
             {k: v for k, v in body.items() if k != "vector"} for body in bodies
         ],
     }
-    arguments.out.write_text(json.dumps(report, indent=1) + "\n")
+    write_json_atomic(arguments.out, report)
     print(
         f"congruence: {len(congruent)} strict multi-module classes "
         f"({len(cross_sample)} multi-program, {len(cross_suite)} multi-suite); "

@@ -31,10 +31,40 @@ from collections import Counter, defaultdict
 import json
 from pathlib import Path
 import re
+import sysconfig
+
+from direct_style import write_json_atomic
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DIR = PROJECT_ROOT / "figures" / "vine_lowering" / "encoder_callgraph"
+
+
+def site_packages_prefix() -> str:
+    """Display-strip prefix for third-party source paths.
+
+    Derived from the interpreter's purelib so a Python bump cannot leave
+    the strip silently inert (it was a pinned
+    ".venv/lib/python3.12/site-packages/" literal). Falls back to the
+    absolute purelib when the environment is not under PROJECT_ROOT —
+    display-only either way.
+    """
+
+    purelib = Path(sysconfig.get_paths()["purelib"])
+    try:
+        return f"{purelib.relative_to(PROJECT_ROOT)}/"
+    except ValueError:
+        return f"{purelib}/"
+
+
+SITE_PACKAGES_PREFIX = site_packages_prefix()
+
+# Leaf plumbing prefixes: the compute-vs-plumbing split of kernel_sequence,
+# owned here by the producer; annotate_fusion_atomics imports it.
+# Resolved divergence: the classification consumer's 11-prefix
+# underscore-suffixed vocabulary adopted over this file's old un-suffixed
+# 5-prefix display tuple ("k_int"/"k_len").
+PLUMBING_PREFIXES = ("k_op_unpack", "k_getattr", "k_op_getitem", "k_int_", "k_len_", "k_min_", "k_max_", "k_triton_cdiv", "k_m_stride", "k_m_shape", "k_m_append")
 
 HOIST_RE = re.compile(r"^\s*let (l_[A-Za-z0-9_]+): .* = _;$")
 TEMP_RE = re.compile(r"^\s*let (t_[0-9]+)[:\s]")
@@ -76,14 +106,17 @@ def call_label(detail: str | None) -> str | None:
     return None
 
 
-def main() -> None:
-    parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--dir", type=Path, default=DEFAULT_DIR)
-    parser.add_argument("--name", default="encoder_callgraph_flow")
-    arguments = parser.parse_args()
-    directory: Path = arguments.dir
-    name: str = arguments.name
+def pair(directory: Path, name: str = "encoder_callgraph_flow") -> dict:
+    """Build and return the paired dict for one emitted program.
 
+    The value-in/value-out stage callable (the analyze(sample_dir) shape
+    the other stages expose): reads the pygraph/lowering/.vi artifacts in
+    ``directory`` and returns the pairing without writing anything.
+    ``main`` wraps it with argument parsing, the atomic artifact write,
+    and the human report.
+    """
+
+    directory = Path(directory)
     pygraph = json.loads((directory / f"{name}.pygraph.json").read_text())
     lowering = json.loads((directory / f"{name}.lowering.json").read_text())
     vine_lines = (directory / f"{name}.vi").read_text().splitlines()
@@ -312,10 +345,23 @@ def main() -> None:
         "local_fanout": fanout,
         "type_conflicts": pygraph["type_conflicts"],
     }
-    out_path = directory / f"{name}.paired.json"
-    out_path.write_text(json.dumps(paired, indent=1) + "\n")
+    return paired
+
+
+def main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--dir", type=Path, default=DEFAULT_DIR)
+    parser.add_argument("--name", default="encoder_callgraph_flow")
+    arguments = parser.parse_args()
+    paired = pair(arguments.dir, arguments.name)
+    out_path = arguments.dir / f"{arguments.name}.paired.json"
+    write_json_atomic(out_path, paired)
 
     # -- report ---------------------------------------------------------------
+    paired_fragments = paired["fragments"]
+    loops = paired["loops"]
+    fanout = paired["local_fanout"]
+    repeated_windows = paired["repeated_stage_windows"]
     print(f"paired {len(paired_fragments)} fragments; {sum(len(f['py_nodes']) for f in paired_fragments)} py-node attachments")
     print(f"loops: {len(loops)} ({Counter(l['kind'] for l in loops)})")
     with_kernels = [l for l in loops if l["kernel_sequence"]]
@@ -323,10 +369,10 @@ def main() -> None:
     independent = [l for l in with_kernels if l["iterations_independent"]]
     print(f"loops whose iterations are independent (no reassigned local live across the loop): {len(independent)}")
     for loop in sorted(with_kernels, key=lambda l: (not l["iterations_independent"], -len(l["kernel_sequence"]))):
-        compute = [k for k in loop["kernel_sequence"] if not k.startswith(("k_op_unpack", "k_getattr", "k_op_getitem", "k_int", "k_len"))]
+        compute = [k for k in loop["kernel_sequence"] if not k.startswith(PLUMBING_PREFIXES)]
         print(
             f"  {'INDEP' if loop['iterations_independent'] else 'CARRY'} {loop['kind']:13s} "
-            f"{loop['py']['file'].replace('.venv/lib/python3.12/site-packages/', '')}:{loop['py']['line']} depth {loop['layer_depth']} "
+            f"{loop['py']['file'].replace(SITE_PACKAGES_PREFIX, '')}:{loop['py']['line']} depth {loop['layer_depth']} "
             f"kernels {len(loop['kernel_sequence'])} carried={loop['carried_locals'][:5]} borrowed={loop['borrowed_locals'][:3]} compute={compute[:5]}"
         )
     print(f"repeated loop kernel sequences: {len(paired['repeated_loop_sequences'])}")
@@ -338,7 +384,7 @@ def main() -> None:
     forked = [f for f in fanout if f["forked"]]
     dropped = [f for f in fanout if f["dropped_unread"]]
     print(f"python locals: {len(fanout)}; forked (read >1): {len(forked)}; dropped unread: {len(dropped)}")
-    print(f"type conflicts recorded: {len(pygraph['type_conflicts'])}")
+    print(f"type conflicts recorded: {len(paired['type_conflicts'])}")
     print(f"wrote {out_path}")
 
 

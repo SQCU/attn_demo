@@ -41,46 +41,13 @@ from collections import Counter, defaultdict, deque
 import hashlib
 import json
 from pathlib import Path
-import re
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-SAMPLES = PROJECT_ROOT / "figures" / "vine_lowering" / "benchmark_samples"
-
-CALL_TOKEN = re.compile(r"^(torch\.[A-Za-z_.]+|F\.[A-Za-z_]+|math\.[A-Za-z_]+|nn\.[A-Za-z_.]+)")
-METHOD_TOKEN = re.compile(r"\.([A-Za-z_][A-Za-z_0-9]*)\($")
-OPERATORS = (
-    (" @ ", "op:matmul"), (" ** ", "op:pow"), (" // ", "op:floordiv"),
-    (" + ", "op:add"), (" - ", "op:sub"), (" * ", "op:mul"), (" / ", "op:div"),
-    (" == ", "op:eq"), (" != ", "op:ne"), (" < ", "op:lt"), (" > ", "op:gt"),
-    (" & ", "op:and"), (" | ", "op:or"), (" % ", "op:mod"),
-)
-
-
-def operator_label(node) -> str:
-    """Semantic operation token for one node; identifier-blind."""
-
-    text = (node.get("text") or "").strip()
-    if "_kernel[" in text:
-        return "triton_launch"
-    if ".apply(" in text:
-        return "autograd_apply"
-    match = CALL_TOKEN.match(text)
-    if match:
-        return match.group(1)
-    head = text.split("(")[0]
-    match = METHOD_TOKEN.search(head + "(")
-    if match:
-        return f"method:{match.group(1)}"
-    for token, name in OPERATORS:
-        if token in text:
-            return name
-    if text and text[0].isdigit():
-        return "literal"
-    if "[" in text and text.endswith("]"):
-        return "subscript"
-    if "." in text and "(" not in text:
-        return "attribute"
-    return f"kind:{node['kind']}"
+from direct_style import write_json_atomic
+# operator_label lives in pair_analysis_common (the shared label authority);
+# imported here it stays re-exported for the stages that still do
+# "from graph_congruence import operator_label" (infer_numeric_refinements).
+from pair_analysis_common import artifact_path, iter_sample_dirs, load_pair_raw, operator_label, tir_by_node
+from sample_benchmark_callgraphs import OUT_ROOT
 
 
 def stable_hash(*parts) -> str:
@@ -89,29 +56,21 @@ def stable_hash(*parts) -> str:
 
 def load_population():
     programs = []
-    for suite_dir in sorted(SAMPLES.iterdir()):
-        if not suite_dir.is_dir():
+    for suite_name, sample_dir in iter_sample_dirs():
+        if not artifact_path(sample_dir, "pygraph").exists():
             continue
-        for sample_dir in sorted(suite_dir.iterdir()):
-            pygraph_path = sample_dir / "callgraph.pygraph.json"
-            paired_path = sample_dir / "callgraph.paired.json"
-            if not pygraph_path.exists():
-                continue
-            pygraph = json.loads(pygraph_path.read_text())
-            tir_by_node = defaultdict(list)
-            if paired_path.exists():
-                paired = json.loads(paired_path.read_text())
-                for fragment in paired.get("fragments", []):
-                    for line in fragment.get("lines", {}).values():
-                        tys = sorted(e.get("ty") for e in line.get("tir", []) if e.get("ty"))
-                        for node_id in line.get("py_nodes", []):
-                            tir_by_node[node_id].extend(tys)
-            programs.append({
-                "name": suite_dir.name + "/" + sample_dir.name,
-                "suite": suite_dir.name,
-                "pygraph": pygraph,
-                "tir": tir_by_node,
-            })
+        # GVN deliberately runs on RAW node ids (load_pair_raw, no call/leaf
+        # twin merging): value numbering hashes each emitted node's operand
+        # multiset, and merging twins would conflate the call twin's operand
+        # edges with the leaf twin's result edge. dedup=False keeps the raw
+        # per-line type multiset that the sorted()[:8] hash seeds consume.
+        pygraph, paired = load_pair_raw(sample_dir)
+        programs.append({
+            "name": suite_name + "/" + sample_dir.name,
+            "suite": suite_name,
+            "pygraph": pygraph,
+            "tir": tir_by_node(paired, dedup=False),
+        })
     return programs
 
 
@@ -241,7 +200,7 @@ def weisfeiler_leman(programs, rounds: int = 4) -> dict:
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, default=4)
-    parser.add_argument("--out", type=Path, default=SAMPLES / "graph_congruence.json")
+    parser.add_argument("--out", type=Path, default=OUT_ROOT / "graph_congruence.json")
     arguments = parser.parse_args()
     programs = load_population()
     print(f"{len(programs)} programs loaded")
@@ -255,7 +214,7 @@ def main() -> None:
           f"{wl['classes_cross_program']} cross-program ({wl['classes_cross_program_exact']} exact isomorphism)")
     for example in wl["examples"][:5]:
         print(f"  {example['nodes']:3d} nodes x{example['programs']} programs exact={example['exact_isomorphism']}: {example['bodies']}")
-    arguments.out.write_text(json.dumps({"gvn": gvn, "wl": wl}, indent=1) + "\n")
+    write_json_atomic(arguments.out, {"gvn": gvn, "wl": wl})
     print(f"wrote {arguments.out}")
 
 

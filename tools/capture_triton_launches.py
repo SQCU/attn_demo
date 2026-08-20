@@ -13,6 +13,10 @@ its literal configured workload for a few seconds with two hooks installed:
    tensors, scalars) so ``tools/prove_launch_merges.py`` can replay the paired
    and merged implementations on real operands.
 
+Both hooks are context managers (patch on enter, restore in ``finally`` —
+the ``inductor_counterfactual.capture`` shape), so the patch is scoped and
+repeated entry cannot leave a target double-wrapped.
+
 Outputs ``<out-dir>/launch_capture.json`` and ``<out-dir>/args.pt``.
 """
 
@@ -20,6 +24,7 @@ from __future__ import annotations
 
 from argparse import ArgumentParser
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 import functools
 import importlib
 import inspect
@@ -28,7 +33,6 @@ import os
 from pathlib import Path
 import sys
 import time
-import traceback
 
 import torch
 
@@ -36,13 +40,24 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
+from direct_style import error_string, write_json_atomic  # noqa: E402
 
+
+# The capture-target roster: the one spelling of the merge-site wrapper
+# functions. prove_launch_merges imports this and derives each merged
+# counterpart as f"{target}_merged".
 CAPTURE_TARGETS = (
     "src.dnn.modules.counted_coefficient_operands_triton:prepare_counted_coefficient_projection_operands",
     "src.dnn.modules.counted_coefficient_operands_triton:scatter_counted_projected_rows",
     "src.dnn.modules.counted_coefficient_outputs_triton:prepare_counted_decoder_hidden_operands",
     "src.dnn.modules.counted_coefficient_outputs_triton:publish_counted_decoder_values",
 )
+
+# The capture handoff artifacts; prove_launch_merges imports these instead
+# of re-spelling the filenames and default directory.
+LAUNCH_CAPTURE_JSON = "launch_capture.json"
+ARGS_PT = "args.pt"
+DEFAULT_CAPTURE_DIR = ROOT / "runs" / "launch_capture"
 
 
 def clone_value(value):
@@ -124,7 +139,16 @@ class LaunchRecorder:
         }
 
 
-def install_triton_hook(recorder: LaunchRecorder) -> None:
+@contextmanager
+def triton_hook(recorder: LaunchRecorder):
+    """Count and time every Triton launch into ``recorder`` within the scope.
+
+    Patch on enter, restore in ``finally`` (the house context-manager
+    shape): the exactly-once install contract is structural — nested or
+    repeated use cannot leave ``JITFunction.run`` double-wrapped after the
+    scope closes.
+    """
+
     from triton.runtime.jit import JITFunction
 
     original = JITFunction.run
@@ -136,6 +160,10 @@ def install_triton_hook(recorder: LaunchRecorder) -> None:
         return recorder.record(self.fn.__name__, grid, lambda: original(self, *args, grid=grid, warmup=warmup, **kwargs))
 
     JITFunction.run = run
+    try:
+        yield recorder
+    finally:
+        JITFunction.run = original
 
 
 class TargetRecorder:
@@ -181,7 +209,16 @@ class TargetRecorder:
         return out
 
 
-def install_target_hooks(recorder: TargetRecorder, targets) -> None:
+@contextmanager
+def target_hooks(recorder: TargetRecorder, targets):
+    """Wrap every ``module:attr`` target with ``recorder`` within the scope.
+
+    Rebinds the attribute on its owner and on every module that imported
+    the name directly; each rebind is recorded and undone in ``finally``,
+    so re-entry cannot double-wrap and the patch never outlives the scope.
+    """
+
+    installed: list[tuple[object, str, object]] = []
     for target in targets:
         module_name, _, attribute = target.partition(":")
         module = importlib.import_module(module_name)
@@ -190,7 +227,9 @@ def install_target_hooks(recorder: TargetRecorder, targets) -> None:
         for part in parts[:-1]:
             owner = getattr(owner, part)
         function = getattr(owner, parts[-1])
-        setattr(owner, parts[-1], recorder.wrap(target, function))
+        wrapped = recorder.wrap(target, function)
+        setattr(owner, parts[-1], wrapped)
+        installed.append((owner, parts[-1], function))
         # Callers that imported the name directly need the module rebound too:
         # every in-repo caller imports through the module at call time except
         # `from x import f` users, which are patched by name below.
@@ -198,43 +237,47 @@ def install_target_hooks(recorder: TargetRecorder, targets) -> None:
             if other is None or other is module:
                 continue
             if getattr(other, parts[-1], None) is function:
-                setattr(other, parts[-1], getattr(owner, parts[-1]))
+                setattr(other, parts[-1], wrapped)
+                installed.append((other, parts[-1], function))
+    try:
+        yield recorder
+    finally:
+        for namespace, attribute_name, original in reversed(installed):
+            setattr(namespace, attribute_name, original)
 
 
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("configuration", type=Path)
-    parser.add_argument("--out-dir", type=Path, default=ROOT / "runs" / "launch_capture")
+    parser.add_argument("--out-dir", type=Path, default=DEFAULT_CAPTURE_DIR)
     parser.add_argument("--samples", type=int, default=2, help="calls per target whose operands are cloned")
     parser.add_argument("--timing-limit", type=int, default=200000)
     arguments = parser.parse_args()
     arguments.out_dir.mkdir(parents=True, exist_ok=True)
 
     launch_recorder = LaunchRecorder(arguments.timing_limit, ROOT)
-    install_triton_hook(launch_recorder)
     target_recorder = TargetRecorder(arguments.samples)
-    install_target_hooks(target_recorder, CAPTURE_TARGETS)
+    with triton_hook(launch_recorder), target_hooks(target_recorder, CAPTURE_TARGETS):
+        from train_sit_sparse_multilod import train  # noqa: E402  (after hooks)
 
-    from train_sit_sparse_multilod import train  # noqa: E402  (after hooks)
-
-    started = time.perf_counter()
-    status = "ok"
-    error = None
-    try:
-        train(
-            arguments.configuration,
-            fold_index=None,
-            resume_path=None,
-            deployment_path=None,
-            island_name=None,
-        )
-    except SystemExit as exit_:  # the trainer may exit deliberately
-        status = f"SystemExit({exit_.code})"
-    except Exception:  # keep the capture even when the run dies late
-        status = "exception"
-        error = traceback.format_exc()
-    elapsed = time.perf_counter() - started
-    torch.cuda.synchronize()
+        started = time.perf_counter()
+        status = "ok"
+        error = None
+        try:
+            train(
+                arguments.configuration,
+                fold_index=None,
+                resume_path=None,
+                deployment_path=None,
+                island_name=None,
+            )
+        except SystemExit as exit_:  # the trainer may exit deliberately
+            status = f"SystemExit({exit_.code})"
+        except Exception as exception:  # keep the capture even when the run dies late
+            status = "exception"
+            error = error_string(exception)
+        elapsed = time.perf_counter() - started
+        torch.cuda.synchronize()
 
     steps = None
     telemetry = ROOT / "runs" / "sit_sparse_multilod_launch_capture_6s" / "training.jsonl"
@@ -253,8 +296,8 @@ def main() -> None:
         "targets": target_recorder.summary(),
         "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES"),
     }
-    (arguments.out_dir / "launch_capture.json").write_text(json.dumps(report, indent=1) + "\n")
-    torch.save(dict(target_recorder.captured), arguments.out_dir / "args.pt")
+    write_json_atomic(arguments.out_dir / LAUNCH_CAPTURE_JSON, report)
+    torch.save(dict(target_recorder.captured), arguments.out_dir / ARGS_PT)
     print(json.dumps({k: v for k, v in report.items() if k not in ("launches", "targets")}, indent=1))
     print("targets:", json.dumps(report["targets"], indent=1))
     launches = report["launches"]

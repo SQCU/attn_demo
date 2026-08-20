@@ -38,17 +38,14 @@ from tools.report_encoder_callgraph_loc import (  # noqa: E402
     FunctionSymbol,
     SourceModule,
     _annotation_type,
-    _collect_symbols,
     _display_path,
     _local_types,
-    _parse_modules,
-    _populate_calls,
-    _populate_class_attributes,
-    _populate_class_bases,
     _reachable,
     _attribute_parts,
     _resolve_callable,
     _source_files,
+    build_symbols,
+    safe_unparse,
 )
 
 
@@ -105,6 +102,7 @@ class TypeContext:
         modules: dict[str, SourceModule],
         functions: dict[str, FunctionSymbol],
         classes: dict[str, ClassSymbol],
+        dispatch_hints: dict[str, list[str]] | None = None,
     ) -> None:
         self.modules = modules
         self.functions = functions
@@ -125,7 +123,9 @@ class TypeContext:
         # vine struct name -> ordered (field, vine type) for NamedTuple structs
         self.fields: dict[str, list[tuple[str, str]]] = {}
         # attribute-path -> [class keys]: instance-derived dispatch hints
-        self.dispatch_hints: dict[str, list[str]] = {}
+        self.dispatch_hints: dict[str, list[str]] = (
+            {} if dispatch_hints is None else dispatch_hints
+        )
         # The emitter falls back to the literal names "T_Any"/"T_Tensor" at
         # several sites; register their opaque structs unconditionally so
         # every program that mentions them also declares them.
@@ -236,7 +236,7 @@ class TypeContext:
         if isinstance(annotation, ast.Name):
             return self._name(annotation.id, annotation, module)
         if isinstance(annotation, ast.Attribute):
-            class_key = _annotation_type(annotation, module, self.functions, self.classes)
+            class_key = _annotation_type(annotation, module, self.functions, self.classes, self.modules)
             if class_key is not None:
                 return self.class_type(class_key)
             return self.opaque(annotation.attr, f"external {ast.unparse(annotation)}")
@@ -252,7 +252,7 @@ class TypeContext:
             return SCALAR_TYPES[name]
         if name in {"Any", "object"}:
             return self.opaque("Any", "typing.Any")
-        class_key = _annotation_type(annotation, module, self.functions, self.classes)
+        class_key = _annotation_type(annotation, module, self.functions, self.classes, self.modules)
         if class_key is not None:
             return self.class_type(class_key)
         imported = module.imports.get(name)
@@ -355,7 +355,6 @@ def function_parameters(symbol: FunctionSymbol) -> list[tuple[str, ast.expr | No
 
 def build_functions(
     entries: list[str],
-    modules: dict[str, SourceModule],
     functions: dict[str, FunctionSymbol],
     classes: dict[str, ClassSymbol],
     context: TypeContext,
@@ -393,11 +392,7 @@ def build_functions(
     return result
 
 
-LOOP_HOLE = "_[List[N32]]"
 COND_HOLE = "_[Bool]"
-
-
-"""Flow-typed control-flow mirror with a paired Python graph."""
 
 
 TENSOR_LEAF_PREFIXES = ("k_torch_", "k_m_", "k_op_", "k_F_", "k_nn_", "k_math_")
@@ -517,6 +512,17 @@ class TypeFlow:
         return "T_Any"
 
 
+class EmitResult(NamedTuple):
+    """Per-body outputs of one FlowEmitter pass, returned by ``emit``."""
+
+    lines: list[tuple[str, int | None]]
+    dataflow: list[tuple[int, int, str]]
+    control: list[tuple[int, int]]
+    constructs: dict[str, int]
+    holes_at_conflict: int
+    python_locals: int
+
+
 class FlowEmitter:
     """Emit one Python function body as flow-typed Vine with control flow.
 
@@ -549,7 +555,7 @@ class FlowEmitter:
         self.node_ids = node_ids
         self.flow = flow
         self.symbol = function.symbol
-        self.local_types = _local_types(self.symbol, functions, classes)
+        self.local_types = _local_types(self.symbol, functions, classes, context.modules)
         self.mode = "collect"
         self.lines: list[tuple[str, int | None]] = []
         self.temp = 0
@@ -579,10 +585,7 @@ class FlowEmitter:
             return self.node_ids[key]
         node_id = len(self.nodes)
         self.node_ids[key] = node_id
-        try:
-            text = ast.unparse(ast_node)
-        except Exception:
-            text = type(ast_node).__name__
+        text = safe_unparse(ast_node)
         self.nodes.append(
             PyNode(
                 node_id,
@@ -647,7 +650,7 @@ class FlowEmitter:
         self.holes_at_conflict += 1
         return "_"
 
-    def leaf_slot(self, value: str, ty: str | None) -> str:
+    def leaf_slot(self, value: str) -> str:
         if value == "_":
             return "_[T_Any]"
         return value
@@ -863,7 +866,7 @@ class FlowEmitter:
                 operand_types = [ty for v, ty in values if v != "_" and ty is not None]
                 if operand_types and all(t == operand_types[0] for t in operand_types):
                     self.flow.unify(temp_ty, operand_types[0], self.site(node))
-        args = ", ".join(self.leaf_slot(v, ty) for v, ty in values)
+        args = ", ".join(self.leaf_slot(v) for v, _ in values)
         # Explicit type arguments: leaf kernels are generic, and Vine searches
         # Fork/Drop/Default impls at the call site, so the (Python-side
         # unified) types are passed rather than left to inference.
@@ -885,6 +888,7 @@ class FlowEmitter:
             self.local_types,
             self.functions,
             self.classes,
+            self.context.modules,
         )
         if resolved not in self.functions and resolved not in self.classes:
             # Instance-derived dispatch hints: module-tree attributes whose
@@ -1262,7 +1266,7 @@ class FlowEmitter:
         else:
             self.out(indent, "_", None)
 
-    def emit(self, indent: str) -> list[tuple[str, int | None]]:
+    def emit(self, indent: str) -> EmitResult:
         self.run("collect", indent)
         self.run("emit", indent)
         hoisted: list[tuple[str, int | None]] = []
@@ -1271,7 +1275,14 @@ class FlowEmitter:
             vine = self.locals[py_name]
             ty = self.flow.resolve(self.local_types_vine[vine]) or "T_Any"
             hoisted.append((f"{indent}let {vine}: {ty} = _;", fn_node))
-        return hoisted + self.lines
+        return EmitResult(
+            lines=hoisted + self.lines,
+            dataflow=self.dataflow,
+            control=self.control,
+            constructs=self.constructs,
+            holes_at_conflict=self.holes_at_conflict,
+            python_locals=len(self.assigned),
+        )
 
 
 def split_tuple_type(ty: str) -> list[str] | None:
@@ -1302,8 +1313,7 @@ def emit_program(
     context: TypeContext,
     python_functions: dict[str, FunctionSymbol],
     classes: dict[str, ClassSymbol],
-    body_report: dict[str, dict[str, object]],
-) -> tuple[str, dict[str, object]]:
+) -> tuple[str, dict[str, object], dict[str, dict[str, object]]]:
     by_key = {function.key: function for function in functions}
     leaves: dict[tuple[str, int], str] = {}
     nodes: list[PyNode] = []
@@ -1314,16 +1324,18 @@ def emit_program(
 
     # Emit bodies first so leaves and nodes are known; assemble text after.
     bodies: dict[str, list[tuple[str, int | None]]] = {}
+    body_report: dict[str, dict[str, object]] = {}
     for function in functions:
         emitter = FlowEmitter(function, by_key, python_functions, classes, context, leaves, nodes, node_ids, flow)
-        bodies[function.key] = emitter.emit("    ")
-        dataflow.extend(emitter.dataflow)
-        control.extend(emitter.control)
+        result = emitter.emit("    ")
+        bodies[function.key] = result.lines
+        dataflow.extend(result.dataflow)
+        control.extend(result.control)
         body_report[function.key] = {
-            "constructs": dict(sorted(emitter.constructs.items())),
-            "holes_at_type_conflicts": emitter.holes_at_conflict,
+            "constructs": dict(sorted(result.constructs.items())),
+            "holes_at_type_conflicts": result.holes_at_conflict,
             "static_edges": len(function.callees),
-            "python_locals": len(emitter.assigned),
+            "python_locals": result.python_locals,
         }
 
     tagged: list[tuple[str, int | None]] = []
@@ -1416,7 +1428,7 @@ def emit_program(
             {"site": site, "a": a, "b": b} for site, a, b in flow.conflicts
         ],
     }
-    return text, pygraph
+    return text, pygraph, body_report
 
 
 def main() -> None:
@@ -1450,19 +1462,15 @@ def main() -> None:
     name = arguments.name
 
     paths = _source_files(PROJECT_ROOT, arguments.source_root)
-    modules = _parse_modules(paths)
-    functions, classes = _collect_symbols(modules)
-    _populate_class_bases(modules, classes)
-    _populate_class_attributes(functions, classes)
-    _populate_calls(functions, classes)
+    modules, functions, classes = build_symbols(paths)
     entries = arguments.entries or [DEFAULT_ENTRY]
-    context = TypeContext(modules, functions, classes)
+    dispatch_hints = None
     if arguments.dispatch_hints is not None and arguments.dispatch_hints.exists():
-        context.dispatch_hints = json.loads(arguments.dispatch_hints.read_text())
-    vine_functions = build_functions(entries, modules, functions, classes, context)
-    body_report: dict[str, dict[str, object]] = {}
-    program, pygraph = emit_program(
-        vine_functions, entries, context, functions, classes, body_report
+        dispatch_hints = json.loads(arguments.dispatch_hints.read_text())
+    context = TypeContext(modules, functions, classes, dispatch_hints)
+    vine_functions = build_functions(entries, functions, classes, context)
+    program, pygraph, body_report = emit_program(
+        vine_functions, entries, context, functions, classes
     )
 
     arguments.out_dir.mkdir(parents=True, exist_ok=True)

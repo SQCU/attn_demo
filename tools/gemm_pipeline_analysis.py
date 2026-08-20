@@ -26,14 +26,10 @@ from argparse import ArgumentParser
 from collections import defaultdict
 import json
 from pathlib import Path
-import sys
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT / "tools"))
-
-from graph_congruence import operator_label  # noqa: E402
-
-SAMPLES = PROJECT_ROOT / "figures" / "vine_lowering" / "benchmark_samples"
+from direct_style import write_json_atomic
+from pair_analysis_common import PairGraph, artifact_path, iter_sample_dirs, operator_label
+from sample_benchmark_callgraphs import OUT_ROOT, SUITE_DYNAMIC
 
 GEMM_LABELS = {
     "op:matmul", "torch.matmul", "method:matmul", "torch.bmm", "torch.einsum",
@@ -66,27 +62,17 @@ def classify(node, tir_types: list[str]) -> str:
 
 
 def analyze(sample_dir: Path) -> dict | None:
-    pygraph_path = sample_dir / "callgraph.pygraph.json"
-    paired_path = sample_dir / "callgraph.paired.json"
-    if not pygraph_path.exists():
+    if not artifact_path(sample_dir, "pygraph").exists():
         return None
-    pygraph = json.loads(pygraph_path.read_text())
-    tir_by_node = defaultdict(list)
-    if paired_path.exists():
-        paired = json.loads(paired_path.read_text())
-        for fragment in paired.get("fragments", []):
-            for line in fragment.get("lines", {}).values():
-                tys = [e.get("ty") for e in line.get("tir", []) if e.get("ty")]
-                for node_id in line.get("py_nodes", []):
-                    tir_by_node[node_id].extend(tys)
-
-    nodes = {n["id"]: n for n in pygraph["nodes"]}
-    kind = {nid: classify(n, tir_by_node.get(nid, [])) for nid, n in nodes.items()}
-    succs = defaultdict(list)
-    preds = defaultdict(list)
-    for edge in pygraph["dataflow_edges"]:
-        succs[edge["from"]].append(edge["to"])
-        preds[edge["to"]].append(edge["from"])
+    # Twin-merged view (PairGraph): TIR attached to either call/leaf twin
+    # lands on the one canonical node the chain walk reads, and adjacency
+    # is canonical — the round-2492088144 blocker the ad-hoc raw join here
+    # used to reintroduce.
+    pair = PairGraph(sample_dir)
+    nodes = pair.nodes
+    kind = {nid: classify(n, pair.tir.get(nid, [])) for nid, n in nodes.items()}
+    succs = pair.succs
+    preds = pair.preds
 
     gemms = [nid for nid, k in kind.items() if k == "gemm"]
     epilogue_ops = 0
@@ -148,18 +134,19 @@ def analyze(sample_dir: Path) -> dict | None:
 
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", default="timm-dynamic")
+    # Resolved divergence: the default here was the retired "timm-dynamic"
+    # suite; the live dynamic-round path samples and writes SUITE_DYNAMIC.
+    parser.add_argument("--suite", default=SUITE_DYNAMIC)
     parser.add_argument("--out", type=Path, default=None)
     arguments = parser.parse_args()
     rows = []
-    for sample_dir in sorted((SAMPLES / arguments.suite).iterdir()):
-        if sample_dir.is_dir():
-            row = analyze(sample_dir)
-            if row:
-                rows.append(row)
-                print(json.dumps(row))
-    out = arguments.out or SAMPLES / arguments.suite / "gemm_pipeline_analysis.json"
-    out.write_text(json.dumps(rows, indent=1) + "\n")
+    for _suite, sample_dir in iter_sample_dirs((arguments.suite,)):
+        row = analyze(sample_dir)
+        if row:
+            rows.append(row)
+            print(json.dumps(row))
+    out = arguments.out or OUT_ROOT / arguments.suite / "gemm_pipeline_analysis.json"
+    write_json_atomic(out, rows)
     print(f"wrote {out}")
 
 

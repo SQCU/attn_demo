@@ -19,38 +19,54 @@ discharge, from graph context alone:
 
 Output: per-site plan {site, kind, rung, scale_plan, certificate} plus a
 program summary. The plan is input to the applier/lowerer; nothing here
-executes.
+executes. The per-sample ``precision_plan.json`` (PLAN_FILENAME from
+build_measure_manifest, the handoff authority) is the canonical seam
+artifact consumed by build_measure_manifest — written by the CLI below
+and by run_dynamic_round.stage_plan alike.
 """
 
 from __future__ import annotations
 
 from argparse import ArgumentParser
 from collections import defaultdict, deque
-import json
-import re
 from pathlib import Path
-import sys
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(PROJECT_ROOT / "tools"))
-
-from graph_congruence import operator_label  # noqa: E402
-from gemm_pipeline_analysis import classify  # noqa: E402
-from pair_analysis_common import PairGraph  # noqa: E402
-
-SAMPLES = PROJECT_ROOT / "figures" / "vine_lowering" / "benchmark_samples"
+from build_measure_manifest import PLAN_FILENAME
+from direct_style import write_json_atomic
+from gemm_pipeline_analysis import NORM_TIR, classify
+from pair_analysis_common import (
+    PairGraph,
+    SELF_ATTR,
+    artifact_path,
+    iter_sample_dirs,
+    operator_label,
+    site_owner,
+)
+from sample_benchmark_callgraphs import OUT_ROOT, SUITE_DYNAMIC
 
 ABSORBING_LABELS = {
     "F.layer_norm", "F.softmax", "method:softmax", "F.batch_norm",
     "F.group_norm", "method:mean", "F.gelu", "F.relu", "F.silu",
     "torch.sigmoid", "F.sigmoid", "torch.tanh",
 }
-ABSORBING_TIR = ("T_LayerNorm", "T_RmsNorm", "T_BatchNorm", "T_GroupNorm")
+# Same four prefixes gemm_pipeline_analysis.NORM_TIR declares (order was the
+# only difference); the pipeline analysis is the authority for the set.
+ABSORBING_TIR = NORM_TIR
 SENSITIVE_LABELS = {"method:sum", "torch.sum", "method:norm", "torch.linalg"}
 
 
-def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
-    if not (Path(sample_dir) / "callgraph.pygraph.json").exists():
+def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | None:
+    """Precision plan for one sample directory.
+
+    ``owners`` (a set of owner-class simple names, or None for no
+    restriction) is applied per site BEFORE fused-chain derivation and
+    the rung summary, so plan, fused_chains, rungs, and gemm_sites always
+    agree for the same owner set. This absorbs the post-hoc re-filter and
+    re-count run_dynamic_round.stage_plan used to perform on the returned
+    dict (which omitted fused-chain rung consistency).
+    """
+
+    if not artifact_path(sample_dir, "pygraph").exists():
         return None
     graph = PairGraph(sample_dir)
     nodes = graph.nodes
@@ -102,7 +118,7 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
     def output_absorbed(gemm_id: int) -> tuple[bool | None, str]:
         queue = deque((successor, 0) for successor in succs.get(gemm_id, ()))
         visited = set()
-        unknown = [False]
+        unknown = False
         if not queue:
             return None, "no consumers visible"
         while queue:
@@ -129,35 +145,31 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
                 return False, f"path reaches sensitive node {node_id} ({operator_label(node)})"
             consumers = succs.get(node_id, ())
             if not consumers:
-                unknown[0] = True
+                unknown = True
                 continue
             for successor in consumers:
                 queue.append((successor, depth + 1))
-        if unknown[0]:
+        if unknown:
             return None, "inconclusive: dataflow gap on some path"
         return True, "all paths absorbed"
 
+    # Resolved divergence (documented, not silent): gemm_pipeline_analysis's
+    # GEMM_TIR additionally contains "T_ConvNormAct"; the live plan path's
+    # weight-static / pred-TIR witness deliberately keeps this narrower tuple.
     LINEAR_TIR = ("T_Linear", "T_Conv1d", "T_Conv2d", "T_Conv3d", "T_NDLinear")
     LINEAR_NOMINAL = ("Linear", "Conv1d", "Conv2d", "Conv3d", "NDLinear")
     NORM_NOMINAL = ("LayerNorm", "RmsNorm", "BatchNorm", "GroupNorm", "RMSNorm")
     ACT_NOMINAL = ("GELU", "QuickGELU", "SiLU", "ReLU", "Hardswish", "Sigmoid", "Tanh")
 
-    # Class-attribute nominal types straight from the manifest: the type
-    # evidence for method-call receivers ("self.fc1(x)") without relying
-    # on TIR attachment to any particular twin.
-    attribute_nominals: dict[tuple[str, str], str] = {}
-    for class_key, attributes in graph.manifest.get("class_attribute_types", {}).items():
-        owner = class_key.split(":")[-1]
-        for attr, nominal in attributes.items():
-            attribute_nominals[(owner, attr)] = nominal.split(":")[-1]
-
     def receiver_nominal(node) -> str | None:
-        text = (node.get("text") or "")
-        match = re.match(r"self\.([A-Za-z_][A-Za-z_0-9]*)\(", text)
+        match = SELF_ATTR.match(node.get("text") or "")
         if not match:
             return None
-        owner = (node.get("function") or "").split(":")[-1].split(".")[0]
-        return attribute_nominals.get((owner, match.group(1)))
+        # Class-attribute nominal types straight from the manifest (the
+        # cached PairGraph join): type evidence for method-call receivers
+        # ("self.fc1(x)") without relying on TIR attachment to any twin.
+        owner = site_owner(node.get("function") or "")
+        return graph.attribute_nominals.get((owner, match.group(1)))
 
     def is_gemm_site(node_id: int, node) -> bool:
         nominal = receiver_nominal(node)
@@ -181,6 +193,9 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
     for node_id, node in nodes.items():
         if not is_gemm_site(node_id, node):
             continue
+        site = f"{node.get('function')}@{(node.get('py') or {}).get('line')}"
+        if owners is not None and site_owner(site) not in owners:
+            continue
         weight_static = any(
             operator_label(nodes[p]) == "attribute" or (nodes[p].get("text") or "").startswith("self.")
             for p in preds.get(node_id, ())
@@ -195,7 +210,7 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
         else:
             rung = "bf16"
         entry = {
-            "site": f"{node.get('function')}@{(node.get('py') or {}).get('line')}",
+            "site": site,
             "statement": (node.get("text") or "")[:70],
             "rung": rung,
             "weight_static": weight_static,
@@ -226,7 +241,7 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
 
     fused_chains = []
     for index, entry in enumerate(plan):
-        match = re.match(r"self\.([A-Za-z_][A-Za-z_0-9]*)\(", entry["statement"])
+        match = SELF_ATTR.match(entry["statement"])
         if not match:
             continue
         current = site_node[index]
@@ -237,9 +252,9 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
             current = consumers[0]
             act = activation_name(current)
             if act:
-                act_match = re.match(r"self\.([A-Za-z_][A-Za-z_0-9]*)\(", nodes[current].get("text") or "")
+                act_match = SELF_ATTR.match(nodes[current].get("text") or "")
                 fused_chains.append({
-                    "owner": entry["site"].split(":")[-1].split(".")[0],
+                    "owner": site_owner(entry["site"]),
                     "linear_attr": match.group(1),
                     "activation": act,
                     "activation_attr": act_match.group(1) if act_match else None,
@@ -263,17 +278,23 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
 
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", default="timm-dynamic")
+    parser.add_argument("--suite", default=SUITE_DYNAMIC)
     arguments = parser.parse_args()
     reports = []
-    for sample_dir in sorted((SAMPLES / arguments.suite).iterdir()):
-        if sample_dir.is_dir():
-            report = analyze(sample_dir)
-            if report and report["gemm_sites"]:
-                reports.append(report)
-                print(f"{report['sample'][:55]:55s} sites={report['gemm_sites']:3d} rungs={report['rungs']}")
-    out = SAMPLES / arguments.suite / "precision_plans.json"
-    out.write_text(json.dumps(reports, indent=1) + "\n")
+    for _suite, sample_dir in iter_sample_dirs(suites=(arguments.suite,)):
+        report = analyze(sample_dir)
+        if report is None:
+            continue
+        # The canonical per-dir seam artifact build_measure_manifest reads;
+        # previously only run_dynamic_round.stage_plan wrote it, so a
+        # standalone plan pass produced nothing the manifest could see.
+        write_json_atomic(sample_dir / PLAN_FILENAME, report)
+        if report["gemm_sites"]:
+            reports.append(report)
+            print(f"{report['sample'][:55]:55s} sites={report['gemm_sites']:3d} rungs={report['rungs']}")
+    # The suite aggregate is derived from the per-dir reports written above.
+    out = OUT_ROOT / arguments.suite / "precision_plans.json"
+    write_json_atomic(out, reports)
     print(f"wrote {out}")
 
 

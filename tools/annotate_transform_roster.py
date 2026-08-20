@@ -42,8 +42,10 @@ from __future__ import annotations
 
 from argparse import ArgumentParser
 from collections import defaultdict, deque
-import json
 from pathlib import Path
+
+from direct_style import write_json_atomic
+from pair_analysis_common import PairGraph, artifact_path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DIR = PROJECT_ROOT / "figures" / "vine_lowering" / "encoder_callgraph"
@@ -57,28 +59,6 @@ CPP_KEYWORDS = {
     "volatile", "int", "float", "double", "void", "namespace", "using",
     "throw", "try", "catch",
 }
-
-SHAPE_ORIGINS = (
-    "k_getattr_shape", "k_m_stride", "k_m_numel", "k_len", "k_m_dim",
-    "k_m_bit_length", "k_getattr_input_shape", "k_getattr_source_shape",
-    "k_getattr_hidden_shape", "k_getattr_weight_shape",
-)
-HOST_SYNC = ("k_m_item", "k_m_tolist")
-SCALAR_PLUMBING = (
-    "k_op_getitem", "k_op_add", "k_op_sub", "k_op_mult", "k_op_floordiv",
-    "k_op_div", "k_op_rshift", "k_op_lshift", "k_int", "k_min", "k_max",
-    "k_triton_cdiv", "k_triton_next_power_of_2", "k_op_unpack", "k_tuple",
-)
-ALLOCATORS = (
-    "k_torch_empty", "k_torch_zeros", "k_torch_ones", "k_torch_full",
-    "k_torch_arange", "k_torch_empty_strided", "k_torch_eye",
-    "k_m_new_empty", "k_m_new_zeros",
-)
-MUTATORS = (
-    "k_m_copy_", "k_m_fill_", "k_m_zero_", "k_m_index_copy_",
-    "k_m_index_fill_", "k_m_sub_", "k_m_detach_", "k_op_setitem",
-    "k_m_mark_dirty",
-)
 
 TRANSFORMS = {
     "scalar_structure_leak": [
@@ -134,33 +114,23 @@ def main() -> None:
     parser.add_argument("--name", default="encoder_callgraph_flow")
     parser.add_argument("--max-hops", type=int, default=4)
     arguments = parser.parse_args()
-    pygraph = json.loads((arguments.dir / f"{arguments.name}.pygraph.json").read_text())
-    paired = json.loads((arguments.dir / f"{arguments.name}.paired.json").read_text())
+    # One PairGraph load: type evidence (vine_evidence) reads the twin-
+    # MERGED TIR map, so types attached to a call/leaf twin are never
+    # missed, while the detection passes and evidence_path ids stay on the
+    # RAW pygraph — roster node ids join downstream (fragment index,
+    # fusion atomics) against raw pygraph ids.
+    pair = PairGraph(arguments.dir, arguments.name)
+    pygraph = pair.raw
 
     nodes = {node["id"]: node for node in pygraph["nodes"]}
     forward = defaultdict(list)  # producer -> [(consumer, value)]
     for edge in pygraph["dataflow_edges"]:
         forward[edge["from"]].append((edge["to"], edge.get("value")))
 
-    types_by_function_local: dict[tuple[str, str], str] = {}
-    for record in paired.get("local_fanout", []):
-        types_by_function_local[(record["function"], record["local"])] = record["ty"]
-
-    # Vine TIR types per Python node: fragments key vine lines back to the
-    # pygraph node ids they lowered from, with the distilled TIR let-types.
-    tir_types_by_node: dict[int, list[str]] = defaultdict(list)
-    for fragment in paired.get("fragments", []):
-        for line in fragment.get("lines", {}).values():
-            tys = [entry.get("ty") for entry in line.get("tir", []) if entry.get("ty")]
-            for node_id in line.get("py_nodes", []):
-                for ty in tys:
-                    if ty not in tir_types_by_node[node_id]:
-                        tir_types_by_node[node_id].append(ty)
-
     def vine_evidence(path_ids) -> dict:
         evidence = {}
         for node_id in path_ids:
-            tys = tir_types_by_node.get(node_id)
+            tys = pair.merged_tir(node_id)
             if tys:
                 evidence[str(node_id)] = tys[:6]
         return evidence
@@ -172,17 +142,6 @@ def main() -> None:
     def site(node) -> str:
         py = node.get("py") or {}
         return f"{py.get('file', '?')}:{py.get('line', '?')}"
-
-    def vine_types_on_path(path_ids, values) -> dict:
-        found = {}
-        for node_id, value in zip(path_ids, values):
-            node = nodes.get(node_id)
-            if node is None or not value:
-                continue
-            for (function, local), ty in types_by_function_local.items():
-                if local == value and node.get("function", "") in function.replace("::", ".").replace("m_", "").replace("f_", ""):
-                    found[value] = ty
-        return found
 
     annotations = []
 
@@ -372,8 +331,8 @@ def main() -> None:
         "counts": dict(sorted(by_defect.items())),
         "annotations": annotations,
     }
-    out = arguments.dir / f"{arguments.name}.transform_roster.json"
-    out.write_text(json.dumps(report, indent=1) + "\n")
+    out = artifact_path(arguments.dir, "transform_roster", arguments.name)
+    write_json_atomic(out, report)
     print(f"leaf surfaces: {surface_summary}")
     print(f"roster counts: {dict(sorted(by_defect.items()))}")
     print(f"wrote {out}")
