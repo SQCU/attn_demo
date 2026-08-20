@@ -11,6 +11,10 @@ Long translations and other coherent dynamics can have sparse spatial frames
 but a large swept support tube.  The transport-plus-innovation representation
 and its rate limits are specified in
 `docs/temporal-sparsity-and-basis-limits.md`.
+The finite-difference construction is also the identity-gauge case of a
+lifted temporal wavelet family.  The motion-gauged generalization and its
+product-poset carrier are specified in
+`docs/gauged-spacetime-coefficient-trees.md`.
 
 ## What the data can identify
 

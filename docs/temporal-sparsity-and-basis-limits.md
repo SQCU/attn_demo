@@ -14,6 +14,9 @@ reference envelopes are compared in
 The role and limits of universal decoder approximation, together with the
 missing document-level latent FSQ/RVQ program, are specified in
 `docs/universal-decoder-and-latent-program-rate.md`.
+The identification of finite differences as the identity-gauge temporal
+wavelet, together with the gauged space-time carrier, is specified in
+`docs/gauged-spacetime-coefficient-trees.md`.
 
 ## Four non-equivalent sparsities
 
