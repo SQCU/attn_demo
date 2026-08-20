@@ -145,14 +145,7 @@ def main() -> None:
             torch.full(
                 (packet_capacity,), levels, dtype=torch.int64, device="cuda"
             ),
-            tuple(
-                torch.as_tensor(
-                    demand.access_unit_packet_ids,
-                    dtype=torch.int64,
-                    device="cuda",
-                )
-                for demand in demands
-            ),
+            tuple(documents for _ in demands),
             tuple(
                 torch.tensor(
                     demand.access_unit_packet_ids.shape[0],
