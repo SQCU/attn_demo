@@ -240,7 +240,22 @@ def typed_backend(plan: dict, use_cutile: bool = True):
                     graph.erase_node(node)
                     report["linear_gelu"] += 1
                     continue
-                if _matches(node, fp8_sites) and weight.shape[1] % 16 == 0 and weight.shape[0] % 16 == 0:
+                def _ai_gate() -> bool:
+                    # Shape-based arithmetic-intensity gate: fp8 halves
+                    # compute; it can only pay where the GEMM is
+                    # compute-bound with margin (AI > 2x bf16 ridge).
+                    meta = node.args[0].meta.get("example_value", None) if hasattr(node.args[0], "meta") else None
+                    if meta is None or not hasattr(meta, "shape"):
+                        return False
+                    m = 1
+                    for d in meta.shape[:-1]:
+                        m *= int(d)
+                    k = int(weight.shape[1])
+                    n = int(weight.shape[0])
+                    intensity = (m * k * n) / max(m * k + k * n + m * n, 1)
+                    return intensity > 2 * 117.0
+
+                if _matches(node, fp8_sites) and weight.shape[1] % 16 == 0 and weight.shape[0] % 16 == 0 and _ai_gate():
                     amax = weight.detach().abs().amax(dim=1, keepdim=True).clamp(min=1e-8).float()
                     scale = amax / FP8_MAX
                     w8 = add_constant((weight.detach() / scale).to(torch.float8_e4m3fn).cuda())

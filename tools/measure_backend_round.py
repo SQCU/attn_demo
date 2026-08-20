@@ -43,6 +43,9 @@ def autocast_call(model):
     return call
 
 
+PARITY_TOLERANCE = 0.05  # fp8-rung certificate: beyond this, roll back
+
+
 def measure(name: str, plan: dict) -> dict:
     record: dict[str, object] = {"model": name, "batch": 8}
     model = timm.create_model(name, pretrained=False).cuda().eval()
@@ -103,16 +106,65 @@ def measure(name: str, plan: dict) -> dict:
     record["parity_max_rel"] = round(
         ((outputs - reference).abs().max() / (reference.abs().max() + 1e-8)).item(), 5
     )
+    if record["parity_max_rel"] > PARITY_TOLERANCE:
+        record["typed_rolled_back"] = f"parity {record['parity_max_rel']} > {PARITY_TOLERANCE}"
+    return record
+
+
+def measure_portfolio(name: str, plan: dict, allow_reduce_overhead: bool) -> dict:
+    """Portfolio floor: candidates = {inductor, typed?, inductor-RO?};
+    select by measurement with parity gates. min() over candidates that
+    include the baseline can never lose to the baseline."""
+
+    record = measure(name, plan)
+    candidates = {"inductor": record.get("inductor_ms")}
+    if record.get("typed_ms") is not None and "typed_rolled_back" not in record:
+        candidates["typed"] = record["typed_ms"]
+    if allow_reduce_overhead and record.get("inductor_ms") is not None:
+        import timm as _timm
+
+        model = _timm.create_model(name, pretrained=False).cuda().eval()
+        size = model.default_cfg["input_size"]
+        batch = torch.randn(8, *size, device="cuda")
+        call = autocast_call(model)
+        torch._dynamo.reset()
+        ro = torch.compile(call, backend="inductor", mode="reduce-overhead")
+        try:
+            with torch.inference_mode():
+                start = time.perf_counter()
+                ro(batch)
+                torch.cuda.synchronize()
+                record["ro_compile_s"] = round(time.perf_counter() - start, 2)
+                for _ in range(5):
+                    ro(batch)
+                record["ro_ms"] = median_ms(ro, batch)
+            candidates["reduce-overhead"] = record["ro_ms"]
+        except Exception as error:
+            record["ro_error"] = f"{type(error).__name__}: {error}"[:200]
+        finally:
+            del model
+            torch._dynamo.reset()
+            torch.cuda.empty_cache()
+    viable = {k: v for k, v in candidates.items() if v is not None}
+    choice = min(viable, key=viable.get)
+    record["portfolio"] = {
+        "candidates": viable,
+        "choice": choice,
+        "gain_vs_inductor": round(viable["inductor"] / viable[choice], 3),
+        "reduce_overhead_authorized": allow_reduce_overhead,
+    }
     return record
 
 
 def main() -> None:
     manifest = json.loads(open(sys.argv[1]).read())
     results = []
-    for name, plan_path in manifest.items():
+    for name, entry in manifest.items():
+        plan_path = entry["plan"] if isinstance(entry, dict) else entry
+        allow_ro = bool(entry.get("cudagraph_safe")) if isinstance(entry, dict) else False
         plan = json.loads(open(plan_path).read())
         try:
-            record = measure(name, plan)
+            record = measure_portfolio(name, plan, allow_ro)
         except Exception as error:
             record = {"model": name, "error": f"{type(error).__name__}: {error}"[:300]}
         finally:
