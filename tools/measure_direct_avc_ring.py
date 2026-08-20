@@ -247,6 +247,9 @@ def main() -> None:
     parser.add_argument("--prediction-capacity", type=int, required=True)
     parser.add_argument("--transform-capacity", type=int, required=True)
     parser.add_argument("--coefficient-capacity", type=int, required=True)
+    parser.add_argument(
+        "--unique-macroblocks-per-frame-capacity", type=int, default=1_024
+    )
     parser.add_argument("--compile-moment-prefix", action="store_true")
     parser.add_argument("--resolve-reference-program", action="store_true")
     parser.add_argument("--assemble-residual-program", action="store_true")
@@ -365,8 +368,11 @@ def main() -> None:
                     document_capacity=packet_capacity,
                     cells_per_brick=cells_per_brick,
                     contribution_capacity=query_capacity,
-                    unique_macroblock_capacity=query_capacity * (
-                        8 if arguments.expand_prediction_dependencies else 1
+                    unique_macroblock_capacity=(
+                        packet_capacity
+                        * arguments.unique_macroblocks_per_frame_capacity
+                        if arguments.expand_prediction_dependencies
+                        else query_capacity
                     ),
                 )
                 for _ in demands
