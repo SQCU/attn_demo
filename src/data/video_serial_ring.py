@@ -29,9 +29,6 @@ class AvcSerialProgramSlot(NamedTuple):
     device_packet_bytes: torch.Tensor
     device_packet_offsets: torch.Tensor
     device_demand_access_unit_offsets: torch.Tensor
-    sequence_values: torch.Tensor
-    picture_values: torch.Tensor
-    length_size: int
     workspace: AvcSerialDecodeWorkspace
     producer_stream: torch.cuda.Stream
     ready: torch.cuda.Event
@@ -72,9 +69,6 @@ def _allocate_program_slot(
     reference: torch.Tensor,
     *,
     properties: AvcSerialSlotCompiledProperties,
-    sequence_values: torch.Tensor,
-    picture_values: torch.Tensor,
-    length_size: int,
     maximum_macroblock_width: int,
     topology_macroblocks_per_packet: int,
 ) -> AvcSerialProgramSlot:
@@ -105,7 +99,6 @@ def _allocate_program_slot(
         device_packet_bytes,
         packet_capacity=properties.packet_capacity,
         nal_capacity=properties.nal_capacity,
-        length_size=length_size,
         maximum_macroblock_width=maximum_macroblock_width,
         entropy_lane_capacity=properties.entropy_lane_capacity,
         macroblock_capacity=properties.macroblock_capacity,
@@ -122,9 +115,6 @@ def _allocate_program_slot(
         device_packet_bytes=device_packet_bytes,
         device_packet_offsets=device_packet_offsets,
         device_demand_access_unit_offsets=device_demand_access_unit_offsets,
-        sequence_values=sequence_values,
-        picture_values=picture_values,
-        length_size=length_size,
         workspace=workspace,
         producer_stream=producer_stream,
         ready=ready,
@@ -136,9 +126,6 @@ def allocate_avc_serial_program_ring(
     reference: torch.Tensor,
     *,
     slot_properties: tuple[AvcSerialSlotCompiledProperties, ...],
-    slot_sequence_values: tuple[torch.Tensor, ...],
-    slot_picture_values: tuple[torch.Tensor, ...],
-    slot_length_sizes: tuple[int, ...],
     maximum_macroblock_width: int,
     topology_macroblocks_per_packet: int,
 ) -> AvcSerialProgramRing:
@@ -148,25 +135,15 @@ def allocate_avc_serial_program_ring(
         raise ValueError("the AVC program ring is device-resident")
     if len(slot_properties) < 2:
         raise ValueError("an asynchronous program ring needs at least two slots")
-    if not (
-        len(slot_properties)
-        == len(slot_sequence_values)
-        == len(slot_picture_values)
-        == len(slot_length_sizes)
-    ):
-        raise ValueError("every AVC ring slot needs one complete codec parameter set")
     return AvcSerialProgramRing(
         slots=tuple(
             _allocate_program_slot(
                 reference,
                 properties=properties,
-                sequence_values=slot_sequence_values[ordinal],
-                picture_values=slot_picture_values[ordinal],
-                length_size=slot_length_sizes[ordinal],
                 maximum_macroblock_width=maximum_macroblock_width,
                 topology_macroblocks_per_packet=topology_macroblocks_per_packet,
             )
-            for ordinal, properties in enumerate(slot_properties)
+            for properties in slot_properties
         ),
     )
 
@@ -198,6 +175,9 @@ def stage_avc_serial_program(
     packet_count: int,
     demand_count: int,
     byte_count: int,
+    sequence_values: torch.Tensor,
+    picture_values: torch.Tensor,
+    length_size: int,
     publication: AvcMacroblockPublicationOperand,
 ) -> StagedAvcSerialProgram:
     """Enqueue H2D and serial syntax lowering without a host wait."""
@@ -231,11 +211,11 @@ def stage_avc_serial_program(
         lowered = lower_avc_serial_program_out(
             device_bytes,
             device_offsets,
-            slot.sequence_values,
-            slot.picture_values,
+            sequence_values,
+            picture_values,
             publication,
             slot.workspace,
-            length_size=slot.length_size,
+            length_size=length_size,
         )
         program = AvcScheduledVideoProgram(
             demand_access_unit_offsets=device_demand_offsets,

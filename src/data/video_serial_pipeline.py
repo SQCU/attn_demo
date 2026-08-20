@@ -27,6 +27,9 @@ def stage_access_unit_demand(
     descriptors: torch.Tensor,
     media: VideoSerialMediaRelation,
     demand: VideoAccessUnitDemand,
+    sequence_values: torch.Tensor,
+    picture_values: torch.Tensor,
+    length_size: int,
     publication: AvcMacroblockPublicationOperand,
     slot_ordinal: int,
 ) -> StagedAvcSerialProgram:
@@ -50,6 +53,9 @@ def stage_access_unit_demand(
         packet_count=packet_count,
         demand_count=demand_count,
         byte_count=byte_count,
+        sequence_values=sequence_values,
+        picture_values=picture_values,
+        length_size=length_size,
         publication=publication,
     )
 

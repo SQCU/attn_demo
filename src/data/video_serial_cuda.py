@@ -174,7 +174,6 @@ def allocate_avc_serial_decode_workspace(
     *,
     packet_capacity: int,
     nal_capacity: int,
-    length_size: int,
     maximum_macroblock_width: int,
     entropy_lane_capacity: int,
     macroblock_capacity: int,
@@ -186,8 +185,6 @@ def allocate_avc_serial_decode_workspace(
 ) -> AvcSerialDecodeWorkspace:
     if packet_bytes.device.type != "cuda" or packet_bytes.dtype != torch.uint8:
         raise ValueError("direct AVC packet arena must be CUDA uint8")
-    if length_size < 1 or length_size > 4:
-        raise ValueError("AVC length prefix must contain one through four bytes")
     device = packet_bytes.device
     page_rows = 64
     prediction_metadata_capacity = entropy_lane_capacity * 64
