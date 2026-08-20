@@ -72,35 +72,20 @@ def h3_swiglu_swizzle_statistics(
     transpose_second_moment: torch.Tensor,
     cell_margin: torch.Tensor,
 ) -> H3SwiGLUSwizzleStatistics:
-    """Build the joint per-channel coordinates used for block assignment.
+    """Build expert-by-channel joint coordinates for 16-wide assignment.
 
-    Every returned scalar field is expert-by-channel.  ``activation`` comes
-    from observed nonlinear SwiGLU features.  ``weight`` measures the gate and
-    up rows in the input metric, while ``downstream`` measures the paired down
-    column in the output metric.  ``transpose`` is supplied by the independent
-    training-shadow observation, rather than inferred from forward packing.
-    Low quantization-cell margin is represented as high severity.
+    Transpose statistics come from the independent training shadow.  Low
+    quantization-cell margin is represented as high severity.
     """
 
-    gate_energy = torch.einsum(
-        "ewh,h,ewh->ew",
-        weights.gate,
-        input_sensitivity,
-        weights.gate,
-    )
-    up_energy = torch.einsum(
-        "ewh,h,ewh->ew",
-        weights.up,
-        input_sensitivity,
-        weights.up,
+    weight_energy = torch.einsum(
+        "ewh,h,ewh->ew", weights.gate, input_sensitivity, weights.gate
+    ) + torch.einsum(
+        "ewh,h,ewh->ew", weights.up, input_sensitivity, weights.up
     )
     downstream_energy = torch.einsum(
-        "ehw,h,ehw->ew",
-        weights.down,
-        output_sensitivity,
-        weights.down,
+        "ehw,h,ehw->ew", weights.down, output_sensitivity, weights.down
     )
-    weight_energy = gate_energy + up_energy
     tiny = torch.finfo(weights.gate.dtype).tiny
     positive_fields = torch.stack(
         (
@@ -116,14 +101,7 @@ def h3_swiglu_swizzle_statistics(
     centered = log_fields - log_fields.mean(dim=1, keepdim=True)
     scale = centered.square().mean(dim=1, keepdim=True).clamp_min(tiny).sqrt()
     joint = centered / scale
-    return H3SwiGLUSwizzleStatistics(
-        positive_fields[..., 0],
-        positive_fields[..., 1],
-        positive_fields[..., 2],
-        positive_fields[..., 3],
-        positive_fields[..., 4],
-        joint,
-    )
+    return H3SwiGLUSwizzleStatistics(*positive_fields.unbind(dim=-1), joint)
 
 
 def construct_semantic_swiglu_swizzle_candidates(
@@ -155,14 +133,10 @@ def construct_semantic_swiglu_swizzle_candidates(
     joint = statistics.joint
     expert_count, channel_count, _ = joint.shape
     expert_ids = torch.arange(
-        expert_count,
-        device=weights.gate.device,
-        dtype=torch.int64,
+        expert_count, device=weights.gate.device, dtype=torch.int64
     )
     channel_ids = torch.arange(
-        channel_count,
-        device=weights.gate.device,
-        dtype=torch.int64,
+        channel_count, device=weights.gate.device, dtype=torch.int64
     )[None, :].expand(expert_count, -1)
     severity_weights = torch.pow(
         torch.tensor(0.5, device=joint.device, dtype=joint.dtype),
@@ -208,11 +182,7 @@ def construct_semantic_swiglu_swizzle_candidates(
         for expert_schedule in expert_schedules
     )
     objectives = torch.stack(
-        tuple(
-            objective
-            for _, objective in schedule
-            for _ in expert_schedules
-        )
+        tuple(objective for _, objective in schedule for _ in expert_schedules)
     )
     return H3SwiGLUSwizzleCandidates(statistics, gauges, objectives)
 
@@ -220,7 +190,7 @@ def construct_semantic_swiglu_swizzle_candidates(
 def _semantic_block_statistics(
     joint: torch.Tensor,
     channel_permutation: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Materialize the one semantic 16-wide block relation used by the solver."""
 
     ordered = joint.gather(
@@ -234,11 +204,10 @@ def _semantic_block_statistics(
         ordered.shape[-1],
     )
     block_sum = blocks.sum(dim=2)
-    block_square_sum = blocks.square().sum(dim=2)
     block_objective = (
         blocks - blocks.mean(dim=2, keepdim=True)
     ).square().mean(dim=2).sum(dim=-1)
-    return blocks, block_sum, block_square_sum, block_objective
+    return blocks, block_sum, block_objective
 
 
 def _semantic_block_objective(
@@ -247,7 +216,7 @@ def _semantic_block_objective(
 ) -> torch.Tensor:
     """Within-block joint log-dispersion for exact 16-channel ownership."""
 
-    _, _, _, block_objective = _semantic_block_statistics(
+    _, _, block_objective = _semantic_block_statistics(
         joint,
         channel_permutation,
     )
@@ -260,34 +229,23 @@ def _balanced_adjacent_block_swap(
 ) -> torch.Tensor:
     """Apply one best improving channel exchange per expert, keeping 16-wide blocks."""
 
-    blocks, block_sum, block_square_sum, block_objective = (
+    blocks, block_sum, _ = (
         _semantic_block_statistics(joint, channel_permutation)
     )
     left_value = blocks[:, :-1, :, None, :]
     right_value = blocks[:, 1:, None, :, :]
     left_sum = block_sum[:, :-1, None, None, :]
     right_sum = block_sum[:, 1:, None, None, :]
-    left_square_sum = block_square_sum[:, :-1, None, None, :]
-    right_square_sum = block_square_sum[:, 1:, None, None, :]
-    exchanged_left_sum = left_sum - left_value + right_value
-    exchanged_right_sum = right_sum - right_value + left_value
-    exchanged_left_square_sum = (
-        left_square_sum - left_value.square() + right_value.square()
-    )
-    exchanged_right_square_sum = (
-        right_square_sum - right_value.square() + left_value.square()
-    )
+    exchange = right_value - left_value
+    exchanged_left_sum = left_sum + exchange
+    exchanged_right_sum = right_sum - exchange
     inverse_width = 1.0 / _HUMANSAND_SCALE_BLOCK_WIDTH
-    exchanged_cost = (
-        exchanged_left_square_sum
-        - inverse_width * exchanged_left_sum.square()
-        + exchanged_right_square_sum
-        - inverse_width * exchanged_right_sum.square()
+    delta = inverse_width * (
+        left_sum.square()
+        + right_sum.square()
+        - exchanged_left_sum.square()
+        - exchanged_right_sum.square()
     ).sum(dim=-1)
-    current_cost = block_objective * _HUMANSAND_SCALE_BLOCK_WIDTH
-    delta = exchanged_cost - (
-        current_cost[:, :-1] + current_cost[:, 1:]
-    )[:, :, None, None]
     flat_delta = delta.flatten(1)
     best_delta, flat_index = flat_delta.min(dim=1)
     exchanges_per_block_pair = _HUMANSAND_SCALE_BLOCK_WIDTH**2
