@@ -24,6 +24,8 @@ struct AvcReconstructionShared {
   AvcIntraReferenceSamples reference;
   AvcPreparedInterPrediction inter;
   std::uint8_t inter_windows[2 * kAvcInterReferenceWindowSamples];
+  std::uint8_t prediction_tiles[2 * kAvcPredictionTileSamples];
+  int diagonal_scratch[kAvcDiagonalScratchSamples];
 };
 
 __device__ inline void avc_reconstruction_demand_barrier(
@@ -53,7 +55,8 @@ __device__ inline void avc_reconstruct_sample_wave(
     avc_reconstruct_macroblock_samples(
         storage,metadata,predictions,prediction_capacity,residuals,
         wave_rows[item],&shared->reference,&shared->inter,
-        shared->inter_windows,
+        shared->inter_windows,shared->prediction_tiles,
+        shared->diagonal_scratch,
         warp,kAvcReconstructionWarps);
     __syncthreads();
   }
