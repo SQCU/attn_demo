@@ -47,6 +47,10 @@ from src.data.video_prediction_dependency import (
     allocate_avc_prediction_dependency_state,
     expand_avc_prediction_dependencies_out,
 )
+from src.data.video_sample_schedule import (
+    allocate_avc_sample_schedule_relation,
+    compile_avc_sample_schedule_out,
+)
 from src.terminal_host import terminal_host_tensor
 
 
@@ -216,6 +220,7 @@ def main() -> None:
     query_operands = None
     macroblock_residuals = ()
     dependency_states = ()
+    sample_schedules = ()
     publications = tuple(
         allocate_dense_avc_publication_operand(reference) for _ in demands
     )
@@ -282,6 +287,14 @@ def main() -> None:
             macroblock_residuals = tuple(
                 allocate_avc_macroblock_residual_relation(workspace.relation)
                 for workspace in query_operands[0]
+            )
+            sample_schedules = tuple(
+                allocate_avc_sample_schedule_relation(
+                    workspace.relation,
+                    packet_capacity=slot_properties[ordinal].packet_capacity,
+                    macroblocks_per_packet=maximum_macroblocks_per_packet,
+                )
+                for ordinal, workspace in enumerate(query_operands[0])
             )
         if arguments.expand_prediction_dependencies:
             dependency_states = tuple(
@@ -356,6 +369,10 @@ def main() -> None:
                 )
             resolve_query_program(ordinal)
             if macroblock_residuals:
+                compile_avc_sample_schedule_out(
+                    query_operands[0][ordinal].relation,
+                    sample_schedules[ordinal],
+                )
                 assemble_avc_macroblock_residuals_out(
                     item.program.decoded.topology,
                     item.program.decoded.blocks,
@@ -397,6 +414,10 @@ def main() -> None:
                     )
                 resolve_query_program(ordinal)
                 if macroblock_residuals:
+                    compile_avc_sample_schedule_out(
+                        query_operands[0][ordinal].relation,
+                        sample_schedules[ordinal],
+                    )
                     assemble_avc_macroblock_residuals_out(
                         item.program.decoded.topology,
                         item.program.decoded.blocks,
@@ -570,6 +591,14 @@ def main() -> None:
                     int(query_operands[0][ordinal].relation.unique_count),
                 )
                 for ordinal,state in enumerate(dependency_states)
+            ))
+        if sample_schedules:
+            print("sample_schedule_status", tuple(
+                (
+                    int(schedule.tile_offsets[-1]),
+                    int(schedule.status),
+                )
+                for schedule in sample_schedules
             ))
     finally:
         close_video_packet_descriptors(descriptors)
