@@ -332,7 +332,7 @@ def main() -> None:
             * parameters.sequence_values[:, 19]
         ).max()
     )
-    slot_properties = tuple(
+    demand_slot_properties = tuple(
         AvcSerialSlotCompiledProperties(
             packet_byte_capacity=byte_capacities[ordinal],
             packet_capacity=demand.access_unit_packet_ids.shape[0],
@@ -350,6 +350,10 @@ def main() -> None:
             ),
         )
         for ordinal, demand in enumerate(demands)
+    )
+    slot_properties = tuple(
+        demand_slot_properties[ordinal % len(demand_slot_properties)]
+        for ordinal in range(max(arguments.slots, len(demand_slot_properties)))
     )
     reference = torch.empty((), dtype=torch.uint8, device="cuda")
     ring = allocate_avc_serial_program_ring(
