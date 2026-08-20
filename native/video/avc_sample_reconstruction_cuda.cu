@@ -17,13 +17,13 @@
 namespace attn_demo::video {
 namespace {
 
-constexpr int kAvcReconstructionThreads = 256;
+constexpr int kAvcReconstructionThreads = 512;
 constexpr int kAvcReconstructionWarps = kAvcReconstructionThreads / 32;
 constexpr int kAvcPortableClusterBlocks = 8;
 
 struct AvcReconstructionShared {
-  AvcIntraReferenceSamples references[kAvcReconstructionWarps];
-  AvcPreparedInterPrediction inter[kAvcReconstructionWarps];
+  AvcIntraReferenceSamples reference;
+  AvcPreparedInterPrediction inter;
   std::uint8_t inter_windows[2 * kAvcInterReferenceWindowSamples];
 };
 
@@ -53,7 +53,7 @@ __device__ inline void avc_reconstruct_sample_wave(
        item += replica_count) {
     avc_reconstruct_macroblock_samples(
         storage,metadata,predictions,prediction_capacity,residuals,
-        wave_rows[item],shared->references,shared->inter,
+        wave_rows[item],&shared->reference,&shared->inter,
         shared->inter_windows,
         warp,kAvcReconstructionWarps);
     __syncthreads();
