@@ -1,0 +1,64 @@
+{
+ "sample": "mambaout_base_tall_rw",
+ "regions": [
+  {
+   "site": "timm.models.mambaout:GatedConvBlock.forward@244",
+   "owner": "GatedConvBlock",
+   "ops": [
+    "gelu"
+   ],
+   "act_line": 246,
+   "rung": "fp8_e4m3",
+   "obligations": [
+    "tile_divisible(in%TK==0, out%TN==0)",
+    "sole_consumer_chain"
+   ],
+   "neighbors": {
+    "downstream": [
+     {
+      "text": "self.ls(x)",
+      "line": 247,
+      "tir": [
+       "T_Tensor",
+       "T_LayerScale"
+      ],
+      "fanout": 1
+     },
+     {
+      "text": "x = self.ls(x)",
+      "line": 247,
+      "tir": [
+       "()",
+       "T_Any"
+      ],
+      "fanout": 1
+     },
+     {
+      "text": "self.drop_path(x)",
+      "line": 248,
+      "tir": [
+       "T_Any",
+       "T_DropPath"
+      ],
+      "fanout": 1
+     }
+    ],
+    "terminal_found": true
+   },
+   "vocabulary_version": 2,
+   "kernel_bias_true": {
+    "sig": "b7abd0897c",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_b7abd0897c.py",
+    "error": null
+   },
+   "kernel_bias_false": {
+    "sig": "8c00989a01",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_8c00989a01.py",
+    "error": null
+   },
+   "status": "synthesized"
+  }
+ ],
+ "rejected": [],
+ "vocabulary_version": 2
+}

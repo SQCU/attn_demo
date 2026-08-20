@@ -6693,6 +6693,441 @@
      "results_reconstructed": true
     }
    ]
+  },
+  {
+   "seed": 3967109433,
+   "kind": "instance-grounded-static+plan",
+   "samples": [
+    {
+     "suite": "timm-dynamic2",
+     "entry": "mambaout_base_tall_rw"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "regnety_2560"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "coatnet_0_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "swinv2_large_window12to24_192to384"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "ese_vovnet19b_slim_dw"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "test_vit3"
+    }
+   ],
+   "results": [
+    {
+     "model": "mambaout_base_tall_rw",
+     "entry": "timm.models.mambaout:MambaOut.forward",
+     "instance_classes": [
+      "timm.layers.activations:GELU.forward",
+      "timm.layers.classifier:ClNormMlpClassifierHead.forward",
+      "timm.layers.layer_scale:LayerScale.forward",
+      "timm.layers.norm:LayerNorm.forward",
+      "timm.models.mambaout:DownsampleNormFirst.forward",
+      "timm.models.mambaout:GatedConvBlock.forward",
+      "timm.models.mambaout:MambaOut.forward",
+      "timm.models.mambaout:MambaOutStage.forward",
+      "timm.models.mambaout:Stem.forward"
+     ],
+     "hints_path": "/tmp/hints_mambaout_base_tall_rw.json",
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.mambaout:MambaOut.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 22.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mambaout_base_tall_rw/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mambaout_base_tall_rw/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mambaout_base_tall_rw/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mambaout_base_tall_rw/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mambaout_base_tall_rw/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 61,
+       "torch_functional": 11
+      },
+      "roster_counts": {
+       "inplace_mutation_on_borrowed": 1,
+       "scalar_structure_leak": 1
+      },
+      "nodes": 346,
+      "type_conflicts": 130,
+      "locals": 56,
+      "typed_locals_fraction": 0.679
+     },
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mambaout_base_tall_rw",
+     "plan_rungs": {
+      "bf16": 3,
+      "fp8_e4m3": 2
+     },
+     "gemm_sites": 5
+    },
+    {
+     "model": "regnety_2560",
+     "entry": "timm.models.regnet:RegNet.forward",
+     "instance_classes": [
+      "timm.layers.activations:Sigmoid.forward",
+      "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "timm.layers.classifier:ClassifierHead.forward",
+      "timm.layers.conv_bn_act:ConvNormAct.forward",
+      "timm.layers.norm_act:BatchNormAct2d.forward",
+      "timm.layers.squeeze_excite:SEModule.forward",
+      "timm.models.regnet:Bottleneck.forward",
+      "timm.models.regnet:RegNet.forward",
+      "timm.models.regnet:RegStage.forward"
+     ],
+     "hints_path": "/tmp/hints_regnety_2560.json",
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.regnet:RegNet.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 21.6,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/regnety_2560/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/regnety_2560/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/regnety_2560/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/regnety_2560/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/regnety_2560/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 63,
+       "torch_functional": 2
+      },
+      "roster_counts": {
+       "inplace_mutation_on_borrowed": 1,
+       "scalar_structure_leak": 1
+      },
+      "nodes": 306,
+      "type_conflicts": 103,
+      "locals": 48,
+      "typed_locals_fraction": 0.75
+     },
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/regnety_2560",
+     "plan_rungs": {
+      "bf16": 5,
+      "fp8_e4m3": 5,
+      "bf16_unknown": 1
+     },
+     "gemm_sites": 11
+    },
+    {
+     "model": "coatnet_0_224",
+     "entry": "timm.models.maxxvit:MaxxVit.forward",
+     "instance_classes": [
+      "timm.layers.activations:GELU.forward",
+      "timm.layers.activations:Sigmoid.forward",
+      "timm.layers.activations:Tanh.forward",
+      "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "timm.layers.classifier:NormMlpClassifierHead.forward",
+      "timm.layers.mlp:ConvMlp.forward",
+      "timm.layers.norm:LayerNorm2d.forward",
+      "timm.layers.norm_act:BatchNormAct2d.forward",
+      "timm.layers.pos_embed_rel:RelPosBias.forward",
+      "timm.layers.squeeze_excite:SEModule.forward",
+      "timm.models.maxxvit:Attention2d.forward",
+      "timm.models.maxxvit:Downsample2d.forward",
+      "timm.models.maxxvit:MaxxVit.forward",
+      "timm.models.maxxvit:MaxxVitStage.forward",
+      "timm.models.maxxvit:MbConvBlock.forward",
+      "timm.models.maxxvit:Stem.forward",
+      "timm.models.maxxvit:TransformerBlock2d.forward"
+     ],
+     "hints_path": "/tmp/hints_coatnet_0_224.json",
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.maxxvit:MaxxVit.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 22.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/coatnet_0_224/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/coatnet_0_224/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/coatnet_0_224/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/coatnet_0_224/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/coatnet_0_224/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 111,
+       "torch_functional": 10
+      },
+      "roster_counts": {
+       "inplace_mutation_on_borrowed": 2,
+       "scalar_structure_leak": 1
+      },
+      "nodes": 611,
+      "type_conflicts": 216,
+      "locals": 90,
+      "typed_locals_fraction": 0.733
+     },
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/coatnet_0_224",
+     "plan_rungs": {
+      "bf16": 11,
+      "bf16_unknown": 3
+     },
+     "gemm_sites": 14
+    },
+    {
+     "model": "swinv2_large_window12to24_192to384",
+     "entry": "timm.models.swin_transformer_v2:SwinTransformerV2.forward",
+     "instance_classes": [
+      "timm.layers.activations:GELU.forward",
+      "timm.layers.adaptive_avgmax_pool:FastAdaptiveAvgPool.forward",
+      "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "timm.layers.classifier:ClassifierHead.forward",
+      "timm.layers.drop:DropPath.forward",
+      "timm.layers.mlp:Mlp.forward",
+      "timm.layers.patch_embed:PatchEmbed.forward",
+      "timm.models.swin_transformer_v2:PatchMerging.forward",
+      "timm.models.swin_transformer_v2:SwinTransformerV2.forward",
+      "timm.models.swin_transformer_v2:SwinTransformerV2Block.forward",
+      "timm.models.swin_transformer_v2:SwinTransformerV2Stage.forward",
+      "timm.models.swin_transformer_v2:WindowAttention.forward"
+     ],
+     "hints_path": "/tmp/hints_swinv2_large_window12to24_192to384.json",
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.swin_transformer_v2:SwinTransformerV2.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 22.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/swinv2_large_window12to24_192to384/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/swinv2_large_window12to24_192to384/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/swinv2_large_window12to24_192to384/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/swinv2_large_window12to24_192to384/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/swinv2_large_window12to24_192to384/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 100,
+       "torch_functional": 8
+      },
+      "roster_counts": {
+       "scalar_structure_leak": 2
+      },
+      "nodes": 693,
+      "type_conflicts": 149,
+      "locals": 112,
+      "typed_locals_fraction": 0.696
+     },
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/swinv2_large_window12to24_192to384",
+     "plan_rungs": {
+      "bf16": 8,
+      "fp8_e4m3": 3,
+      "bf16_unknown": 2
+     },
+     "gemm_sites": 13
+    },
+    {
+     "model": "ese_vovnet19b_slim_dw",
+     "entry": "timm.models.vovnet:VovNet.forward",
+     "instance_classes": [
+      "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "timm.layers.classifier:ClassifierHead.forward",
+      "timm.layers.conv_bn_act:ConvNormAct.forward",
+      "timm.layers.norm_act:BatchNormAct2d.forward",
+      "timm.layers.separable_conv:SeparableConvNormAct.forward",
+      "timm.layers.squeeze_excite:EffectiveSEModule.forward",
+      "timm.models.vovnet:OsaBlock.forward",
+      "timm.models.vovnet:OsaStage.forward",
+      "timm.models.vovnet:SequentialAppendList.forward",
+      "timm.models.vovnet:VovNet.forward"
+     ],
+     "hints_path": "/tmp/hints_ese_vovnet19b_slim_dw.json",
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.vovnet:VovNet.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 22.8,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ese_vovnet19b_slim_dw/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ese_vovnet19b_slim_dw/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ese_vovnet19b_slim_dw/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ese_vovnet19b_slim_dw/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ese_vovnet19b_slim_dw/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 60,
+       "torch_functional": 3
+      },
+      "roster_counts": {
+       "inplace_mutation_on_borrowed": 1
+      },
+      "nodes": 283,
+      "type_conflicts": 65,
+      "locals": 43,
+      "typed_locals_fraction": 0.558
+     },
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ese_vovnet19b_slim_dw",
+     "plan_rungs": {
+      "bf16": 6,
+      "fp8_e4m3": 1,
+      "bf16_unknown": 1
+     },
+     "gemm_sites": 8
+    },
+    {
+     "model": "test_vit3",
+     "entry": "timm.models.vision_transformer:VisionTransformer.forward",
+     "instance_classes": [
+      "timm.layers.attention:Attention.forward",
+      "timm.layers.attention_pool:AttentionPoolLatent.forward",
+      "timm.layers.layer_scale:LayerScale.forward",
+      "timm.layers.mlp:Mlp.forward",
+      "timm.layers.norm:LayerNorm.forward",
+      "timm.layers.patch_embed:PatchEmbed.forward",
+      "timm.models.vision_transformer:Block.forward",
+      "timm.models.vision_transformer:VisionTransformer.forward"
+     ],
+     "hints_path": "/tmp/hints_test_vit3.json",
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.vision_transformer:VisionTransformer.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 22.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/test_vit3/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/test_vit3/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/test_vit3/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/test_vit3/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/test_vit3/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 132,
+       "torch_functional": 11
+      },
+      "roster_counts": {
+       "inplace_mutation_on_borrowed": 1,
+       "scalar_structure_leak": 1
+      },
+      "nodes": 875,
+      "type_conflicts": 337,
+      "locals": 127,
+      "typed_locals_fraction": 0.898
+     },
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/test_vit3",
+     "plan_rungs": {
+      "bf16_unknown": 21,
+      "fp8_e4m3": 6,
+      "bf16": 3
+     },
+     "gemm_sites": 30
+    }
+   ]
   }
  ]
 }

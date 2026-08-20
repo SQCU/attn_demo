@@ -1,0 +1,8 @@
+[
+ "mambaout_base_tall_rw",
+ "regnety_2560",
+ "coatnet_0_224",
+ "swinv2_large_window12to24_192to384",
+ "ese_vovnet19b_slim_dw",
+ "test_vit3"
+]

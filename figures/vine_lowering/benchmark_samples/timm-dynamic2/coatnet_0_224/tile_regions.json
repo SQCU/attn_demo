@@ -1,0 +1,64 @@
+{
+ "sample": "coatnet_0_224",
+ "regions": [
+  {
+   "site": "timm.layers.mlp:ConvMlp.forward@243",
+   "owner": "ConvMlp",
+   "ops": [
+    "relu"
+   ],
+   "act_line": 245,
+   "rung": "bf16",
+   "obligations": [
+    "tile_divisible(in%TK==0, out%TN==0)",
+    "sole_consumer_chain"
+   ],
+   "neighbors": {
+    "downstream": [
+     {
+      "text": "self.drop(x)",
+      "line": 246,
+      "tir": [
+       "T_Any",
+       "T_ConvMlp"
+      ],
+      "fanout": 1
+     },
+     {
+      "text": "x = self.drop(x)",
+      "line": 246,
+      "tir": [
+       "()",
+       "T_Any"
+      ],
+      "fanout": 1
+     },
+     {
+      "text": "self.fc2(x)",
+      "line": 247,
+      "tir": [
+       "T_Any",
+       "T_ConvMlp"
+      ],
+      "fanout": 1
+     }
+    ],
+    "terminal_found": true
+   },
+   "vocabulary_version": 2,
+   "kernel_bias_true": {
+    "sig": "02809210f5",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_02809210f5.py",
+    "error": null
+   },
+   "kernel_bias_false": {
+    "sig": "f57f71cfbf",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_f57f71cfbf.py",
+    "error": null
+   },
+   "status": "synthesized"
+  }
+ ],
+ "rejected": [],
+ "vocabulary_version": 2
+}
