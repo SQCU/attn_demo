@@ -12,7 +12,7 @@
 namespace attn_demo::video {
 namespace {
 
-constexpr int kMacroblockStateStride = 256;
+constexpr int kMacroblockStateStride = 384;
 constexpr int kCabacContextStride =
     static_cast<int>(kAvcCabacContextCount * sizeof(AvcCabacDeviceContext));
 static_assert(sizeof(AvcMacroblockDeviceState) <= kMacroblockStateStride);
