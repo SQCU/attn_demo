@@ -30,8 +30,11 @@ struct AvcMacroblockDeviceState {
   std::uint8_t ac_nonzero[24];
   std::int8_t reference_index[2][16];
   std::int16_t motion_difference[2][16][2];
-  std::int16_t motion_vector[2][16][2];
   std::uint8_t direct_cell[16];
+};
+
+struct AvcMotionVectorDeviceState {
+  std::int16_t values[2][16][2];
 };
 
 struct alignas(8) AvcMacroblockProgramRow {

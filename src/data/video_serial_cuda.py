@@ -98,6 +98,7 @@ class AvcEntropyDeviceWorkspace(NamedTuple):
     slice_count: torch.Tensor
     context_arena: torch.Tensor
     state_arena: torch.Tensor
+    motion_arena: torch.Tensor
     scratch_arena: torch.Tensor
     lane_status: torch.Tensor
     lane_error_addresses: torch.Tensor
@@ -196,6 +197,9 @@ def allocate_avc_serial_decode_workspace(
     coefficient_capacity = physical_page_capacity(coefficient_capacity)
     state_bytes = int(
         torch.ops.attn_demo_video_cuda.avc_macroblock_state_bytes()
+    )
+    motion_bytes = int(
+        torch.ops.attn_demo_video_cuda.avc_motion_state_bytes()
     )
     context_bytes = int(
         torch.ops.attn_demo_video_cuda.avc_cabac_context_bytes()
@@ -303,9 +307,16 @@ def allocate_avc_serial_decode_workspace(
                 device=device,
             ),
             state_arena=torch.empty(
-                entropy_lane_capacity,
                 maximum_macroblock_width,
+                entropy_lane_capacity,
                 state_bytes,
+                dtype=torch.uint8,
+                device=device,
+            ),
+            motion_arena=torch.empty(
+                maximum_macroblock_width,
+                entropy_lane_capacity,
+                motion_bytes,
                 dtype=torch.uint8,
                 device=device,
             ),
@@ -443,6 +454,7 @@ def lower_avc_serial_program_out(
         entropy.slice_count.reshape(1),
         entropy.context_arena,
         entropy.state_arena,
+        entropy.motion_arena,
         entropy.scratch_arena,
         entropy.maximum_macroblock_width,
         program.macroblocks,

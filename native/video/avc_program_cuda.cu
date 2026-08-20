@@ -12,7 +12,9 @@
 namespace attn_demo::video {
 namespace {
 
-constexpr int kMacroblockStateStride = 384;
+constexpr int kMacroblockStateStride = 256;
+constexpr int kMotionStateStride =
+    static_cast<int>(sizeof(AvcMotionVectorDeviceState));
 constexpr int kCabacContextStride =
     static_cast<int>(kAvcCabacContextCount * sizeof(AvcCabacDeviceContext));
 static_assert(sizeof(AvcMacroblockDeviceState) <= kMacroblockStateStride);
@@ -21,6 +23,9 @@ struct AvcProgramKernelScratch {
   AvcMacroblockDeviceState current;
   AvcMacroblockDeviceState left;
   AvcMacroblockDeviceState top_left;
+  AvcMotionVectorDeviceState current_motion;
+  AvcMotionVectorDeviceState left_motion;
+  AvcMotionVectorDeviceState top_left_motion;
   AvcInterPartitionDevice partitions[16];
   AvcResidualDeviceScratch residual;
 };
@@ -92,6 +97,7 @@ __global__ void initialize_avc_entropy_lanes_kernel(
     const std::int64_t* slice_ids,
     std::uint8_t* context_arena,
     std::uint8_t* state_arena,
+    std::uint8_t* motion_arena,
     std::int64_t maximum_macroblock_width) {
   const std::int64_t item_count =
       maximum_macroblock_width > static_cast<std::int64_t>(
@@ -117,9 +123,13 @@ __global__ void initialize_avc_entropy_lanes_kernel(
   if (item < maximum_macroblock_width) {
     auto* state = reinterpret_cast<AvcMacroblockDeviceState*>(
         state_arena +
-        (lane * maximum_macroblock_width + item) *
+        (item * lane_capacity + lane) *
         kMacroblockStateStride);
     initialize_avc_macroblock_state(state);
+    auto* motion = reinterpret_cast<AvcMotionVectorDeviceState*>(
+        motion_arena +
+        (item * lane_capacity + lane) * kMotionStateStride);
+    *motion = AvcMotionVectorDeviceState{};
   }
 }
 
@@ -301,6 +311,7 @@ __global__ void decode_avc_program_kernel(
     const std::uint8_t* publish_all,
     std::uint8_t* context_arena,
     std::uint8_t* state_arena,
+    std::uint8_t* motion_arena,
     std::uint8_t* scratch_arena,
     std::int64_t maximum_macroblock_width,
     AvcProgramDeviceOutput output,
@@ -345,10 +356,6 @@ __global__ void decode_avc_program_kernel(
   AvcProgramDeviceWriter writer;
   initialize_avc_program_writer(&writer,&output,status);
   writer.publication_program_rows = publication_program_rows;
-  AvcMacroblockDeviceState* top_states =
-      reinterpret_cast<AvcMacroblockDeviceState*>(
-          state_arena + lane * maximum_macroblock_width *
-          kMacroblockStateStride);
   AvcCabacDeviceDecoder decoder{};
   const std::int64_t size = rbsp_sizes[nal];
   decoder.initialize(
@@ -359,6 +366,8 @@ __global__ void decode_avc_program_kernel(
   int previous_delta_qp = 0;
   initialize_avc_macroblock_state(&scratch->left);
   initialize_avc_macroblock_state(&scratch->top_left);
+  scratch->left_motion = AvcMotionVectorDeviceState{};
+  scratch->top_left_motion = AvcMotionVectorDeviceState{};
   bool left_valid = false;
   bool top_left_valid = false;
   bool reached_end = false;
@@ -376,19 +385,33 @@ __global__ void decode_avc_program_kernel(
       top_left_valid = false;
     }
     auto* top_slot = reinterpret_cast<AvcMacroblockDeviceState*>(
-        reinterpret_cast<std::uint8_t*>(top_states) +
-        x * kMacroblockStateStride);
+        state_arena + (x * lane_capacity + lane) * kMacroblockStateStride);
+    auto* top_motion = reinterpret_cast<AvcMotionVectorDeviceState*>(
+        motion_arena + (x * lane_capacity + lane) * kMotionStateStride);
+    auto* top_right_slot = x + 1 < width
+        ? reinterpret_cast<AvcMacroblockDeviceState*>(
+            state_arena +
+            ((x + 1) * lane_capacity + lane) * kMacroblockStateStride)
+        : nullptr;
+    auto* top_right_motion = x + 1 < width
+        ? reinterpret_cast<AvcMotionVectorDeviceState*>(
+            motion_arena +
+            ((x + 1) * lane_capacity + lane) * kMotionStateStride)
+        : nullptr;
     const AvcNeighborDeviceState neighbor{
         left_valid ? &scratch->left : nullptr,
         y != 0 && top_slot->decoded ? top_slot : nullptr,
-        y != 0 && x + 1 < width
-            ? reinterpret_cast<AvcMacroblockDeviceState*>(
-                reinterpret_cast<std::uint8_t*>(top_states) +
-                (x + 1) * kMacroblockStateStride)
-            : nullptr,
-        top_left_valid ? &scratch->top_left : nullptr};
+        y != 0 && top_right_slot != nullptr && top_right_slot->decoded
+            ? top_right_slot : nullptr,
+        top_left_valid ? &scratch->top_left : nullptr,
+        left_valid ? &scratch->left_motion : nullptr,
+        y != 0 && top_slot->decoded ? top_motion : nullptr,
+        y != 0 && top_right_slot != nullptr && top_right_slot->decoded
+            ? top_right_motion : nullptr,
+        top_left_valid ? &scratch->top_left_motion : nullptr};
     AvcMacroblockDeviceState* current = &scratch->current;
     initialize_avc_macroblock_state(current);
+    scratch->current_motion = AvcMotionVectorDeviceState{};
     const std::int64_t identity = avc_macroblock_identity(nal,address);
     const std::int64_t publication_key =
         (nal_packet_ids[nal] << 32) | (address & 0xffffffffll);
@@ -414,16 +437,18 @@ __global__ void decode_avc_program_kernel(
           0,0,4,4,0,static_cast<std::int8_t>(b_slice ? 0 : 1),
           static_cast<std::int8_t>(b_slice),0};
       if (b_slice) {
-        avc_fill_partition_state(current,0,skipped,0,0,0,0,0);
-        avc_fill_partition_state(current,1,skipped,0,0,0,0,0);
+        avc_fill_partition_state(
+            current,&scratch->current_motion,0,skipped,0,0,0,0,0);
+        avc_fill_partition_state(
+            current,&scratch->current_motion,1,skipped,0,0,0,0,0);
         publish_avc_prediction(
             &writer,identity,avc_mb_direct,0,0,4,4,0,
             0,0,0,0,0,0,0);
       } else {
         const AvcMotionCandidate left = avc_motion_candidate(
-            *current,neighbor,0,-1,0);
+            *current,scratch->current_motion,neighbor,0,-1,0);
         const AvcMotionCandidate top = avc_motion_candidate(
-            *current,neighbor,0,0,-1);
+            *current,scratch->current_motion,neighbor,0,0,-1);
         int motion_x = 0;
         int motion_y = 0;
         const bool zero_left = !left.available ||
@@ -432,10 +457,12 @@ __global__ void decode_avc_program_kernel(
             (top.reference == 0 && top.x == 0 && top.y == 0);
         if (!zero_left && !zero_top) {
           avc_motion_vector_prediction(
-              *current,neighbor,0,skipped,0,&motion_x,&motion_y);
+              *current,scratch->current_motion,neighbor,
+              0,skipped,0,&motion_x,&motion_y);
         }
         avc_fill_partition_state(
-            current,0,skipped,0,0,0,motion_x,motion_y);
+            current,&scratch->current_motion,
+            0,skipped,0,0,0,motion_x,motion_y);
         publish_avc_prediction(
             &writer,identity,avc_mb_skip,0,0,4,4,1,
             0,-1,motion_x,motion_y,0,0,0);
@@ -497,7 +524,8 @@ __global__ void decode_avc_program_kernel(
             &decoder,contexts,normalized_slice_type,macroblock_type,
             scratch->partitions,&no_small_subpart);
         avc_decode_inter_motion(
-            &decoder,contexts,&writer,current,neighbor,identity,
+            &decoder,contexts,&writer,current,&scratch->current_motion,
+            neighbor,identity,
             normalized_slice_type,
             normalized_slice_type == 0 && macroblock_type == 4,
             slice[slice_reference_count_l0],
@@ -532,9 +560,12 @@ __global__ void decode_avc_program_kernel(
     }
     current->decoded = 1;
     scratch->top_left = *top_slot;
+    scratch->top_left_motion = *top_motion;
     top_left_valid = y != 0 && top_slot->decoded;
     *top_slot = *current;
+    *top_motion = scratch->current_motion;
     scratch->left = *current;
+    scratch->left_motion = scratch->current_motion;
     left_valid = true;
     if (writer.enabled) {
       publish_avc_macroblock(
@@ -577,6 +608,7 @@ void decode_avc_program_cuda_out(
     const at::Tensor& slice_count,
     const at::Tensor& context_arena,
     const at::Tensor& state_arena,
+    const at::Tensor& motion_arena,
     const at::Tensor& scratch_arena,
     std::int64_t maximum_macroblock_width,
     const at::Tensor& macroblocks,
@@ -615,8 +647,18 @@ void decode_avc_program_cuda_out(
           publish_all.is_cuda() && publish_all.scalar_type() == at::kByte &&
           publish_all.numel() == 1,
       "AVC publication operand must be a device hash and scalar predicate");
-  TORCH_CHECK(state_arena.is_cuda() && state_arena.scalar_type() == at::kByte,
-              "AVC entropy state arena must be CUDA uint8");
+  TORCH_CHECK(
+      state_arena.is_cuda() && state_arena.scalar_type() == at::kByte &&
+          state_arena.numel() >=
+              slice_ids.numel() * maximum_macroblock_width *
+                  kMacroblockStateStride,
+      "AVC entropy state arena must be capacity-sized CUDA uint8");
+  TORCH_CHECK(
+      motion_arena.is_cuda() && motion_arena.scalar_type() == at::kByte &&
+          motion_arena.numel() >=
+              slice_ids.numel() * maximum_macroblock_width *
+                  kMotionStateStride,
+      "AVC motion state arena must be capacity-sized CUDA uint8");
   TORCH_CHECK(
       context_arena.is_cuda() && context_arena.scalar_type() == at::kByte &&
           context_arena.numel() >= slice_ids.numel() * kCabacContextStride,
@@ -719,7 +761,8 @@ void decode_avc_program_cuda_out(
       slice_count.data_ptr<std::int64_t>(),lane_capacity,
       slices.data_ptr<std::int64_t>(),slice_ids.data_ptr<std::int64_t>(),
       context_arena.data_ptr<std::uint8_t>(),
-      state_arena.data_ptr<std::uint8_t>(),maximum_macroblock_width);
+      state_arena.data_ptr<std::uint8_t>(),
+      motion_arena.data_ptr<std::uint8_t>(),maximum_macroblock_width);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   AvcProgramDeviceOutput output{
       reinterpret_cast<AvcMacroblockProgramRow*>(
@@ -752,6 +795,7 @@ void decode_avc_program_cuda_out(
       publish_all.data_ptr<std::uint8_t>(),
       context_arena.data_ptr<std::uint8_t>(),
       state_arena.data_ptr<std::uint8_t>(),
+      motion_arena.data_ptr<std::uint8_t>(),
       scratch_arena.data_ptr<std::uint8_t>(),maximum_macroblock_width,
       output,lane_status.data_ptr<std::int32_t>(),
       lane_error_addresses.data_ptr<std::int64_t>(),
@@ -761,6 +805,10 @@ void decode_avc_program_cuda_out(
 
 std::int64_t avc_macroblock_state_bytes() {
   return kMacroblockStateStride;
+}
+
+std::int64_t avc_motion_state_bytes() {
+  return kMotionStateStride;
 }
 
 std::int64_t avc_cabac_context_bytes() {
@@ -776,6 +824,7 @@ std::int64_t avc_program_scratch_bytes() {
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def("avc_macroblock_state_bytes() -> int");
+  library.def("avc_motion_state_bytes() -> int");
   library.def("avc_cabac_context_bytes() -> int");
   library.def("avc_program_scratch_bytes() -> int");
   library.def(
@@ -785,7 +834,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor publication_hash_keys, Tensor publication_hash_rows, "
       "Tensor publication_program_rows, Tensor publish_all, "
       "Tensor slice_ids, Tensor slice_count, Tensor context_arena, "
-      "Tensor state_arena, Tensor scratch_arena, "
+      "Tensor state_arena, Tensor motion_arena, Tensor scratch_arena, "
       "int maximum_macroblock_width, Tensor macroblocks, "
       "Tensor predictions, Tensor transforms, Tensor coefficient_positions, "
       "Tensor coefficient_values, Tensor logical_counts, Tensor page_counts, "
@@ -806,6 +855,9 @@ TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CatchAll, library) {
   library.impl(
       "avc_macroblock_state_bytes",
       &attn_demo::video::avc_macroblock_state_bytes);
+  library.impl(
+      "avc_motion_state_bytes",
+      &attn_demo::video::avc_motion_state_bytes);
   library.impl(
       "avc_cabac_context_bytes",
       &attn_demo::video::avc_cabac_context_bytes);

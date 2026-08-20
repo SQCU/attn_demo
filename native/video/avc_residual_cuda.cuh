@@ -12,6 +12,10 @@ struct AvcNeighborDeviceState {
   const AvcMacroblockDeviceState* top;
   const AvcMacroblockDeviceState* top_right;
   const AvcMacroblockDeviceState* top_left;
+  const AvcMotionVectorDeviceState* left_motion;
+  const AvcMotionVectorDeviceState* top_motion;
+  const AvcMotionVectorDeviceState* top_right_motion;
+  const AvcMotionVectorDeviceState* top_left_motion;
 };
 
 struct AvcResidualDeviceScratch {
