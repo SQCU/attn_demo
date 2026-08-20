@@ -78,7 +78,7 @@ def _packet_span_demand(first: int, terminal: int) -> VideoAccessUnitDemand:
 def _report_macroblock_program(
     program,
     *,
-    nal: int,
+    nal: int | None,
     address: int,
 ) -> None:
     transforms = program.transforms
@@ -88,9 +88,16 @@ def _report_macroblock_program(
         rows.div(page_rows, rounding_mode="floor")
     ]
     identities = transforms.view(torch.int64)[:, 0]
-    identity = (nal << 32) | address
+    selected_identity = torch.bitwise_and(
+        identities, 0xffffffff
+    ) == address
+    if nal is not None:
+        selected_identity = torch.logical_and(
+            selected_identity,
+            torch.bitwise_right_shift(identities, 32) == nal,
+        )
     selected = torch.nonzero(
-        torch.logical_and(valid, identities == identity),
+        torch.logical_and(valid, selected_identity),
         as_tuple=False,
     ).flatten()
     selected_transforms = transforms[selected]
@@ -550,7 +557,6 @@ def main() -> None:
             for index, _ in enumerate(staged)
         ))
         if (
-            arguments.report_program_nal is not None and
             arguments.report_program_address is not None
         ):
             for item in staged:
