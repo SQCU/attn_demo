@@ -7,7 +7,6 @@ from typing import NamedTuple
 
 import torch
 
-from codec.minimax_h3_checkpoint import H3DeployedTeacherProjectionMap
 from codec.minimax_h3_task import H3TaskProgram
 from codec.minimax_h3_teacher import H3AdaLNFamily
 
@@ -48,9 +47,8 @@ class H3TeacherObservationProgram(NamedTuple):
 
 
 class H3TeacherObservationArchive(NamedTuple):
-    """One immutable deployed-teacher observation consumed by the compiler."""
+    """One immutable stack observation consumed by the compiler."""
 
-    teacher: H3DeployedTeacherProjectionMap
     program: H3TeacherObservationProgram
     stack: H3TeacherStackCapture
     behavior_jvps: tuple[H3BehaviorJVP, ...]
@@ -129,8 +127,7 @@ def h3_behavior_jvp(
     return H3BehaviorJVP(value, jvp)
 
 
-def observe_h3_deployed_teacher_stack(
-    teacher: H3DeployedTeacherProjectionMap,
+def observe_h3_teacher_stack(
     hidden: torch.Tensor,
     blocks: tuple[torch.nn.Module, ...],
     families: tuple[H3AdaLNFamily, ...],
@@ -161,7 +158,7 @@ def observe_h3_deployed_teacher_stack(
         h3_behavior_jvp(operation, hidden, direction)
         for direction in program.jvp_directions
     )
-    return H3TeacherObservationArchive(teacher, program, stack, behavior_jvps)
+    return H3TeacherObservationArchive(program, stack, behavior_jvps)
 
 
 __all__ = [
@@ -173,5 +170,5 @@ __all__ = [
     "capture_h3_teacher_block",
     "capture_h3_teacher_stack",
     "h3_behavior_jvp",
-    "observe_h3_deployed_teacher_stack",
+    "observe_h3_teacher_stack",
 ]
