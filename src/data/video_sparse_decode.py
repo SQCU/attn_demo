@@ -101,7 +101,6 @@ def decode_avc_sparse_coefficients_out(
     compile_avc_sample_schedule_out(
         queries.relation,
         packet_image_sizes,
-        program.demand_access_unit_offsets,
         workspace.schedule,
     )
     residuals = assemble_avc_macroblock_residuals_out(

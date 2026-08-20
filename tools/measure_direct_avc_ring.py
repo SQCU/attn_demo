@@ -599,7 +599,6 @@ def main() -> None:
                 compile_avc_sample_schedule_out(
                     query_operands[0][ordinal].relation,
                     query_operands[1],
-                    device_demand_offsets[ordinal],
                     sample_schedules[ordinal],
                 )
                 assemble_avc_macroblock_residuals_out(
@@ -698,7 +697,6 @@ def main() -> None:
                     compile_avc_sample_schedule_out(
                         query_operands[0][ordinal].relation,
                         query_operands[1],
-                        device_demand_offsets[ordinal],
                         sample_schedules[ordinal],
                     )
             boundaries.append(torch.cuda.Event(enable_timing=True))
@@ -952,9 +950,8 @@ def main() -> None:
         if sample_schedules:
             print("sample_schedule_status", tuple(
                 (
-                    int(schedule.round_count),
+                    schedule.maximum_wave_population,
                     int(schedule.status),
-                    int(schedule.reconstruction_status),
                 )
                 for schedule in sample_schedules
             ))
