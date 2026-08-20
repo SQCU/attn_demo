@@ -383,7 +383,35 @@ def main() -> None:
                         ),
                     )
                     if failed_nals.numel() != 0:
-                        trace_identity = (failed_nals[0] << 32) | 43
+                        trace_identity = (failed_nals[0] << 32) | 56
+                        prediction_bytes = staged[ordinal].program.predictions
+                        prediction_rows = torch.arange(
+                            prediction_bytes.shape[0], device=prediction_bytes.device
+                        )
+                        prediction_pages = prediction_rows // 64
+                        live_predictions = (
+                            prediction_pages < staged[ordinal].program.page_counts[1]
+                        ) & (
+                            (prediction_rows % 64)
+                            < staged[ordinal].program.prediction_page_lengths[
+                                prediction_pages
+                            ]
+                        )
+                        prediction_words = prediction_bytes.view(torch.int64).reshape(
+                            -1, 4
+                        )
+                        trace_prediction_rows = torch.nonzero(
+                            live_predictions
+                            & (prediction_words[:, 0] == trace_identity),
+                            as_tuple=False,
+                        ).flatten()
+                        print(
+                            "failed_packet_address_56_predictions",
+                            ordinal,
+                            terminal_host_tensor(
+                                prediction_bytes[trace_prediction_rows].to(torch.int64)
+                            ),
+                        )
                         transform_bytes = staged[ordinal].program.transforms
                         transform_rows = torch.arange(
                             transform_bytes.shape[0], device=transform_bytes.device
@@ -428,17 +456,17 @@ def main() -> None:
                             0,
                         )
                         print(
-                            "failed_packet_address_43_transforms",
+                            "failed_packet_address_56_transforms",
                             ordinal,
                             terminal_host_tensor(trace_transforms.to(torch.int64)),
                         )
                         print(
-                            "failed_packet_address_43_positions",
+                            "failed_packet_address_56_positions",
                             ordinal,
                             terminal_host_tensor(trace_positions),
                         )
                         print(
-                            "failed_packet_address_43_values",
+                            "failed_packet_address_56_values",
                             ordinal,
                             terminal_host_tensor(trace_values),
                         )
