@@ -17,6 +17,7 @@ import timm
 
 sys.path.insert(0, ".")
 from typed_backend import typed_backend  # noqa: E402
+import inductor_counterfactual  # noqa: E402
 
 torch.backends.cuda.matmul.allow_tf32 = True
 torch.backends.cudnn.allow_tf32 = True
@@ -51,15 +52,39 @@ def measure(name: str, plan: dict) -> dict:
 
     torch._dynamo.reset()
     inductor = torch.compile(call, backend="inductor")
+    inductor_counterfactual.SNAPSHOTS.clear()
+    with inductor_counterfactual.capture():
+        with torch.inference_mode():
+            start = time.perf_counter()
+            inductor(batch)
+            torch.cuda.synchronize()
+            record["inductor_compile_s"] = round(time.perf_counter() - start, 2)
     with torch.inference_mode():
-        start = time.perf_counter()
-        inductor(batch)
-        torch.cuda.synchronize()
-        record["inductor_compile_s"] = round(time.perf_counter() - start, 2)
         for _ in range(5):
             inductor(batch)
         record["inductor_ms"] = median_ms(inductor, batch)
         reference = inductor(batch).float()
+    snapshot = {"kernels": [k for s_ in inductor_counterfactual.SNAPSHOTS for k in s_.get("kernels", [])]}
+    record["inductor_kernels"] = len(snapshot["kernels"])
+    predictions = inductor_counterfactual.predict_interventions(plan, snapshot)
+    record["predictions"] = {
+        "cutile_chain": predictions["cutile_chain"],
+        "fp8": predictions["fp8"],
+        "vetoed": len(predictions["vetoed"]),
+        "veto_reasons": [v["reason"] for v in predictions["vetoed"]][:6],
+    }
+    # Restrict the plan to the authorized interventions: no prediction, no rewrite.
+    authorized_chain_sites = {c["site"] for c in predictions["cutile_chain"]}
+    authorized_fp8_sites = {c["site"] for c in predictions["fp8"]}
+    plan = dict(plan)
+    plan["fused_chains"] = [c for c in plan.get("fused_chains", []) if c.get("site") in authorized_chain_sites]
+    plan["plan"] = [
+        e for e in plan.get("plan", [])
+        if e.get("rung") not in ("fp8_e4m3", "nvfp4") or e["site"] in authorized_fp8_sites
+    ]
+    if not authorized_chain_sites and not authorized_fp8_sites:
+        record["typed_row"] = "skipped: no authorized interventions (correct null behavior)"
+        return record
 
     torch._dynamo.reset()
     backend = typed_backend(plan)
