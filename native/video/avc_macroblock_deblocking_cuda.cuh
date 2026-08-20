@@ -37,33 +37,35 @@ __device__ inline const AvcPredictionProgramRow* avc_prediction_at_cell(
   return nullptr;
 }
 
-__device__ inline bool avc_luma_cell_has_coefficients(
+__device__ inline std::uint32_t avc_luma_coefficient_mask(
     const AvcMacroblockTopologyRow& macroblock,
     const AvcTransformProgramRow* transforms,
-    std::int64_t transform_capacity,
-    int cell_x,
-    int cell_y) {
+    std::int64_t transform_capacity) {
   const std::int64_t terminal =
       static_cast<std::int64_t>(macroblock.transform_begin) +
       macroblock.transform_count;
-  if (terminal > transform_capacity) return false;
+  if (terminal > transform_capacity) return 0;
+  std::uint32_t mask = 0;
   for (std::int64_t row = macroblock.transform_begin; row < terminal; ++row) {
     const AvcTransformProgramRow transform = transforms[row];
     if (transform.plane != 0) continue;
-    if (transform.category == 1) return true;
+    if (transform.category == 1) return 0xffffu;
     if (transform.transform_log2 == 3) {
-      if ((cell_x >> 1) == (transform.block & 1) &&
-          (cell_y >> 1) == (transform.block >> 1)) {
-        return true;
+      const int first_x = (transform.block & 1) << 1;
+      const int first_y = (transform.block >> 1) << 1;
+      for (int y = 0; y < 2; ++y) {
+        for (int x = 0; x < 2; ++x) {
+          mask |= 1u << ((first_y + y) * 4 + first_x + x);
+        }
       }
       continue;
     }
     int block_x = 0;
     int block_y = 0;
     avc_luma_block_coordinates(transform.block,&block_x,&block_y);
-    if (block_x == cell_x && block_y == cell_y) return true;
+    mask |= 1u << (block_y * 4 + block_x);
   }
-  return false;
+  return mask;
 }
 
 __device__ inline AvcMotionDescriptor avc_motion_descriptor(
@@ -132,9 +134,9 @@ __device__ inline int avc_boundary_strength(
     const AvcMacroblockTopologyRow& q,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
-    const AvcTransformProgramRow* transforms,
-    std::int64_t transform_capacity,
     const AvcSamplePredictionMetadata& metadata,
+    std::uint32_t p_coefficient_mask,
+    std::uint32_t q_coefficient_mask,
     int p_x,
     int p_y,
     int q_x,
@@ -143,10 +145,8 @@ __device__ inline int avc_boundary_strength(
   const bool intra = p.kind <= avc_mb_intra16 || p.kind == avc_mb_pcm ||
       q.kind <= avc_mb_intra16 || q.kind == avc_mb_pcm;
   if (intra) return macroblock_edge ? 4 : 3;
-  if (avc_luma_cell_has_coefficients(
-          p,transforms,transform_capacity,p_x,p_y) ||
-      avc_luma_cell_has_coefficients(
-          q,transforms,transform_capacity,q_x,q_y)) {
+  if ((p_coefficient_mask & (1u << (p_y * 4 + p_x))) != 0 ||
+      (q_coefficient_mask & (1u << (q_y * 4 + q_x))) != 0) {
     return 2;
   }
   return avc_motion_different(
@@ -238,6 +238,10 @@ __device__ inline void avc_deblock_macroblock_samples(
       storage.values + unique * kAvcMacroblockSampleCount;
   const bool current_required =
       (storage.requirements[unique] & kAvcDeblockedSamples) != 0;
+  std::uint32_t current_coefficient_mask = lane == 0
+      ? avc_luma_coefficient_mask(current,transforms,transform_capacity) : 0;
+  current_coefficient_mask = __shfl_sync(
+      0xffffffff,current_coefficient_mask,0);
   for (int vertical = 1; vertical >= 0; --vertical) {
     const int edges = vertical != 0 ? 4 : 4;
     for (int edge = 0; edge < edges; ++edge) {
@@ -249,6 +253,7 @@ __device__ inline void avc_deblock_macroblock_samples(
       AvcMacroblockTopologyRow adjacent = current;
       std::uint8_t* p_values = q_values;
       bool adjacent_required = current_required;
+      std::uint32_t adjacent_coefficient_mask = current_coefficient_mask;
       if (external) {
         const int neighbor_x = macroblock_x - (vertical != 0 ? 1 : 0);
         const int neighbor_y = macroblock_y - (vertical != 0 ? 0 : 1);
@@ -272,6 +277,11 @@ __device__ inline void avc_deblock_macroblock_samples(
         adjacent_required =
             (storage.requirements[p_unique] & kAvcDeblockedSamples) != 0;
         if (!current_required && !adjacent_required) continue;
+        adjacent_coefficient_mask = lane == 0
+            ? avc_luma_coefficient_mask(
+                  adjacent,transforms,transform_capacity) : 0;
+        adjacent_coefficient_mask = __shfl_sync(
+            0xffffffff,adjacent_coefficient_mask,0);
       } else if (!current_required) {
         continue;
       }
@@ -285,7 +295,8 @@ __device__ inline void avc_deblock_macroblock_samples(
             (vertical != 0 ? q_cell_y : edge - 1);
         luma_segment_strength = avc_boundary_strength(
             adjacent,current,predictions,prediction_capacity,
-            transforms,transform_capacity,metadata,
+            metadata,
+            adjacent_coefficient_mask,current_coefficient_mask,
             p_cell_x,p_cell_y,q_cell_x,q_cell_y,external);
       }
       int adjacent_qp = lane == 0
@@ -323,7 +334,8 @@ __device__ inline void avc_deblock_macroblock_samples(
             (vertical != 0 ? q_cell_y : edge * 2 - 1);
         chroma_segment_strength = avc_boundary_strength(
             adjacent,current,predictions,prediction_capacity,
-            transforms,transform_capacity,metadata,
+            metadata,
+            adjacent_coefficient_mask,current_coefficient_mask,
             p_cell_x,p_cell_y,q_cell_x,q_cell_y,external);
       }
       const int chroma_plane = (lane >> 3) + 1;
