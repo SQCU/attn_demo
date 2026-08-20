@@ -301,7 +301,7 @@ def apply_exact_swiglu_gauge(
         up_bias * scale,
         down / scale[:, None, :],
         weights.atom_order,
-        weights.copies_per_atom,
+        weights.routed_copies_per_atom,
     )
 
 

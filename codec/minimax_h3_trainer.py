@@ -19,7 +19,10 @@ from codec.minimax_h3_artifact import (
     H3StudentProjectionRole,
     construct_h3_compilation_artifact,
 )
-from codec.minimax_h3_attention_compiler import refit_adaln_free_attention_projections
+from codec.minimax_h3_attention_compiler import (
+    H3AttentionSupportHomotopy,
+    refit_adaln_free_attention_projections,
+)
 from codec.minimax_h3_btrm import (
     H3BTRMArchive,
     H3BTRMFeatureMap,
@@ -41,7 +44,11 @@ from codec.minimax_h3_humansand import (
     H3HumanSandFFNArtifact,
     H3HumanSandFFNBlockArtifact,
 )
-from codec.minimax_h3_sparse_compiler import H3FFNCompilation, compile_h3_sparse_ffn
+from codec.minimax_h3_sparse_compiler import (
+    H3FFNCompilation,
+    MINIMAX_H3_SPARSE_FFN_TOPOLOGY,
+    compile_h3_sparse_ffn,
+)
 from codec.minimax_h3_task import H3TaskProgram
 from codec.minimax_h3_teacher import (
     H3AdaLNFamily,
@@ -95,14 +102,11 @@ class H3OutputCompilerOperands(NamedTuple):
 
 
 class H3StudentBirthPlan(NamedTuple):
-    """The sole topology, task-coordinate, and compilation-weight authority."""
+    """Task coordinates, attention homotopy, and compilation weights."""
 
     task: H3TaskProgram
     time_embeddings: torch.Tensor
-    expert_count: int
-    expert_width: int
-    shared_count: int
-    routed_count: int
+    attention_support: H3AttentionSupportHomotopy
     retained_modes: int
     value_weight: torch.Tensor
     jvp_weight: torch.Tensor
@@ -269,10 +273,7 @@ def compile_diffusers_h3_student_birth(
             block.ffn,
             operands.output_projection,
             plan.task.log_snr,
-            plan.expert_count,
-            plan.expert_width,
-            plan.shared_count,
-            plan.routed_count,
+            MINIMAX_H3_SPARSE_FFN_TOPOLOGY,
             plan.retained_modes,
             plan.value_weight,
             plan.jvp_weight,
@@ -321,10 +322,7 @@ def compile_diffusers_h3_student_birth(
                 device=ffn.gate_weight.device,
                 dtype=ffn.gate_weight.dtype,
             ),
-            plan.expert_count,
-            plan.expert_width,
-            plan.shared_count,
-            plan.routed_count,
+            MINIMAX_H3_SPARSE_FFN_TOPOLOGY,
             plan.retained_modes,
             plan.value_weight,
             plan.jvp_weight,
@@ -363,6 +361,8 @@ def compile_diffusers_h3_student_birth(
     )
     return H3AnalyticalCompilation(
         plan.task,
+        MINIMAX_H3_SPARSE_FFN_TOPOLOGY,
+        plan.attention_support,
         families,
         compiled,
         attention_refits,
@@ -404,7 +404,7 @@ def construct_h3_humansand_ffn_modules(
     blocks: tuple[H3FFNCompilation, ...],
     artifacts: tuple[H3HumanSandFFNBlockArtifact, ...],
     token_rank: int,
-    maximum_routed_rows: int,
+    maximum_selected_rows: int,
 ) -> tuple[ArtifactHumanSandH3SparseSwiGLU, ...]:
     """Bind sparse FFN semantics to their artifact-owned native operands."""
 
@@ -413,7 +413,7 @@ def construct_h3_humansand_ffn_modules(
             block,
             artifact,
             token_rank,
-            maximum_routed_rows,
+            maximum_selected_rows,
         )
         for block, artifact in zip(blocks, artifacts, strict=True)
     )
@@ -653,7 +653,7 @@ def construct_h3_humansand_sparse_student(
     human_sand: H3HumanSandFFNArtifact,
     backends: H3HumanSandStudentBackends,
     token_rank: int,
-    maximum_routed_rows: int,
+    maximum_selected_rows: int,
     timestep_carrier_scale: float,
 ) -> AdaLNFreeSparseH3Denoiser:
     """Construct H3 with every sparse FFN borrowing its published FP4 payload."""
@@ -663,13 +663,13 @@ def construct_h3_humansand_sparse_student(
         analysis.ffn_blocks,
         human_sand.main,
         token_rank,
-        maximum_routed_rows,
+        maximum_selected_rows,
     )
     refiner_ffns = construct_h3_humansand_ffn_modules(
         analysis.refiner_ffn_blocks,
         human_sand.refiner,
         token_rank,
-        maximum_routed_rows,
+        maximum_selected_rows,
     )
     main_attention = construct_h3_sparse_attention_modules(
         teacher,

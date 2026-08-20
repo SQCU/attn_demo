@@ -34,7 +34,7 @@ class H3BlockOMPResult(NamedTuple):
 
 
 class H3NurseryInstallation(NamedTuple):
-    """Zero-sum full-cover-preserving nursery and anchor replacement."""
+    """Nursery replacement preserving the analytical all-expert aggregate."""
 
     weights: H3SparseFFNWeights
     lifecycle: H3ExpertLifecycle
@@ -159,7 +159,7 @@ def install_zero_sum_nursery_down(
     generation: torch.Tensor,
     omp: H3BlockOMPResult,
 ) -> H3NurseryInstallation:
-    """Install active OMP blocks while preserving the all-expert full cover."""
+    """Install OMP blocks while preserving the analytical aggregate identity."""
 
     chosen = candidate_experts.index_select(
         0,
@@ -206,7 +206,7 @@ def install_zero_sum_nursery_down(
             weights.up_bias,
             next_down,
             weights.atom_order,
-            weights.copies_per_atom,
+            weights.routed_copies_per_atom,
         ),
         H3ExpertLifecycle(next_state, next_owner, next_generation),
     )

@@ -6,10 +6,13 @@ from typing import NamedTuple
 
 import torch
 
-from codec.minimax_h3_attention_compiler import H3AttentionProjectionRefit
+from codec.minimax_h3_attention_compiler import (
+    H3AttentionProjectionRefit,
+    H3AttentionSupportHomotopy,
+)
 from codec.minimax_h3_checkpoint import H3DeployedTeacherProjectionMap
 from codec.minimax_h3_output_compiler import H3OutputProjectionRefit
-from codec.minimax_h3_sparse_compiler import H3FFNCompilation
+from codec.minimax_h3_sparse_compiler import H3FFNCompilation, H3SparseFFNTopology
 from codec.minimax_h3_task import H3TaskProgram
 from codec.minimax_h3_teacher import H3AdaLNFamily
 
@@ -18,6 +21,8 @@ class H3AnalyticalCompilation(NamedTuple):
     """Teacher-analysis result from which the executable artifact is packed."""
 
     task: H3TaskProgram
+    ffn_topology: H3SparseFFNTopology
+    attention_support: H3AttentionSupportHomotopy
     adaln_families: tuple[H3AdaLNFamily, ...]
     ffn_blocks: tuple[H3FFNCompilation, ...]
     attention_refits: tuple[H3AttentionProjectionRefit, ...]

@@ -1,9 +1,10 @@
 """Measure the committed H3 HumanSand artifact through its deployment ABI.
 
-The program intentionally exercises one H3-width expert bank instead of
-constructing the complete 50-block student.  It measures both physical weight
-charts, the selected-expert SwiGLU forward, its native backward, and the whole
-module latency while retaining H3's 5376-by-896 fine-grained expert geometry.
+The program intentionally exercises a sixteen-expert one-block fixture instead
+of constructing the complete 50-block student.  The fixture preserves the
+deployed two-shared-plus-top-6 route cardinality and H3's 5376-by-896 expert
+geometry while bounding metric residency.  Its report distinguishes fixture
+residency from the authoritative 160-routed-plus-two-shared architecture.
 """
 
 from __future__ import annotations
@@ -13,6 +14,11 @@ import time
 
 import torch
 
+from codec.minimax_h3_attention_compiler import (
+    compile_h3_attention_support_homotopy,
+    dense_attention_far_field_targets,
+    h3_attention_flex_mask,
+)
 from codec.minimax_h3_humansand import (
     ArtifactHumanSandH3SparseSwiGLU,
     construct_h3_humansand_ffn_artifact,
@@ -22,14 +28,64 @@ from codec.minimax_h3_sparse_compiler import (
     H3CompiledRoutes,
     H3FFNCompilation,
     H3SparseFFNWeights,
+    MINIMAX_H3_SPARSE_FFN_TOPOLOGY,
 )
 from src.dnn.modules.minimax_h3_sparse_ffn import reference_selected_h3_swiglu
 
 
+def _attention_support_metrics(device: torch.device) -> tuple[dict, ...]:
+    sequence = 256
+    positions = torch.arange(sequence, device=device)
+    distance = (positions[:, None] - positions[None, :]).abs()
+    local = distance <= 8
+    mandatory = torch.eye(sequence, dtype=torch.bool, device=device)
+    probabilities = torch.softmax(
+        torch.randn(2, 4, sequence, sequence, device=device),
+        dim=-1,
+    )
+    homotopy = compile_h3_attention_support_homotopy(
+        torch.tensor((0.0, 0.5, 1.0), device=device)
+    )
+    supports = tuple(
+        dense_attention_far_field_targets(
+            probabilities,
+            local,
+            mandatory,
+            fraction,
+        )
+        for fraction in homotopy.retained_fractions
+    )
+    return tuple(
+        {
+            "retained_fraction": float(support.retained_fraction),
+            "minimum_index_count": int(support.selected_counts.amin()),
+            "mean_index_count": float(support.selected_counts.float().mean()),
+            "maximum_index_count": int(support.selected_counts.amax()),
+            "flex_mask_density": float(
+                h3_attention_flex_mask(support).float().mean()
+            ),
+            "far_field_mass_regret": float(
+                torch.where(
+                    support.far_field_mass > 0,
+                    1.0
+                    - support.selected_mass
+                    / support.far_field_mass.clamp_min(
+                        torch.finfo(support.far_field_mass.dtype).tiny
+                    ),
+                    torch.zeros_like(support.far_field_mass),
+                ).mean()
+            ),
+        }
+        for support in supports
+    )
+
+
 def _h3_block(device: torch.device) -> H3FFNCompilation:
-    experts = 8
-    hidden = 5_376
-    width = 896
+    topology = MINIMAX_H3_SPARSE_FFN_TOPOLOGY
+    routed_experts = 14
+    experts = routed_experts + topology.shared_expert_count
+    hidden = topology.hidden_width
+    width = topology.expert_width
     gate = torch.randn(experts, width, hidden, device=device) * hidden**-0.5
     up = torch.randn(experts, width, hidden, device=device) * hidden**-0.5
     down = torch.randn(experts, hidden, width, device=device) * width**-0.5
@@ -50,19 +106,32 @@ def _h3_block(device: torch.device) -> H3FFNCompilation:
         torch.empty(0, device=device),
         torch.empty(0, device=device),
     )
-    shared = torch.tensor((0, 1), dtype=torch.int64, device=device)
-    routed_candidates = torch.arange(2, experts, dtype=torch.int64, device=device)
-    routed_experts = torch.tensor(((2, 3),), dtype=torch.int64, device=device)
-    selected = torch.cat((shared, routed_experts[0]))[None, :]
+    shared = torch.arange(
+        routed_experts,
+        experts,
+        dtype=torch.int64,
+        device=device,
+    )
+    routed_candidates = torch.arange(
+        routed_experts,
+        dtype=torch.int64,
+        device=device,
+    )
+    selected_routed = torch.arange(
+        topology.routed_per_token,
+        dtype=torch.int64,
+        device=device,
+    )[None, :]
+    selected = torch.cat((shared, selected_routed[0]))[None, :]
     routes = H3CompiledRoutes(
         shared,
         routed_candidates,
-        routed_experts,
+        selected_routed,
         selected,
         torch.ones_like(selected, dtype=torch.float32),
         torch.empty(0, device=device),
     )
-    return H3FFNCompilation(weights, weights, signatures, routes, torch.ones((), device=device))
+    return H3FFNCompilation(weights, weights, signatures, routes)
 
 
 def _elapsed_milliseconds(call, repetitions: int) -> float:
@@ -91,13 +160,19 @@ def main() -> None:
         block,
         artifact.main[0],
         token_rank=16,
-        maximum_routed_rows=tokens * 4,
+        maximum_selected_rows=(
+            tokens * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.active_expert_count
+        ),
     )
     hidden = torch.randn(tokens, 5_376, device=device, requires_grad=True)
-    logits = torch.zeros(tokens, 8, device=device)
-    logits[:, 2] = 2.0
-    logits[:, 3] = 1.0
-    amplitudes = torch.ones(tokens, 8, device=device)
+    logits = torch.zeros(tokens, 16, device=device)
+    logits[:, : MINIMAX_H3_SPARSE_FFN_TOPOLOGY.routed_per_token] = torch.arange(
+        MINIMAX_H3_SPARSE_FFN_TOPOLOGY.routed_per_token,
+        0,
+        -1,
+        device=device,
+    )
+    amplitudes = torch.ones(tokens, 16, device=device)
 
     native = module(hidden, logits, amplitudes)
     reference_hidden = hidden.detach().clone().requires_grad_(True)
@@ -125,15 +200,25 @@ def main() -> None:
         20,
     )
     route_count = int(native.routing.selected_experts.shape[1])
-    active_flops = 6 * tokens * route_count * 5_376 * 896
+    active_flops = (
+        6
+        * tokens
+        * route_count
+        * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.hidden_width
+        * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.expert_width
+    )
     projection_metrics = tuple(
         {
             "forward_relative_mse": float(metric.forward_relative_mse),
             "transpose_relative_mse": float(metric.transpose_relative_mse),
             "forward_max_abs": float(metric.forward_max_abs),
             "transpose_max_abs": float(metric.transpose_max_abs),
-            "forward_route4_fraction": float(metric.forward_route4_fraction),
-            "transpose_route4_fraction": float(metric.transpose_route4_fraction),
+            "four_over_six_forward_four_range_fraction": float(
+                metric.forward_four_range_fraction
+            ),
+            "four_over_six_transpose_four_range_fraction": float(
+                metric.transpose_four_range_fraction
+            ),
         }
         for metric in artifact.metrics
     )
@@ -144,11 +229,31 @@ def main() -> None:
             "torch": torch.__version__,
         },
         "geometry": {
-            "experts": 8,
-            "active_experts_per_token": route_count,
+            "deployed_routed_experts": (
+                MINIMAX_H3_SPARSE_FFN_TOPOLOGY.routed_expert_count
+            ),
+            "deployed_shared_expert_equivalents": (
+                MINIMAX_H3_SPARSE_FFN_TOPOLOGY.shared_expert_count
+            ),
+            "deployed_routed_experts_per_token": (
+                MINIMAX_H3_SPARSE_FFN_TOPOLOGY.routed_per_token
+            ),
+            "deployed_active_expert_equivalents_per_token": (
+                MINIMAX_H3_SPARSE_FFN_TOPOLOGY.active_expert_count
+            ),
+            "measurement_resident_experts": 16,
+            "measurement_active_experts_per_token": route_count,
+            "deployed_resident_ffn_projection_parameters_50_blocks": (
+                50
+                * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.resident_projection_parameters_per_block
+            ),
+            "deployed_active_ffn_projection_parameters_50_blocks": (
+                50
+                * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.active_projection_parameters_per_block
+            ),
             "tokens": tokens,
-            "hidden": 5_376,
-            "expert_width": 896,
+            "hidden": MINIMAX_H3_SPARSE_FFN_TOPOLOGY.hidden_width,
+            "expert_width": MINIMAX_H3_SPARSE_FFN_TOPOLOGY.expert_width,
         },
         "packing": {
             "seconds": pack_seconds,
@@ -173,6 +278,7 @@ def main() -> None:
             "latency_ms": latency_ms,
             "active_tflops": active_flops / (latency_ms * 1.0e9),
         },
+        "attention_support_homotopy": _attention_support_metrics(device),
     }
     print(json.dumps(report, indent=2, sort_keys=True))
 

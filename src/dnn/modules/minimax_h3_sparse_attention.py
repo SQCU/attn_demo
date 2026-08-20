@@ -8,10 +8,18 @@ import torch
 
 
 class H3IndexerSelection(NamedTuple):
-    """Indexer scores and fixed-width key referents for every query row."""
+    """Indexer scores plus padded ragged key referents for every query row."""
 
     scores: torch.Tensor
     indices: torch.Tensor
+    counts: torch.Tensor
+
+
+class H3IndexerOperands(NamedTuple):
+    """Indexer features and the scheduled retained support fraction."""
+
+    features: torch.Tensor
+    retained_fraction: torch.Tensor
 
 
 class H3SparseAttentionOperands(NamedTuple):
@@ -19,22 +27,22 @@ class H3SparseAttentionOperands(NamedTuple):
 
     rotary: tuple[torch.Tensor, torch.Tensor]
     local_support: torch.Tensor
-    indexer: torch.Tensor
+    indexer: H3IndexerOperands
 
 
 class H3SparseAttentionBackend(torch.nn.Module):
-    """One resident rotary/indexer/selected-attention implementation."""
+    """One resident rotary/indexer/ragged-attention implementation."""
 
     def __init__(
         self,
         rotary: torch.nn.Module,
         indexer: torch.nn.Module,
-        selected_attention: torch.nn.Module,
+        indexed_attention: torch.nn.Module,
     ) -> None:
         super().__init__()
         self.rotary = rotary
         self.indexer = indexer
-        self.selected_attention = selected_attention
+        self.indexed_attention = indexed_attention
 
     def forward(
         self,
@@ -46,7 +54,7 @@ class H3SparseAttentionBackend(torch.nn.Module):
     ) -> torch.Tensor:
         query, key = self.rotary(query, key, operands.rotary)
         selection = self.indexer(hidden, query, key, operands.indexer)
-        return self.selected_attention(
+        return self.indexed_attention(
             query, key, value, selection.indices, operands.local_support
         )
 
@@ -91,6 +99,7 @@ class CompiledH3BidirectionalSparseAttention(torch.nn.Module):
 
 __all__ = [
     "CompiledH3BidirectionalSparseAttention",
+    "H3IndexerOperands",
     "H3IndexerSelection",
     "H3SparseAttentionBackend",
     "H3SparseAttentionOperands",

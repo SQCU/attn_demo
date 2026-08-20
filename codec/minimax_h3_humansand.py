@@ -38,8 +38,8 @@ class H3HumanSandProjectionMetric(NamedTuple):
     transpose_relative_mse: torch.Tensor
     forward_max_abs: torch.Tensor
     transpose_max_abs: torch.Tensor
-    forward_route4_fraction: torch.Tensor
-    transpose_route4_fraction: torch.Tensor
+    forward_four_range_fraction: torch.Tensor
+    transpose_four_range_fraction: torch.Tensor
 
 
 class H3HumanSandFFNBlockArtifact(NamedTuple):
@@ -280,15 +280,34 @@ def construct_h3_humansand_compiled_student(
     analysis: H3AnalyticalCompilation,
     teacher: H3DeployedTeacherProjectionMap,
     coordinate_maps: tuple[H3AcceptedCoordinateMap, ...],
-    route_schedules: tuple[H3SparseExecutionSchedule, ...],
     index_schedules: tuple[H3SparseExecutionSchedule, ...],
     objective_trace: H3CompilationObjectiveTrace,
 ) -> H3HumanSandCompiledStudent:
-    """Publish one base artifact and its typed FFN execution view together."""
+    """Publish the student with routes derived from its analytical birth."""
 
     ffn = construct_h3_humansand_ffn_artifact(
         analysis.ffn_blocks,
         analysis.refiner_ffn_blocks,
+    )
+    all_blocks = analysis.ffn_blocks + analysis.refiner_ffn_blocks
+    route_schedules = tuple(
+        H3SparseExecutionSchedule(
+            (
+                f"ffn.{block_index}.shared_plus_top"
+                f"{analysis.ffn_topology.routed_per_token}_routed"
+            ),
+            torch.tensor(
+                (2 * block_index, 2 * block_index + 1),
+                device=block.routes.selected_experts.device,
+                dtype=torch.int64,
+            ),
+            block.routes.selected_experts,
+            block.routes.amplitudes.gather(
+                1,
+                block.routes.selected_experts,
+            ),
+        )
+        for block_index, block in enumerate(all_blocks)
     )
     compilation = construct_h3_compilation_artifact_from_projections(
         analysis,
@@ -420,7 +439,7 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
         block: H3FFNCompilation,
         artifact: H3HumanSandFFNBlockArtifact,
         token_rank: int,
-        maximum_routed_rows: int,
+        maximum_selected_rows: int,
     ) -> None:
         super().__init__()
         from dc_attention.hsand_nvfp4_sm120 import (
@@ -447,9 +466,9 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
         self._publish_payload("down_transpose", artifact.down.transpose)
         experts, hidden, doubled_width = self.gate_up_master.shape
         width = doubled_width // 2
-        hidden_rows = _shape_probe(maximum_routed_rows, hidden, self.gate_up_master.device)
-        gate_rows = _shape_probe(maximum_routed_rows, doubled_width, self.gate_up_master.device)
-        feature_rows = _shape_probe(maximum_routed_rows, width, self.gate_up_master.device)
+        hidden_rows = _shape_probe(maximum_selected_rows, hidden, self.gate_up_master.device)
+        gate_rows = _shape_probe(maximum_selected_rows, doubled_width, self.gate_up_master.device)
+        feature_rows = _shape_probe(maximum_selected_rows, width, self.gate_up_master.device)
         offsets = torch.zeros(experts, dtype=torch.int32, device=self.gate_up_master.device)
         workspace_bytes = max(
             preflight_hsand_grouped_linear_workspace_bytes(
