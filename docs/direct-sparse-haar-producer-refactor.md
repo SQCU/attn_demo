@@ -734,10 +734,10 @@ syntax pass.
 
 The full 13,763-access-unit, four-slot path now closes 194,304--246,400 root
 queries to 261,309--402,828 macroblocks per slot.  Twenty identical-work
-repetitions measured a 1,286.97 ms median and 10,694.12 access units/s.  Ring
-storage is compiled per scheduled slot; assigning every slot the largest
-packet horizon instead attempted a fourth 5.51 GiB topology allocation and is
-not retained.
+repetitions measured a 1,265.47 ms median, 10,875.81 access units/s, and 4.60%
+latency coefficient of variation.  Ring storage is compiled per scheduled
+slot; assigning every slot the largest packet horizon instead attempted a
+fourth 5.51 GiB topology allocation and is not retained.
 
 This row still does not claim completed image decoding.  The closure's newly
 admitted macroblocks require value-program availability without a second CABAC
