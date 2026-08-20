@@ -124,9 +124,12 @@ def _ensure_ops() -> None:
     def vendor_linear_act(x: torch.Tensor, weight_t: torch.Tensor, bias: torch.Tensor, use_gelu: bool) -> torch.Tensor:
         # The intersection choice: cuBLASLt's native GEMM epilogue
         # (vendor-grade mainloop AND closed seam) via torch._addmm_activation.
-        flat = x.reshape(-1, x.shape[-1])
+        # Custom ops are opaque to autocast: normalize dtypes like every
+        # sibling rung (review CRITICAL: LayerNorm feeds fp32 under
+        # autocast; the vendor kernel demands matching operand dtypes).
+        flat = x.reshape(-1, x.shape[-1]).to(torch.bfloat16)
         out = torch._addmm_activation(bias, flat, weight_t, use_gelu=use_gelu)
-        return out.reshape(*x.shape[:-1], weight_t.shape[1])
+        return out.reshape(*x.shape[:-1], weight_t.shape[1]).to(x.dtype)
 
     @vendor_linear_act.register_fake
     def _(x, weight_t, bias, use_gelu):
@@ -135,9 +138,9 @@ def _ensure_ops() -> None:
     @torch.library.custom_op("typed_lowering::vendor_conv1x1_act", mutates_args=())
     def vendor_conv1x1_act(x: torch.Tensor, weight_t: torch.Tensor, bias: torch.Tensor, use_gelu: bool) -> torch.Tensor:
         n, c, h, w_ = x.shape
-        flat = x.permute(0, 2, 3, 1).reshape(-1, c)
+        flat = x.permute(0, 2, 3, 1).reshape(-1, c).to(torch.bfloat16)
         out = torch._addmm_activation(bias, flat, weight_t, use_gelu=use_gelu)
-        return out.reshape(n, h, w_, weight_t.shape[1]).permute(0, 3, 1, 2).contiguous()
+        return out.reshape(n, h, w_, weight_t.shape[1]).permute(0, 3, 1, 2).contiguous().to(x.dtype)
 
     @vendor_conv1x1_act.register_fake
     def _(x, weight_t, bias, use_gelu):
@@ -187,7 +190,11 @@ def _site_index(plan: dict):
         if entry.get("rung") in FP8_RUNGS:
             fp8_sites.add(site_location(entry["site"]))
     for chain in plan.get("fused_chains", []):
-        if chain.get("activation") in ("gelu", "quickgelu") and "site" in chain:
+        # Activation-agnostic: chains are certified by the counterfactual's
+        # seam economics, and the LADDER decides the lowering (vendor /
+        # synthesis / named rejection). The old gelu-only filter here is
+        # why relu chains never reached any rung (review finding).
+        if "site" in chain:
             chain_sites.add(site_location(chain["site"]))
     return fp8_sites, chain_sites
 

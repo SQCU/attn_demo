@@ -192,16 +192,10 @@ def main() -> None:
         ("gelu", True, lambda z: torch.nn.functional.gelu(z)),
     ):
         def vendor_probe():
-            m, k, n = 1568, 768, 3072
-            torch.manual_seed(0)
-            x = torch.randn(m, k, device="cuda", dtype=torch.bfloat16)
-            w = torch.randn(n, k, device="cuda", dtype=torch.bfloat16) * 0.02
-            b = torch.randn(n, device="cuda", dtype=torch.bfloat16)
-            wt = w.t().contiguous()
-            fused = torch._addmm_activation(b, x, wt, use_gelu=use_gelu)
-            reference = reference_fn(torch.nn.functional.linear(x, w, b).float())
-            max_rel = ((fused.float() - reference).abs().max() / (reference.abs().max() + 1e-8)).item()
-
+            # Multi-shape evidence (review: one shape was doing all-shapes
+            # work): transformer-MLP, small-M tail, and conv-like M=N*H*W.
+            shapes = ((1568, 768, 3072), (128, 768, 3072), (6272, 192, 768))
+            worst_rel, ratios = 0.0, []
             def timed(fn):
                 for _ in range(5):
                     fn()
@@ -212,11 +206,52 @@ def main() -> None:
                 torch.cuda.synchronize()
                 return (time.perf_counter() - start) / 50
 
-            fused_s = timed(lambda: torch._addmm_activation(b, x, wt, use_gelu=use_gelu))
-            unfused_s = timed(lambda: reference_fn(torch.nn.functional.linear(x, w, b)))
-            return {"max_rel": round(max_rel, 5), "passed": max_rel < TOLERANCE,
-                    "fused_us": round(fused_s * 1e6, 1), "unfused_us": round(unfused_s * 1e6, 1),
-                    "speed_ratio": round(unfused_s / fused_s, 3)}
+            per_shape = []
+            for m, k, n in shapes:
+                torch.manual_seed(0)
+                x = torch.randn(m, k, device="cuda", dtype=torch.bfloat16)
+                w = torch.randn(n, k, device="cuda", dtype=torch.bfloat16) * 0.02
+                b = torch.randn(n, device="cuda", dtype=torch.bfloat16)
+                wt = w.t().contiguous()
+                fused = torch._addmm_activation(b, x, wt, use_gelu=use_gelu)
+                reference = reference_fn(torch.nn.functional.linear(x, w, b).float())
+                max_rel = ((fused.float() - reference).abs().max() / (reference.abs().max() + 1e-8)).item()
+                worst_rel = max(worst_rel, max_rel)
+                fused_s = timed(lambda: torch._addmm_activation(b, x, wt, use_gelu=use_gelu))
+                unfused_s = timed(lambda: reference_fn(torch.nn.functional.linear(x, w, b)))
+                ratios.append(unfused_s / fused_s)
+                per_shape.append({"shape": [m, k, n], "max_rel": round(max_rel, 5),
+                                  "fused_us": round(fused_s * 1e6, 1),
+                                  "speed_ratio": round(unfused_s / fused_s, 3)})
+            # Vendor-vs-synthesis evidence at the tile-eligible shape (review:
+            # the displaced alternative was never timed). Best-effort: cuTile
+            # synthesis of the same single-op epilogue, bias variant.
+            cutile_us = None
+            try:
+                from tile_synthesis import load_kernel as _lk, write_kernel as _wk
+                from cutile_kernels import tile_epilogue_forward as _fwd
+                import tempfile as _tf
+
+                path_k, _sig, err = _wk((op_name if op_name != "gelu" else "gelu",), True,
+                                        Path(_tf.mkdtemp(prefix="vendor_vs_")))
+                if path_k is not None:
+                    kern, load_err = _lk(path_k)
+                    if kern is not None:
+                        m, k, n = shapes[0]
+                        torch.manual_seed(0)
+                        x = torch.randn(m, k, device="cuda", dtype=torch.bfloat16)
+                        w = torch.randn(n, k, device="cuda", dtype=torch.bfloat16) * 0.02
+                        b = torch.randn(n, device="cuda", dtype=torch.bfloat16)
+                        wt = w.t().contiguous()
+                        b2 = b.reshape(1, -1).contiguous()
+                        _fwd(x, wt, b2, kern)  # compile before timing
+                        cutile_s = timed(lambda: _fwd(x, wt, b2, kern))
+                        cutile_us = round(cutile_s * 1e6, 1)
+            except Exception as probe_error:
+                cutile_us = f"unavailable: {error_string(probe_error)[:80]}"
+            return {"max_rel": round(worst_rel, 5), "passed": worst_rel < TOLERANCE,
+                    "speed_ratio": round(min(ratios), 3), "per_shape": per_shape,
+                    "cutile_us_at_shape0": cutile_us}
 
         row, error = attempt(vendor_probe)
         if error is not None:

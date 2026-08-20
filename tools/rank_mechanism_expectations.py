@@ -58,7 +58,23 @@ def main() -> None:
         if p:
             mechanisms["portfolio"].append(p["gain_vs_inductor"]); slot["portfolio"].append(p["gain_vs_inductor"])
     n = len(rows)
-    report = {"rows": n, "mechanisms": {}, "by_bucket": {}}
+    # Per-RUNG attribution from the rewrites dicts (review: vendor/tile/fp8
+    # folded into one 'typed' label made new rungs unrankable by the tool
+    # whose rankings justify rungs).
+    rung_rows: dict[str, list] = {}
+    for r in rows:
+        rw = r.get("rewrites") or {}
+        if not r.get("typed_ms") or r.get("typed_rolled_back"):
+            continue
+        gain = r["inductor_ms"] / r["typed_ms"]
+        for key in ("fp8_linear", "fp8_conv1x1", "fp8_matmul", "tile_epilogue", "vendor_epilogue", "linear_gelu"):
+            if rw.get(key):
+                rung_rows.setdefault(key, []).append(gain)
+    report = {"rows": n, "mechanisms": {}, "rungs": {}, "by_bucket": {}}
+    for key, gains_r in sorted(rung_rows.items()):
+        report["rungs"][key] = {"n": len(gains_r), "expected_gain": round(sum(gains_r) / len(gains_r), 3),
+                                "geomean": round(geomean(gains_r), 3) if geomean(gains_r) else None}
+        print(f"rung {key:16s} n={len(gains_r):3d}  E[gain|fired]={sum(gains_r)/len(gains_r):.3f}")
     print(f"{n} measured rows across all rounds\n")
     print(f"{'mechanism':22s} {'coverage':>9s} {'E[gain|applied]':>16s} {'P(win)':>7s} {'geomean':>8s}")
     for name, gains in mechanisms.items():

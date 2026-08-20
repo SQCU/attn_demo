@@ -149,18 +149,41 @@ def resolve_vocabulary(proven: set | None = None, probe: dict | None = None) -> 
     return resolved
 
 
+_VENDOR_CACHE: dict = {}
+
+
 def vendor_epilogues() -> dict:
     """Vendor-fused (cuBLASLt) epilogue ops proven by the device probe.
 
-    op -> probe row (numerics + fused/unfused speed ratio). The lowering
-    ladder prefers a proven vendor epilogue over cuTile synthesis: vendor
-    GEMM quality AND a closed seam — the intersection choice. Absent or
-    refuted rows keep the op on the synthesis rung.
+    Admission requires numerics ("passed") AND a measured fused-vs-unfused
+    speed win (speed_ratio > 1.0) AND, when both sides are known, that the
+    probe device matches the running device — vendor speed claims are
+    per-device facts, not software facts (review findings: passed gated
+    numerics only; ws-1 evidence would silently authorize other hosts).
+    Cached per process like resolve_vocabulary.
     """
 
+    if "rows" in _VENDOR_CACHE:
+        return _VENDOR_CACHE["rows"]
     found = _find_probe_dump()
     probe = json.loads(found.read_text()) if found else {}
-    return {op: row for op, row in probe.get("vendor_epilogues", {}).items() if row.get("passed")}
+    device_ok = True
+    probe_device = probe.get("device")
+    try:
+        import torch
+
+        if probe_device and torch.cuda.is_available():
+            device_ok = torch.cuda.get_device_name(0) == probe_device
+    except Exception:
+        pass
+    rows = {}
+    if device_ok:
+        rows = {
+            op: row for op, row in probe.get("vendor_epilogues", {}).items()
+            if row.get("passed") and (row.get("speed_ratio") or 0) > 1.0
+        }
+    _VENDOR_CACHE["rows"] = rows
+    return rows
 
 
 def missing_intrinsics(op: str, proven: set | None = None) -> list:

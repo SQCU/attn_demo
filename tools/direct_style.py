@@ -20,6 +20,8 @@ direct style as the house pattern, not accidental continuation passing.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import json
 import os
 
@@ -34,6 +36,7 @@ def write_json_atomic(path, value, indent: int = 1) -> None:
     filesystem.
     """
 
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
     temp = f"{path}.tmp"
     with open(temp, "w") as handle:
         handle.write(json.dumps(value, indent=indent) + "\n")
