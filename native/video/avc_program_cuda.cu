@@ -765,6 +765,9 @@ void decode_avc_program_cuda_out(
               "AVC program status must be CUDA int32");
   const auto guard = c10::cuda::CUDAGuard(rbsp.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
+  C10_CUDA_CHECK(cudaMemsetAsync(
+      topology_macroblocks.data_ptr<std::uint8_t>(),0,
+      topology_macroblocks.numel(),stream));
   const std::int64_t lane_capacity = slice_ids.numel();
   const int initialize_blocks = static_cast<int>(
       (lane_capacity + 255) / 256);

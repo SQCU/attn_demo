@@ -39,10 +39,6 @@ from src.data.video_reference_program import (
     allocate_avc_reference_program,
     resolve_avc_reference_program_out,
 )
-from src.data.video_inverse_transform import (
-    allocate_avc_spatial_transform_relation,
-    inverse_avc_transform_program_out,
-)
 from src.data.video_macroblock_residual import (
     allocate_avc_macroblock_residual_relation,
     assemble_avc_macroblock_residuals_out,
@@ -138,7 +134,6 @@ def main() -> None:
     parser.add_argument("--coefficient-capacity", type=int, required=True)
     parser.add_argument("--compile-moment-prefix", action="store_true")
     parser.add_argument("--resolve-reference-program", action="store_true")
-    parser.add_argument("--inverse-transform-program", action="store_true")
     parser.add_argument("--assemble-residual-program", action="store_true")
     parser.add_argument("--expand-prediction-dependencies", action="store_true")
     parser.add_argument("--report-unresolved-queries", action="store_true")
@@ -218,12 +213,6 @@ def main() -> None:
     )
     media = compile_serial_media_relation((index,))
     descriptors = open_video_packet_descriptors((record,))
-    spatial_transforms = tuple(
-        allocate_avc_spatial_transform_relation(slot.workspace.entropy.program)
-        for slot in ring.slots[: len(demands)]
-    ) if (
-        arguments.inverse_transform_program or arguments.assemble_residual_program
-    ) else ()
     query_operands = None
     macroblock_residuals = ()
     dependency_states = ()
@@ -365,14 +354,10 @@ def main() -> None:
                     dependency_states[ordinal],
                 )
             resolve_query_program(ordinal)
-            if spatial_transforms:
-                inverse_avc_transform_program_out(
-                    item.program.decoded.blocks,spatial_transforms[ordinal]
-                )
             if macroblock_residuals:
                 assemble_avc_macroblock_residuals_out(
+                    item.program.decoded.topology,
                     item.program.decoded.blocks,
-                    spatial_transforms[ordinal],
                     macroblock_residuals[ordinal],
                 )
             release_avc_serial_program(
@@ -409,14 +394,10 @@ def main() -> None:
                         dependency_states[ordinal],
                     )
                 resolve_query_program(ordinal)
-                if spatial_transforms:
-                    inverse_avc_transform_program_out(
-                        item.program.decoded.blocks,spatial_transforms[ordinal]
-                    )
                 if macroblock_residuals:
                     assemble_avc_macroblock_residuals_out(
+                        item.program.decoded.topology,
                         item.program.decoded.blocks,
-                        spatial_transforms[ordinal],
                         macroblock_residuals[ordinal],
                     )
             for item in staged:

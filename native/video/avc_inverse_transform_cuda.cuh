@@ -1,5 +1,7 @@
 #pragma once
 
+#include "avc_program_cuda.cuh"
+
 #include <cstdint>
 
 namespace attn_demo::video {
@@ -199,6 +201,54 @@ __device__ inline void avc_inverse_chroma_dc(
   for (int index = 0; index < 4; ++index) {
     output[index] = avc_shift_dequantized(
         transformed[index],scale,shift);
+  }
+}
+
+__device__ inline void avc_inverse_transform_program_row(
+    const AvcTransformProgramRow& transform,
+    const std::uint8_t* coefficient_positions,
+    const std::int32_t* coefficient_values,
+    int* output) {
+  int coefficients[64]{};
+  const bool ac_only =
+      transform.category == 2 || transform.category == 9 ||
+      transform.category == 10;
+  for (int item = 0; item < transform.coefficient_count; ++item) {
+    const int scan = coefficient_positions[transform.coefficient_begin + item];
+    int position;
+    if (transform.category == 7 || transform.category == 8 ||
+        transform.category == 11) {
+      position = scan;
+    } else if (transform.transform_log2 == 3) {
+      position = avc_scan8_position(scan);
+    } else {
+      position = avc_scan4_position(scan,ac_only);
+    }
+    coefficients[position] =
+        coefficient_values[transform.coefficient_begin + item];
+  }
+  if (transform.category == 11) {
+    for (int index = 0; index < 16; ++index) output[index] = coefficients[index];
+  } else if (transform.category == 1) {
+    avc_inverse_luma_dc(coefficients,transform.qp,output);
+  } else if (transform.category == 7 || transform.category == 8) {
+    avc_inverse_chroma_dc(coefficients,transform.qp,output);
+  } else if (transform.transform_log2 == 3) {
+    const int shift = transform.qp / 6 - 6;
+    for (int position = 0; position < 64; ++position) {
+      coefficients[position] = avc_shift_dequantized(
+          coefficients[position],
+          avc_dequant8_scale(transform.qp % 6,position),shift);
+    }
+    avc_inverse_transform8(coefficients,output);
+  } else {
+    const int shift = transform.qp / 6 - 4;
+    for (int position = 0; position < 16; ++position) {
+      coefficients[position] = avc_shift_dequantized(
+          coefficients[position],
+          avc_dequant4_scale(transform.qp % 6,position),shift);
+    }
+    avc_inverse_transform4(coefficients,output);
   }
 }
 

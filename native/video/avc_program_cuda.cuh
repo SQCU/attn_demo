@@ -104,7 +104,8 @@ struct alignas(4) AvcMacroblockTopologyRow {
   std::uint8_t chroma_prediction_mode;
   std::uint8_t transform_8x8;
   std::uint8_t coded_block_pattern;
-  std::uint8_t reserved[2];
+  std::uint8_t valid;
+  std::uint8_t reserved;
 };
 
 static_assert(sizeof(AvcMacroblockProgramRow) == 64);
@@ -295,7 +296,7 @@ __device__ inline void publish_avc_macroblock(
             static_cast<std::uint16_t>(transform_count),
             static_cast<std::int16_t>(qp),state.kind,
             state.chroma_prediction_mode,state.transform_8x8,
-            state.coded_block_pattern,{0,0}};
+            state.coded_block_pattern,1,0};
   }
   const std::int64_t row = avc_program_reserve(writer,0,1);
   if (row < 0) {

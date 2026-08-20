@@ -193,6 +193,7 @@ __global__ void close_avc_prediction_dependencies_kernel(
         if (topology_row >= 0 && topology_row < topology_macroblock_capacity) {
           const AvcMacroblockTopologyRow macroblock =
               topology_macroblocks[topology_row];
+          if (macroblock.valid == 0) continue;
           const std::int64_t prediction_begin = macroblock.prediction_begin;
           if (prediction_begin + macroblock.prediction_count <=
               program_prediction_capacity) {

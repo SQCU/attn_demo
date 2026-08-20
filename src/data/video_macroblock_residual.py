@@ -6,15 +6,18 @@ from typing import NamedTuple
 
 import torch
 
-from .video_inverse_transform import AvcSpatialTransformRelation
 from .video_moment_query import AvcMomentQueryRelation
-from .video_serial_cuda import AvcProgramDeviceRelation
+from .video_serial_cuda import (
+    AvcPredictionTopologyRelation,
+    AvcProgramDeviceRelation,
+)
 
 
 class AvcMacroblockResidualRelation(NamedTuple):
     values: torch.Tensor
     unique_count: torch.Tensor
-    unique_program_rows: torch.Tensor
+    unique_keys: torch.Tensor
+    worker_blocks: int
 
 
 def allocate_avc_macroblock_residual_relation(
@@ -22,28 +25,35 @@ def allocate_avc_macroblock_residual_relation(
 ) -> AvcMacroblockResidualRelation:
     return AvcMacroblockResidualRelation(
         values=torch.empty(
-            queries.unique_program_rows.shape[0],
+            queries.unique_macroblock_keys.shape[0],
             384,
             dtype=torch.int32,
-            device=queries.unique_program_rows.device,
+            device=queries.unique_macroblock_keys.device,
         ),
         unique_count=queries.unique_count,
-        unique_program_rows=queries.unique_program_rows,
+        unique_keys=queries.unique_macroblock_keys,
+        worker_blocks=(
+            torch.ops.attn_demo_video_cuda
+            .avc_macroblock_residual_worker_blocks()
+        ),
     )
 
 
 def assemble_avc_macroblock_residuals_out(
+    topology: AvcPredictionTopologyRelation,
     program: AvcProgramDeviceRelation,
-    transforms: AvcSpatialTransformRelation,
     output: AvcMacroblockResidualRelation,
 ) -> AvcMacroblockResidualRelation:
     torch.ops.attn_demo_video_cuda.assemble_avc_macroblock_residuals_out(
         output.unique_count,
-        output.unique_program_rows,
-        program.macroblocks,
+        output.unique_keys,
+        topology.macroblocks,
+        topology.macroblocks_per_packet,
         program.transforms,
-        transforms.values,
+        program.coefficient_positions,
+        program.coefficient_values,
         output.values,
+        output.worker_blocks,
     )
     return output
 
