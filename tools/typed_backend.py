@@ -112,9 +112,8 @@ def _ensure_ops() -> None:
         return x.new_empty(*x.shape[:-1], weight_t.shape[1])
 
 
-LINEAR_TARGETS = (F.linear,)
-MATMUL_TARGETS = (torch.matmul, operator.matmul)
-GELU_TARGETS = (F.gelu,)
+def _target_name(node) -> str:
+    return getattr(node.target, "__name__", str(node.target))
 
 
 def _site_index(plan: dict):
@@ -151,16 +150,24 @@ def _matches(node, sites) -> bool:
     return False
 
 
-def _resolve_attr(gm, node):
-    if node is None or node.op != "get_attr":
+def _resolve_tensor(gm, node, placeholder_values):
+    """Real tensor behind a get_attr or placeholder node, else None."""
+
+    if node is None:
         return None
-    try:
-        return gm.get_parameter(node.target)
-    except AttributeError:
+    if getattr(node, "op", None) == "get_attr":
         try:
-            return gm.get_buffer(node.target)
+            return gm.get_parameter(node.target)
         except AttributeError:
-            return getattr(gm, node.target, None)
+            try:
+                return gm.get_buffer(node.target)
+            except AttributeError:
+                return getattr(gm, node.target, None)
+    if getattr(node, "op", None) == "placeholder":
+        value = placeholder_values.get(node.name)
+        if value is not None and type(value).__name__ != "FakeTensor":
+            return value
+    return None
 
 
 def typed_backend(plan: dict, use_cutile: bool = True):
@@ -170,6 +177,11 @@ def typed_backend(plan: dict, use_cutile: bool = True):
 
     def backend(gm: torch.fx.GraphModule, example_inputs):
         graph = gm.graph
+        placeholders = [n for n in graph.nodes if n.op == "placeholder"]
+        placeholder_values = {
+            n.name: v for n, v in zip(placeholders, example_inputs)
+            if isinstance(v, torch.Tensor)
+        }
         counter = [0]
 
         def add_buffer(prefix, tensor):
@@ -181,11 +193,14 @@ def typed_backend(plan: dict, use_cutile: bool = True):
         for node in list(graph.nodes):
             if node.op != "call_function":
                 continue
-            if node.target in LINEAR_TARGETS:
-                weight = _resolve_attr(gm, node.args[1] if len(node.args) > 1 else node.kwargs.get("weight"))
+            name = _target_name(node)
+            if name == "linear":
+                weight = _resolve_tensor(gm, node.args[1] if len(node.args) > 1 else node.kwargs.get("weight"), placeholder_values)
                 bias_node = node.args[2] if len(node.args) > 2 else node.kwargs.get("bias")
-                bias = _resolve_attr(gm, bias_node) if bias_node is not None else None
+                bias = _resolve_tensor(gm, bias_node, placeholder_values) if bias_node is not None else None
                 if weight is None:
+                    if _matches(node, fp8_sites) or _matches(node, chain_sites):
+                        report["skipped"] += 1
                     continue
                 users = list(node.users)
                 chain_hit = (
@@ -193,7 +208,7 @@ def typed_backend(plan: dict, use_cutile: bool = True):
                     and _matches(node, chain_sites)
                     and len(users) == 1
                     and users[0].op == "call_function"
-                    and users[0].target in GELU_TARGETS
+                    and _target_name(users[0]) == "gelu"
                     and weight.shape[1] % TK == 0
                     and weight.shape[0] % TN == 0
                     and bias is not None
@@ -230,7 +245,7 @@ def typed_backend(plan: dict, use_cutile: bool = True):
                     graph.erase_node(node)
                     report["fp8_linear"] += 1
                     continue
-            elif node.target in MATMUL_TARGETS and _matches(node, fp8_sites):
+            elif name == "matmul" and _matches(node, fp8_sites):
                 with graph.inserting_before(node):
                     replaced = graph.call_function(
                         torch.ops.typed_lowering.fp8_matmul.default,
