@@ -493,7 +493,6 @@ def main() -> None:
             if macroblock_residuals:
                 compile_avc_sample_schedule_out(
                     query_operands[0][ordinal].relation,
-                    item.program.demand_access_unit_offsets,
                     query_operands[1],
                     sample_schedules[ordinal],
                 )
@@ -551,7 +550,6 @@ def main() -> None:
                 if macroblock_residuals:
                     compile_avc_sample_schedule_out(
                         query_operands[0][ordinal].relation,
-                        item.program.demand_access_unit_offsets,
                         query_operands[1],
                         sample_schedules[ordinal],
                     )

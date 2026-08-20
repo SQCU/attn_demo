@@ -15,11 +15,11 @@ class AvcSampleScheduleRelation(NamedTuple):
     wave_cursors: torch.Tensor
     wave_rows: torch.Tensor
     scan_workspace: torch.Tensor
-    maximum_packet_depth: torch.Tensor
     status: torch.Tensor
     packet_capacity: int
     macroblocks_per_packet: int
     wave_count: int
+    maximum_wave_population: int
 
 
 def allocate_avc_sample_schedule_relation(
@@ -58,26 +58,25 @@ def allocate_avc_sample_schedule_relation(
             dtype=torch.uint8,
             device=wave_counts.device,
         ),
-        maximum_packet_depth=torch.empty(
-            (), dtype=torch.int64, device=wave_counts.device
-        ),
         status=torch.empty((), dtype=torch.int32, device=wave_counts.device),
         packet_capacity=packet_capacity,
         macroblocks_per_packet=macroblocks_per_packet,
         wave_count=wave_count,
+        maximum_wave_population=min(
+            maximum_macroblock_height,
+            (maximum_macroblock_width + 1) // 2,
+        ),
     )
 
 
 def compile_avc_sample_schedule_out(
     queries: AvcMomentQueryRelation,
-    demand_offsets: torch.Tensor,
     image_sizes: torch.Tensor,
     output: AvcSampleScheduleRelation,
 ) -> AvcSampleScheduleRelation:
     torch.ops.attn_demo_video_cuda.compile_avc_sample_schedule_out(
         queries.unique_count,
         queries.unique_macroblock_keys,
-        demand_offsets,
         image_sizes,
         output.packet_capacity,
         output.macroblocks_per_packet,
@@ -87,7 +86,6 @@ def compile_avc_sample_schedule_out(
         output.wave_cursors,
         output.wave_rows,
         output.scan_workspace,
-        output.maximum_packet_depth,
         output.status,
     )
     return output

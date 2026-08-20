@@ -9,7 +9,6 @@
 #include <c10/cuda/CUDAStream.h>
 #include <torch/library.h>
 
-#include <cooperative_groups.h>
 #include <cuda_runtime.h>
 
 #include <cstdint>
@@ -23,6 +22,29 @@ constexpr int kAvcReconstructionWarps = kAvcReconstructionThreads / 32;
 struct AvcReconstructionShared {
   AvcIntraReferenceSamples references[kAvcReconstructionWarps];
 };
+
+__device__ inline void avc_reconstruction_demand_barrier(
+    std::int32_t* barrier_counts,
+    std::int32_t* barrier_epochs,
+    std::int64_t demand,
+    int blocks_per_demand) {
+  __syncthreads();
+  if (threadIdx.x == 0) {
+    const int epoch = atomicAdd(barrier_epochs + demand,0);
+    __threadfence();
+    const int arrival = atomicAdd(barrier_counts + demand,1);
+    if (arrival + 1 == blocks_per_demand) {
+      atomicExch(barrier_counts + demand,0);
+      __threadfence();
+      atomicAdd(barrier_epochs + demand,1);
+    } else {
+      while (atomicAdd(barrier_epochs + demand,0) == epoch) {
+        __nanosleep(64);
+      }
+    }
+  }
+  __syncthreads();
+}
 
 __device__ inline void avc_reconstruct_sample_wave(
     std::int64_t demand,
@@ -94,7 +116,6 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
     const std::int64_t* wave_offsets,
     const std::int64_t* wave_rows,
     std::int64_t wave_count,
-    const std::int64_t* maximum_packet_depth,
     AvcSparseSampleStorage storage,
     AvcSamplePredictionMetadata metadata,
     const AvcPredictionProgramRow* predictions,
@@ -102,66 +123,40 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
     const AvcTransformProgramRow* transforms,
     std::int64_t transform_capacity,
     const std::int32_t* residuals,
-    std::int32_t* demand_status) {
-  namespace cg = cooperative_groups;
-  const cg::grid_group grid = cg::this_grid();
-  const std::int64_t global_thread =
-      static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-  const std::int64_t global_stride =
-      static_cast<std::int64_t>(gridDim.x) * blockDim.x;
+    std::int32_t* demand_status,
+    std::int32_t* barrier_counts,
+    std::int32_t* barrier_epochs,
+    int blocks_per_demand) {
   __shared__ AvcReconstructionShared shared;
-  for (std::int64_t row = global_thread;
-       row < storage.unique_capacity;
-       row += global_stride) {
-    storage.states[row] = 0;
-  }
-  for (std::int64_t demand = global_thread;
-       demand < demand_count;
-       demand += global_stride) {
-    demand_status[demand] = 0;
-  }
-  grid.sync();
-  const bool replicated_demands =
-      static_cast<std::int64_t>(gridDim.x) > demand_count;
-  const std::int64_t block_demand = replicated_demands
-      ? static_cast<std::int64_t>(blockIdx.x) % demand_count
-      : static_cast<std::int64_t>(blockIdx.x);
-  const std::int64_t replica = replicated_demands
-      ? static_cast<std::int64_t>(blockIdx.x) / demand_count : 0;
-  const std::int64_t replica_count = replicated_demands
-      ? (static_cast<std::int64_t>(gridDim.x) - block_demand +
-         demand_count - 1) / demand_count
-      : 1;
+  const std::int64_t demand =
+      static_cast<std::int64_t>(blockIdx.x) / blocks_per_demand;
+  const std::int64_t replica =
+      static_cast<std::int64_t>(blockIdx.x) - demand * blocks_per_demand;
+  if (demand >= demand_count) return;
+  AvcSparseSampleStorage demand_storage = storage;
+  demand_storage.status = demand_status + demand;
+  const std::int64_t packet_depth_count =
+      demand_offsets[demand + 1] - demand_offsets[demand];
   for (std::int64_t packet_depth = 0;
-       packet_depth < *maximum_packet_depth;
+       packet_depth < packet_depth_count;
        ++packet_depth) {
     for (std::int64_t wave = 0; wave < wave_count; ++wave) {
-      for (std::int64_t demand = block_demand;
-           demand < demand_count;
-           demand += static_cast<std::int64_t>(gridDim.x)) {
-        AvcSparseSampleStorage demand_storage = storage;
-        demand_storage.status = demand_status + demand;
-        avc_reconstruct_sample_wave(
-            demand,replica,replica_count,packet_depth,wave,
-            demand_offsets,wave_offsets,wave_rows,wave_count,
-            demand_storage,metadata,predictions,prediction_capacity,
-            residuals,&shared);
-      }
-      grid.sync();
+      avc_reconstruct_sample_wave(
+          demand,replica,blocks_per_demand,packet_depth,wave,
+          demand_offsets,wave_offsets,wave_rows,wave_count,
+          demand_storage,metadata,predictions,prediction_capacity,
+          residuals,&shared);
+      avc_reconstruction_demand_barrier(
+          barrier_counts,barrier_epochs,demand,blocks_per_demand);
     }
     for (std::int64_t wave = 0; wave < wave_count; ++wave) {
-      for (std::int64_t demand = block_demand;
-           demand < demand_count;
-           demand += static_cast<std::int64_t>(gridDim.x)) {
-        AvcSparseSampleStorage demand_storage = storage;
-        demand_storage.status = demand_status + demand;
-        avc_deblock_sample_wave(
-            demand,replica,replica_count,packet_depth,wave,
-            demand_offsets,wave_offsets,wave_rows,wave_count,
-            demand_storage,metadata,predictions,prediction_capacity,
-            transforms,transform_capacity);
-        }
-      grid.sync();
+      avc_deblock_sample_wave(
+          demand,replica,blocks_per_demand,packet_depth,wave,
+          demand_offsets,wave_offsets,wave_rows,wave_count,
+          demand_storage,metadata,predictions,prediction_capacity,
+          transforms,transform_capacity);
+      avc_reconstruction_demand_barrier(
+          barrier_counts,barrier_epochs,demand,blocks_per_demand);
     }
   }
 }
@@ -176,7 +171,6 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& wave_offsets,
     const at::Tensor& wave_rows,
     std::int64_t wave_count,
-    const at::Tensor& maximum_packet_depth,
     std::int64_t macroblocks_per_packet,
     const at::Tensor& image_sizes,
     const at::Tensor& topology,
@@ -195,7 +189,10 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& sample_values,
     const at::Tensor& sample_states,
     const at::Tensor& demand_status,
-    std::int64_t worker_blocks) {
+    const at::Tensor& barrier_counts,
+    const at::Tensor& barrier_epochs,
+    std::int64_t resident_worker_blocks,
+    std::int64_t maximum_wave_population) {
   TORCH_CHECK(
       demand_offsets.is_cuda() && demand_offsets.scalar_type() == at::kLong &&
           demand_offsets.numel() > 1 && unique_count.is_cuda() &&
@@ -214,10 +211,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
       wave_offsets.is_cuda() && wave_offsets.scalar_type() == at::kLong &&
           wave_rows.is_cuda() && wave_rows.scalar_type() == at::kLong &&
           wave_rows.numel() == unique_keys.numel() && wave_count > 0 &&
-          maximum_packet_depth.is_cuda() &&
-          maximum_packet_depth.scalar_type() == at::kLong &&
-          maximum_packet_depth.numel() == 1 && macroblocks_per_packet > 0 &&
-          worker_blocks > 0,
+          macroblocks_per_packet > 0 &&
+          resident_worker_blocks > 0 && maximum_wave_population > 0,
       "AVC sparse reconstruction schedule is invalid");
   TORCH_CHECK(
       topology.is_cuda() && topology.scalar_type() == at::kByte &&
@@ -238,6 +233,16 @@ void reconstruct_avc_sparse_samples_cuda_out(
           residuals.sizes() == sample_values.sizes(),
       "AVC sparse reconstruction values must share one counted capacity");
   TORCH_CHECK(
+      demand_status.is_cuda() && demand_status.scalar_type() == at::kInt &&
+          demand_status.numel() == demand_offsets.numel() - 1 &&
+          barrier_counts.is_cuda() &&
+          barrier_counts.scalar_type() == at::kInt &&
+          barrier_counts.numel() == demand_status.numel() &&
+          barrier_epochs.is_cuda() &&
+          barrier_epochs.scalar_type() == at::kInt &&
+          barrier_epochs.numel() == demand_status.numel(),
+      "AVC sparse reconstruction barriers must match demand capacity");
+  TORCH_CHECK(
       slices.is_cuda() && slices.scalar_type() == at::kLong &&
           slices.size(1) == kAvcSliceHeaderWidth && pictures.is_cuda() &&
           pictures.scalar_type() == at::kLong &&
@@ -247,6 +252,17 @@ void reconstruct_avc_sparse_samples_cuda_out(
       "AVC sparse reconstruction metadata geometry is invalid");
   const auto guard = c10::cuda::CUDAGuard(unique_keys.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
+  C10_CUDA_CHECK(cudaMemsetAsync(
+      sample_states.data_ptr(),0,sample_states.numel(),stream));
+  C10_CUDA_CHECK(cudaMemsetAsync(
+      demand_status.data_ptr(),0,
+      demand_status.numel() * sizeof(std::int32_t),stream));
+  C10_CUDA_CHECK(cudaMemsetAsync(
+      barrier_counts.data_ptr(),0,
+      barrier_counts.numel() * sizeof(std::int32_t),stream));
+  C10_CUDA_CHECK(cudaMemsetAsync(
+      barrier_epochs.data_ptr(),0,
+      barrier_epochs.numel() * sizeof(std::int32_t),stream));
   AvcSparseSampleStorage storage{
       hash_keys.data_ptr<std::int64_t>(),hash_rows.data_ptr<std::int64_t>(),
       hash_keys.numel(),unique_keys.data_ptr<std::int64_t>(),
@@ -272,8 +288,6 @@ void reconstruct_avc_sparse_samples_cuda_out(
   std::int64_t demand_count = demand_offsets.numel() - 1;
   auto* wave_offsets_pointer = wave_offsets.data_ptr<std::int64_t>();
   auto* wave_rows_pointer = wave_rows.data_ptr<std::int64_t>();
-  auto* maximum_packet_depth_pointer =
-      maximum_packet_depth.data_ptr<std::int64_t>();
   auto* prediction_rows = reinterpret_cast<const AvcPredictionProgramRow*>(
       predictions.data_ptr<std::uint8_t>());
   std::int64_t prediction_capacity = predictions.size(0);
@@ -282,15 +296,36 @@ void reconstruct_avc_sparse_samples_cuda_out(
   std::int64_t transform_capacity = transforms.size(0);
   auto* residual_rows = residuals.data_ptr<std::int32_t>();
   auto* demand_status_rows = demand_status.data_ptr<std::int32_t>();
+  auto* barrier_count_rows = barrier_counts.data_ptr<std::int32_t>();
+  auto* barrier_epoch_rows = barrier_epochs.data_ptr<std::int32_t>();
+  const std::int64_t useful_blocks_per_demand =
+      (maximum_wave_population + kAvcReconstructionWarps - 1) /
+      kAvcReconstructionWarps;
+  int blocks_per_demand = static_cast<int>(useful_blocks_per_demand);
+  const std::int64_t resident_blocks_per_demand =
+      resident_worker_blocks / demand_count;
+  if (blocks_per_demand > resident_blocks_per_demand) {
+    blocks_per_demand = static_cast<int>(resident_blocks_per_demand);
+  }
+  if (blocks_per_demand < 1) blocks_per_demand = 1;
+  const std::int64_t launch_blocks = demand_count * blocks_per_demand;
   void* arguments[] = {
       &demand_offsets_pointer,&demand_count,&wave_offsets_pointer,
-      &wave_rows_pointer,&wave_count,&maximum_packet_depth_pointer,
-      &storage,&metadata,&prediction_rows,&prediction_capacity,
-      &transform_rows,&transform_capacity,&residual_rows,&demand_status_rows};
-  C10_CUDA_CHECK(cudaLaunchCooperativeKernel(
-      reinterpret_cast<const void*>(reconstruct_avc_sparse_samples_kernel),
-      dim3(static_cast<unsigned>(worker_blocks)),
-      dim3(kAvcReconstructionThreads),arguments,0,stream));
+      &wave_rows_pointer,&wave_count,&storage,&metadata,
+      &prediction_rows,&prediction_capacity,
+      &transform_rows,&transform_capacity,&residual_rows,&demand_status_rows,
+      &barrier_count_rows,&barrier_epoch_rows,&blocks_per_demand};
+  if (blocks_per_demand == 1) {
+    C10_CUDA_CHECK(cudaLaunchKernel(
+        reinterpret_cast<const void*>(reconstruct_avc_sparse_samples_kernel),
+        dim3(static_cast<unsigned>(launch_blocks)),
+        dim3(kAvcReconstructionThreads),arguments,0,stream));
+  } else {
+    C10_CUDA_CHECK(cudaLaunchCooperativeKernel(
+        reinterpret_cast<const void*>(reconstruct_avc_sparse_samples_kernel),
+        dim3(static_cast<unsigned>(launch_blocks)),
+        dim3(kAvcReconstructionThreads),arguments,0,stream));
+  }
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -320,15 +355,16 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "reconstruct_avc_sparse_samples_out(Tensor demand_offsets, "
       "Tensor unique_count, Tensor unique_keys, Tensor unique_requirements, "
       "Tensor hash_keys, Tensor hash_rows, Tensor wave_offsets, "
-      "Tensor wave_rows, int wave_count, Tensor maximum_packet_depth, "
-      "int macroblocks_per_packet, "
+      "Tensor wave_rows, int wave_count, int macroblocks_per_packet, "
       "Tensor image_sizes, Tensor topology, Tensor predictions, "
       "Tensor transforms, Tensor slices, Tensor pictures, "
       "Tensor prediction_weights, Tensor prediction_weight_page_lengths, "
       "Tensor prediction_weight_page_next, Tensor metadata_nal_page_heads, "
       "Tensor slice_reference_ids, Tensor frame_poc, Tensor frame_long_term, "
       "Tensor residuals, Tensor(a!) sample_values, Tensor(b!) sample_states, "
-      "Tensor(c!) demand_status, int worker_blocks) -> ()");
+      "Tensor(c!) demand_status, Tensor(d!) barrier_counts, "
+      "Tensor(e!) barrier_epochs, int resident_worker_blocks, "
+      "int maximum_wave_population) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

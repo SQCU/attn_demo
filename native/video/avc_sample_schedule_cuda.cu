@@ -13,28 +13,6 @@ namespace {
 
 constexpr int kAvcSampleScheduleThreads = 256;
 
-__global__ void measure_avc_sample_schedule_depth_kernel(
-    const std::int64_t* demand_offsets,
-    std::int64_t demand_count,
-    std::int64_t packet_capacity,
-    std::int64_t* maximum_packet_depth,
-    std::int32_t* status) {
-  for (std::int64_t demand =
-           static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-       demand < demand_count;
-       demand += static_cast<std::int64_t>(gridDim.x) * blockDim.x) {
-    const std::int64_t begin = demand_offsets[demand];
-    const std::int64_t terminal = demand_offsets[demand + 1];
-    if (begin < 0 || terminal < begin || terminal > packet_capacity) {
-      atomicExch(status,1);
-      continue;
-    }
-    atomicMax(
-        reinterpret_cast<unsigned long long*>(maximum_packet_depth),
-        static_cast<unsigned long long>(terminal - begin));
-  }
-}
-
 __global__ void count_avc_sample_schedule_kernel(
     const std::int64_t* unique_count,
     const std::int64_t* unique_keys,
@@ -156,7 +134,6 @@ std::int64_t avc_sample_schedule_workspace_bytes_cuda(
 void compile_avc_sample_schedule_cuda_out(
     const at::Tensor& unique_count,
     const at::Tensor& unique_keys,
-    const at::Tensor& demand_offsets,
     const at::Tensor& image_sizes,
     std::int64_t packet_capacity,
     std::int64_t macroblocks_per_packet,
@@ -166,7 +143,6 @@ void compile_avc_sample_schedule_cuda_out(
     const at::Tensor& wave_cursors,
     const at::Tensor& wave_rows,
     const at::Tensor& scan_workspace,
-    const at::Tensor& maximum_packet_depth,
     const at::Tensor& status) {
   TORCH_CHECK(
       unique_count.is_cuda() && unique_count.scalar_type() == at::kLong &&
@@ -174,9 +150,8 @@ void compile_avc_sample_schedule_cuda_out(
           unique_keys.scalar_type() == at::kLong,
       "AVC sample schedule requires one counted CUDA key relation");
   TORCH_CHECK(
-      demand_offsets.is_cuda() && demand_offsets.scalar_type() == at::kLong &&
-          demand_offsets.numel() > 1 && image_sizes.is_cuda() &&
-          image_sizes.scalar_type() == at::kLong && image_sizes.dim() == 2 &&
+      image_sizes.is_cuda() && image_sizes.scalar_type() == at::kLong &&
+          image_sizes.dim() == 2 &&
           image_sizes.size(1) == 2 && image_sizes.size(0) >= packet_capacity,
       "AVC sample schedule geometry operands are invalid");
   TORCH_CHECK(
@@ -191,9 +166,6 @@ void compile_avc_sample_schedule_cuda_out(
       "AVC sample schedule outputs must share one capacity");
   TORCH_CHECK(
       scan_workspace.is_cuda() && scan_workspace.scalar_type() == at::kByte &&
-          maximum_packet_depth.is_cuda() &&
-          maximum_packet_depth.scalar_type() == at::kLong &&
-          maximum_packet_depth.numel() == 1 &&
           status.is_cuda() && status.scalar_type() == at::kInt &&
           status.numel() == 1,
       "AVC sample schedule workspace/status operands are invalid");
@@ -209,18 +181,7 @@ void compile_avc_sample_schedule_cuda_out(
   C10_CUDA_CHECK(cudaMemsetAsync(
       wave_counts.data_ptr(),0,
       wave_counts.numel() * wave_counts.element_size(),stream));
-  C10_CUDA_CHECK(cudaMemsetAsync(
-      maximum_packet_depth.data_ptr(),0,sizeof(std::int64_t),stream));
   C10_CUDA_CHECK(cudaMemsetAsync(status.data_ptr(),0,sizeof(std::int32_t),stream));
-  const std::int64_t demand_count = demand_offsets.numel() - 1;
-  const int demand_blocks = static_cast<int>(
-      (demand_count + kAvcSampleScheduleThreads - 1) /
-      kAvcSampleScheduleThreads);
-  measure_avc_sample_schedule_depth_kernel<<<
-      demand_blocks,kAvcSampleScheduleThreads,0,stream>>>(
-      demand_offsets.data_ptr<std::int64_t>(),demand_count,packet_capacity,
-      maximum_packet_depth.data_ptr<std::int64_t>(),
-      status.data_ptr<std::int32_t>());
   count_avc_sample_schedule_kernel<<<
       blocks,kAvcSampleScheduleThreads,0,stream>>>(
       unique_count.data_ptr<std::int64_t>(),
@@ -259,12 +220,11 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "avc_sample_schedule_workspace_bytes(Tensor wave_counts) -> int");
   library.def(
       "compile_avc_sample_schedule_out(Tensor unique_count, "
-      "Tensor unique_keys, Tensor demand_offsets, Tensor image_sizes, "
+      "Tensor unique_keys, Tensor image_sizes, "
       "int packet_capacity, int macroblocks_per_packet, int wave_count, "
       "Tensor(a!) wave_counts, Tensor(b!) wave_offsets, "
       "Tensor(c!) wave_cursors, Tensor(d!) wave_rows, "
-      "Tensor scan_workspace, Tensor(e!) maximum_packet_depth, "
-      "Tensor(f!) status) -> ()");
+      "Tensor scan_workspace, Tensor(e!) status) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
