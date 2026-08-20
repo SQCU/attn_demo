@@ -298,6 +298,14 @@ __device__ inline void publish_avc_macroblock(
             state.chroma_prediction_mode,state.transform_8x8,
             state.coded_block_pattern,1,0};
   }
+  if (writer->topology_enabled) {
+    if (writer->publication_unique >= 0 &&
+        writer->publication_program_rows != nullptr) {
+      writer->publication_program_rows[writer->publication_unique] =
+          writer->topology_macroblock_row;
+    }
+    return;
+  }
   const std::int64_t row = avc_program_reserve(writer,0,1);
   if (row < 0) {
     return;
