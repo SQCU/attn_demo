@@ -138,27 +138,41 @@ def main() -> None:
         for metric in artifact.metrics
     )
     report = {
-        "device": torch.cuda.get_device_name(device),
-        "capability": torch.cuda.get_device_capability(device),
-        "torch": torch.__version__,
-        "experts": 8,
-        "active_experts_per_token": route_count,
-        "tokens": tokens,
-        "hidden": 5_376,
-        "expert_width": 896,
-        "pack_seconds": pack_seconds,
-        "projection_metrics": projection_metrics,
-        "output_relative_mse": float(
-            output_delta.square().mean()
-            / reference.float().square().mean().clamp_min(torch.finfo(torch.float32).tiny)
-        ),
-        "output_max_abs": float(output_delta.abs().amax()),
-        "hidden_gradient_cosine": float(hidden_gradient_cosine),
-        "gate_up_gradient_norm": float(module.gate_up_master.grad.norm()),
-        "down_gradient_norm": float(module.down_master.grad.norm()),
-        "bias_gradient_norm": float(module.gate_up_bias.grad.norm()),
-        "latency_ms": latency_ms,
-        "active_tflops": active_flops / (latency_ms * 1.0e9),
+        "environment": {
+            "device": torch.cuda.get_device_name(device),
+            "capability": torch.cuda.get_device_capability(device),
+            "torch": torch.__version__,
+        },
+        "geometry": {
+            "experts": 8,
+            "active_experts_per_token": route_count,
+            "tokens": tokens,
+            "hidden": 5_376,
+            "expert_width": 896,
+        },
+        "packing": {
+            "seconds": pack_seconds,
+            "projections": projection_metrics,
+        },
+        "numerics": {
+            "output_relative_mse": float(
+                (
+                    output_delta.square().mean()
+                    / reference.float().square().mean().clamp_min(
+                        torch.finfo(torch.float32).tiny
+                    )
+                ).detach()
+            ),
+            "output_max_abs": float(output_delta.abs().amax().detach()),
+            "hidden_gradient_cosine": float(hidden_gradient_cosine.detach()),
+            "gate_up_gradient_norm": float(module.gate_up_master.grad.norm()),
+            "down_gradient_norm": float(module.down_master.grad.norm()),
+            "bias_gradient_norm": float(module.gate_up_bias.grad.norm()),
+        },
+        "performance": {
+            "latency_ms": latency_ms,
+            "active_tflops": active_flops / (latency_ms * 1.0e9),
+        },
     }
     print(json.dumps(report, indent=2, sort_keys=True))
 
