@@ -90,7 +90,8 @@ struct alignas(8) AvcTransformProgramRow {
   std::uint8_t category;
   std::uint8_t coefficient_count;
   std::uint8_t scan_count;
-  std::uint8_t entropy_bit_begin[3];
+  std::uint8_t entropy_context_404_begin;
+  std::uint16_t entropy_bit_begin_low16;
   std::uint16_t entropy_range_begin;
   std::uint16_t entropy_offset_begin;
 };
@@ -397,7 +398,7 @@ __device__ inline void publish_avc_pcm_block(
   writer->output->transforms[transform_row] = AvcTransformProgramRow{
       macroblock_identity,coefficient_begin,static_cast<std::int16_t>(block),
       0,static_cast<std::uint8_t>(plane),2,11,count,count,
-      {0,0,0},0,0};
+      0,0,0,0};
 }
 
 }  // namespace attn_demo::video
