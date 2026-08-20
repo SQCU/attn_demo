@@ -75,13 +75,19 @@ fine lattice misaligns the pooling windows, showing that sub-pel
 compensation demands jointly designed interpolation filters, which is a
 regress of hand co-design, not a fix.
 
-Reading: the gauge slot is structural, the gauge content is not.  Lifting
-admits an arbitrary learned predictor with unconditional exact
-invertibility, so the predictor is weights, and gauge tokens carry learned
-RVQ semantics rather than hand parameters.  The closed-form audio gauge
-won because its predictor matched a content class; no closed form matches
-anti-aliased edges under continuous pose.  The hand-written gauges of
-this probe are retained as evaluation oracles only: the canonical-pose
-support floor (428 rows) and the two-scalar-per-frame program rate are
-the regret baselines for a learned encoder/decoder, and no task-specific
-canonicalizer is admitted into any production path.
+Reading: a gauge is part of the pre-embedding coefficient functional,
+never part of the network.  The encoder and decoder remain plain causal
+transformers over one token stream; inductive bias enters only as the
+choice of parse (which coefficient rows exist, their addresses, headers,
+and serialization) and as the terminal export mapping decoded rows back
+to samples.  A chirplet-style analysis is therefore just another
+source-owned parse, admissible when its support statistics beat the
+incumbent parse on a declared corpus, measured exactly this way; for
+this corpus plain Haar produces the sparser stream and remains the
+production parse, while the chirp functional won its own corpus in the
+audio pilot.  The hand-written gauges of this probe are retained as
+evaluation oracles only: the canonical-pose support floor (428 rows) and
+the two-scalar-per-frame program rate are regret baselines for what the
+ordinary transformer learns over the stream, and no task-specific
+canonicalizer or in-network transform is admitted into any production
+path.
