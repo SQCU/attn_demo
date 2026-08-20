@@ -203,12 +203,14 @@ __device__ inline void insert_avc_inter_dependencies(
   const int source_y0 = avc_floor_divide4(y0 * 4 + motion_y);
   const int source_x1 = avc_floor_divide4(x1 * 4 + motion_x);
   const int source_y1 = avc_floor_divide4(y1 * 4 + motion_y);
-  const int fraction_x = x0 * 4 + motion_x - source_x0 * 4;
-  const int fraction_y = y0 * 4 + motion_y - source_y0 * 4;
-  int left = source_x0 - (fraction_x == 0 ? 0 : 2);
-  int top = source_y0 - (fraction_y == 0 ? 0 : 2);
-  int right = source_x1 + (fraction_x == 0 ? 0 : 3);
-  int bottom = source_y1 + (fraction_y == 0 ? 0 : 3);
+  // The same relation serves luma's six-tap interpolation and chroma's
+  // eighth-sample bilinear interpolation.  Chroma can cross a macroblock
+  // boundary even when the luma quarter-sample fraction is zero, so closure
+  // and the prepared reference cache share this conservative footprint.
+  int left = source_x0 - 2;
+  int top = source_y0 - 2;
+  int right = source_x1 + 3;
+  int bottom = source_y1 + 3;
   left = left < 0 ? 0 : left;
   top = top < 0 ? 0 : top;
   right = right >= image_width ? image_width - 1 : right;
