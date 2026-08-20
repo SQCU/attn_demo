@@ -12,6 +12,7 @@ from .video_serial_ring import AvcScheduledVideoProgram
 class AvcReferenceProgramRelation(NamedTuple):
     frame_poc: torch.Tensor
     frame_reference: torch.Tensor
+    frame_long_term: torch.Tensor
     slice_reference_ids: torch.Tensor
     slice_reference_counts: torch.Tensor
     demand_status: torch.Tensor
@@ -32,6 +33,9 @@ def allocate_avc_reference_program(
             packet_capacity, dtype=torch.int32, device=device
         ),
         frame_reference=torch.empty(
+            packet_capacity, dtype=torch.uint8, device=device
+        ),
+        frame_long_term=torch.empty(
             packet_capacity, dtype=torch.uint8, device=device
         ),
         slice_reference_ids=torch.empty(
@@ -70,6 +74,7 @@ def resolve_avc_reference_program_out(
         metadata.nal_page_heads,
         output.frame_poc,
         output.frame_reference,
+        output.frame_long_term,
         output.slice_reference_ids,
         output.slice_reference_counts,
         output.demand_status,

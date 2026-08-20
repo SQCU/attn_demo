@@ -369,6 +369,7 @@ __device__ inline void apply_reference_marking(
 __global__ void initialize_avc_reference_program_kernel(
     std::int32_t* frame_poc,
     std::uint8_t* frame_reference,
+    std::uint8_t* frame_long_term,
     std::int64_t packet_capacity,
     std::int64_t* slice_reference_ids,
     std::uint8_t* slice_reference_counts,
@@ -380,6 +381,7 @@ __global__ void initialize_avc_reference_program_kernel(
   if (row < packet_capacity) {
     frame_poc[row] = 0;
     frame_reference[row] = 0;
+    frame_long_term[row] = 0;
   }
   if (row < nal_capacity * 2 * kAvcMaximumReferenceFrames) {
     slice_reference_ids[row] = -1;
@@ -408,6 +410,7 @@ __global__ void resolve_avc_reference_program_kernel(
     const std::int64_t* nal_page_heads,
     std::int32_t* frame_poc,
     std::uint8_t* frame_reference,
+    std::uint8_t* frame_long_term,
     std::int64_t* slice_reference_ids,
     std::uint8_t* slice_reference_counts,
     std::int32_t* demand_status) {
@@ -524,6 +527,12 @@ __global__ void resolve_avc_reference_program_kernel(
         first_slice,packet,first,sequence,reference_markings,
         reference_marking_page_lengths,reference_marking_page_next,
         nal_page_heads,dpb,&dpb_count,poc);
+    for (int row = 0; row < dpb_count; ++row) {
+      if (dpb[row].packet == packet) {
+        frame_long_term[packet] = dpb[row].long_term ? 1 : 0;
+        break;
+      }
+    }
   }
 }
 
@@ -543,6 +552,7 @@ void resolve_avc_reference_program_cuda_out(
     const at::Tensor& nal_page_heads,
     const at::Tensor& frame_poc,
     const at::Tensor& frame_reference,
+    const at::Tensor& frame_long_term,
     const at::Tensor& slice_reference_ids,
     const at::Tensor& slice_reference_counts,
     const at::Tensor& demand_status) {
@@ -573,6 +583,9 @@ void resolve_avc_reference_program_cuda_out(
       frame_poc.is_cuda() && frame_poc.scalar_type() == at::kInt &&
           frame_reference.is_cuda() &&
           frame_reference.scalar_type() == at::kByte &&
+          frame_long_term.is_cuda() &&
+          frame_long_term.scalar_type() == at::kByte &&
+          frame_long_term.numel() == frame_reference.numel() &&
           slice_reference_ids.is_cuda() &&
           slice_reference_ids.scalar_type() == at::kLong &&
           slice_reference_ids.dim() == 3 &&
@@ -599,7 +612,8 @@ void resolve_avc_reference_program_cuda_out(
       0,
       c10::cuda::getCurrentCUDAStream()>>>(
       frame_poc.data_ptr<std::int32_t>(),
-      frame_reference.data_ptr<std::uint8_t>(),packet_capacity,
+      frame_reference.data_ptr<std::uint8_t>(),
+      frame_long_term.data_ptr<std::uint8_t>(),packet_capacity,
       slice_reference_ids.data_ptr<std::int64_t>(),
       slice_reference_counts.data_ptr<std::uint8_t>(),nal_capacity,
       demand_status.data_ptr<std::int32_t>(),demand_count);
@@ -622,6 +636,7 @@ void resolve_avc_reference_program_cuda_out(
       nal_page_heads.data_ptr<std::int64_t>(),
       frame_poc.data_ptr<std::int32_t>(),
       frame_reference.data_ptr<std::uint8_t>(),
+      frame_long_term.data_ptr<std::uint8_t>(),
       slice_reference_ids.data_ptr<std::int64_t>(),
       slice_reference_counts.data_ptr<std::uint8_t>(),
       demand_status.data_ptr<std::int32_t>());
@@ -641,8 +656,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor reference_modification_page_next, "
       "Tensor reference_marking_page_next, Tensor nal_page_heads, "
       "Tensor(a!) frame_poc, Tensor(b!) frame_reference, "
-      "Tensor(c!) slice_reference_ids, Tensor(d!) slice_reference_counts, "
-      "Tensor(e!) demand_status) -> ()");
+      "Tensor(c!) frame_long_term, Tensor(d!) slice_reference_ids, "
+      "Tensor(e!) slice_reference_counts, Tensor(f!) demand_status) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
