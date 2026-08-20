@@ -7,7 +7,7 @@
 
 namespace attn_demo::video {
 
-constexpr std::size_t kAvcSequenceParameterWidth = 32;
+constexpr std::size_t kAvcSequenceParameterWidth = 36;
 constexpr std::size_t kAvcPictureParameterWidth = 24;
 
 enum AvcSequenceField : std::size_t {
@@ -43,6 +43,10 @@ enum AvcSequenceField : std::size_t {
   sps_display_width,
   sps_display_height,
   sps_vui_present,
+  sps_video_full_range,
+  sps_colour_primaries,
+  sps_transfer_characteristics,
+  sps_matrix_coefficients,
 };
 
 enum AvcPictureField : std::size_t {

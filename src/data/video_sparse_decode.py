@@ -17,6 +17,7 @@ from .sparse_coefficient_rejection_kernels import (
 from .video_direct_prediction import resolve_avc_direct_predictions_out
 from .video_macroblock_residual import (
     AvcMacroblockResidualRelation,
+    allocate_avc_macroblock_residual_relation,
     assemble_avc_macroblock_residuals_out,
 )
 from .video_moment_query import (
@@ -25,22 +26,27 @@ from .video_moment_query import (
 )
 from .video_prediction_dependency import (
     AvcPredictionDependencyState,
+    allocate_avc_prediction_dependency_state,
     expand_avc_prediction_dependencies_out,
 )
 from .video_query_child_moments import (
     AvcQueryChildMomentWorkspace,
+    allocate_avc_query_child_moment_workspace,
     avc_query_child_moments_out,
 )
 from .video_reference_program import (
     AvcReferenceProgramRelation,
+    allocate_avc_reference_program,
     resolve_avc_reference_program_out,
 )
 from .video_sample_reconstruction import (
     AvcMacroblockSampleRelation,
+    allocate_avc_macroblock_sample_relation,
     reconstruct_avc_macroblock_samples_out,
 )
 from .video_sample_schedule import (
     AvcSampleScheduleRelation,
+    allocate_avc_sample_schedule_relation,
     compile_avc_sample_schedule_out,
 )
 from .video_serial_ring import AvcScheduledVideoProgram
@@ -70,6 +76,47 @@ class AvcSparseDecodeWorkspace(NamedTuple):
 class AvcSparseDecodeResult(NamedTuple):
     coefficients: PackedSparseHaarCoefficients
     continuation: AvcSparseCoefficientPublicationContinuation
+
+
+def allocate_avc_sparse_decode_workspace(
+    program: AvcScheduledVideoProgram,
+    queries: AvcMomentQueryWorkspace,
+    publication: AvcSparseCoefficientPublicationOperands,
+    haar: PackedSparseHaarWorkspace,
+    rejection: CompiledCoefficientRejection,
+    rejection_arena: SampledEpsilonPublicationArena,
+    *,
+    packet_capacity: int,
+    macroblocks_per_packet: int,
+    maximum_macroblock_height: int,
+    maximum_macroblock_width: int,
+) -> AvcSparseDecodeWorkspace:
+    """Allocate the one caller-owned workspace used by all six leaves."""
+
+    references = allocate_avc_reference_program(program)
+    return AvcSparseDecodeWorkspace(
+        references=references,
+        direct_prediction_status=torch.empty(
+            (), dtype=torch.int32, device=queries.relation.status.device
+        ),
+        dependencies=allocate_avc_prediction_dependency_state(queries),
+        schedule=allocate_avc_sample_schedule_relation(
+            queries.relation,
+            packet_capacity=packet_capacity,
+            macroblocks_per_packet=macroblocks_per_packet,
+            maximum_macroblock_height=maximum_macroblock_height,
+            maximum_macroblock_width=maximum_macroblock_width,
+        ),
+        residuals=allocate_avc_macroblock_residual_relation(queries.relation),
+        samples=allocate_avc_macroblock_sample_relation(
+            queries, program.demand_access_unit_offsets
+        ),
+        moments=allocate_avc_query_child_moment_workspace(queries),
+        publication=publication,
+        haar=haar,
+        rejection=rejection,
+        rejection_arena=rejection_arena,
+    )
 
 
 def decode_avc_sparse_coefficients_out(
@@ -143,5 +190,6 @@ def decode_avc_sparse_coefficients_out(
 __all__ = [
     "AvcSparseDecodeResult",
     "AvcSparseDecodeWorkspace",
+    "allocate_avc_sparse_decode_workspace",
     "decode_avc_sparse_coefficients_out",
 ]

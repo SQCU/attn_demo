@@ -52,6 +52,9 @@ AvcSequenceValues parse_sequence(const std::uint8_t* nal, std::size_t size) {
   values[sps_chroma_format_idc] = 1;
   values[sps_bit_depth_luma] = 8;
   values[sps_bit_depth_chroma] = 8;
+  values[sps_colour_primaries] = 2;
+  values[sps_transfer_characteristics] = 2;
+  values[sps_matrix_coefficients] = 2;
   if (extended_profile(values[sps_profile_idc])) {
     values[sps_chroma_format_idc] = static_cast<std::int64_t>(bits.read_ue());
     if (values[sps_chroma_format_idc] == 3) {
@@ -101,6 +104,27 @@ AvcSequenceValues parse_sequence(const std::uint8_t* nal, std::size_t size) {
     values[sps_crop_bottom] = static_cast<std::int64_t>(bits.read_ue());
   }
   values[sps_vui_present] = bits.read_flag();
+  if (values[sps_vui_present]) {
+    if (bits.read_flag()) {
+      const std::uint32_t aspect_ratio_idc = bits.read_bits(8);
+      if (aspect_ratio_idc == 255) {
+        bits.read_bits(16);
+        bits.read_bits(16);
+      }
+    }
+    if (bits.read_flag()) {
+      bits.read_flag();
+    }
+    if (bits.read_flag()) {
+      bits.read_bits(3);
+      values[sps_video_full_range] = bits.read_flag();
+      if (bits.read_flag()) {
+        values[sps_colour_primaries] = bits.read_bits(8);
+        values[sps_transfer_characteristics] = bits.read_bits(8);
+        values[sps_matrix_coefficients] = bits.read_bits(8);
+      }
+    }
+  }
   values[sps_coded_width] = values[sps_width_macroblocks] * 16;
   values[sps_coded_height] = values[sps_height_map_units] *
       (2 - values[sps_frame_macroblocks_only]) * 16;
