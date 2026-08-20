@@ -35,11 +35,22 @@ Readings:
   because the mismatched predictor amplifies the unmodelled tone while
   the identity high-pass barely excites smooth content.  Clicks and
   noise cost about 2x under a zero-frequency gauge.
-- Consequence for the schema: gauge application must be routed per cell,
-  not applied document-wide.  The epsilon/ZTC field machinery is the
-  routing mechanism; a transmitted gauge without routed support is worse
-  than no gauge.  This is the audio analogue of charging unexplained
-  motion to innovation.
+- Consequence for the schema, stated at the exact function: the gauge is
+  an operand of the analysis/synthesis lifting pair at the data boundary
+  (`chirp_gauged_lifting._predict` and its inverse recurrence in
+  synthesis/export), never of the embedding, encoder, latent, or decoder
+  backbone.  The pilot applied one document-wide gauge track to every
+  predict step, so mismatched content passed through the annihilator
+  transfer with gain while the identity high-pass barely excites smooth
+  tones.  The predict step must therefore accept per-cell gauge selection
+  operands, which lifting permits with invertibility unchanged.  Per-cell
+  on/off routing repairs temporally disjoint mismatch and floors the cost
+  at the identity gauge; superposed content requires cascaded predict
+  steps whose composed annihilator carries one root per tracked
+  component, the linear-predictive lineage.  Selection and cascade depth
+  are per-cell transmitted program content; the estimator that eventually
+  emits them is analysis-side amortized inference, with the oracle
+  standing in today.
 - Identity-gauge Parseval residuals in the receipt JSON are at rounding
   scale, so truncation-by-deletion distortion equals dropped detail
   energy for the identity gauge, and the recorded truncation curves are
