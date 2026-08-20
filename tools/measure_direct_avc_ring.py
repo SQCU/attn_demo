@@ -51,6 +51,10 @@ from src.data.video_sample_schedule import (
     allocate_avc_sample_schedule_relation,
     compile_avc_sample_schedule_out,
 )
+from src.data.video_sample_reconstruction import (
+    allocate_avc_macroblock_sample_relation,
+    reconstruct_avc_macroblock_samples_out,
+)
 from src.terminal_host import terminal_host_tensor
 
 
@@ -139,6 +143,7 @@ def main() -> None:
     parser.add_argument("--compile-moment-prefix", action="store_true")
     parser.add_argument("--resolve-reference-program", action="store_true")
     parser.add_argument("--assemble-residual-program", action="store_true")
+    parser.add_argument("--reconstruct-samples", action="store_true")
     parser.add_argument("--expand-prediction-dependencies", action="store_true")
     parser.add_argument("--report-unresolved-queries", action="store_true")
     arguments = parser.parse_args()
@@ -221,6 +226,7 @@ def main() -> None:
     macroblock_residuals = ()
     dependency_states = ()
     sample_schedules = ()
+    sample_relations = ()
     publications = tuple(
         allocate_dense_avc_publication_operand(reference) for _ in demands
     )
@@ -296,6 +302,14 @@ def main() -> None:
                 )
                 for ordinal, workspace in enumerate(query_operands[0])
             )
+            if arguments.reconstruct_samples:
+                sample_relations = tuple(
+                    allocate_avc_macroblock_sample_relation(
+                        workspace,
+                        demands[ordinal].demand_access_unit_offsets,
+                    )
+                    for ordinal, workspace in enumerate(query_operands[0])
+                )
         if arguments.expand_prediction_dependencies:
             dependency_states = tuple(
                 allocate_avc_prediction_dependency_state(
@@ -378,6 +392,17 @@ def main() -> None:
                     item.program.decoded.blocks,
                     macroblock_residuals[ordinal],
                 )
+                if sample_relations:
+                    reconstruct_avc_macroblock_samples_out(
+                        item.program,
+                        query_operands[0][ordinal],
+                        sample_schedules[ordinal],
+                        reference_programs[ordinal],
+                        macroblock_residuals[ordinal],
+                        query_operands[1],
+                        ring.picture_values,
+                        sample_relations[ordinal],
+                    )
             release_avc_serial_program(
                 ring, item, torch.cuda.current_stream()
             )
@@ -423,6 +448,17 @@ def main() -> None:
                         item.program.decoded.blocks,
                         macroblock_residuals[ordinal],
                     )
+                    if sample_relations:
+                        reconstruct_avc_macroblock_samples_out(
+                            item.program,
+                            query_operands[0][ordinal],
+                            sample_schedules[ordinal],
+                            reference_programs[ordinal],
+                            macroblock_residuals[ordinal],
+                            query_operands[1],
+                            ring.picture_values,
+                            sample_relations[ordinal],
+                        )
             for item in staged:
                 release_avc_serial_program(
                     ring, item, torch.cuda.current_stream()
@@ -467,6 +503,11 @@ def main() -> None:
             for index, _ in enumerate(staged)
         ))
         if query_operands is not None:
+            if sample_relations:
+                print("sample_reconstruction_status", tuple(
+                    terminal_host_tensor(relation.demand_status)
+                    for relation in sample_relations
+                ))
             print("query_counts", tuple(
                 (
                     int(workspace.relation.contribution_count),

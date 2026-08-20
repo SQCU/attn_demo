@@ -113,6 +113,16 @@ static_assert(sizeof(AvcPredictionProgramRow) == 32);
 static_assert(sizeof(AvcTransformProgramRow) == 32);
 static_assert(sizeof(AvcMacroblockTopologyRow) == 24);
 
+__host__ __device__ inline void avc_luma_block_coordinates(
+    int block,
+    int* x,
+    int* y) {
+  const int group = block >> 2;
+  const int within = block & 3;
+  *x = ((group & 1) << 1) + (within & 1);
+  *y = (group & 2) + (within >> 1);
+}
+
 struct AvcProgramDeviceOutput {
   AvcMacroblockProgramRow* macroblocks;
   std::int64_t macroblock_capacity;

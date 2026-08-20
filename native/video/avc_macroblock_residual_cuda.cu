@@ -15,16 +15,6 @@ namespace {
 constexpr int kAvcResidualSamples = 384;
 constexpr int kAvcResidualThreads = 32;
 
-__device__ inline void avc_luma_block_origin(
-    int block,
-    int* x,
-    int* y) {
-  const int group = block >> 2;
-  const int within = block & 3;
-  *x = ((group & 1) << 1) + (within & 1);
-  *y = (group & 2) + (within >> 1);
-}
-
 __device__ inline void avc_write_constant_block(
     std::int32_t* target,
     int stride,
@@ -97,7 +87,7 @@ __device__ inline void avc_accumulate_spatial_transform(
       x = (transform.block & 1) * 8;
       y = (transform.block >> 1) * 8;
     } else {
-      avc_luma_block_origin(transform.block,&x,&y);
+      avc_luma_block_coordinates(transform.block,&x,&y);
       x *= 4;
       y *= 4;
     }
