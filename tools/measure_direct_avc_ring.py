@@ -251,7 +251,7 @@ def main() -> None:
                     ).flatten()
                     failed_nals = slot.workspace.entropy.slice_ids[failed_lanes]
                     failed_rbsp_bits = (
-                        slot.workspace.nal.rbsp_sizes[failed_nals] - 1
+                        slot.workspace.rbsp.byte_sizes[failed_nals] - 1
                     ) * 8
                     failed_error_bits = slot.workspace.entropy.lane_error_bits[
                         failed_lanes
