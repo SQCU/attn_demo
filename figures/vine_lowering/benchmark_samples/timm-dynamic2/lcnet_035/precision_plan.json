@@ -1,0 +1,60 @@
+{
+ "sample": "lcnet_035",
+ "gemm_sites": 7,
+ "rungs": {
+  "bf16_unknown": 1,
+  "bf16": 6
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.layers.linear:Linear.forward@16",
+   "statement": "self.bias.to(dtype=input.dtype)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@17",
+   "statement": "F.linear(input, self.weight.to(dtype=input.dtype), bias=bias)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 19"
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@17",
+   "statement": "self.weight.to(dtype=input.dtype)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 19"
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@19",
+   "statement": "F.linear(input, self.weight, self.bias)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 26"
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:SqueezeExcite.forward@80",
+   "statement": "self.conv_reduce(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 146"
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:SqueezeExcite.forward@82",
+   "statement": "self.conv_expand(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 146"
+  },
+  {
+   "site": "timm.models.mobilenetv3:MobileNetV3.forward_head@331",
+   "statement": "self.classifier(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 156"
+  }
+ ]
+}

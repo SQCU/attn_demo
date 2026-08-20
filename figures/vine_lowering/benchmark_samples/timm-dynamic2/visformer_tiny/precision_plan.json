@@ -1,0 +1,106 @@
+{
+ "sample": "visformer_tiny",
+ "gemm_sites": 11,
+ "rungs": {
+  "fp8_e4m3": 3,
+  "bf16": 7,
+  "bf16_unknown": 1
+ },
+ "fused_chains": [
+  {
+   "owner": "SpatialMlp",
+   "linear_attr": "conv1",
+   "activation": "gelu",
+   "activation_attr": "act1",
+   "rung": "fp8_e4m3",
+   "site": "timm.models.visformer:SpatialMlp.forward@67"
+  },
+  {
+   "owner": "SpatialMlp",
+   "linear_attr": "conv2",
+   "activation": "gelu",
+   "activation_attr": "act2",
+   "rung": "fp8_e4m3",
+   "site": "timm.models.visformer:SpatialMlp.forward@71"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "statement": "self.proj(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.visformer:Attention.forward@107",
+   "statement": "self.qkv(x).reshape(B, 3, self.num_heads, self.head_dim, -1).permute(1",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 168"
+  },
+  {
+   "site": "timm.models.visformer:Attention.forward@107",
+   "statement": "self.qkv(x).reshape(B, 3, self.num_heads, self.head_dim, -1)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 168"
+  },
+  {
+   "site": "timm.models.visformer:Attention.forward@107",
+   "statement": "self.qkv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 168"
+  },
+  {
+   "site": "timm.models.visformer:Attention.forward@119",
+   "statement": "x = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 168"
+  },
+  {
+   "site": "timm.models.visformer:Attention.forward@119",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 168"
+  },
+  {
+   "site": "timm.models.visformer:Attention.forward@122",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 168"
+  },
+  {
+   "site": "timm.models.visformer:SpatialMlp.forward@67",
+   "statement": "self.conv1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.visformer:SpatialMlp.forward@71",
+   "statement": "self.conv2(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.visformer:SpatialMlp.forward@73",
+   "statement": "self.conv3(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 211"
+  },
+  {
+   "site": "timm.models.visformer:Visformer.forward_head@474",
+   "statement": "self.head(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  }
+ ]
+}

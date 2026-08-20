@@ -1,0 +1,83 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 100,
+  "torch_functional": 8
+ },
+ "counts": {
+  "scalar_structure_leak": 2
+ },
+ "annotations": [
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "timm.layers.drop:drop_path",
+   "py": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:172",
+   "statement": "x.new_empty(shape)",
+   "origin": "(x.shape[0],) + (1,) * (x.ndim - 1)",
+   "origin_py": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:171",
+   "evidence_path": [
+    397,
+    396,
+    405,
+    406
+   ],
+   "vine_tir": {
+    "397": [
+     "N32",
+     "(T_Any,)",
+     "T_Any",
+     "T_Tensor"
+    ],
+    "396": [
+     "()",
+     "N32"
+    ],
+    "406": [
+     "Bool",
+     "T_Any",
+     "N32"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "timm.models.swin_transformer_v2:SwinTransformerV2Block.get_attn_mask",
+   "py": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2.py:396",
+   "statement": "torch.zeros((1, x.shape[1], x.shape[2], 1), device=x.device, dtype=x.dtype)",
+   "origin": "x.shape[1]",
+   "origin_py": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2.py:396",
+   "evidence_path": [
+    569,
+    568
+   ],
+   "vine_tir": {
+    "569": [
+     "Bool",
+     "T_Any",
+     "N32"
+    ],
+    "568": [
+     "T_Any",
+     "(N32, Bool, T_Tensor, N32)",
+     "N32",
+     "Bool",
+     "T_Tensor"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  }
+ ]
+}

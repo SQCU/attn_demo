@@ -1,0 +1,7 @@
+{
+ "sample": "mnasnet_050",
+ "gemm_sites": 0,
+ "rungs": {},
+ "fused_chains": [],
+ "plan": []
+}

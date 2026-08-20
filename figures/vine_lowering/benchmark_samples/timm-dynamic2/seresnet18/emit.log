@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/seresnet18/callgraph.vi (9 fns, 56 leaf kernels, 205 py nodes, 175 dataflow edges, 7 structs); 37 holes at type conflicts, 82 unification conflicts
+constructs: call=11, for=1, if=12, if_expression=2, leaf_call=72, nested_definition_skipped=1, return=1, short_circuit=1
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/seresnet18/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/seresnet18/callgraph.pygraph.json

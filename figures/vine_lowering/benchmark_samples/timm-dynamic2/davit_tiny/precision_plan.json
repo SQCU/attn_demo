@@ -1,0 +1,162 @@
+{
+ "sample": "davit_tiny",
+ "gemm_sites": 19,
+ "rungs": {
+  "bf16": 15,
+  "fp8_e4m3": 3,
+  "bf16_unknown": 1
+ },
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  },
+  {
+   "owner": "ConvPosEnc",
+   "linear_attr": "proj",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.models.davit:ConvPosEnc.forward@58"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:NormMlpClassifierHead.forward@219",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 26"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 46"
+  },
+  {
+   "site": "timm.models.davit:ChannelAttention.forward@204",
+   "statement": "self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads).perm",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 140"
+  },
+  {
+   "site": "timm.models.davit:ChannelAttention.forward@204",
+   "statement": "self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 140"
+  },
+  {
+   "site": "timm.models.davit:ChannelAttention.forward@204",
+   "statement": "self.qkv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 140"
+  },
+  {
+   "site": "timm.models.davit:ChannelAttention.forward@210",
+   "statement": "x = (attn @ q.transpose(-1, -2)).transpose(-1, -2)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 140"
+  },
+  {
+   "site": "timm.models.davit:ChannelAttention.forward@210",
+   "statement": "(attn @ q.transpose(-1, -2)).transpose(-1, -2)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 140"
+  },
+  {
+   "site": "timm.models.davit:ChannelAttention.forward@212",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 140"
+  },
+  {
+   "site": "timm.models.davit:ConvPosEnc.forward@58",
+   "statement": "self.proj(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.davit:Downsample.forward@138",
+   "statement": "self.conv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 247"
+  },
+  {
+   "site": "timm.models.davit:Stem.forward@99",
+   "statement": "self.conv(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.davit:WindowAttention.forward@350",
+   "statement": "self.qkv(x).reshape(B_, N, 3, self.num_heads, C // self.num_heads).per",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 442"
+  },
+  {
+   "site": "timm.models.davit:WindowAttention.forward@350",
+   "statement": "self.qkv(x).reshape(B_, N, 3, self.num_heads, C // self.num_heads)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 442"
+  },
+  {
+   "site": "timm.models.davit:WindowAttention.forward@350",
+   "statement": "self.qkv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 442"
+  },
+  {
+   "site": "timm.models.davit:WindowAttention.forward@354",
+   "statement": "F.scaled_dot_product_attention(q, k, v)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.davit:WindowAttention.forward@359",
+   "statement": "x = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 442"
+  },
+  {
+   "site": "timm.models.davit:WindowAttention.forward@359",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 442"
+  },
+  {
+   "site": "timm.models.davit:WindowAttention.forward@362",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 442"
+  }
+ ]
+}

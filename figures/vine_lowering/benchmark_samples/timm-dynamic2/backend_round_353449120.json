@@ -1,0 +1,210 @@
+[
+ {
+  "model": "swinv2_base_window12to16_192to256",
+  "batch": 8,
+  "inductor_compile_s": 17.43,
+  "inductor_ms": 5.858,
+  "inductor_kernels": 745,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": "inductor est 3.99e+00s"
+    },
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "basis": "inductor est 1.40e-02s"
+    },
+    {
+     "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+     "basis": "inductor est 2.00e+00s"
+    }
+   ],
+   "vetoed": 1,
+   "veto_reasons": [
+    "seam bytes 1024 below threshold"
+   ]
+  },
+  "typed_compile_s": 14.73,
+  "typed_ms": 6.162,
+  "rewrites": {
+   "fp8_linear": 27,
+   "fp8_matmul": 0,
+   "linear_gelu": 0,
+   "skipped": 0
+  },
+  "typed_vs_inductor": 0.951,
+  "parity_max_rel": 1.31496
+ },
+ {
+  "model": "seresnet18",
+  "batch": 8,
+  "inductor_compile_s": 2.53,
+  "inductor_ms": 0.553,
+  "inductor_kernels": 122,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [],
+   "vetoed": 0,
+   "veto_reasons": []
+  },
+  "typed_row": "skipped: no authorized interventions (correct null behavior)"
+ },
+ {
+  "model": "davit_tiny",
+  "batch": 8,
+  "inductor_compile_s": 9.25,
+  "inductor_ms": 1.529,
+  "inductor_kernels": 318,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": "inductor est 1.72e+00s"
+    },
+    {
+     "site": "timm.models.davit:ConvPosEnc.forward@58",
+     "basis": "inductor est 1.72e+00s"
+    },
+    {
+     "site": "timm.models.davit:Stem.forward@99",
+     "basis": "inductor est 1.08e-02s"
+    }
+   ],
+   "vetoed": 2,
+   "veto_reasons": [
+    "seam bytes 768 below threshold",
+    "seam bytes 1728 below threshold"
+   ]
+  },
+  "typed_compile_s": 6.79,
+  "typed_ms": 1.753,
+  "rewrites": {
+   "fp8_linear": 12,
+   "fp8_matmul": 0,
+   "linear_gelu": 0,
+   "skipped": 0
+  },
+  "typed_vs_inductor": 0.872,
+  "parity_max_rel": 0.01772
+ },
+ {
+  "model": "visformer_tiny",
+  "batch": 8,
+  "inductor_compile_s": 4.6,
+  "inductor_ms": 1.328,
+  "inductor_kernels": 223,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "basis": "inductor est 4.03e-03s"
+    },
+    {
+     "site": "timm.models.visformer:SpatialMlp.forward@67",
+     "basis": "inductor est 4.30e-01s"
+    },
+    {
+     "site": "timm.models.visformer:SpatialMlp.forward@71",
+     "basis": "inductor est 4.84e-01s"
+    }
+   ],
+   "vetoed": 2,
+   "veto_reasons": [
+    "seam bytes 36864 below threshold",
+    "seam bytes 82944 below threshold"
+   ]
+  },
+  "typed_compile_s": 0.93,
+  "typed_ms": 1.307,
+  "rewrites": {
+   "fp8_linear": 0,
+   "fp8_matmul": 0,
+   "linear_gelu": 0,
+   "skipped": 0
+  },
+  "typed_vs_inductor": 1.016,
+  "parity_max_rel": 0.0
+ },
+ {
+  "model": "rexnet_130",
+  "batch": 8,
+  "inductor_compile_s": 11.3,
+  "inductor_ms": 1.178,
+  "inductor_kernels": 256,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+     "basis": "inductor est 7.00e-01s"
+    }
+   ],
+   "vetoed": 0,
+   "veto_reasons": []
+  },
+  "typed_compile_s": 1.71,
+  "typed_ms": 1.177,
+  "rewrites": {
+   "fp8_linear": 0,
+   "fp8_matmul": 0,
+   "linear_gelu": 0,
+   "skipped": 0
+  },
+  "typed_vs_inductor": 1.001,
+  "parity_max_rel": 0.0
+ },
+ {
+  "model": "vit_large_patch32_224",
+  "batch": 8,
+  "inductor_compile_s": 5.87,
+  "inductor_ms": 3.376,
+  "inductor_kernels": 416,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": "inductor est 3.12e+00s"
+    },
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "basis": "inductor est 1.05e-02s"
+    }
+   ],
+   "vetoed": 3,
+   "veto_reasons": [
+    "seam bytes 8192 below threshold",
+    "no inductor kernel matched",
+    "no inductor kernel matched"
+   ]
+  },
+  "typed_compile_s": 5.1,
+  "typed_ms": 3.234,
+  "rewrites": {
+   "fp8_linear": 24,
+   "fp8_matmul": 0,
+   "linear_gelu": 0,
+   "skipped": 0
+  },
+  "typed_vs_inductor": 1.044,
+  "parity_max_rel": 0.0682
+ },
+ {
+  "model": "lcnet_035",
+  "batch": 8,
+  "inductor_compile_s": 3.88,
+  "inductor_ms": 0.401,
+  "inductor_kernels": 100,
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [],
+   "vetoed": 0,
+   "veto_reasons": []
+  },
+  "typed_row": "skipped: no authorized interventions (correct null behavior)"
+ }
+]
