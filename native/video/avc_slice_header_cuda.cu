@@ -84,7 +84,7 @@ __device__ void parse_reference_list(
     DeviceBits* bits,
     std::int64_t slice_type,
     std::int64_t nal,
-    AvcPredictionMetadataOutput* metadata) {
+    AvcPredictionMetadataWriter* metadata) {
   if (slice_type == 2 || slice_type == 4) {
     return;
   }
@@ -117,7 +117,7 @@ __device__ void parse_prediction_weight_list(
     int list,
     int luma_denom,
     int chroma_denom,
-    AvcPredictionMetadataOutput* metadata) {
+    AvcPredictionMetadataWriter* metadata) {
   for (std::int64_t reference = 0;
        reference < count && bits->error == 0;
        ++reference) {
@@ -158,7 +158,7 @@ __device__ void parse_prediction_weights(
     std::int64_t l1,
     std::int64_t nal,
     std::int64_t* values,
-    AvcPredictionMetadataOutput* metadata) {
+    AvcPredictionMetadataWriter* metadata) {
   const int luma_denom = static_cast<int>(bits->ue());
   const std::int64_t chroma = sequence[sps_separate_colour_plane]
       ? 0
@@ -181,7 +181,7 @@ __device__ void parse_reference_marking(
     DeviceBits* bits,
     std::int64_t nal_type,
     std::int64_t nal,
-    AvcPredictionMetadataOutput* metadata) {
+    AvcPredictionMetadataWriter* metadata) {
   if (nal_type == 5) {
     const std::int64_t no_output_of_prior_pics = bits->flag();
     const std::int64_t long_term_reference = bits->flag();
@@ -238,6 +238,9 @@ __global__ void parse_avc_slice_headers_kernel(
     return;
   }
   std::int64_t* values = slices + nal * kAvcSliceHeaderWidth;
+  AvcPredictionMetadataWriter metadata_writer;
+  initialize_avc_prediction_metadata_writer(
+      &metadata_writer,&metadata,nal);
   for (std::size_t field = 0; field < kAvcSliceHeaderWidth; ++field) {
     values[field] = 0;
   }
@@ -329,7 +332,7 @@ __global__ void parse_avc_slice_headers_kernel(
       }
     }
   }
-  parse_reference_list(&bits,values[slice_type],nal,&metadata);
+  parse_reference_list(&bits,values[slice_type],nal,&metadata_writer);
   const bool weighted =
       (picture[pps_weighted_prediction] != 0 &&
        (values[slice_type] == 0 || values[slice_type] == 3)) ||
@@ -343,10 +346,10 @@ __global__ void parse_avc_slice_headers_kernel(
         values[slice_reference_count_l1],
         nal,
         values,
-        &metadata);
+        &metadata_writer);
   }
   if (reference_idc != 0) {
-    parse_reference_marking(&bits,nal_type,nal,&metadata);
+    parse_reference_marking(&bits,nal_type,nal,&metadata_writer);
   }
   if (picture[pps_entropy_coding_mode] != 0 &&
       values[slice_type] != 2 && values[slice_type] != 4) {
@@ -394,6 +397,14 @@ void parse_avc_slice_headers_cuda_out(
     const at::Tensor& prediction_weights,
     const at::Tensor& reference_markings,
     const at::Tensor& metadata_logical_counts,
+    const at::Tensor& metadata_page_counts,
+    const at::Tensor& reference_modification_page_lengths,
+    const at::Tensor& prediction_weight_page_lengths,
+    const at::Tensor& reference_marking_page_lengths,
+    const at::Tensor& reference_modification_page_next,
+    const at::Tensor& prediction_weight_page_next,
+    const at::Tensor& reference_marking_page_next,
+    const at::Tensor& metadata_nal_page_heads,
     const at::Tensor& metadata_overflow_status,
     const at::Tensor& slices,
     const at::Tensor& valid,
@@ -436,10 +447,31 @@ void parse_avc_slice_headers_cuda_out(
       metadata_logical_counts.is_cuda() &&
           metadata_logical_counts.scalar_type() == at::kLong &&
           metadata_logical_counts.numel() == 3 &&
+          metadata_page_counts.is_cuda() &&
+          metadata_page_counts.scalar_type() == at::kLong &&
+          metadata_page_counts.numel() == 3 &&
           metadata_overflow_status.is_cuda() &&
           metadata_overflow_status.scalar_type() == at::kInt &&
           metadata_overflow_status.numel() == 1,
       "AVC prediction metadata count state is invalid");
+  TORCH_CHECK(
+      reference_modification_page_lengths.is_cuda() &&
+          reference_modification_page_lengths.scalar_type() == at::kInt &&
+          prediction_weight_page_lengths.is_cuda() &&
+          prediction_weight_page_lengths.scalar_type() == at::kInt &&
+          reference_marking_page_lengths.is_cuda() &&
+          reference_marking_page_lengths.scalar_type() == at::kInt &&
+          reference_modification_page_next.is_cuda() &&
+          reference_modification_page_next.scalar_type() == at::kLong &&
+          prediction_weight_page_next.is_cuda() &&
+          prediction_weight_page_next.scalar_type() == at::kLong &&
+          reference_marking_page_next.is_cuda() &&
+          reference_marking_page_next.scalar_type() == at::kLong &&
+          metadata_nal_page_heads.is_cuda() &&
+          metadata_nal_page_heads.scalar_type() == at::kLong &&
+          metadata_nal_page_heads.dim() == 2 &&
+          metadata_nal_page_heads.size(1) == 3,
+      "AVC prediction metadata page relation is invalid");
   TORCH_CHECK(slices.is_cuda() && slices.scalar_type() == at::kLong &&
                   slices.size(1) == kAvcSliceHeaderWidth,
               "AVC slice output must be CUDA int64 with its public width");
@@ -459,6 +491,9 @@ void parse_avc_slice_headers_cuda_out(
   }
   C10_CUDA_CHECK(cudaMemsetAsync(
       metadata_logical_counts.data_ptr<std::int64_t>(),0,
+      3 * sizeof(std::int64_t),c10::cuda::getCurrentCUDAStream()));
+  C10_CUDA_CHECK(cudaMemsetAsync(
+      metadata_page_counts.data_ptr<std::int64_t>(),0,
       3 * sizeof(std::int64_t),c10::cuda::getCurrentCUDAStream()));
   C10_CUDA_CHECK(cudaMemsetAsync(
       metadata_overflow_status.data_ptr<std::int32_t>(),0,
@@ -490,6 +525,14 @@ void parse_avc_slice_headers_cuda_out(
               reference_markings.data_ptr<std::uint8_t>()),
           reference_markings.size(0),
           metadata_logical_counts.data_ptr<std::int64_t>(),
+          metadata_page_counts.data_ptr<std::int64_t>(),
+          reference_modification_page_lengths.data_ptr<std::int32_t>(),
+          prediction_weight_page_lengths.data_ptr<std::int32_t>(),
+          reference_marking_page_lengths.data_ptr<std::int32_t>(),
+          reference_modification_page_next.data_ptr<std::int64_t>(),
+          prediction_weight_page_next.data_ptr<std::int64_t>(),
+          reference_marking_page_next.data_ptr<std::int64_t>(),
+          metadata_nal_page_heads.data_ptr<std::int64_t>(),
           metadata_overflow_status.data_ptr<std::int32_t>()},
       slices.data_ptr<std::int64_t>(),
       valid.data_ptr<std::uint8_t>(),
@@ -507,8 +550,16 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor pictures, Tensor(a!) reference_modifications, "
       "Tensor(b!) prediction_weights, Tensor(c!) reference_markings, "
       "Tensor(d!) metadata_logical_counts, "
-      "Tensor(e!) metadata_overflow_status, Tensor(f!) slices, "
-      "Tensor(g!) valid, Tensor(h!) status) -> ()");
+      "Tensor(e!) metadata_page_counts, "
+      "Tensor(f!) reference_modification_page_lengths, "
+      "Tensor(g!) prediction_weight_page_lengths, "
+      "Tensor(h!) reference_marking_page_lengths, "
+      "Tensor(i!) reference_modification_page_next, "
+      "Tensor(j!) prediction_weight_page_next, "
+      "Tensor(k!) reference_marking_page_next, "
+      "Tensor(l!) metadata_nal_page_heads, "
+      "Tensor(m!) metadata_overflow_status, Tensor(n!) slices, "
+      "Tensor(o!) valid, Tensor(p!) status) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

@@ -52,6 +52,14 @@ class AvcPredictionMetadataDeviceRelation(NamedTuple):
     prediction_weights: torch.Tensor
     reference_markings: torch.Tensor
     logical_counts: torch.Tensor
+    page_counts: torch.Tensor
+    reference_modification_page_lengths: torch.Tensor
+    prediction_weight_page_lengths: torch.Tensor
+    reference_marking_page_lengths: torch.Tensor
+    reference_modification_page_next: torch.Tensor
+    prediction_weight_page_next: torch.Tensor
+    reference_marking_page_next: torch.Tensor
+    nal_page_heads: torch.Tensor
     overflow_status: torch.Tensor
 
 
@@ -168,6 +176,7 @@ def allocate_avc_serial_decode_workspace(
     device = packet_bytes.device
     page_rows = 64
     prediction_metadata_capacity = entropy_lane_capacity * 64
+    prediction_metadata_page_capacity = prediction_metadata_capacity // 16
 
     def physical_page_capacity(logical_capacity: int) -> int:
         # Every independent entropy lane owns at most one partially filled
@@ -246,6 +255,40 @@ def allocate_avc_serial_decode_workspace(
                 device=device,
             ),
             logical_counts=torch.empty(3, dtype=torch.int64, device=device),
+            page_counts=torch.empty(3, dtype=torch.int64, device=device),
+            reference_modification_page_lengths=torch.empty(
+                prediction_metadata_page_capacity,
+                dtype=torch.int32,
+                device=device,
+            ),
+            prediction_weight_page_lengths=torch.empty(
+                prediction_metadata_page_capacity,
+                dtype=torch.int32,
+                device=device,
+            ),
+            reference_marking_page_lengths=torch.empty(
+                prediction_metadata_page_capacity,
+                dtype=torch.int32,
+                device=device,
+            ),
+            reference_modification_page_next=torch.empty(
+                prediction_metadata_page_capacity,
+                dtype=torch.int64,
+                device=device,
+            ),
+            prediction_weight_page_next=torch.empty(
+                prediction_metadata_page_capacity,
+                dtype=torch.int64,
+                device=device,
+            ),
+            reference_marking_page_next=torch.empty(
+                prediction_metadata_page_capacity,
+                dtype=torch.int64,
+                device=device,
+            ),
+            nal_page_heads=torch.empty(
+                nal_capacity, 3, dtype=torch.int64, device=device
+            ),
             overflow_status=torch.empty((), dtype=torch.int32, device=device),
         ),
         entropy=AvcEntropyDeviceWorkspace(
@@ -368,6 +411,14 @@ def lower_avc_serial_program_out(
         workspace.prediction_metadata.prediction_weights,
         workspace.prediction_metadata.reference_markings,
         workspace.prediction_metadata.logical_counts,
+        workspace.prediction_metadata.page_counts,
+        workspace.prediction_metadata.reference_modification_page_lengths,
+        workspace.prediction_metadata.prediction_weight_page_lengths,
+        workspace.prediction_metadata.reference_marking_page_lengths,
+        workspace.prediction_metadata.reference_modification_page_next,
+        workspace.prediction_metadata.prediction_weight_page_next,
+        workspace.prediction_metadata.reference_marking_page_next,
+        workspace.prediction_metadata.nal_page_heads,
         workspace.prediction_metadata.overflow_status.reshape(1),
         workspace.slices.values,
         workspace.slices.valid,
