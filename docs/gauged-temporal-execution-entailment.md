@@ -99,6 +99,20 @@ template under the transform group, which is the negation of dictionary
 reuse.  Coordinate consumption keeps content codes pose-invariant and
 reusable and keeps decoder transport a shallow resampling circuit.
 
+Coordinate consumption carries one substrate requirement.  Attention can
+synthesize context-programmed offset addressing only for transforms that
+act linearly on the exposed positional coordinates, and softly even then;
+the raw Morton ordinal linearizes none of the transform group, because
+bit interleaving makes spatial translation a carry-propagating
+permutation of the ordinal.  The counted position embedding therefore
+exposes deinterleaved group-flat rotary planes: x and y at matched
+frequencies, log scale, and the normalized interval coordinate.  On that
+basis the transmitted gauge applies exactly and compositionally, and
+residual transport outside the gauge vocabulary remains representable by
+ordinary content-controlled attention on the same coordinates.
+Deinterleaving is integer address arithmetic already used by the sparse
+kernels; it introduces no raster, mask, or host loop.
+
 ## Losses
 
 The coefficient reconstruction functional applies to twisted coefficients
