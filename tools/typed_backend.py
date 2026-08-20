@@ -34,14 +34,21 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
-FP8_MAX = 448.0
-TM, TN, TK = 128, 128, 64
+from cutile_kernels import FP8_MAX, TM, TN, TK  # single authority
+from inductor_counterfactual import BF16_RIDGE_FLOPS_PER_BYTE
 
 # Baked constants (quantized weights, scales, transposed weights) live in a
 # process registry referenced by index: dynamo-produced GraphModules reject
 # post-hoc attributes ("not found in param_name_to_source"), a registry op
 # does not touch the module at all.
 CONSTANTS: list[torch.Tensor] = []
+
+
+def reset_constants() -> None:
+    """Release baked constants. Callers must have invalidated every compiled
+    graph holding fetch_const indices (torch._dynamo.reset) first."""
+
+    CONSTANTS.clear()
 
 _REGISTERED = False
 _CUTILE = None
@@ -253,9 +260,12 @@ def typed_backend(plan: dict, use_cutile: bool = True):
                     k = int(weight.shape[1])
                     n = int(weight.shape[0])
                     intensity = (m * k * n) / max(m * k + k * n + m * n, 1)
-                    return intensity > 2 * 117.0
+                    return intensity > 2 * BF16_RIDGE_FLOPS_PER_BYTE
 
-                if _matches(node, fp8_sites) and weight.shape[1] % 16 == 0 and weight.shape[0] % 16 == 0 and _ai_gate():
+                fp8_site_hit = _matches(node, fp8_sites) and weight.shape[1] % 16 == 0 and weight.shape[0] % 16 == 0
+                if fp8_site_hit and not _ai_gate():
+                    report["skipped"] += 1  # authorized site vetoed by shape gate: recorded, not silent
+                if fp8_site_hit and _ai_gate():
                     amax = weight.detach().abs().amax(dim=1, keepdim=True).clamp(min=1e-8).float()
                     scale = amax / FP8_MAX
                     w8 = add_constant((weight.detach() / scale).to(torch.float8_e4m3fn).cuda())

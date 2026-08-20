@@ -23,7 +23,11 @@ import re
 import torch
 import torch.nn as nn
 
-FP8_MAX = 448.0
+import sys as _sys
+from pathlib import Path as _Path
+
+_sys.path.insert(0, str(_Path(__file__).resolve().parent))
+from cutile_kernels import FP8_MAX, TM as _TM, TN as _TN, TK as _TK  # single authority
 SELF_ATTR = re.compile(r"self\.([A-Za-z_][A-Za-z_0-9]*)\(")
 
 
@@ -63,38 +67,12 @@ _CUTILE_KERNEL = None
 
 
 def _cutile_kernel():
-    """Compile the fused GEMM+GELU tile kernel once (bf16 in/out, fp32 acc)."""
+    """Load the canonical tile kernels (real-file source: cutile_kernels)."""
 
     global _CUTILE_KERNEL
     if _CUTILE_KERNEL is None:
         import cuda.tile as ct
-
-        @ct.kernel
-        def gemm_gelu(A, B, C, tm: ct.Constant, tn: ct.Constant, tk: ct.Constant):
-            bi = ct.bid(0)
-            bj = ct.bid(1)
-            acc = ct.zeros((tm, tn), dtype=ct.float32)
-            for k in range(ct.num_tiles(A, axis=1, shape=(tm, tk))):
-                a = ct.load(A, index=(bi, k), shape=(tm, tk))
-                b = ct.load(B, index=(k, bj), shape=(tk, tn))
-                acc = ct.mma(a, b, acc)
-            x = ct.astype(acc, ct.float32)
-            g = 0.5 * x * (1.0 + ct.tanh(0.7978845608 * (x + 0.044715 * x * x * x)))
-            ct.store(C, index=(bi, bj), tile=ct.astype(g, ct.bfloat16))
-
-        @ct.kernel
-        def gemm_bias_gelu(A, B, Bias, C, tm: ct.Constant, tn: ct.Constant, tk: ct.Constant):
-            bi = ct.bid(0)
-            bj = ct.bid(1)
-            acc = ct.zeros((tm, tn), dtype=ct.float32)
-            for k in range(ct.num_tiles(A, axis=1, shape=(tm, tk))):
-                a = ct.load(A, index=(bi, k), shape=(tm, tk))
-                b = ct.load(B, index=(k, bj), shape=(tk, tn))
-                acc = ct.mma(a, b, acc)
-            bias = ct.astype(ct.load(Bias, index=(0, bj), shape=(1, tn)), ct.float32)
-            x = ct.astype(acc, ct.float32) + bias
-            g = 0.5 * x * (1.0 + ct.tanh(0.7978845608 * (x + 0.044715 * x * x * x)))
-            ct.store(C, index=(bi, bj), tile=ct.astype(g, ct.bfloat16))
+        from cutile_kernels import gemm_bias_gelu, gemm_gelu
 
         _CUTILE_KERNEL = (ct, gemm_gelu, gemm_bias_gelu)
     return _CUTILE_KERNEL
@@ -107,7 +85,7 @@ class CuTileLinearGelu(nn.Module):
     the dead tail is sliced off after the kernel (rows are independent).
     """
 
-    TM, TN, TK = 128, 128, 64
+    TM, TN, TK = _TM, _TN, _TK
 
     def __init__(self, linear: nn.Linear) -> None:
         super().__init__()

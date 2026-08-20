@@ -27,7 +27,7 @@ import sys
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "tools"))
 
-from sample_benchmark_callgraphs import OUT_ROOT, LEDGER, pipeline  # noqa: E402
+from sample_benchmark_callgraphs import OUT_ROOT, LEDGER, pipeline  # noqa: E402, ledger_append
 import infer_numeric_refinements  # noqa: E402
 
 
@@ -99,7 +99,7 @@ def main() -> None:
             hints_path.write_text(json.dumps(hints, indent=1))
             static = pipeline(
                 main_entry, "timm-dynamic2", OUT_ROOT,
-                extra_entries=classes, dispatch_hints=hints_path,
+                extra_entries=classes, dispatch_hints=hints_path, slug=name,
             )
             record["static"] = {k: v for k, v in static.items() if k != "dir"}
             sample_dir = Path(static["dir"])
@@ -113,13 +113,12 @@ def main() -> None:
         results.append(record)
         print(json.dumps({k: record.get(k) for k in ("model", "gemm_sites", "plan_rungs", "error")}), flush=True)
 
-    ledger.setdefault("dynamic_rounds", []).append({
+    ledger_append("dynamic_rounds", {
         "seed": seed,
         "kind": "instance-grounded-static+plan",
         "samples": [{"suite": "timm-dynamic2", "entry": n} for n in chosen],
         "results": results,
     })
-    LEDGER.write_text(json.dumps(ledger, indent=1) + "\n")
     Path("/tmp/dynamic_round_models.json").write_text(json.dumps(chosen))
     print(f"round recorded (seed {seed}); model list at /tmp/dynamic_round_models.json")
 

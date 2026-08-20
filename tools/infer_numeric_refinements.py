@@ -245,6 +245,7 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
                     "activation_attr": act_match.group(1) if act_match else None,
                     "rung": entry["rung"],
                     "site": entry["site"],
+                    "act_line": (nodes[current].get("py") or {}).get("line"),
                 })
                 break
 

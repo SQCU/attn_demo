@@ -40,6 +40,28 @@ import time
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUT_ROOT = PROJECT_ROOT / "figures" / "vine_lowering" / "benchmark_samples"
 LEDGER = OUT_ROOT / "ledger.json"
+
+
+def ledger_append(section: str, record: dict) -> dict:
+    """Append one round record under an exclusive lock, atomically.
+
+    Re-reads the ledger inside the lock (another driver may have appended
+    since our pre-run read) and publishes via temp-file + os.replace so a
+    crash mid-write can never truncate the exclusion history.
+    """
+
+    import fcntl
+
+    LEDGER.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = LEDGER.with_suffix(".lock")
+    with open(lock_path, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        ledger = json.loads(LEDGER.read_text()) if LEDGER.exists() else {"rounds": []}
+        ledger.setdefault(section, []).append(record)
+        temp = LEDGER.with_suffix(".tmp")
+        temp.write_text(json.dumps(ledger, indent=1) + "\n")
+        os.replace(temp, LEDGER)
+    return ledger
 PYTHON = str(PROJECT_ROOT / ".venv" / "bin" / "python")
 DUMP = str(PROJECT_ROOT / "tools" / "vine_lowering" / "target" / "release" / "vine-lowering-dump")
 
@@ -216,13 +238,12 @@ def main() -> None:
         state = " ".join(f"{k}:{'ok' if v['ok'] else 'FAIL'}" for k, v in record["stages"].items())
         print(f"  {state}  nodes={record.get('nodes')} conflicts={record.get('type_conflicts')} typed={record.get('typed_locals_fraction')}", flush=True)
 
-    ledger["rounds"].append({
+    ledger_append("rounds", {
         "unix": int(time.time()),
         "seed": seed,
         "samples": [{"suite": s, "entry": e} for s, e in chosen],
         "results": results,
     })
-    LEDGER.write_text(json.dumps(ledger, indent=1) + "\n")
     print(f"round recorded (seed {seed}); ledger now excludes {len(used) + len(chosen)} entries")
 
 

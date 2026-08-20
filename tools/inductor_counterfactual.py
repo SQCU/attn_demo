@@ -71,9 +71,23 @@ def _node_record(node) -> dict:
 
 @contextlib.contextmanager
 def capture():
+    """Snapshot Inductor's post-fusion plan. Forces cache-off within the
+    scope: a warm FX-graph-cache compile constructs no Scheduler, which
+    would otherwise yield an empty snapshot that downstream logic could
+    misread as "nothing to do" (silent wrong science)."""
+
+    import torch._inductor.config as inductor_config
     from torch._inductor.scheduler import Scheduler
 
     original = Scheduler.__init__
+    saved_cache_flags = (
+        getattr(inductor_config, "fx_graph_cache", None),
+        getattr(inductor_config, "fx_graph_remote_cache", None),
+    )
+    if hasattr(inductor_config, "fx_graph_cache"):
+        inductor_config.fx_graph_cache = False
+    if hasattr(inductor_config, "fx_graph_remote_cache"):
+        inductor_config.fx_graph_remote_cache = False
 
     def wrapped(self, nodes):
         original(self, nodes)
@@ -89,6 +103,10 @@ def capture():
         yield SNAPSHOTS
     finally:
         Scheduler.__init__ = original
+        if hasattr(inductor_config, "fx_graph_cache") and saved_cache_flags[0] is not None:
+            inductor_config.fx_graph_cache = saved_cache_flags[0]
+        if hasattr(inductor_config, "fx_graph_remote_cache") and saved_cache_flags[1] is not None:
+            inductor_config.fx_graph_remote_cache = saved_cache_flags[1]
 
 
 def _site_location(site: str) -> tuple[str, str]:
@@ -124,16 +142,31 @@ def predict_interventions(plan: dict, snapshot: dict, shapes: dict | None = None
         if not kernels:
             authorized["vetoed"].append({"kind": "chain", "site": chain["site"], "reason": "no inductor kernel matched (site not executed or provenance missing)"})
             continue
-        if len(kernels) == 1:
-            authorized["vetoed"].append({"kind": "chain", "site": chain["site"], "reason": "inductor already fused the seam (single kernel)"})
+        # Per-INSTANCE certification: one source line matches every repeated
+        # block's kernels, so kernel count says nothing. The seam is open in
+        # an instance iff a kernel contains the producer line but not the
+        # activation line; it is fused iff a kernel contains both.
+        act_line = str(chain.get("act_line") or "")
+        producer_only = []
+        fused_instances = 0
+        for kernel in kernels:
+            lines = {line for _f, line in kernel["origins"]}
+            if act_line and act_line in lines:
+                fused_instances += 1
+            else:
+                producer_only.append(kernel)
+        if act_line and not producer_only:
+            authorized["vetoed"].append({"kind": "chain", "site": chain["site"], "reason": f"inductor fused the seam in all {fused_instances} instances"})
             continue
-        seam_bytes = min(k["write_bytes"] for k in kernels[:-1]) if len(kernels) > 1 else 0
+        open_kernels = producer_only if act_line else kernels
+        seam_bytes = min(k["write_bytes"] for k in open_kernels) if open_kernels else 0
         if seam_bytes < SEAM_BYTES_THRESHOLD:
-            authorized["vetoed"].append({"kind": "chain", "site": chain["site"], "reason": f"seam bytes {seam_bytes} below threshold"})
+            authorized["vetoed"].append({"kind": "chain", "site": chain["site"], "reason": f"seam bytes {seam_bytes} below threshold ({len(open_kernels)} open instances)"})
             continue
         authorized["cutile_chain"].append({
             "site": chain["site"],
-            "kernels": [k["name"] for k in kernels],
+            "open_instances": len(open_kernels),
+            "fused_instances": fused_instances,
             "predicted_seam_bytes_saved": seam_bytes,
         })
     for entry in plan.get("plan", []):
