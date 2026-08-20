@@ -107,8 +107,9 @@ __global__ void initialize_avc_entropy_lanes_kernel(
   const std::int64_t* slice =
       slices + slice_ids[lane] * kAvcSliceHeaderWidth;
   if (item < static_cast<std::int64_t>(kAvcCabacContextCount)) {
-    auto* contexts = reinterpret_cast<AvcCabacDeviceContext*>(context_arena);
-    contexts[item * lane_capacity + lane] = initialize_avc_cabac_device_context(
+    auto* contexts = reinterpret_cast<AvcCabacDeviceContext*>(
+        context_arena + lane * kCabacContextStride);
+    contexts[item] = initialize_avc_cabac_device_context(
         static_cast<int>(item),slice[slice_type],
         slice[slice_cabac_init_idc],slice[slice_qp]);
   }
@@ -134,7 +135,7 @@ __device__ int avc_chroma_qp(int luma_qp, int offset) {
 
 __device__ void avc_publish_intra_predictions(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContextArray contexts,
+    AvcCabacDeviceContext* contexts,
     AvcProgramDeviceWriter* writer,
     AvcMacroblockDeviceState* current,
     const AvcNeighborDeviceState& neighbor,
@@ -176,7 +177,7 @@ __device__ void avc_publish_intra_predictions(
 
 __device__ void avc_decode_macroblock_residuals(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContextArray contexts,
+    AvcCabacDeviceContext* contexts,
     AvcProgramDeviceWriter* writer,
     AvcResidualDeviceScratch* scratch,
     AvcMacroblockDeviceState* current,
@@ -293,7 +294,9 @@ __global__ void decode_avc_program_kernel(
     const std::int64_t* pictures,
     std::int64_t picture_count,
     const std::int64_t* publication_hash_keys,
+    const std::int64_t* publication_hash_rows,
     std::int64_t publication_hash_capacity,
+    std::int64_t* publication_program_rows,
     const std::uint8_t* publish_all,
     std::uint8_t* context_arena,
     std::uint8_t* state_arena,
@@ -312,9 +315,8 @@ __global__ void decode_avc_program_kernel(
   auto* scratch = reinterpret_cast<AvcProgramKernelScratch*>(
       scratch_arena + lane * sizeof(AvcProgramKernelScratch));
   const std::int64_t* slice = slices + nal * kAvcSliceHeaderWidth;
-  const AvcCabacDeviceContextArray contexts{
-      reinterpret_cast<AvcCabacDeviceContext*>(context_arena),
-      lane,lane_capacity};
+  auto* contexts = reinterpret_cast<AvcCabacDeviceContext*>(
+      context_arena + lane * kCabacContextStride);
   std::int32_t* status = lane_status + lane;
   const auto* picture = avc_find_parameter_row(
       pictures,picture_count,kAvcPictureParameterWidth,
@@ -341,6 +343,7 @@ __global__ void decode_avc_program_kernel(
   }
   AvcProgramDeviceWriter writer;
   initialize_avc_program_writer(&writer,&output,status);
+  writer.publication_program_rows = publication_program_rows;
   AvcMacroblockDeviceState* top_states =
       reinterpret_cast<AvcMacroblockDeviceState*>(
           state_arena + lane * maximum_macroblock_width *
@@ -364,6 +367,7 @@ __global__ void decode_avc_program_kernel(
   AvcMacroblockDeviceState skipped_run_state{};
   const std::int64_t first = slice[slice_first_macroblock];
   const std::int64_t macroblock_limit = width * height;
+  const bool dense_publication = *publish_all != 0;
   std::int64_t last_address = first - 1;
   for (std::int64_t address = first;
        address < macroblock_limit && decoder.error == 0 && *status == 0;
@@ -385,8 +389,10 @@ __global__ void decode_avc_program_kernel(
     const std::int64_t identity = avc_macroblock_identity(nal,address);
     const std::int64_t publication_key =
         (nal_packet_ids[nal] << 32) | (address & 0xffffffffll);
-    writer.enabled = *publish_all != 0 || avc_sparse_demand_contains(
-        publication_key,publication_hash_keys,publication_hash_capacity);
+    writer.publication_unique = avc_sparse_demand_find(
+        publication_key,publication_hash_keys,publication_hash_rows,
+        publication_hash_capacity);
+    writer.enabled = *publish_all != 0 || writer.publication_unique >= 0;
     const int normalized_slice_type = slice[slice_type];
     const bool p_slice = normalized_slice_type == 0;
     const bool b_slice = normalized_slice_type == 1;
@@ -498,7 +504,11 @@ __global__ void decode_avc_program_kernel(
     *top_slot = *current;
     scratch->left = *current;
     left_valid = true;
-    if (current->skipped != 0 && writer.enabled) {
+    if (!dense_publication) {
+      publish_avc_macroblock(
+          &writer,nal_packet_ids[nal],nal,address,x,y,
+          slice[slice_type],*current,current_qp);
+    } else if (current->skipped != 0 && writer.enabled) {
       if (skipped_run_length == 0) {
         skipped_run_address = address;
         skipped_run_x = x;
@@ -536,7 +546,7 @@ __global__ void decode_avc_program_kernel(
       break;
     }
   }
-  if (skipped_run_length != 0 && *status == 0) {
+  if (dense_publication && skipped_run_length != 0 && *status == 0) {
     writer.enabled = true;
     publish_avc_macroblock(
         &writer,nal_packet_ids[nal],nal,skipped_run_address,
@@ -565,6 +575,8 @@ void decode_avc_program_cuda_out(
     const at::Tensor& sequences,
     const at::Tensor& pictures,
     const at::Tensor& publication_hash_keys,
+    const at::Tensor& publication_hash_rows,
+    const at::Tensor& publication_program_rows,
     const at::Tensor& publish_all,
     const at::Tensor& slice_ids,
     const at::Tensor& slice_count,
@@ -597,6 +609,11 @@ void decode_avc_program_cuda_out(
   TORCH_CHECK(
       publication_hash_keys.is_cuda() &&
           publication_hash_keys.scalar_type() == at::kLong &&
+          publication_hash_rows.is_cuda() &&
+          publication_hash_rows.scalar_type() == at::kLong &&
+          publication_hash_rows.numel() == publication_hash_keys.numel() &&
+          publication_program_rows.is_cuda() &&
+          publication_program_rows.scalar_type() == at::kLong &&
           publication_hash_keys.numel() > 0 &&
           (publication_hash_keys.numel() &
               (publication_hash_keys.numel() - 1)) == 0 &&
@@ -734,7 +751,10 @@ void decode_avc_program_cuda_out(
       sequences.data_ptr<std::int64_t>(),sequences.size(0),
       pictures.data_ptr<std::int64_t>(),pictures.size(0),
       publication_hash_keys.data_ptr<std::int64_t>(),
-      publication_hash_keys.numel(),publish_all.data_ptr<std::uint8_t>(),
+      publication_hash_rows.data_ptr<std::int64_t>(),
+      publication_hash_keys.numel(),
+      publication_program_rows.data_ptr<std::int64_t>(),
+      publish_all.data_ptr<std::uint8_t>(),
       context_arena.data_ptr<std::uint8_t>(),
       state_arena.data_ptr<std::uint8_t>(),
       scratch_arena.data_ptr<std::uint8_t>(),maximum_macroblock_width,
@@ -767,7 +787,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "decode_avc_program_out(Tensor rbsp, Tensor nal_offsets, "
       "Tensor rbsp_sizes, Tensor nal_packet_ids, Tensor slices, "
       "Tensor slice_valid, Tensor sequences, Tensor pictures, "
-      "Tensor publication_hash_keys, Tensor publish_all, "
+      "Tensor publication_hash_keys, Tensor publication_hash_rows, "
+      "Tensor publication_program_rows, Tensor publish_all, "
       "Tensor slice_ids, Tensor slice_count, Tensor context_arena, "
       "Tensor state_arena, Tensor scratch_arena, "
       "int maximum_macroblock_width, Tensor macroblocks, "

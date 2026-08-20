@@ -105,6 +105,8 @@ struct AvcProgramDeviceWriter {
   AvcProgramDeviceOutput* output;
   std::int32_t* status;
   bool enabled;
+  std::int64_t publication_unique;
+  std::int64_t* publication_program_rows;
   std::int64_t page[4];
   std::int32_t used[4];
   std::int64_t count[4];
@@ -135,6 +137,8 @@ __device__ inline void initialize_avc_program_writer(
   writer->output = output;
   writer->status = status;
   writer->enabled = true;
+  writer->publication_unique = -1;
+  writer->publication_program_rows = nullptr;
   for (int kind = 0; kind < 4; ++kind) {
     writer->page[kind] = -1;
     writer->used[kind] = 0;
@@ -219,6 +223,10 @@ __device__ inline void publish_avc_macroblock(
       static_cast<std::int16_t>(qp),static_cast<std::uint8_t>(slice_type),
       state.kind,state.syntax_type,state.coded_block_pattern,
       state.transform_8x8,static_cast<std::uint16_t>(run_length),0};
+  if (writer->publication_unique >= 0 &&
+      writer->publication_program_rows != nullptr) {
+    writer->publication_program_rows[writer->publication_unique] = row;
+  }
 }
 
 __device__ inline void publish_avc_prediction(

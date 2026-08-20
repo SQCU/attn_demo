@@ -20,12 +20,6 @@ from .video_serial_cuda import (
     allocate_avc_serial_decode_workspace,
     lower_avc_serial_program_out,
 )
-from .video_program_index import (
-    AvcProgramIndex,
-    AvcProgramIndexWorkspace,
-    allocate_avc_program_index_workspace,
-    index_avc_program_out,
-)
 
 
 class AvcSerialProgramSlot(NamedTuple):
@@ -34,7 +28,6 @@ class AvcSerialProgramSlot(NamedTuple):
     device_packet_bytes: torch.Tensor
     device_packet_offsets: torch.Tensor
     workspace: AvcSerialDecodeWorkspace
-    index_workspace: AvcProgramIndexWorkspace
     producer_stream: torch.cuda.Stream
     ready: torch.cuda.Event
     reusable: torch.cuda.Event
@@ -49,7 +42,6 @@ class AvcSerialProgramRing(NamedTuple):
 
 class StagedAvcSerialProgram(NamedTuple):
     program: AvcProgramDeviceRelation
-    index: AvcProgramIndex
     ready: torch.cuda.Event
     slot_ordinal: int
     packet_count: int
@@ -105,9 +97,6 @@ def _allocate_program_slot(
         device_packet_bytes=device_packet_bytes,
         device_packet_offsets=device_packet_offsets,
         workspace=workspace,
-        index_workspace=allocate_avc_program_index_workspace(
-            workspace.entropy.program
-        ),
         producer_stream=producer_stream,
         ready=ready,
         reusable=reusable,
@@ -216,11 +205,9 @@ def stage_avc_serial_program(
             slot.workspace,
             length_size=ring.length_size,
         )
-        index = index_avc_program_out(program, slot.index_workspace)
         slot.ready.record(slot.producer_stream)
     return StagedAvcSerialProgram(
         program=program,
-        index=index,
         ready=slot.ready,
         slot_ordinal=slot_ordinal,
         packet_count=packet_count,

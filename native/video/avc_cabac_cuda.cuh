@@ -14,29 +14,6 @@ struct AvcCabacDeviceContext {
   std::uint8_t most_probable_symbol;
 };
 
-struct AvcCabacDeviceContextReference {
-  AvcCabacDeviceContext* address;
-  std::int64_t stride;
-
-  __device__ AvcCabacDeviceContextReference operator+(
-      std::int64_t context) const {
-    return AvcCabacDeviceContextReference{
-        address + context * stride,stride};
-  }
-};
-
-struct AvcCabacDeviceContextArray {
-  AvcCabacDeviceContext* arena;
-  std::int64_t lane;
-  std::int64_t lane_capacity;
-
-  __device__ AvcCabacDeviceContextReference operator+(
-      std::int64_t context) const {
-    return AvcCabacDeviceContextReference{
-        arena + context * lane_capacity + lane,lane_capacity};
-  }
-};
-
 struct AvcCabacDeviceDecoder {
   const std::uint8_t* bytes;
   std::int64_t byte_size;
@@ -105,14 +82,6 @@ struct AvcCabacDeviceDecoder {
           kAvcCabacTransitionMps[context->probability_state];
     }
     renormalize();
-    return symbol;
-  }
-
-  __device__ std::uint8_t decode_bin(
-      AvcCabacDeviceContextReference reference) {
-    AvcCabacDeviceContext context = *reference.address;
-    const std::uint8_t symbol = decode_bin(&context);
-    *reference.address = context;
     return symbol;
   }
 

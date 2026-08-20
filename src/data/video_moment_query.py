@@ -6,8 +6,6 @@ from typing import NamedTuple
 
 import torch
 
-from .video_program_index import AvcProgramIndex
-from .video_serial_cuda import AvcProgramDeviceRelation
 from .video_serial_cuda import AvcMacroblockPublicationOperand
 
 
@@ -156,26 +154,22 @@ def compile_avc_moment_demand_out(
     )
     return AvcMacroblockPublicationOperand(
         hash_keys=workspace.identity_hash_keys,
+        hash_rows=workspace.identity_hash_rows,
+        program_rows=output.unique_program_rows,
         publish_all=workspace.publish_all,
     )
 
 
 def resolve_avc_moment_queries_out(
-    program: AvcProgramDeviceRelation,
-    index: AvcProgramIndex,
     workspace: AvcMomentQueryWorkspace,
 ) -> AvcMomentQueryRelation:
-    """Join an already-compiled sparse demand to its published rows."""
+    """Validate the direct publication relation after entropy lowering."""
 
     output = workspace.relation
     torch.ops.attn_demo_video_cuda.resolve_avc_moment_queries_out(
-        output.unique_macroblock_keys,
         output.unique_count,
         output.unique_program_rows,
         output.status,
-        index.macroblock_keys,
-        index.macroblock_rows,
-        program.macroblocks,
     )
     return output
 

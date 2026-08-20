@@ -14,20 +14,21 @@ __device__ inline std::uint64_t avc_sparse_demand_hash(std::uint64_t value) {
   return value ^ (value >> 31);
 }
 
-__device__ inline bool avc_sparse_demand_contains(
+__device__ inline std::int64_t avc_sparse_demand_find(
     std::int64_t key,
     const std::int64_t* hash_keys,
+    const std::int64_t* hash_rows,
     std::int64_t hash_capacity) {
   const std::uint64_t mask = static_cast<std::uint64_t>(hash_capacity - 1);
   std::uint64_t slot =
       avc_sparse_demand_hash(static_cast<std::uint64_t>(key)) & mask;
   for (std::int64_t probe = 0; probe < hash_capacity; ++probe) {
     const std::int64_t stored = hash_keys[slot];
-    if (stored == key) return true;
-    if (stored == kAvcSparseDemandEmptyKey) return false;
+    if (stored == key) return hash_rows[slot];
+    if (stored == kAvcSparseDemandEmptyKey) return -1;
     slot = (slot + 1) & mask;
   }
-  return false;
+  return -1;
 }
 
 }  // namespace attn_demo::video

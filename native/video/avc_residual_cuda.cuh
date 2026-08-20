@@ -134,7 +134,7 @@ __device__ inline std::uint32_t avc_decode_exp_bypass(
 
 __device__ inline bool avc_decode_coded_block_flag(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContextArray contexts,
+    AvcCabacDeviceContext* contexts,
     int category,
     bool left_coded,
     bool top_coded) {
@@ -145,7 +145,7 @@ __device__ inline bool avc_decode_coded_block_flag(
 
 __device__ inline int avc_decode_residual_values(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContextArray contexts,
+    AvcCabacDeviceContext* contexts,
     int category,
     bool coded,
     std::uint8_t* positions,
@@ -189,7 +189,7 @@ __device__ inline int avc_decode_residual_values(
       continue;
     }
     std::int32_t magnitude = 1;
-    auto level_context = contexts + level_base +
+    AvcCabacDeviceContext* level_context = contexts + level_base +
         kAvcLevelOneContextDevice[node_context];
     if (decoder->decode_bin(level_context) == 0) {
       node_context = kAvcLevelOneTransitionDevice[node_context];
@@ -218,7 +218,7 @@ __device__ inline int avc_decode_residual_values(
 
 __device__ inline void avc_decode_and_publish_residual(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContextArray contexts,
+    AvcCabacDeviceContext* contexts,
     AvcProgramDeviceWriter* writer,
     AvcResidualDeviceScratch* scratch,
     AvcMacroblockDeviceState* current,

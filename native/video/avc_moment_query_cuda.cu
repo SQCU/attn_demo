@@ -1,4 +1,3 @@
-#include "avc_program_cuda.cuh"
 #include "avc_sparse_demand_cuda.cuh"
 
 #include <ATen/ATen.h>
@@ -284,46 +283,15 @@ __global__ void compile_avc_moment_queries_kernel(
   }
 }
 
-__global__ void resolve_avc_query_program_rows_kernel(
-    const std::int64_t* unique_keys,
+__global__ void finalize_avc_query_program_rows_kernel(
     const std::int64_t* unique_count,
     std::int64_t unique_capacity,
-    const std::uint64_t* sorted_macroblock_keys,
-    const std::int64_t* sorted_macroblock_rows,
-    std::int64_t macroblock_capacity,
-    const AvcMacroblockProgramRow* macroblocks,
-    std::int64_t* unique_program_rows,
+    const std::int64_t* unique_program_rows,
     std::int32_t* status) {
   const std::int64_t unique =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (unique >= unique_capacity || unique >= *unique_count) return;
-  const std::uint64_t key = static_cast<std::uint64_t>(unique_keys[unique]);
-  std::int64_t lower = 0;
-  std::int64_t upper = macroblock_capacity;
-  while (lower < upper) {
-    const std::int64_t middle = lower + ((upper - lower) >> 1);
-    if (sorted_macroblock_keys[middle] <= key) lower = middle + 1;
-    else upper = middle;
-  }
-  if (lower == 0) {
-    atomicExch(status,4);
-    return;
-  }
-  const std::int64_t program_row = sorted_macroblock_rows[lower - 1];
-  if (program_row < 0) {
-    atomicExch(status,4);
-    return;
-  }
-  const AvcMacroblockProgramRow value = macroblocks[program_row];
-  const std::int64_t packet = static_cast<std::int64_t>(key >> 32);
-  const std::int64_t address = static_cast<std::int64_t>(key & 0xffffffffull);
-  const std::int64_t value_address = value.identity & 0xffffffffll;
-  if (value.packet != packet || address < value_address ||
-      address >= value_address + value.run_length) {
-    atomicExch(status,4);
-    return;
-  }
-  unique_program_rows[unique] = program_row;
+  if (unique_program_rows[unique] < 0) atomicExch(status,4);
 }
 
 void compile_avc_moment_demand_cuda_out(
@@ -422,28 +390,15 @@ void compile_avc_moment_demand_cuda_out(
 }
 
 void resolve_avc_moment_queries_cuda_out(
-    const at::Tensor& unique_keys,
     const at::Tensor& unique_count,
     const at::Tensor& unique_program_rows,
-    const at::Tensor& status,
-    const at::Tensor& macroblock_keys,
-    const at::Tensor& macroblock_rows,
-    const at::Tensor& macroblocks) {
-  TORCH_CHECK(macroblocks.scalar_type() == at::kByte &&
-                  macroblocks.size(1) == sizeof(AvcMacroblockProgramRow) &&
-                  macroblock_keys.scalar_type() == at::kLong &&
-                  macroblock_rows.scalar_type() == at::kLong,
-              "AVC moment query program index is invalid");
-  const auto guard = c10::cuda::CUDAGuard(macroblocks.device());
+    const at::Tensor& status) {
+  const auto guard = c10::cuda::CUDAGuard(unique_program_rows.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
-  resolve_avc_query_program_rows_kernel<<<
-      static_cast<unsigned>((unique_keys.numel() + 255) / 256),256,0,stream>>>(
-      unique_keys.data_ptr<std::int64_t>(),unique_count.data_ptr<std::int64_t>(),
-      unique_keys.numel(),
-      reinterpret_cast<const std::uint64_t*>(macroblock_keys.data_ptr<std::int64_t>()),
-      macroblock_rows.data_ptr<std::int64_t>(),macroblock_keys.numel(),
-      reinterpret_cast<const AvcMacroblockProgramRow*>(
-          macroblocks.data_ptr<std::uint8_t>()),
+  finalize_avc_query_program_rows_kernel<<<
+      static_cast<unsigned>((unique_program_rows.numel() + 255) / 256),
+      256,0,stream>>>(
+      unique_count.data_ptr<std::int64_t>(),unique_program_rows.numel(),
       unique_program_rows.data_ptr<std::int64_t>(),status.data_ptr<std::int32_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
@@ -467,10 +422,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(n!) unique_count, Tensor(o!) hash_keys, Tensor(p!) hash_rows, "
       "Tensor(q!) status) -> ()");
   library.def(
-      "resolve_avc_moment_queries_out(Tensor unique_keys, "
-      "Tensor unique_count, Tensor(a!) unique_program_rows, "
-      "Tensor(b!) status, Tensor macroblock_keys, Tensor macroblock_rows, "
-      "Tensor macroblocks) -> ()");
+      "resolve_avc_moment_queries_out(Tensor unique_count, "
+      "Tensor unique_program_rows, Tensor(a!) status) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
