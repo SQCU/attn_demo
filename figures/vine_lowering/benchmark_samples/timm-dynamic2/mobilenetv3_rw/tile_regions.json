@@ -2,5 +2,5 @@
  "sample": "mobilenetv3_rw",
  "regions": [],
  "rejected": [],
- "vocabulary_version": 1
+ "vocabulary_version": 2
 }

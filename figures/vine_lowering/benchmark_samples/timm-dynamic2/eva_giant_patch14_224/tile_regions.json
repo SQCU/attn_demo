@@ -45,20 +45,20 @@
     ],
     "terminal_found": true
    },
-   "vocabulary_version": 1,
+   "vocabulary_version": 2,
    "kernel_bias_true": {
-    "sig": "882d85c1be",
-    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_882d85c1be.py",
+    "sig": "b7abd0897c",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_b7abd0897c.py",
     "error": null
    },
    "kernel_bias_false": {
-    "sig": "178faed98b",
-    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_178faed98b.py",
+    "sig": "8c00989a01",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_8c00989a01.py",
     "error": null
    },
    "status": "synthesized"
   }
  ],
  "rejected": [],
- "vocabulary_version": 1
+ "vocabulary_version": 2
 }

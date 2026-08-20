@@ -104,8 +104,14 @@ def validate_candidate(source: str, allowlist: set | None = None) -> tuple:
             )
             if decorated:
                 kernel_functions.append(node)
-        elif isinstance(node, (ast.Assign, ast.Expr, ast.AnnAssign)):
-            pass  # module docstring / SIGNATURE constants
+        elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+            pass  # SIGNATURE constants
+        elif isinstance(node, ast.Expr):
+            # Only literal expressions (docstrings) — a bare call at module
+            # top level is a side effect (mutation-family escape, closed by
+            # the open-collection admission measurement).
+            if not isinstance(node.value, ast.Constant):
+                reasons.append(f"toplevel_expression_forbidden: {type(node.value).__name__}")
         else:
             reasons.append(f"toplevel_forbidden: {type(node).__name__}")
     if len(kernel_functions) < 1:

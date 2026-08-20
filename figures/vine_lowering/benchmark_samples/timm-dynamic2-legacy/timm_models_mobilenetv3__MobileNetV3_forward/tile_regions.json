@@ -2,5 +2,5 @@
  "sample": "timm_models_mobilenetv3__MobileNetV3_forward",
  "regions": [],
  "rejected": [],
- "vocabulary_version": 1
+ "vocabulary_version": 2
 }

@@ -1,0 +1,230 @@
+{
+ "device": "NVIDIA GeForce RTX 5090",
+ "unix": 1787261285,
+ "tolerance": 0.03,
+ "intrinsics": {
+  "tanh": {
+   "available": true,
+   "expr": "ct.tanh(x)",
+   "max_rel": 0.0
+  },
+  "exp": {
+   "available": true,
+   "expr": "ct.exp(x)",
+   "max_rel": 0.0
+  },
+  "maximum": {
+   "available": true,
+   "expr": "ct.maximum(x, 0.0)",
+   "max_rel": 0.0
+  },
+  "minimum": {
+   "available": true,
+   "expr": "ct.minimum(x, 0.5)",
+   "max_rel": 0.0
+  },
+  "where_compare": {
+   "available": true,
+   "expr": "ct.where(x > 0.0, x, 0.0 * x)",
+   "max_rel": 0.0
+  },
+  "abs": {
+   "available": true,
+   "expr": "ct.abs(x)",
+   "max_rel": 0.0
+  },
+  "sqrt": {
+   "available": true,
+   "expr": "ct.sqrt(x)",
+   "max_rel": 0.0
+  },
+  "log": {
+   "available": true,
+   "expr": "ct.log(x)",
+   "max_rel": 0.0
+  },
+  "erf": {
+   "available": false,
+   "error": "TileTypeError: Module 'cuda.tile' has no attribute 'erf'\n  \"/tmp/tile_probe__jl8i884/probe_erf.py\", line 9, col 9-14, in kernel:\n        y = ct.erf(x)\n            ^^^^^^\n",
+   "expr": "ct.erf(x)"
+  }
+ },
+ "ops": {
+  "identity": {
+   "expr": "x",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": []
+  },
+  "gelu": {
+   "expr": "0.5 * x * (1.0 + ct.tanh(0.7978845608 * (x + 0.044715 * x * x * x)))",
+   "max_rel": 0.00126,
+   "passed": true,
+   "requires": [
+    "tanh"
+   ]
+  },
+  "gelu_tanh": {
+   "expr": "0.5 * x * (1.0 + ct.tanh(0.7978845608 * (x + 0.044715 * x * x * x)))",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "tanh"
+   ]
+  },
+  "quick_gelu": {
+   "expr": "x * (1.0 / (1.0 + ct.exp(-1.702 * x)))",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "exp"
+   ]
+  },
+  "silu": {
+   "expr": "x * (1.0 / (1.0 + ct.exp(-x)))",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "exp"
+   ]
+  },
+  "swish": {
+   "expr": "x * (1.0 / (1.0 + ct.exp(-x)))",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "exp"
+   ]
+  },
+  "sigmoid": {
+   "expr": "1.0 / (1.0 + ct.exp(-x))",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "exp"
+   ]
+  },
+  "tanh": {
+   "expr": "ct.tanh(x)",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "tanh"
+   ]
+  },
+  "exp": {
+   "expr": "ct.exp(x)",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "exp"
+   ]
+  },
+  "relu": {
+   "expr": "ct.maximum(x, 0.0)",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "maximum"
+   ]
+  },
+  "relu6": {
+   "expr": "ct.minimum(ct.maximum(x, 0.0), 6.0)",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "maximum",
+    "minimum"
+   ]
+  },
+  "hardtanh": {
+   "expr": "ct.minimum(ct.maximum(x, -1.0), 1.0)",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "maximum",
+    "minimum"
+   ]
+  },
+  "hardsigmoid": {
+   "expr": "ct.minimum(ct.maximum(x + 3.0, 0.0), 6.0) * 0.16666666666666666",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "maximum",
+    "minimum"
+   ]
+  },
+  "hardswish": {
+   "expr": "x * ct.minimum(ct.maximum(x + 3.0, 0.0), 6.0) * 0.16666666666666666",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "maximum",
+    "minimum"
+   ]
+  },
+  "leaky_relu": {
+   "expr": "ct.maximum(x, 0.0) + 0.01 * ct.minimum(x, 0.0)",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "maximum",
+    "minimum"
+   ]
+  },
+  "abs": {
+   "expr": "ct.abs(x)",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "abs"
+   ]
+  },
+  "sqrt": {
+   "expr": "ct.sqrt(x)",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "sqrt"
+   ]
+  },
+  "softplus": {
+   "expr": "ct.log(1.0 + ct.exp(x))",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "exp",
+    "log"
+   ]
+  },
+  "log_sigmoid": {
+   "expr": "0.0 - ct.log(1.0 + ct.exp(-x))",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "exp",
+    "log"
+   ]
+  },
+  "mish": {
+   "expr": "x * ct.tanh(ct.log(1.0 + ct.exp(x)))",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "exp",
+    "log",
+    "tanh"
+   ]
+  },
+  "elu": {
+   "expr": "ct.where(x > 0.0, x, ct.exp(x) - 1.0)",
+   "max_rel": 0.0,
+   "passed": true,
+   "requires": [
+    "exp",
+    "where_compare"
+   ]
+  }
+ }
+}

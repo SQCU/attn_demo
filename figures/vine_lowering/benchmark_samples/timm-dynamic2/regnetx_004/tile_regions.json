@@ -1,7 +1,6 @@
 {
  "sample": "regnetx_004",
- "regions": [],
- "rejected": [
+ "regions": [
   {
    "site": "timm.models.regnet:Bottleneck.forward@369",
    "owner": "Bottleneck",
@@ -18,9 +17,18 @@
     "downstream": [],
     "terminal_found": false
    },
-   "vocabulary_version": 1,
-   "status": "rejected",
-   "reject_reason": "intrinsic_unavailable: needs max/where intrinsic (unprobed)"
+   "vocabulary_version": 2,
+   "kernel_bias_true": {
+    "sig": "02809210f5",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_02809210f5.py",
+    "error": null
+   },
+   "kernel_bias_false": {
+    "sig": "f57f71cfbf",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_f57f71cfbf.py",
+    "error": null
+   },
+   "status": "synthesized"
   },
   {
    "site": "timm.models.regnet:Bottleneck.forward@373",
@@ -38,10 +46,20 @@
     "downstream": [],
     "terminal_found": false
    },
-   "vocabulary_version": 1,
-   "status": "rejected",
-   "reject_reason": "intrinsic_unavailable: needs max/where intrinsic (unprobed)"
+   "vocabulary_version": 2,
+   "kernel_bias_true": {
+    "sig": "02809210f5",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_02809210f5.py",
+    "error": null
+   },
+   "kernel_bias_false": {
+    "sig": "f57f71cfbf",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_f57f71cfbf.py",
+    "error": null
+   },
+   "status": "synthesized"
   }
  ],
- "vocabulary_version": 1
+ "rejected": [],
+ "vocabulary_version": 2
 }

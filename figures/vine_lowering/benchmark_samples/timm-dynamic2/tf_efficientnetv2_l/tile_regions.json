@@ -2,5 +2,5 @@
  "sample": "tf_efficientnetv2_l",
  "regions": [],
  "rejected": [],
- "vocabulary_version": 1
+ "vocabulary_version": 2
 }

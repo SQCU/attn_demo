@@ -1,0 +1,45 @@
+{
+ "vocabulary_ops": [
+  "abs",
+  "elu",
+  "exp",
+  "gelu",
+  "gelu_tanh",
+  "hardsigmoid",
+  "hardswish",
+  "hardtanh",
+  "identity",
+  "leaky_relu",
+  "log_sigmoid",
+  "mish",
+  "quick_gelu",
+  "relu",
+  "relu6",
+  "sigmoid",
+  "silu",
+  "softplus",
+  "sqrt",
+  "swish",
+  "tanh"
+ ],
+ "generative_family": {
+  "size": 924,
+  "synthesized": 924,
+  "admitted": 924,
+  "failures": []
+ },
+ "mutation_family": {
+  "size": 49,
+  "rejected": 49,
+  "escapes": [],
+  "reason_histogram": {
+   "import_outside_ct": 7,
+   "no_store": 14,
+   "unproven_intrinsic": 7,
+   "while_forbidden": 7,
+   "import_from_forbidden": 7,
+   "call_forbidden": 7,
+   "toplevel_expression_forbidden": 7
+  }
+ }
+}
