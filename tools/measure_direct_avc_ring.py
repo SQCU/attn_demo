@@ -50,13 +50,13 @@ from src.data.video_prediction_dependency import (
     allocate_avc_prediction_dependency_state,
     expand_avc_prediction_dependencies_out,
 )
-from src.data.video_packed_wave_tasks import (
-    allocate_avc_packed_wave_task_relation,
-    compile_avc_packed_wave_tasks_out,
+from src.data.video_sample_schedule import (
+    allocate_avc_sample_schedule_relation,
+    compile_avc_sample_schedule_out,
 )
-from src.data.video_packed_reconstruction import (
-    allocate_avc_packed_macroblock_samples,
-    reconstruct_avc_packed_samples_out,
+from src.data.video_sample_reconstruction import (
+    allocate_avc_macroblock_sample_relation,
+    reconstruct_avc_macroblock_samples_out,
 )
 from src.data.video_query_child_moments import (
     allocate_avc_query_child_moment_workspace,
@@ -341,8 +341,8 @@ def main() -> None:
     query_operands = None
     macroblock_residuals = ()
     dependency_states = ()
-    packed_tasks = ()
-    packed_samples = ()
+    sample_schedules = ()
+    macroblock_samples = ()
     moment_workspaces = ()
     device_demand_offsets = ()
     color_transform = None
@@ -437,34 +437,22 @@ def main() -> None:
                 allocate_avc_macroblock_residual_relation(workspace.relation)
                 for workspace in query_operands[0]
             )
-            packed_tasks = tuple(
-                allocate_avc_packed_wave_task_relation(
+            sample_schedules = tuple(
+                allocate_avc_sample_schedule_relation(
                     workspace.relation,
                     packet_capacity=packet_capacity,
-                    maximum_packet_depth=int(
-                        (
-                            demand.demand_access_unit_offsets[1:]
-                            - demand.demand_access_unit_offsets[:-1]
-                        ).max()
-                    ),
+                    macroblocks_per_packet=maximum_macroblocks_per_packet,
                     maximum_macroblock_height=maximum_height,
                     maximum_macroblock_width=maximum_width,
                 )
-                for demand, workspace in zip(demands, query_operands[0])
+                for workspace in query_operands[0]
             )
             if arguments.reconstruct_samples:
-                packed_samples = tuple(
-                    allocate_avc_packed_macroblock_samples(
-                        workspace,
-                        demand_capacity=(
-                            demand.demand_access_unit_offsets.shape[0] - 1
-                        ),
-                        maximum_macroblock_height=maximum_height,
-                        maximum_macroblock_width=maximum_width,
+                macroblock_samples = tuple(
+                    allocate_avc_macroblock_sample_relation(
+                        workspace, device_demand_offsets[ordinal]
                     )
-                    for demand, workspace in zip(
-                        demands, query_operands[0], strict=True
-                    )
+                    for ordinal, workspace in enumerate(query_operands[0])
                 )
                 moment_workspaces = tuple(
                     allocate_avc_query_child_moment_workspace(workspace)
@@ -552,32 +540,30 @@ def main() -> None:
                 )
             resolve_query_program(ordinal)
             if macroblock_residuals:
-                compile_avc_packed_wave_tasks_out(
-                    device_demand_offsets[ordinal],
+                compile_avc_sample_schedule_out(
                     query_operands[0][ordinal].relation,
                     query_operands[1],
-                    packed_tasks[ordinal],
-                    macroblocks_per_packet=maximum_macroblocks_per_packet,
+                    sample_schedules[ordinal],
                 )
                 assemble_avc_macroblock_residuals_out(
                     item.program.decoded.topology,
                     item.program.decoded.blocks,
                     macroblock_residuals[ordinal],
                 )
-                if packed_samples:
-                    reconstruct_avc_packed_samples_out(
+                if macroblock_samples:
+                    reconstruct_avc_macroblock_samples_out(
                         item.program,
                         query_operands[0][ordinal],
-                        packed_tasks[ordinal],
+                        sample_schedules[ordinal],
                         reference_programs[ordinal],
                         macroblock_residuals[ordinal],
                         query_operands[1],
                         ring.picture_values,
-                        packed_samples[ordinal],
+                        macroblock_samples[ordinal],
                     )
                     avc_query_child_moments_out(
                         query_operands[0][ordinal],
-                        packed_samples[ordinal],
+                        macroblock_samples[ordinal],
                         query_operands[1],
                         query_operands[6],
                         query_operands[5],
@@ -625,32 +611,30 @@ def main() -> None:
                     )
                 resolve_query_program(ordinal)
                 if macroblock_residuals:
-                    compile_avc_packed_wave_tasks_out(
-                        device_demand_offsets[ordinal],
+                    compile_avc_sample_schedule_out(
                         query_operands[0][ordinal].relation,
                         query_operands[1],
-                        packed_tasks[ordinal],
-                        macroblocks_per_packet=maximum_macroblocks_per_packet,
+                        sample_schedules[ordinal],
                     )
                     assemble_avc_macroblock_residuals_out(
                         item.program.decoded.topology,
                         item.program.decoded.blocks,
                         macroblock_residuals[ordinal],
                     )
-                    if packed_samples:
-                        reconstruct_avc_packed_samples_out(
+                    if macroblock_samples:
+                        reconstruct_avc_macroblock_samples_out(
                             item.program,
                             query_operands[0][ordinal],
-                            packed_tasks[ordinal],
+                            sample_schedules[ordinal],
                             reference_programs[ordinal],
                             macroblock_residuals[ordinal],
                             query_operands[1],
                             ring.picture_values,
-                            packed_samples[ordinal],
+                            macroblock_samples[ordinal],
                         )
                         avc_query_child_moments_out(
                             query_operands[0][ordinal],
-                            packed_samples[ordinal],
+                            macroblock_samples[ordinal],
                             query_operands[1],
                             query_operands[6],
                             query_operands[5],
@@ -715,10 +699,10 @@ def main() -> None:
                     address=arguments.report_program_address,
                 )
         if query_operands is not None:
-            if packed_samples:
+            if macroblock_samples:
                 print("sample_reconstruction_status", tuple(
-                    terminal_host_tensor(relation.status)
-                    for relation in packed_samples
+                    terminal_host_tensor(relation.demand_status)
+                    for relation in macroblock_samples
                 ))
             print("query_counts", tuple(
                 (
@@ -849,13 +833,13 @@ def main() -> None:
                 )
                 for ordinal,state in enumerate(dependency_states)
             ))
-        if packed_tasks:
+        if sample_schedules:
             print("sample_schedule_status", tuple(
                 (
-                    int(schedule.maximum_level_width),
+                    schedule.maximum_wave_population,
                     int(schedule.status),
                 )
-                for schedule in packed_tasks
+                for schedule in sample_schedules
             ))
     finally:
         close_video_packet_descriptors(descriptors)
