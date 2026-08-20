@@ -108,6 +108,38 @@ def measure(name: str, plan: dict) -> dict:
     )
     if record["parity_max_rel"] > PARITY_TOLERANCE:
         record["typed_rolled_back"] = f"parity {record['parity_max_rel']} > {PARITY_TOLERANCE}"
+        # Bisection salvage: retry once with the first half of the fp8
+        # sites (a distinct config key). Miscertification then costs the
+        # bad half, not the whole intervention set.
+        fp8_entries = [e for e in plan.get("plan", []) if e.get("rung") in ("fp8_e4m3", "nvfp4")]
+        if len(fp8_entries) >= 2:
+            half = {e["site"] for e in fp8_entries[: len(fp8_entries) // 2]}
+            reduced = dict(plan)
+            reduced["plan"] = [
+                e for e in plan.get("plan", [])
+                if e.get("rung") not in ("fp8_e4m3", "nvfp4") or e["site"] in half
+            ]
+            torch._dynamo.reset()
+            half_backend = typed_backend(reduced)
+            half_typed = torch.compile(call, backend=half_backend)
+            try:
+                with torch.inference_mode():
+                    half_typed(batch)
+                    for _ in range(5):
+                        half_typed(batch)
+                    half_ms = median_ms(half_typed, batch)
+                    half_out = half_typed(batch).float()
+                half_parity = ((half_out - reference).abs().max() / (reference.abs().max() + 1e-8)).item()
+                record["half_parity"] = round(half_parity, 5)
+                if half_parity <= PARITY_TOLERANCE:
+                    record["typed_ms"] = half_ms
+                    record["typed_vs_inductor"] = round(record["inductor_ms"] / half_ms, 3)
+                    record["parity_max_rel"] = round(half_parity, 5)
+                    record["rewrites"] = dict(half_backend.report)
+                    record.pop("typed_rolled_back", None)
+                    record["typed_salvaged"] = f"half set ({len(half)} sites)"
+            except Exception as error:
+                record["half_error"] = f"{type(error).__name__}: {error}"[:160]
     return record
 
 
