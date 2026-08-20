@@ -235,10 +235,26 @@ def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cuti
                 users = list(cursor.users)
                 if len(users) != 1 or users[0].op not in ("call_function", "call_method"):
                     break
-                key, _reason = classify_op(_target_name(users[0]))
+                candidate = users[0]
+                key, _reason = classify_op(_target_name(candidate))
                 if key is None:
                     break
-                cursor = users[0]
+                # Parameterized-pointwise guard: our expressions encode the
+                # DEFAULT parameterization (leaky_relu slope 0.01, elu alpha
+                # 1.0, ...). A call carrying extra positional args or
+                # non-benign kwargs is a different function — stop the walk
+                # rather than miscompile-and-rollback.
+                extra_args = list(candidate.args[1:])
+                kwargs = dict(candidate.kwargs)
+                approximate = kwargs.pop("approximate", None)
+                kwargs.pop("inplace", None)
+                if extra_args or kwargs:
+                    break
+                if approximate == "tanh" and key == "gelu":
+                    key = "gelu_tanh"
+                elif approximate not in (None, "none"):
+                    break
+                cursor = candidate
                 chain_ops.append(key)
                 chain_nodes.append(cursor)
             if use_cutile and chain_certified:
