@@ -112,6 +112,37 @@ def _cutile_runtime():
     return _CUTILE_RUNTIME
 
 
+def tile_epilogue_forward(x, weight_t, bias_2d, kernel):
+    """Launch a SYNTHESIZED region kernel (tile_synthesis): GEMM + compiled
+    pointwise epilogue, bf16 in/out, fp32 acc. Same capacity discipline as
+    the fixed gelu kernels: pad rows to the TM multiple, slice the tail.
+    ``kernel`` is the loaded ``@ct.kernel`` object whose signature (bias
+    or not) must match ``bias_2d``'s presence — the synthesis layer
+    content-addresses variants so callers pick the right one.
+    """
+
+    import cuda.tile as ct_runtime
+
+    shape = x.shape
+    flat = x.reshape(-1, shape[-1]).to(torch.bfloat16)
+    rows = flat.shape[0]
+    padded = (rows + TM - 1) // TM * TM
+    if padded != rows:
+        buffer = flat.new_zeros((padded, flat.shape[1]))
+        buffer[:rows] = flat
+        flat = buffer
+    out_features = weight_t.shape[1]
+    out = torch.empty((padded, out_features), device=flat.device, dtype=torch.bfloat16)
+    grid = (padded // TM, out_features // TN, 1)
+    if bias_2d is None:
+        ct_runtime.launch(torch.cuda.current_stream(), grid, kernel,
+                          (flat, weight_t, out, TM, TN, TK))
+    else:
+        ct_runtime.launch(torch.cuda.current_stream(), grid, kernel,
+                          (flat, weight_t, bias_2d, out, TM, TN, TK))
+    return out[:rows].reshape(*shape[:-1], out_features).to(x.dtype)
+
+
 def cutile_linear_gelu_forward(x, weight_t, bias_2d):
     """One tile-stage region kernel: Linear + GELU epilogue, bf16, fp32 acc.
 

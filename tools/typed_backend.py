@@ -39,17 +39,27 @@ from cutile_kernels import (  # single authority for tile/format numerics
     FP8_MAX,
     FP8_RUNGS,
     cutile_linear_gelu_forward,
+    tile_epilogue_forward,
     fp8_rowwise_forward,
     quantize_rowwise_fp8,
     tile_eligible,
 )
 from inductor_counterfactual import FILE_LINE, ai_pays, site_location
+from tile_synthesis import classify_op, load_kernel, write_kernel
+
+# AOT dump target for FX-time synthesized kernels (content-addressed; the
+# region former pre-populates the same directory from static regions).
+import os as _os
+from pathlib import Path as _Path
+
+KERNEL_DIR = _Path(_os.environ.get("TILE_KERNEL_DIR", "runs/tile_kernels"))
 
 # Baked constants (quantized weights, scales, transposed weights) live in a
 # process registry referenced by index: dynamo-produced GraphModules reject
 # post-hoc attributes ("not found in param_name_to_source"), a registry op
 # does not touch the module at all.
 CONSTANTS: list[torch.Tensor] = []
+EPILOGUE_KERNELS: list = []  # loaded synthesized @ct.kernel objects, indexed by rewrite
 
 
 def reset_constants() -> None:
@@ -57,6 +67,7 @@ def reset_constants() -> None:
     graph holding fetch_const indices (torch._dynamo.reset) first."""
 
     CONSTANTS.clear()
+    EPILOGUE_KERNELS.clear()
 
 _REGISTERED = False
 
@@ -99,6 +110,14 @@ def _ensure_ops() -> None:
 
     @linear_gelu.register_fake
     def _(x, weight_t, bias2d):
+        return x.new_empty(*x.shape[:-1], weight_t.shape[1])
+
+    @torch.library.custom_op("typed_lowering::tile_epilogue", mutates_args=())
+    def tile_epilogue(x: torch.Tensor, weight_t: torch.Tensor, bias2d: torch.Tensor | None, kernel_index: int) -> torch.Tensor:
+        return tile_epilogue_forward(x, weight_t, bias2d, EPILOGUE_KERNELS[kernel_index])
+
+    @tile_epilogue.register_fake
+    def _(x, weight_t, bias2d, kernel_index):
         return x.new_empty(*x.shape[:-1], weight_t.shape[1])
 
     @torch.library.custom_op("typed_lowering::fetch_const", mutates_args=())
@@ -174,7 +193,7 @@ def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cuti
     """
 
     fp8_sites, chain_sites = _site_index(plan)
-    report = {"fp8_linear": 0, "fp8_matmul": 0, "linear_gelu": 0, "skipped": 0, "skip_reasons": []}
+    report = {"fp8_linear": 0, "fp8_matmul": 0, "tile_epilogue": 0, "skipped": 0, "skip_reasons": []}
 
     def skip(reason: str) -> None:
         report["skipped"] += 1
@@ -204,35 +223,62 @@ def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cuti
                 if fp8_certified or chain_certified:
                     skip(f"{node.name}: unresolvable weight")
                 continue
-            users = list(node.users)
-            sole_gelu = (
-                len(users) == 1
-                and users[0].op == "call_function"
-                and _target_name(users[0]) == "gelu"
-            )
+            # Region formation at FX level: walk the maximal sole-consumer
+            # POINTWISE chain (classified by tile_synthesis's total op map,
+            # never an activation name list) and synthesize its epilogue
+            # kernel. Rejections are named in skip_reasons — the FX-time
+            # half of the region dump's reject-and-log contract.
+            chain_ops: list[str] = []
+            chain_nodes: list = []
+            cursor = node
+            while True:
+                users = list(cursor.users)
+                if len(users) != 1 or users[0].op not in ("call_function", "call_method"):
+                    break
+                key, _reason = classify_op(_target_name(users[0]))
+                if key is None:
+                    break
+                cursor = users[0]
+                chain_ops.append(key)
+                chain_nodes.append(cursor)
             if use_cutile and chain_certified:
-                if sole_gelu and bias is not None and tile_eligible(int(weight.shape[1]), int(weight.shape[0])):
-                    gelu_node = users[0]
-                    wt = add_constant(weight.detach().t().contiguous().to(torch.bfloat16).cuda())
-                    b2 = add_constant(bias.detach().reshape(1, -1).contiguous().to(torch.bfloat16).cuda())
-                    with graph.inserting_before(node):
-                        wt_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (wt,))
-                        b2_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (b2,))
-                        fused = graph.call_function(
-                            torch.ops.typed_lowering.linear_gelu.default,
-                            (node.args[0], wt_node, b2_node),
-                        )
-                    gelu_node.replace_all_uses_with(fused)
-                    graph.erase_node(gelu_node)
-                    graph.erase_node(node)
-                    report["linear_gelu"] += 1
-                    continue
-                # Chain-certified but not fused: name why, then fall through
-                # to the fp8 path (a site can carry both certifications).
-                if not sole_gelu:
-                    skip(f"{node.name}: chain site without a sole GELU consumer")
-                elif bias is None:
-                    skip(f"{node.name}: chain site without bias")
+                eligible = tile_eligible(int(weight.shape[1]), int(weight.shape[0]))
+                if chain_ops and eligible:
+                    kernel_path, sig, synth_error = write_kernel(
+                        tuple(chain_ops), bias is not None, KERNEL_DIR
+                    )
+                    kernel, load_error = (None, synth_error)
+                    if kernel_path is not None:
+                        kernel, load_error = load_kernel(kernel_path)
+                    if kernel is not None:
+                        EPILOGUE_KERNELS.append(kernel)
+                        kernel_index = len(EPILOGUE_KERNELS) - 1
+                        wt = add_constant(weight.detach().t().contiguous().to(torch.bfloat16).cuda())
+                        with graph.inserting_before(node):
+                            wt_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (wt,))
+                            if bias is not None:
+                                b2 = add_constant(bias.detach().reshape(1, -1).contiguous().to(torch.bfloat16).cuda())
+                                b2_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (b2,))
+                            else:
+                                b2_node = None
+                            fused = graph.call_function(
+                                torch.ops.typed_lowering.tile_epilogue.default,
+                                (node.args[0], wt_node, b2_node, kernel_index),
+                            )
+                        terminal = chain_nodes[-1]
+                        terminal.replace_all_uses_with(fused)
+                        for dead in reversed(chain_nodes):
+                            graph.erase_node(dead)
+                        graph.erase_node(node)
+                        report["tile_epilogue"] += 1
+                        continue
+                    skip(f"{node.name}: epilogue ({','.join(chain_ops)}) synthesis/load failed: {load_error}")
+                elif not chain_ops:
+                    consumer = list(node.users)
+                    detail = _target_name(consumer[0]) if len(consumer) == 1 else f"{len(consumer)} consumers"
+                    skip(f"{node.name}: chain site without a sole pointwise consumer ({detail})")
+                elif not eligible:
+                    skip(f"{node.name}: chain site tile-ineligible ({int(weight.shape[1])}x{int(weight.shape[0])})")
                 else:
                     skip(f"{node.name}: dim misfit (in={int(weight.shape[1])}, out={int(weight.shape[0])} not tile-divisible)")
             if fp8_certified:
@@ -309,7 +355,7 @@ def merged_report(reports: list[dict]) -> dict:
     """Sum rewrite/skip counts and concatenate skip reasons across a
     model's compiled graphs."""
 
-    merged = {"fp8_linear": 0, "fp8_matmul": 0, "linear_gelu": 0, "skipped": 0, "skip_reasons": []}
+    merged = {"fp8_linear": 0, "fp8_matmul": 0, "tile_epilogue": 0, "skipped": 0, "skip_reasons": []}
     for report in reports:
         for key, count in report.items():
             merged[key] = merged.get(key, 0) + count
