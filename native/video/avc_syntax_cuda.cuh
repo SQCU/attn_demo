@@ -36,7 +36,7 @@ __device__ inline bool avc_is_nxn(const AvcMacroblockDeviceState* state) {
 
 __device__ inline int avc_decode_intra_type(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts,
+    AvcCabacDeviceContextArray contexts,
     const AvcNeighborDeviceState& neighbor,
     int base,
     bool use_neighbors) {
@@ -70,7 +70,7 @@ __device__ inline int avc_decode_intra_type(
 
 __device__ inline int avc_decode_p_macroblock_type(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts) {
+    AvcCabacDeviceContextArray contexts) {
   if (decoder->decode_bin(contexts + 14) != 0) {
     return 5 + avc_decode_intra_type(
         decoder, contexts, AvcNeighborDeviceState{nullptr, nullptr}, 17, false);
@@ -83,7 +83,7 @@ __device__ inline int avc_decode_p_macroblock_type(
 
 __device__ inline int avc_decode_b_macroblock_type(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts,
+    AvcCabacDeviceContextArray contexts,
     const AvcNeighborDeviceState& neighbor) {
   const int increment =
       static_cast<int>(neighbor.left != nullptr && !neighbor.left->direct) +
@@ -117,7 +117,7 @@ __device__ inline int avc_decode_b_macroblock_type(
 
 __device__ inline int avc_decode_p_subtype(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts) {
+    AvcCabacDeviceContextArray contexts) {
   if (decoder->decode_bin(contexts + 21) != 0) {
     return 0;
   }
@@ -129,7 +129,7 @@ __device__ inline int avc_decode_p_subtype(
 
 __device__ inline int avc_decode_b_subtype(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts) {
+    AvcCabacDeviceContextArray contexts) {
   if (decoder->decode_bin(contexts + 36) == 0) {
     return 0;
   }
@@ -150,7 +150,7 @@ __device__ inline int avc_decode_b_subtype(
 
 __device__ inline int avc_decode_skip_flag(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts,
+    AvcCabacDeviceContextArray contexts,
     const AvcNeighborDeviceState& neighbor,
     bool b_slice) {
   const int increment =
@@ -161,7 +161,7 @@ __device__ inline int avc_decode_skip_flag(
 
 __device__ inline int avc_decode_transform_8x8(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts,
+    AvcCabacDeviceContextArray contexts,
     const AvcNeighborDeviceState& neighbor) {
   const int increment =
       static_cast<int>(neighbor.left != nullptr && neighbor.left->transform_8x8) +
@@ -171,7 +171,7 @@ __device__ inline int avc_decode_transform_8x8(
 
 __device__ inline int avc_decode_luma_mode_syntax(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts) {
+    AvcCabacDeviceContextArray contexts) {
   if (decoder->decode_bin(contexts + 68) != 0) {
     return -1;
   }
@@ -223,7 +223,7 @@ __device__ inline int avc_resolve_luma_mode(
 
 __device__ inline int avc_decode_chroma_mode(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts,
+    AvcCabacDeviceContextArray contexts,
     const AvcNeighborDeviceState& neighbor) {
   const int increment =
       static_cast<int>(neighbor.left != nullptr &&
@@ -242,7 +242,7 @@ __device__ inline int avc_decode_chroma_mode(
 
 __device__ inline int avc_decode_coded_block_pattern(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts,
+    AvcCabacDeviceContextArray contexts,
     const AvcNeighborDeviceState& neighbor,
     bool has_chroma) {
   const int top = neighbor.top == nullptr ? 0 : neighbor.top->coded_block_pattern;
@@ -277,7 +277,7 @@ __device__ inline int avc_decode_coded_block_pattern(
 
 __device__ inline int avc_decode_delta_qp(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts,
+    AvcCabacDeviceContextArray contexts,
     int previous_delta) {
   if (decoder->decode_bin(contexts + 60 + (previous_delta != 0)) == 0) {
     return 0;
@@ -295,7 +295,7 @@ __device__ inline int avc_decode_delta_qp(
 
 __device__ inline int avc_decode_reference_index(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts,
+    AvcCabacDeviceContextArray contexts,
     const AvcMacroblockDeviceState& current,
     const AvcNeighborDeviceState& neighbor,
     int list,
@@ -343,7 +343,7 @@ __device__ inline int avc_decode_reference_index(
 
 __device__ inline int avc_decode_mvd(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts,
+    AvcCabacDeviceContextArray contexts,
     const AvcMacroblockDeviceState& current,
     const AvcNeighborDeviceState& neighbor,
     int list,
@@ -378,7 +378,7 @@ __device__ inline int avc_decode_mvd(
     }
   }
   const int increment = sum < 3 ? 0 : (sum > 32 ? 2 : 1);
-  AvcCabacDeviceContext* base = contexts + 40 + component * 7;
+  auto base = contexts + 40 + component * 7;
   if (decoder->decode_bin(base + increment) == 0) {
     return 0;
   }
@@ -441,7 +441,7 @@ __device__ inline int avc_b_list_mask(int type, int part) {
 
 __device__ inline int avc_build_inter_partitions(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts,
+    AvcCabacDeviceContextArray contexts,
     int slice_type,
     int macroblock_type,
     AvcInterPartitionDevice* parts,
@@ -534,7 +534,7 @@ __device__ inline int avc_build_inter_partitions(
 
 __device__ inline void avc_decode_inter_motion(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContext* contexts,
+    AvcCabacDeviceContextArray contexts,
     AvcProgramDeviceWriter* writer,
     AvcMacroblockDeviceState* current,
     const AvcNeighborDeviceState& neighbor,
