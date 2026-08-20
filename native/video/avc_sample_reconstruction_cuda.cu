@@ -20,8 +20,10 @@ constexpr int kAvcReconstructionThreads = 256;
 constexpr int kAvcReconstructionWarps = kAvcReconstructionThreads / 32;
 
 struct AvcReconstructionShared {
-  AvcIntraReferenceSamples references[kAvcReconstructionWarps];
-  AvcPreparedInterPrediction inter[kAvcReconstructionWarps];
+  AvcIntraReferenceSamples reference;
+  AvcPreparedInterPrediction inter;
+  std::uint8_t inter_samples[
+      2 * kAvcInterReferenceCacheSampleCount];
 };
 
 __device__ inline void avc_reconstruction_demand_barrier(
@@ -65,7 +67,8 @@ __device__ inline void avc_reconstruct_sample_wave(
        item += replica_count) {
     avc_reconstruct_macroblock_samples(
         storage,metadata,predictions,prediction_capacity,residuals,
-        wave_rows[item],shared->references,shared->inter,
+        wave_rows[item],&shared->reference,&shared->inter,
+        shared->inter_samples,
         warp,kAvcReconstructionWarps);
     __syncthreads();
   }
