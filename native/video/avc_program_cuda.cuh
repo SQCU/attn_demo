@@ -93,7 +93,8 @@ struct alignas(8) AvcTransformProgramRow {
   std::uint8_t reserved[7];
 };
 
-struct alignas(4) AvcMacroblockTopologyRow {
+struct alignas(8) AvcMacroblockTopologyRow {
+  std::uint32_t nal;
   std::uint8_t prediction_count;
   std::uint8_t kind;
   std::uint8_t chroma_prediction_mode;
@@ -118,7 +119,7 @@ struct alignas(4) AvcPredictionTopologyRow {
 static_assert(sizeof(AvcMacroblockProgramRow) == 64);
 static_assert(sizeof(AvcPredictionProgramRow) == 32);
 static_assert(sizeof(AvcTransformProgramRow) == 32);
-static_assert(sizeof(AvcMacroblockTopologyRow) == 4);
+static_assert(sizeof(AvcMacroblockTopologyRow) == 8);
 static_assert(sizeof(AvcPredictionTopologyRow) == 16);
 
 struct AvcProgramDeviceOutput {
@@ -301,6 +302,7 @@ __device__ inline void publish_avc_macroblock(
           writer->output->topology_macroblock_capacity) {
     writer->output->topology_macroblocks[writer->topology_macroblock_row] =
         AvcMacroblockTopologyRow{
+            static_cast<std::uint32_t>(nal),
             static_cast<std::uint8_t>(writer->topology_prediction_count),
             state.kind,state.chroma_prediction_mode,state.transform_8x8};
   }

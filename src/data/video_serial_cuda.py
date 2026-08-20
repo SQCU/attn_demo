@@ -88,6 +88,7 @@ class AvcDecodedVideoProgram(NamedTuple):
     slices: AvcSliceDeviceRelation
     prediction_metadata: AvcPredictionMetadataDeviceRelation
     blocks: AvcProgramDeviceRelation
+    topology: AvcPredictionTopologyRelation
     sequence_values: torch.Tensor
     picture_values: torch.Tensor
 
@@ -390,7 +391,7 @@ def allocate_avc_serial_decode_workspace(
             topology=AvcPredictionTopologyRelation(
                 macroblocks=torch.empty(
                     topology_macroblock_capacity,
-                    4,
+                    8,
                     dtype=torch.uint8,
                     device=device,
                 ),
@@ -510,6 +511,7 @@ def lower_avc_serial_program_out(
         slices=workspace.slices,
         prediction_metadata=workspace.prediction_metadata,
         blocks=program,
+        topology=topology,
         sequence_values=sequence_values,
         picture_values=picture_values,
     )

@@ -41,7 +41,9 @@ __device__ inline std::int64_t avc_sparse_demand_insert(
     std::int64_t* unique_count,
     std::int64_t unique_capacity,
     std::int64_t* inserted_count,
-    std::int32_t* status) {
+    std::int32_t* status,
+    bool* inserted = nullptr) {
+  if (inserted != nullptr) *inserted = false;
   const std::uint64_t mask = static_cast<std::uint64_t>(hash_capacity - 1);
   std::uint64_t slot =
       avc_sparse_demand_hash(static_cast<std::uint64_t>(key)) & mask;
@@ -65,6 +67,7 @@ __device__ inline std::int64_t avc_sparse_demand_insert(
         atomicAdd(
             reinterpret_cast<unsigned long long*>(inserted_count),1ull);
       }
+      if (inserted != nullptr) *inserted = true;
       __threadfence();
       hash_rows[slot] = row;
       return row;

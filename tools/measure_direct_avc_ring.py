@@ -140,7 +140,6 @@ def main() -> None:
     parser.add_argument("--inverse-transform-program", action="store_true")
     parser.add_argument("--assemble-residual-program", action="store_true")
     parser.add_argument("--expand-prediction-dependencies", action="store_true")
-    parser.add_argument("--publish-prediction-topology", action="store_true")
     parser.add_argument("--report-unresolved-queries", action="store_true")
     arguments = parser.parse_args()
 
@@ -182,7 +181,7 @@ def main() -> None:
     )
     topology_macroblock_capacity = (
         packet_capacity * maximum_macroblocks_per_packet
-        if arguments.publish_prediction_topology
+        if arguments.expand_prediction_dependencies
         else 1
     )
     reference = torch.empty((), dtype=torch.uint8, device="cuda")
@@ -226,7 +225,7 @@ def main() -> None:
         allocate_dense_avc_publication_operand(reference) for _ in demands
     )
     publish_topology = torch.tensor(
-        arguments.publish_prediction_topology,
+        arguments.expand_prediction_dependencies,
         dtype=torch.uint8,
         device="cuda",
     )
@@ -291,8 +290,11 @@ def main() -> None:
             )
         if arguments.expand_prediction_dependencies:
             dependency_states = tuple(
-                allocate_avc_prediction_dependency_state(reference)
-                for _ in demands
+                allocate_avc_prediction_dependency_state(
+                    reference,
+                    workspace.relation.unique_macroblock_keys.shape[0],
+                )
+                for workspace in query_operands[0]
             )
 
     def compile_query_demand(ordinal: int) -> None:
@@ -344,19 +346,19 @@ def main() -> None:
             arguments.expand_prediction_dependencies
         ) else ()
         for ordinal, item in enumerate(warm_staged):
-            resolve_query_program(ordinal)
             if reference_programs:
                 resolve_avc_reference_program_out(
                     item.program, reference_programs[ordinal]
                 )
             if dependency_states:
                 expand_avc_prediction_dependencies_out(
-                    item.program.decoded.blocks,
+                    item.program.decoded.topology,
                     query_operands[0][ordinal],
                     reference_programs[ordinal],
                     query_operands[1],
                     dependency_states[ordinal],
                 )
+            resolve_query_program(ordinal)
             if spatial_transforms:
                 inverse_avc_transform_program_out(
                     item.program.decoded.blocks,spatial_transforms[ordinal]
@@ -387,19 +389,19 @@ def main() -> None:
             for item in staged:
                 torch.cuda.current_stream().wait_event(item.ready)
             for ordinal, item in enumerate(staged):
-                resolve_query_program(ordinal)
                 if reference_programs:
                     resolve_avc_reference_program_out(
                         item.program, reference_programs[ordinal]
                     )
                 if dependency_states:
                     expand_avc_prediction_dependencies_out(
-                        item.program.decoded.blocks,
+                        item.program.decoded.topology,
                         query_operands[0][ordinal],
                         reference_programs[ordinal],
                         query_operands[1],
                         dependency_states[ordinal],
                     )
+                resolve_query_program(ordinal)
                 if spatial_transforms:
                     inverse_avc_transform_program_out(
                         item.program.decoded.blocks,spatial_transforms[ordinal]
