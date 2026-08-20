@@ -732,18 +732,30 @@ only tens of thousands of nodes.  Direct-address topology plus cooperative
 wave scatter reduced that closure to the small remainder of the ordinary
 syntax pass.
 
-The full 13,763-access-unit, four-slot path now closes 194,304--246,400 root
-queries to 261,309--402,828 macroblocks per slot.  Twenty identical-work
+The topology-only 13,763-access-unit, four-slot path closed 194,304--246,400
+root queries to 261,309--402,828 macroblocks per slot.  Twenty identical-work
 repetitions measured a 1,265.47 ms median, 10,875.81 access units/s, and 4.60%
 latency coefficient of variation.  Ring storage is compiled per scheduled
 slot; assigning every slot the largest packet horizon instead attempted a
 fourth 5.51 GiB topology allocation and is not retained.
 
-This row still does not claim completed image decoding.  The closure's newly
-admitted macroblocks require value-program availability without a second CABAC
-pass, followed by reference-sample prediction, deblocking, RGB child-moment
-accumulation, and shared Haar publication.  A one-pass full compressed-syntax
-receipt is promising: at 1,024 access units it added only about 3% over sparse
-topology publication.  The retained representation must therefore remain a
-counted codec-syntax relation, not expand into raster frames or dense spatial
+Value availability no longer requires a second CABAC pass.  The direct
+macroblock row now retains physical spans into the ordinary variable-length
+prediction and transform relations, and the same entropy pass publishes every
+nonzero coefficient belonging to those transforms.  At 13,763 access units,
+that complete one-pass syntax relation measured 1,340.57 ms, 10,266.52 access
+units/s, and 4.15% latency coefficient of variation.  Its four slots retained
+9.44--12.45 million prediction rows, 2.98--4.44 million transform rows, and
+6.92--9.76 million nonzero coefficients without a raster frame or dense
+spatial coefficient plane.
+
+Residual production is also query-conditioned.  One public functional derives
+every queried macroblock's direct topology address, calls the shared integer
+inverse-transform functional for only that macroblock's transform span, and
+emits one closure-sized 384-sample residual row.  It supersedes the former
+capacity-sized spatial-transform carrier.  The full syntax, closure, and
+residual path measured 1,378.82 ms, 9,981.76 access units/s, and 10.03% latency
+coefficient of variation.  The remaining image decode work is reference-sample
+prediction, deblocking, RGB child-moment accumulation, and shared Haar
+publication; none licenses expansion into raster frames or dense spatial
 coefficient rows.
