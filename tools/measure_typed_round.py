@@ -22,8 +22,9 @@ import timm
 sys.path.insert(0, ".")
 from apply_precision_plan import apply_plan  # noqa: E402
 
-torch.backends.cuda.matmul.allow_tf32 = True
-torch.backends.cudnn.allow_tf32 = True
+from harness_numerics import apply_numeric_config  # noqa: E402
+
+NUMERIC_CONFIG = apply_numeric_config()
 
 
 def median_ms(function, argument, iterations: int = 20) -> float:
@@ -74,7 +75,7 @@ def autocast_call(model):
 
 
 def measure(name: str, plan: dict) -> dict:
-    record: dict[str, object] = {"model": name, "batch": 8}
+    record: dict[str, object] = {"model": name, "batch": 8, "numeric_config": NUMERIC_CONFIG}
     model = timm.create_model(name, pretrained=False).cuda().eval()
     size = model.default_cfg["input_size"]
     batch = torch.randn(8, *size, device="cuda")

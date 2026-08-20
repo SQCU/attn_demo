@@ -16,11 +16,12 @@ import torch
 import timm
 
 sys.path.insert(0, ".")
-from typed_backend import typed_backend  # noqa: E402
+from typed_backend import typed_backend, reset_constants  # noqa: E402
 import inductor_counterfactual  # noqa: E402
 
-torch.backends.cuda.matmul.allow_tf32 = True
-torch.backends.cudnn.allow_tf32 = True
+from harness_numerics import apply_numeric_config  # noqa: E402
+
+NUMERIC_CONFIG = apply_numeric_config()
 
 
 def median_ms(function, argument, iterations: int = 20) -> float:
@@ -47,7 +48,7 @@ PARITY_TOLERANCE = 0.05  # fp8-rung certificate: beyond this, roll back
 
 
 def measure(name: str, plan: dict) -> dict:
-    record: dict[str, object] = {"model": name, "batch": 8}
+    record: dict[str, object] = {"model": name, "batch": 8, "numeric_config": NUMERIC_CONFIG}
     model = timm.create_model(name, pretrained=False).cuda().eval()
     size = model.default_cfg["input_size"]
     batch = torch.randn(8, *size, device="cuda")
@@ -201,6 +202,7 @@ def main() -> None:
             record = {"model": name, "error": f"{type(error).__name__}: {error}"[:300]}
         finally:
             torch._dynamo.reset()
+            reset_constants()  # baked fetch_const tensors die with the compiled graphs
             torch.cuda.empty_cache()
         results.append(record)
         print(json.dumps(record), flush=True)
