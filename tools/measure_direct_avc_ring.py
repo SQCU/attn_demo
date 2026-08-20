@@ -319,6 +319,32 @@ def main() -> None:
                         ordinal,
                         terminal_host_tensor(detail[:32]),
                     )
+                    first_missing_packet = missing_packets[0]
+                    program_packet_mask = (
+                        (staged[ordinal].index.macroblock_keys >> 32)
+                        == first_missing_packet
+                    )
+                    program_rows = staged[ordinal].index.macroblock_rows[
+                        program_packet_mask
+                    ]
+                    program_bytes = staged[ordinal].program.macroblocks[
+                        program_rows
+                    ]
+                    program_addresses = (
+                        staged[ordinal].index.macroblock_keys[program_packet_mask]
+                        & 0xFFFFFFFF
+                    )
+                    program_runs = (
+                        program_bytes[:, 28].to(torch.int64)
+                        | (program_bytes[:, 29].to(torch.int64) << 8)
+                    )
+                    print(
+                        "first_unresolved_packet_program_tail",
+                        ordinal,
+                        terminal_host_tensor(
+                            torch.stack((program_addresses, program_runs), dim=1)[-64:]
+                        ),
+                    )
     finally:
         close_video_packet_descriptors(descriptors)
 
