@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_videomt_modeling_videomt__VideomtMLP_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

@@ -1,0 +1,4 @@
+{
+ "sample": "models_metaformer__Stem_forward",
+ "error": "FileNotFoundError: [Errno 2] No such file or directory: '/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/models_metaformer__Stem_forward/callgraph.pygraph.json'"
+}

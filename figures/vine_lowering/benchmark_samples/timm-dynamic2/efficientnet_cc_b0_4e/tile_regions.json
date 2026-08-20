@@ -1,0 +1,36 @@
+{
+ "sample": "efficientnet_cc_b0_4e",
+ "regions": [
+  {
+   "site": "timm.models._efficientnet_blocks:CondConvResidual.forward@665",
+   "owner": "CondConvResidual",
+   "ops": [
+    "sigmoid"
+   ],
+   "act_line": null,
+   "rung": "fp8_e4m3",
+   "obligations": [
+    "tile_divisible(in%TK==0, out%TN==0)",
+    "sole_consumer_chain"
+   ],
+   "neighbors": {
+    "downstream": [],
+    "terminal_found": false
+   },
+   "vocabulary_version": 1,
+   "kernel_bias_true": {
+    "sig": "9d6178ce9b",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_9d6178ce9b.py",
+    "error": null
+   },
+   "kernel_bias_false": {
+    "sig": "8105fd3b2d",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_8105fd3b2d.py",
+    "error": null
+   },
+   "status": "synthesized"
+  }
+ ],
+ "rejected": [],
+ "vocabulary_version": 1
+}

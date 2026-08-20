@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_apertus_modeling_apertus__ApertusRMSNorm_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

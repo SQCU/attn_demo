@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_glm4v_moe_modeling_glm4v_moe__Glm4vMoeTextModel_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

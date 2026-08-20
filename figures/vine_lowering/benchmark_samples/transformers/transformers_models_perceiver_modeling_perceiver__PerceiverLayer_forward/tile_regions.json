@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_perceiver_modeling_perceiver__PerceiverLayer_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

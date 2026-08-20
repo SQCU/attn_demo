@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_qwen3_5_modeling_qwen3_5__Qwen3_5ForConditionalGeneration_fo",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

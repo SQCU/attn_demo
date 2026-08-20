@@ -1,0 +1,6 @@
+{
+ "sample": "timm_models_resnest__ResNestBottleneck_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

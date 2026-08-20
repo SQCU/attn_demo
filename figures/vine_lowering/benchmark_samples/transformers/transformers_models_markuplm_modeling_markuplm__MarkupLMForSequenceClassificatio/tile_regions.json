@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_markuplm_modeling_markuplm__MarkupLMForSequenceClassificatio",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

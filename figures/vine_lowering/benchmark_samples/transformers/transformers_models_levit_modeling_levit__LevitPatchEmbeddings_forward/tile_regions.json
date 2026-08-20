@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_levit_modeling_levit__LevitPatchEmbeddings_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

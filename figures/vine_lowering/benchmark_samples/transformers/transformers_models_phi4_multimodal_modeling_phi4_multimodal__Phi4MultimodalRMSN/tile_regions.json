@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_phi4_multimodal_modeling_phi4_multimodal__Phi4MultimodalRMSN",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

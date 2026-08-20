@@ -1,0 +1,27 @@
+{
+ "sample": "skresnet18",
+ "regions": [],
+ "rejected": [
+  {
+   "site": "timm.layers.selective_kernel:SelectiveKernelAttn.forward@51",
+   "owner": "SelectiveKernelAttn",
+   "ops": [
+    "relu"
+   ],
+   "act_line": null,
+   "rung": "fp8_e4m3",
+   "obligations": [
+    "tile_divisible(in%TK==0, out%TN==0)",
+    "sole_consumer_chain"
+   ],
+   "neighbors": {
+    "downstream": [],
+    "terminal_found": false
+   },
+   "vocabulary_version": 1,
+   "status": "rejected",
+   "reject_reason": "intrinsic_unavailable: needs max/where intrinsic (unprobed)"
+  }
+ ],
+ "vocabulary_version": 1
+}

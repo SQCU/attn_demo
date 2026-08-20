@@ -1,0 +1,6 @@
+{
+ "sample": "timm_models_efficientformer_v2__EfficientFormerV2Block_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

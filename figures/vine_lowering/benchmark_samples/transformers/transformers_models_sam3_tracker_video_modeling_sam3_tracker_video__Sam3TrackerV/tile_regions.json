@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_sam3_tracker_video_modeling_sam3_tracker_video__Sam3TrackerV",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

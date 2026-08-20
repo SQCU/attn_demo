@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_lxmert_modeling_lxmert__LxmertXLayer_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

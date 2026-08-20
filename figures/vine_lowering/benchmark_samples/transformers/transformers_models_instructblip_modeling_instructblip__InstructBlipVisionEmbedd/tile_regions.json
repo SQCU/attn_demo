@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_instructblip_modeling_instructblip__InstructBlipVisionEmbedd",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_lw_detr_modeling_lw_detr__MultiScaleDeformableAttention_forw",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

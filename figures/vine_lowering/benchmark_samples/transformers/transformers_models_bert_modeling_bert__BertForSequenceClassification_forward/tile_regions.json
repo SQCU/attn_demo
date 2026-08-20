@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_bert_modeling_bert__BertForSequenceClassification_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

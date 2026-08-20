@@ -1,0 +1,36 @@
+{
+ "sample": "eva_large_patch14_336",
+ "regions": [
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "owner": "Mlp",
+   "ops": [
+    "gelu"
+   ],
+   "act_line": null,
+   "rung": "fp8_e4m3",
+   "obligations": [
+    "tile_divisible(in%TK==0, out%TN==0)",
+    "sole_consumer_chain"
+   ],
+   "neighbors": {
+    "downstream": [],
+    "terminal_found": false
+   },
+   "vocabulary_version": 1,
+   "kernel_bias_true": {
+    "sig": "882d85c1be",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_882d85c1be.py",
+    "error": null
+   },
+   "kernel_bias_false": {
+    "sig": "178faed98b",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_178faed98b.py",
+    "error": null
+   },
+   "status": "synthesized"
+  }
+ ],
+ "rejected": [],
+ "vocabulary_version": 1
+}

@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_minimax_m3_vl_modeling_minimax_m3_vl__MiniMaxM3VLIndexer_for",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

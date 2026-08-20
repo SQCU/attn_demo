@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_seamless_m4t_v2_modeling_seamless_m4t_v2__SeamlessM4Tv2Confo",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_trocr_modeling_trocr__TrOCRDecoderWrapper_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

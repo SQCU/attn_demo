@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_mllama_modeling_mllama__MllamaVisionAttention_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

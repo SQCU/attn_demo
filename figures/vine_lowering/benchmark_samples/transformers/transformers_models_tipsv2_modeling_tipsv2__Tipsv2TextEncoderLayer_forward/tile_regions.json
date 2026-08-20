@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_tipsv2_modeling_tipsv2__Tipsv2TextEncoderLayer_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

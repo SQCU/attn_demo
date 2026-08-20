@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_blip_modeling_blip_text__BlipTextModel_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

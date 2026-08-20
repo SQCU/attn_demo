@@ -1,0 +1,6 @@
+{
+ "sample": "timm_models_eva__Eva_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

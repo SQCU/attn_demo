@@ -1,0 +1,6 @@
+{
+ "sample": "timm_models__features_fx__FeatureGraphNet_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

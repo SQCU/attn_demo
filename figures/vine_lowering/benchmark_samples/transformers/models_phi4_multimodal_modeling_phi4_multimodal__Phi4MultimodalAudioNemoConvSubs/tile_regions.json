@@ -1,0 +1,4 @@
+{
+ "sample": "models_phi4_multimodal_modeling_phi4_multimodal__Phi4MultimodalAudioNemoConvSubs",
+ "error": "FileNotFoundError: [Errno 2] No such file or directory: '/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/models_phi4_multimodal_modeling_phi4_multimodal__Phi4MultimodalAudioNemoConvSubs/callgraph.pygraph.json'"
+}

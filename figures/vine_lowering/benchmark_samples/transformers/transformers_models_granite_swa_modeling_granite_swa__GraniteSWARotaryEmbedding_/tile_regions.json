@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_granite_swa_modeling_granite_swa__GraniteSWARotaryEmbedding_",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

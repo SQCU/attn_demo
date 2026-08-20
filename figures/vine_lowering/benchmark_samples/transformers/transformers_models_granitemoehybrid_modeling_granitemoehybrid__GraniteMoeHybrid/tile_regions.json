@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_granitemoehybrid_modeling_granitemoehybrid__GraniteMoeHybrid",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

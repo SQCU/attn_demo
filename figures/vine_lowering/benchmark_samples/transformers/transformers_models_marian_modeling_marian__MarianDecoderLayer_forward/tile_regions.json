@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_marian_modeling_marian__MarianDecoderLayer_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

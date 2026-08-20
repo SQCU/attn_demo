@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_qwen3_5_moe_modeling_qwen3_5_moe__Qwen3_5MoeVisionRotaryEmbe",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

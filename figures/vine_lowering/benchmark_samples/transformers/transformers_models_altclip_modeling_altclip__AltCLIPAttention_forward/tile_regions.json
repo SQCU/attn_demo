@@ -1,0 +1,6 @@
+{
+ "sample": "transformers_models_altclip_modeling_altclip__AltCLIPAttention_forward",
+ "regions": [],
+ "rejected": [],
+ "note": "no precision plan (no GEMM sites planned)"
+}

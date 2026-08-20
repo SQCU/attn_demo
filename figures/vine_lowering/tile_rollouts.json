@@ -1,0 +1,52 @@
+{
+ "rollouts": [
+  {
+   "cell": "aimv2_1b_patch14_336::timm.layers.mlp:SwiGLU.forward@158",
+   "rollout": "rewrite-1",
+   "kind": "rewrite",
+   "source_sha": "e5b1922cfb12",
+   "dump": "figures/vine_lowering/tile_proposals/rewrite-1_e5b1922cfb12.py",
+   "admitted": true,
+   "reject_reasons": [],
+   "contract": "inputs: A (M,K) bf16 activations; B (K,N) bf16 pre-transposed weight; Bias (1,N) bf16; C (M,N) bf16 out. tiles: TM,TN,TK = 128,128,64 unchanged; grid covers padded M and full N via bid(0)/bid(1); the proven k-loop form 'for k in range(ct.num_tiles(A, axis=1, shape=(tm, tk)))' is preserved verbatim. Both cell obligations hold unchanged: tile_divisible (in%TK==0, out%TN==0 \u2014 no index arithmetic added) and sole_consumer_chain (single store to C; no neighbor absorbed; drop1/norm at lines 161/162 remain outside and receive C exactly as before). semantics: C = silu(A@B + bias) exactly \u2014 fp32 mma acc",
+   "expected_effect": "Mainloop and memory traffic unchanged; epilogue tail shortened on two fronts \u2014 the global Bias load leaves the post-GEMM critical path, and the per-element silu drops from ~6+ instructions including a divide to 3 (FMUL, MUFU.TANH, FFMA) plus the removal of a dead 128x128 astype. Net: a small, systematic reduction in per-tile tail latency, most visible at small M where the epilogue is a larger frac",
+   "device_status": "pending fresh-draw measurement (admission is not truth)"
+  },
+  {
+   "cell": "aimv2_1b_patch14_336::timm.layers.mlp:SwiGLU.forward@158",
+   "rollout": "rewrite-2",
+   "kind": "rewrite",
+   "source_sha": "5b56f2a0ac15",
+   "dump": "figures/vine_lowering/tile_proposals/rewrite-2_5b56f2a0ac15.py",
+   "admitted": true,
+   "reject_reasons": [],
+   "contract": "inputs: A (M,K) bf16 activations; B (K,N) bf16 pre-transposed weight; Bias (1,N) bf16; C (M,N) bf16 out; fp32 accumulate throughout. Signature and launch parameter list unchanged from the current kernel (A, B, Bias, C, tm, tn, tk). tiling: TM,TN = 128,128; per-mma K-tile TK = 64; the k-loop consumes TWO K-tiles per iteration, so the effective K-step is 2*TK = 128 and the loop trip count is ct.num_tiles over shape (tm, 2*tk). Precondition: this strengthens the divisibility obligation from in % TK == 0 to in % (2*TK) == 0; it holds for this cell's K class (aimv2_1b SwiGLU fc1 in_features, 128-di",
+   "expected_effect": "Shorter store-side critical path: the epilogue shrinks from load+astype+add+neg+exp+add+div+mul+astype to neg+exp+add+div+astype (bias load/add hoisted pre-loop and overlapped with GEMM prologue, one multiply and one redundant astype removed). The 2x-unrolled K loop with two independent accumulator chains removes the serial mma->mma dependence on a single accumulator, giving the scheduler back-to-",
+   "device_status": "pending fresh-draw measurement (admission is not truth)"
+  },
+  {
+   "cell": "aimv2_1b_patch14_336::timm.layers.mlp:SwiGLU.forward@158",
+   "rollout": "sediment-1",
+   "kind": "sedimentation",
+   "source_sha": "0a110ef597c1",
+   "dump": "figures/vine_lowering/tile_proposals/sediment-1_0a110ef597c1.py",
+   "admitted": true,
+   "reject_reasons": [],
+   "contract": "INPUTS: A (M,K) bf16 activations, read once per k-tile and shared by both MMAs; Bg (K,N) bf16 pre-transposed gate weight (fc1_g); Bx (K,N) bf16 pre-transposed value weight (fc1_x), identical (K,N) to Bg; BiasG (1,N) bf16; BiasX (1,N) bf16. OUTPUT: C (M,N) bf16 \u2014 the joined SwiGLU gate output (was: gate branch only). ACCUMULATE: fp32, two independent accumulators over one shared k-loop. TILES: TM,TN,TK = 128,128,64 unchanged; grid covers padded M and full N unchanged; tile_divisible (in%TK==0, out%TN==0) preserved because Bx/BiasX share K and N with Bg/BiasG exactly. SEMANTICS: C = silu(A@Bg + ",
+   "expected_effect": "Closes the SwiGLU gate seam in one kernel: removes the twin-branch intermediate writes (~23MB per open instance, 72/120 instances open under Inductor) and the separate elementwise-mul kernel, and halves A-tile global reads across the two GEMMs; net memory-traffic-bound speedup on the MLP up-projection at possible modest occupancy cost from the second accumulator.",
+   "device_status": "pending fresh-draw measurement (admission is not truth)"
+  },
+  {
+   "cell": "aimv2_1b_patch14_336::timm.layers.mlp:SwiGLU.forward@158",
+   "rollout": "sediment-2",
+   "kind": "sedimentation.macro_kernel.two_stage",
+   "source_sha": "ac482fceebf4",
+   "dump": "figures/vine_lowering/tile_proposals/sediment-2_ac482fceebf4.py",
+   "admitted": true,
+   "reject_reasons": [],
+   "contract": "INPUTS: A (M,K) bf16 activations, read ONCE and shared by both branch contractions. Bg (K,N) bf16 = fc1_g weight (pre-transposed); Bx (K,N) bf16 = fc1_x weight (pre-transposed; identical (K,N) per the counterfactual certificate). BiasG, BiasX (1,N) bf16 (host binds a zero buffer when a bias is absent, preserving the single AST form). W2 (N,D) bf16 = fc2 weight (pre-transposed); Bias2 (1,D) bf16. STAGING: H (M,N) bf16 in global memory \u2014 written only by stage 1, read only by stage 2 (sole consumer; compiler-owned scratch, never escapes the cell). OUTPUT: C (M,D) bf16.\n\nTILING: TM,TN,TK = 128,128",
+   "expected_effect": "Per open instance: intermediate global-memory traffic drops from ~138MB (three ~23MB (M,N) bf16 writes plus three reads across the mul and fc2) to ~46MB (one write + one read of H) \u2014 roughly 92MB saved; A-tile read traffic for the fc1 pair halves; kernel launches for the cell go from 4 (fc1_g, fc1_x, mul, fc2) to 2. Expected material latency win on the 72/120 instances where Inductor leaves the se",
+   "device_status": "pending fresh-draw measurement (admission is not truth)"
+  }
+ ]
+}
