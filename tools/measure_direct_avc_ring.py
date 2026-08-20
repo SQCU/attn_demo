@@ -122,6 +122,18 @@ def _report_macroblock_program(
             macroblock_selected,
             torch.bitwise_right_shift(macroblock_identities, 32) == nal,
         )
+    prediction_valid = _counted_row_validity(
+        program.predictions.shape[0], program.prediction_page_lengths
+    )
+    prediction_identities = program.predictions.view(torch.int64)[:, 0]
+    prediction_selected = torch.bitwise_and(
+        prediction_identities, 0xffffffff
+    ) == address
+    if nal is not None:
+        prediction_selected = torch.logical_and(
+            prediction_selected,
+            torch.bitwise_right_shift(prediction_identities, 32) == nal,
+        )
     begins = selected_transforms.view(torch.int64)[:, 1]
     counts = selected_transforms[:, 23].to(torch.int64)
     coefficient_offsets = torch.arange(64, device=transforms.device)
@@ -145,6 +157,14 @@ def _report_macroblock_program(
         terminal_host_tensor(
             program.macroblocks[
                 torch.logical_and(macroblock_valid, macroblock_selected)
+            ]
+        ),
+    )
+    print(
+        "macroblock_prediction_rows",
+        terminal_host_tensor(
+            program.predictions[
+                torch.logical_and(prediction_valid, prediction_selected)
             ]
         ),
     )
