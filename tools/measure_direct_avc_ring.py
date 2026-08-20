@@ -78,7 +78,7 @@ def _packet_span_demand(first: int, terminal: int) -> VideoAccessUnitDemand:
 def _report_macroblock_program(
     program,
     *,
-    packet: int,
+    nal: int,
     address: int,
 ) -> None:
     transforms = program.transforms
@@ -88,7 +88,7 @@ def _report_macroblock_program(
         rows.div(page_rows, rounding_mode="floor")
     ]
     identities = transforms.view(torch.int64)[:, 0]
-    identity = (packet << 32) | address
+    identity = (nal << 32) | address
     selected = torch.nonzero(
         torch.logical_and(valid, identities == identity),
         as_tuple=False,
@@ -191,7 +191,7 @@ def main() -> None:
     parser.add_argument("--reconstruct-samples", action="store_true")
     parser.add_argument("--expand-prediction-dependencies", action="store_true")
     parser.add_argument("--report-unresolved-queries", action="store_true")
-    parser.add_argument("--report-program-packet", type=int)
+    parser.add_argument("--report-program-nal", type=int)
     parser.add_argument("--report-program-address", type=int)
     arguments = parser.parse_args()
 
@@ -550,13 +550,13 @@ def main() -> None:
             for index, _ in enumerate(staged)
         ))
         if (
-            arguments.report_program_packet is not None and
+            arguments.report_program_nal is not None and
             arguments.report_program_address is not None
         ):
             for item in staged:
                 _report_macroblock_program(
                     item.program.decoded.blocks,
-                    packet=arguments.report_program_packet,
+                    nal=arguments.report_program_nal,
                     address=arguments.report_program_address,
                 )
         if query_operands is not None:
