@@ -18,6 +18,7 @@ class AvcMacroblockSampleRelation(NamedTuple):
     states: torch.Tensor
     demand_status: torch.Tensor
     resident_worker_blocks: int
+    maximum_cluster_blocks: int
 
 
 def allocate_avc_macroblock_sample_relation(
@@ -37,6 +38,12 @@ def allocate_avc_macroblock_sample_relation(
         resident_worker_blocks=int(
             torch.ops.attn_demo_video_cuda
             .avc_sparse_sample_reconstruction_worker_blocks(
+                queries.relation.unique_macroblock_keys
+            )
+        ),
+        maximum_cluster_blocks=int(
+            torch.ops.attn_demo_video_cuda
+            .avc_sparse_sample_reconstruction_cluster_blocks(
                 queries.relation.unique_macroblock_keys
             )
         ),
@@ -85,6 +92,7 @@ def reconstruct_avc_macroblock_samples_out(
         output.states,
         output.demand_status,
         output.resident_worker_blocks,
+        output.maximum_cluster_blocks,
         schedule.maximum_wave_population,
     )
     return output

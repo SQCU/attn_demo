@@ -19,7 +19,6 @@ namespace {
 
 constexpr int kAvcReconstructionThreads = 256;
 constexpr int kAvcReconstructionWarps = kAvcReconstructionThreads / 32;
-constexpr int kAvcPortableClusterBlocks = 8;
 
 struct AvcReconstructionShared {
   AvcIntraReferenceSamples reference;
@@ -169,6 +168,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& sample_states,
     const at::Tensor& demand_status,
     std::int64_t resident_worker_blocks,
+    std::int64_t maximum_cluster_blocks,
     std::int64_t maximum_wave_population) {
   TORCH_CHECK(
       demand_offsets.is_cuda() && demand_offsets.scalar_type() == at::kLong &&
@@ -189,7 +189,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
           wave_rows.is_cuda() && wave_rows.scalar_type() == at::kLong &&
           wave_rows.numel() == unique_keys.numel() && wave_count > 0 &&
           macroblocks_per_packet > 0 &&
-          resident_worker_blocks > 0 && maximum_wave_population > 0,
+          resident_worker_blocks > 0 && maximum_cluster_blocks > 0 &&
+          maximum_wave_population > 0,
       "AVC sparse reconstruction schedule is invalid");
   TORCH_CHECK(
       topology.is_cuda() && topology.scalar_type() == at::kByte &&
@@ -268,8 +269,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
   if (blocks_per_demand > resident_blocks_per_demand) {
     blocks_per_demand = static_cast<int>(resident_blocks_per_demand);
   }
-  if (blocks_per_demand > kAvcPortableClusterBlocks) {
-    blocks_per_demand = kAvcPortableClusterBlocks;
+  if (blocks_per_demand > maximum_cluster_blocks) {
+    blocks_per_demand = static_cast<int>(maximum_cluster_blocks);
   }
   if (blocks_per_demand < 1) blocks_per_demand = 1;
   const std::int64_t launch_blocks = demand_count * blocks_per_demand;
@@ -321,12 +322,39 @@ std::int64_t avc_sparse_sample_reconstruction_worker_blocks_cuda(
       properties.multiProcessorCount;
 }
 
+std::int64_t avc_sparse_sample_reconstruction_cluster_blocks_cuda(
+    const at::Tensor& reference) {
+  TORCH_CHECK(reference.is_cuda(),
+              "AVC reconstruction compiled properties require CUDA storage");
+  const auto guard = c10::cuda::CUDAGuard(reference.device());
+  const auto* kernel = reinterpret_cast<const void*>(
+      reconstruct_avc_sparse_samples_kernel);
+  C10_CUDA_CHECK(cudaFuncSetAttribute(
+      kernel,cudaFuncAttributeNonPortableClusterSizeAllowed,1));
+  cudaDeviceProp properties{};
+  C10_CUDA_CHECK(cudaGetDeviceProperties(
+      &properties,reference.get_device()));
+  cudaLaunchConfig_t configuration{};
+  configuration.gridDim = dim3(
+      static_cast<unsigned>(properties.multiProcessorCount));
+  configuration.blockDim = dim3(kAvcReconstructionThreads);
+  configuration.dynamicSmemBytes = 0;
+  configuration.stream = c10::cuda::getCurrentCUDAStream();
+  int cluster_blocks = 1;
+  C10_CUDA_CHECK(cudaOccupancyMaxPotentialClusterSize(
+      &cluster_blocks,kernel,&configuration));
+  return cluster_blocks;
+}
+
 }  // namespace
 }  // namespace attn_demo::video
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
       "avc_sparse_sample_reconstruction_worker_blocks(Tensor reference) "
+      "-> int");
+  library.def(
+      "avc_sparse_sample_reconstruction_cluster_blocks(Tensor reference) "
       "-> int");
   library.def(
       "reconstruct_avc_sparse_samples_out(Tensor demand_offsets, "
@@ -340,13 +368,16 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor slice_reference_ids, Tensor frame_poc, Tensor frame_long_term, "
       "Tensor residuals, Tensor(a!) sample_values, Tensor(b!) sample_states, "
       "Tensor(c!) demand_status, int resident_worker_blocks, "
-      "int maximum_wave_population) -> ()");
+      "int maximum_cluster_blocks, int maximum_wave_population) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
   library.impl(
       "avc_sparse_sample_reconstruction_worker_blocks",
       &attn_demo::video::avc_sparse_sample_reconstruction_worker_blocks_cuda);
+  library.impl(
+      "avc_sparse_sample_reconstruction_cluster_blocks",
+      &attn_demo::video::avc_sparse_sample_reconstruction_cluster_blocks_cuda);
   library.impl(
       "reconstruct_avc_sparse_samples_out",
       &attn_demo::video::reconstruct_avc_sparse_samples_cuda_out);
