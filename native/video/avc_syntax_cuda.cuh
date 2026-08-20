@@ -429,11 +429,13 @@ __device__ inline AvcMotionCandidate avc_motion_candidate(
   const AvcMacroblockDeviceState* state = nullptr;
   const AvcMotionVectorDeviceState* motion = nullptr;
   AvcMotionVectorDeviceView motion_view{nullptr,0};
+  bool current_partition = false;
   int cell_x = x;
   int cell_y = y;
   if (x >= 0 && x < 4 && y >= 0 && y < 4) {
     state = &current;
     motion = &current_motion;
+    current_partition = true;
   } else if (x < 0 && y >= 0 && y < 4) {
     state = neighbor.left;
     motion = neighbor.left_motion;
@@ -455,7 +457,7 @@ __device__ inline AvcMotionCandidate avc_motion_candidate(
   }
   if (state == nullptr ||
       (motion == nullptr && motion_view.values == nullptr) ||
-      state->decoded == 0 ||
+      (!current_partition && state->decoded == 0) ||
       cell_x < 0 || cell_x >= 4 || cell_y < 0 || cell_y >= 4) {
     return AvcMotionCandidate{-1,0,0,false};
   }
