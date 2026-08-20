@@ -240,6 +240,19 @@ def main() -> None:
             )
             for index, item in enumerate(staged)
         ))
+        print("prediction_metadata_counts", tuple(
+            (
+                terminal_host_tensor(
+                    ring.slots[index].workspace.prediction_metadata.logical_counts
+                ),
+                int(
+                    ring.slots[
+                        index
+                    ].workspace.prediction_metadata.overflow_status
+                ),
+            )
+            for index, _ in enumerate(staged)
+        ))
         if query_operands is not None:
             print("query_counts", tuple(
                 (
