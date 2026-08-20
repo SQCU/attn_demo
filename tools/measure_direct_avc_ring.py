@@ -58,6 +58,61 @@ def _packet_span_demand(first: int, terminal: int) -> VideoAccessUnitDemand:
     )
 
 
+def _keyframe_rooted_demands(
+    packet_flags: torch.Tensor,
+    terminal: int,
+    slot_count: int,
+) -> tuple[VideoAccessUnitDemand, ...]:
+    keyframes = torch.nonzero(
+        torch.bitwise_and(packet_flags[:terminal], 1) != 0,
+        as_tuple=False,
+    ).flatten()
+    if keyframes.numel() == 0 or int(keyframes[0]) != 0:
+        raise ValueError("the measured AVC stream does not begin at a keyframe")
+    slot_keyframe_offsets = torch.linspace(
+        0,
+        keyframes.shape[0],
+        slot_count + 1,
+        dtype=torch.float64,
+    ).floor().to(torch.int64)
+    demands = []
+    for slot in range(slot_count):
+        root_begin = int(slot_keyframe_offsets[slot])
+        root_terminal = int(slot_keyframe_offsets[slot + 1])
+        if root_begin == root_terminal:
+            continue
+        roots = keyframes[root_begin:root_terminal]
+        packet_begin = int(roots[0])
+        packet_terminal = (
+            int(keyframes[root_terminal])
+            if root_terminal < keyframes.shape[0]
+            else terminal
+        )
+        terminals = torch.cat((
+            roots[1:],
+            torch.tensor((packet_terminal,), dtype=torch.int64),
+        ))
+        packets = torch.arange(
+            packet_begin, packet_terminal, dtype=torch.int64
+        )
+        gop_count = roots.shape[0]
+        demands.append(VideoAccessUnitDemand(
+            sampled_media_ids=torch.zeros(gop_count, dtype=torch.int64),
+            sampled_packet_ids=terminals - 1,
+            sampled_demand_ids=torch.arange(gop_count, dtype=torch.int64),
+            demand_media_ids=torch.zeros(gop_count, dtype=torch.int64),
+            demand_keyframe_packets=roots,
+            demand_terminal_packets=terminals,
+            demand_access_unit_offsets=torch.cat((
+                torch.zeros(1, dtype=torch.int64),
+                terminals - packet_begin,
+            )),
+            access_unit_media_ids=torch.zeros_like(packets),
+            access_unit_packet_ids=packets,
+        ))
+    return tuple(demands)
+
+
 def main() -> None:
     parser = ArgumentParser()
     parser.add_argument("path", type=Path)
@@ -78,15 +133,20 @@ def main() -> None:
     index = index_matroska_video(arguments.path)
     parameters = parse_avc_parameter_sets(index.codec_private)
     frame_count = min(arguments.frames, index.packet_sizes.shape[0])
-    slot_width = (frame_count + arguments.slots - 1) // arguments.slots
-    demands = tuple(
-        _packet_span_demand(
-            slot * slot_width,
-            min((slot + 1) * slot_width, frame_count),
+    if arguments.resolve_reference_program:
+        demands = _keyframe_rooted_demands(
+            index.packet_flags, frame_count, arguments.slots
         )
-        for slot in range(arguments.slots)
-        if slot * slot_width < frame_count
-    )
+    else:
+        slot_width = (frame_count + arguments.slots - 1) // arguments.slots
+        demands = tuple(
+            _packet_span_demand(
+                slot * slot_width,
+                min((slot + 1) * slot_width, frame_count),
+            )
+            for slot in range(arguments.slots)
+            if slot * slot_width < frame_count
+        )
     byte_capacities = tuple(
         int(index.packet_sizes[demand.access_unit_packet_ids].sum())
         for demand in demands
