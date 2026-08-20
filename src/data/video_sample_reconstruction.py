@@ -17,9 +17,7 @@ class AvcMacroblockSampleRelation(NamedTuple):
     values: torch.Tensor
     states: torch.Tensor
     demand_status: torch.Tensor
-    barrier_counts: torch.Tensor
-    barrier_epochs: torch.Tensor
-    worker_blocks: int
+    maximum_cluster_width: int
 
 
 def allocate_avc_macroblock_sample_relation(
@@ -36,19 +34,9 @@ def allocate_avc_macroblock_sample_relation(
             dtype=torch.int32,
             device=device,
         ),
-        barrier_counts=torch.empty(
-            demand_offsets.shape[0] - 1,
-            dtype=torch.int32,
-            device=device,
-        ),
-        barrier_epochs=torch.empty(
-            demand_offsets.shape[0] - 1,
-            dtype=torch.int32,
-            device=device,
-        ),
-        worker_blocks=int(
+        maximum_cluster_width=int(
             torch.ops.attn_demo_video_cuda
-            .avc_sparse_sample_reconstruction_worker_blocks(
+            .avc_sparse_sample_reconstruction_cluster_width(
                 queries.relation.unique_macroblock_keys
             )
         ),
@@ -96,9 +84,7 @@ def reconstruct_avc_macroblock_samples_out(
         output.values,
         output.states,
         output.demand_status,
-        output.barrier_counts,
-        output.barrier_epochs,
-        output.worker_blocks,
+        output.maximum_cluster_width,
         schedule.maximum_wave_population,
     )
     return output
