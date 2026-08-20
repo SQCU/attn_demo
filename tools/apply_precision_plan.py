@@ -82,7 +82,21 @@ def _cutile_kernel():
             g = 0.5 * x * (1.0 + ct.tanh(0.7978845608 * (x + 0.044715 * x * x * x)))
             ct.store(C, index=(bi, bj), tile=ct.astype(g, ct.bfloat16))
 
-        _CUTILE_KERNEL = (ct, gemm_gelu)
+        @ct.kernel
+        def gemm_bias_gelu(A, B, Bias, C, tm: ct.Constant, tn: ct.Constant, tk: ct.Constant):
+            bi = ct.bid(0)
+            bj = ct.bid(1)
+            acc = ct.zeros((tm, tn), dtype=ct.float32)
+            for k in range(ct.num_tiles(A, axis=1, shape=(tm, tk))):
+                a = ct.load(A, index=(bi, k), shape=(tm, tk))
+                b = ct.load(B, index=(k, bj), shape=(tk, tn))
+                acc = ct.mma(a, b, acc)
+            bias = ct.astype(ct.load(Bias, index=(0, bj), shape=(1, tn)), ct.float32)
+            x = ct.astype(acc, ct.float32) + bias
+            g = 0.5 * x * (1.0 + ct.tanh(0.7978845608 * (x + 0.044715 * x * x * x)))
+            ct.store(C, index=(bi, bj), tile=ct.astype(g, ct.bfloat16))
+
+        _CUTILE_KERNEL = (ct, gemm_gelu, gemm_bias_gelu)
     return _CUTILE_KERNEL
 
 
@@ -100,6 +114,7 @@ class CuTileLinearGelu(nn.Module):
         self.register_buffer("weight_t", linear.weight.data.t().contiguous().to(torch.bfloat16))
         if linear.bias is not None:
             self.register_buffer("bias", linear.bias.data.to(torch.bfloat16))
+            self.register_buffer("bias_2d", linear.bias.data.to(torch.bfloat16).reshape(1, -1).contiguous())
         else:
             self.bias = None
         self.out_features = linear.out_features
@@ -110,11 +125,10 @@ class CuTileLinearGelu(nn.Module):
         return (
             linear.in_features % CuTileLinearGelu.TK == 0
             and linear.out_features % CuTileLinearGelu.TN == 0
-            and linear.bias is None  # v1: bias folds into epilogue next round
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        ct, kernel = _cutile_kernel()
+        ct, kernel, bias_kernel = _cutile_kernel()
         shape = x.shape
         flat = x.reshape(-1, shape[-1]).to(torch.bfloat16)
         rows = flat.shape[0]
@@ -125,20 +139,15 @@ class CuTileLinearGelu(nn.Module):
             flat = buffer
         out = torch.empty((padded, self.out_features), device=flat.device, dtype=torch.bfloat16)
         grid = (padded // self.TM, self.out_features // self.TN, 1)
-        ct.launch(torch.cuda.current_stream(), grid, kernel, (flat, self.weight_t, out, self.TM, self.TN, self.TK))
+        if self.bias is None:
+            ct.launch(torch.cuda.current_stream(), grid, kernel, (flat, self.weight_t, out, self.TM, self.TN, self.TK))
+        else:
+            ct.launch(
+                torch.cuda.current_stream(), grid, bias_kernel,
+                (flat, self.weight_t, self.bias_2d, out, self.TM, self.TN, self.TK),
+            )
         out = out[:rows]
         return out.reshape(*shape[:-1], self.out_features)
-
-
-class CuTileLinearGeluBias(CuTileLinearGelu):
-    """Bias variant: bias added before GELU outside the kernel (v1)."""
-
-    @staticmethod
-    def eligible(linear: nn.Linear) -> bool:
-        return (
-            linear.in_features % CuTileLinearGelu.TK == 0
-            and linear.out_features % CuTileLinearGelu.TN == 0
-        )
 
 
 def apply_plan(model: nn.Module, plan: dict) -> list[str]:
@@ -164,10 +173,8 @@ def apply_plan(model: nn.Module, plan: dict) -> list[str]:
         for (target_owner, attribute), chain in list(fused_targets.items()):
             linear = getattr(module, attribute, None)
             if owner == target_owner and isinstance(linear, nn.Linear):
-                if linear.bias is None and CuTileLinearGelu.eligible(linear):
+                if CuTileLinearGelu.eligible(linear):
                     setattr(module, attribute, CuTileLinearGelu(linear))
-                elif CuTileLinearGeluBias.eligible(linear):
-                    continue  # bias epilogue lands next round; leave for fp8
                 else:
                     continue
                 act_attr = chain.get("activation_attr")

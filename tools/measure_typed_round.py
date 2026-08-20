@@ -38,6 +38,33 @@ def median_ms(function, argument, iterations: int = 20) -> float:
     return round(times[len(times) // 2], 3)
 
 
+GEMM_TOKENS = ("gemm", "matmul", "cutlass", "wgmma", "nvjet", "attention", "flash", "mha", "tile")
+
+
+def kernel_decomposition(function, argument) -> dict:
+    from torch.profiler import ProfilerActivity, profile
+
+    with torch.inference_mode():
+        for _ in range(3):
+            function(argument)
+        torch.cuda.synchronize()
+        with profile(activities=[ProfilerActivity.CUDA]) as prof:
+            for _ in range(5):
+                function(argument)
+            torch.cuda.synchronize()
+    gemm_us = other_us = 0.0
+    for event in prof.key_averages():
+        duration = event.self_device_time_total
+        if duration <= 0:
+            continue
+        if any(token in event.key.lower() for token in GEMM_TOKENS):
+            gemm_us += duration
+        else:
+            other_us += duration
+    total = gemm_us + other_us
+    return {"gemm_fraction": round(gemm_us / total, 3) if total else None}
+
+
 def autocast_call(model):
     def call(argument):
         with torch.autocast("cuda", dtype=torch.bfloat16):
@@ -57,6 +84,7 @@ def measure(name: str, plan: dict) -> dict:
             baseline(batch)
         record["bf16_eager_ms"] = median_ms(baseline, batch)
         reference = baseline(batch).float()
+    record["bf16_decomposition"] = kernel_decomposition(baseline, batch)
     torch._dynamo.reset()
     compiled = torch.compile(baseline)
     with torch.inference_mode():
@@ -91,6 +119,11 @@ def measure(name: str, plan: dict) -> dict:
         record["fp8plan_compiled_ms"] = median_ms(typed_compiled, batch)
     record["plan_speedup_compiled"] = round(
         record["bf16_compiled_ms"] / record["fp8plan_compiled_ms"], 3
+    )
+    # The assertion target: composed typed lowering vs the torch.compile
+    # backend on the same model.
+    record["plan_eager_vs_torch_compile"] = round(
+        record["bf16_compiled_ms"] / record["fp8plan_eager_ms"], 3
     )
     return record
 
