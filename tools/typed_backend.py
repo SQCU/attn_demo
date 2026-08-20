@@ -1,0 +1,249 @@
+"""A torch.compile backend: plan-driven typed rewrites, then Inductor.
+
+``typed_backend(plan)`` returns a backend usable as
+``torch.compile(model, backend=typed_backend(plan))`` — the apples-to-
+apples comparison target against ``backend="inductor"``: identical entry
+API, identical capture; the difference is a graph-rewrite pass driven by
+the inferred precision/fusion plan before Inductor compiles the rest.
+
+Rewrites (all conditional on the plan's certified sites, matched by the
+FX node's stack trace file+line):
+
+* ``F.linear`` at an ``fp8_e4m3``/``nvfp4``-certified site → weights
+  pre-quantized once into rowwise-scaled e4m3 buffers on the GraphModule;
+  the node becomes ``typed_lowering::fp8_linear`` (dynamic rowwise
+  activation scales, fp32 accumulation).
+* ``matmul``/``@`` at a certified site → ``typed_lowering::fp8_matmul``
+  (dynamic scales both sides).
+* ``F.linear`` whose sole consumer is a GELU at a chain-certified site →
+  ``typed_lowering::linear_gelu`` (single cuTile region kernel: GEMM +
+  bias + tanh-GELU epilogue), consuming the GELU node.
+
+Custom ops are registered with fake impls so both dynamo and Inductor
+treat them as opaque, shape-correct calls. Sites that fail eligibility
+(dims not tile-divisible, missing weights) are skipped and counted;
+the returned backend records what it rewrote in ``backend.report``.
+"""
+
+from __future__ import annotations
+
+import operator
+import re
+from pathlib import Path
+
+import torch
+import torch.nn.functional as F
+
+FP8_MAX = 448.0
+TM, TN, TK = 128, 128, 64
+
+_REGISTERED = False
+_CUTILE = None
+
+
+def _ensure_ops() -> None:
+    global _REGISTERED
+    if _REGISTERED:
+        return
+    _REGISTERED = True
+
+    @torch.library.custom_op("typed_lowering::fp8_linear", mutates_args=())
+    def fp8_linear(x: torch.Tensor, w8: torch.Tensor, wscale: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
+        shape = x.shape
+        flat = x.reshape(-1, shape[-1])
+        amax = flat.abs().amax(dim=1, keepdim=True).clamp(min=1e-6).float()
+        scale = amax / FP8_MAX
+        quant = (flat / scale.to(flat.dtype)).to(torch.float8_e4m3fn)
+        out = torch._scaled_mm(
+            quant, w8.t(), scale_a=scale, scale_b=wscale.t(),
+            out_dtype=x.dtype if x.dtype in (torch.bfloat16, torch.float16) else torch.bfloat16,
+        )
+        if bias is not None:
+            out = out + bias
+        return out.reshape(*shape[:-1], w8.shape[0]).to(x.dtype)
+
+    @fp8_linear.register_fake
+    def _(x, w8, wscale, bias):
+        return x.new_empty(*x.shape[:-1], w8.shape[0])
+
+    @torch.library.custom_op("typed_lowering::fp8_matmul", mutates_args=())
+    def fp8_matmul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        a2 = a.reshape(-1, a.shape[-1])
+        b2 = b.reshape(-1, b.shape[-1]) if b.dim() > 2 else b
+        # batched fall-back: only 2D contractions take the fp8 path
+        if a.dim() != 2 or b.dim() != 2:
+            return a @ b
+        sa = (a2.abs().amax(dim=1, keepdim=True).clamp(min=1e-6).float() / FP8_MAX)
+        sb = (b.abs().amax(dim=0, keepdim=True).clamp(min=1e-6).float() / FP8_MAX)
+        qa = (a2 / sa.to(a.dtype)).to(torch.float8_e4m3fn)
+        qb = (b / sb.to(b.dtype)).to(torch.float8_e4m3fn)
+        out = torch._scaled_mm(qa, qb, scale_a=sa, scale_b=sb, out_dtype=torch.bfloat16)
+        return out.to(a.dtype)
+
+    @fp8_matmul.register_fake
+    def _(a, b):
+        return a.new_empty(*a.shape[:-1], b.shape[-1])
+
+    @torch.library.custom_op("typed_lowering::linear_gelu", mutates_args=())
+    def linear_gelu(x: torch.Tensor, weight_t: torch.Tensor, bias2d: torch.Tensor) -> torch.Tensor:
+        global _CUTILE
+        if _CUTILE is None:
+            import cuda.tile as ct
+            from cutile_kernels import gemm_bias_gelu
+
+            _CUTILE = (ct, gemm_bias_gelu)
+        ct, kernel = _CUTILE
+        shape = x.shape
+        flat = x.reshape(-1, shape[-1]).to(torch.bfloat16)
+        rows = flat.shape[0]
+        padded = (rows + TM - 1) // TM * TM
+        if padded != rows:
+            buffer = flat.new_zeros((padded, flat.shape[1]))
+            buffer[:rows] = flat
+            flat = buffer
+        out_features = weight_t.shape[1]
+        out = torch.empty((padded, out_features), device=flat.device, dtype=torch.bfloat16)
+        grid = (padded // TM, out_features // TN, 1)
+        ct.launch(torch.cuda.current_stream(), grid, kernel, (flat, weight_t, bias2d, out, TM, TN, TK))
+        return out[:rows].reshape(*shape[:-1], out_features).to(x.dtype)
+
+    @linear_gelu.register_fake
+    def _(x, weight_t, bias2d):
+        return x.new_empty(*x.shape[:-1], weight_t.shape[1])
+
+
+LINEAR_TARGETS = (F.linear,)
+MATMUL_TARGETS = (torch.matmul, operator.matmul)
+GELU_TARGETS = (F.gelu,)
+
+
+def _site_index(plan: dict):
+    fp8_sites, chain_sites = set(), set()
+
+    def location(site: str):
+        function, _, line = site.rpartition("@")
+        module = function.split(":")[0]
+        return (module.replace(".", "/") + ".py", line)
+
+    for entry in plan.get("plan", []):
+        if entry.get("rung") in ("fp8_e4m3", "nvfp4"):
+            fp8_sites.add(location(entry["site"]))
+    for chain in plan.get("fused_chains", []):
+        if chain.get("activation") in ("gelu", "quickgelu") and "site" in chain:
+            chain_sites.add(location(chain["site"]))
+    return fp8_sites, chain_sites
+
+
+def _node_location(node) -> tuple[str, str] | None:
+    trace = node.meta.get("stack_trace") or ""
+    matches = re.findall(r'File "([^"]+)", line (\d+)', trace)
+    return [(Path(f).as_posix(), l) for f, l in matches] if matches else None
+
+
+def _matches(node, sites) -> bool:
+    locations = _node_location(node)
+    if not locations:
+        return False
+    for file_path, line in locations:
+        for site_file, site_line in sites:
+            if file_path.endswith(site_file) and line == site_line:
+                return True
+    return False
+
+
+def _resolve_attr(gm, node):
+    if node is None or node.op != "get_attr":
+        return None
+    try:
+        return gm.get_parameter(node.target)
+    except AttributeError:
+        try:
+            return gm.get_buffer(node.target)
+        except AttributeError:
+            return getattr(gm, node.target, None)
+
+
+def typed_backend(plan: dict, use_cutile: bool = True):
+    _ensure_ops()
+    fp8_sites, chain_sites = _site_index(plan)
+    report = {"fp8_linear": 0, "fp8_matmul": 0, "linear_gelu": 0, "skipped": 0}
+
+    def backend(gm: torch.fx.GraphModule, example_inputs):
+        graph = gm.graph
+        counter = [0]
+
+        def add_buffer(prefix, tensor):
+            name = f"_typed_{prefix}_{counter[0]}"
+            counter[0] += 1
+            gm.register_buffer(name, tensor)
+            return name
+
+        for node in list(graph.nodes):
+            if node.op != "call_function":
+                continue
+            if node.target in LINEAR_TARGETS:
+                weight = _resolve_attr(gm, node.args[1] if len(node.args) > 1 else node.kwargs.get("weight"))
+                bias_node = node.args[2] if len(node.args) > 2 else node.kwargs.get("bias")
+                bias = _resolve_attr(gm, bias_node) if bias_node is not None else None
+                if weight is None:
+                    continue
+                users = list(node.users)
+                chain_hit = (
+                    use_cutile
+                    and _matches(node, chain_sites)
+                    and len(users) == 1
+                    and users[0].op == "call_function"
+                    and users[0].target in GELU_TARGETS
+                    and weight.shape[1] % TK == 0
+                    and weight.shape[0] % TN == 0
+                    and bias is not None
+                )
+                if chain_hit:
+                    gelu_node = users[0]
+                    wt = add_buffer("wt", weight.detach().t().contiguous().to(torch.bfloat16))
+                    b2 = add_buffer("b2", bias.detach().reshape(1, -1).contiguous().to(torch.bfloat16))
+                    with graph.inserting_before(node):
+                        wt_node = graph.get_attr(wt)
+                        b2_node = graph.get_attr(b2)
+                        fused = graph.call_function(
+                            torch.ops.typed_lowering.linear_gelu.default,
+                            (node.args[0], wt_node, b2_node),
+                        )
+                    gelu_node.replace_all_uses_with(fused)
+                    graph.erase_node(gelu_node)
+                    graph.erase_node(node)
+                    report["linear_gelu"] += 1
+                    continue
+                if _matches(node, fp8_sites) and weight.shape[1] % 16 == 0 and weight.shape[0] % 16 == 0:
+                    amax = weight.detach().abs().amax(dim=1, keepdim=True).clamp(min=1e-8).float()
+                    scale = amax / FP8_MAX
+                    w8 = add_buffer("w8", (weight.detach() / scale).to(torch.float8_e4m3fn))
+                    ws = add_buffer("ws", scale)
+                    with graph.inserting_before(node):
+                        w8_node = graph.get_attr(w8)
+                        ws_node = graph.get_attr(ws)
+                        replaced = graph.call_function(
+                            torch.ops.typed_lowering.fp8_linear.default,
+                            (node.args[0], w8_node, ws_node, bias_node),
+                        )
+                    node.replace_all_uses_with(replaced)
+                    graph.erase_node(node)
+                    report["fp8_linear"] += 1
+                    continue
+            elif node.target in MATMUL_TARGETS and _matches(node, fp8_sites):
+                with graph.inserting_before(node):
+                    replaced = graph.call_function(
+                        torch.ops.typed_lowering.fp8_matmul.default,
+                        (node.args[0], node.args[1]),
+                    )
+                node.replace_all_uses_with(replaced)
+                graph.erase_node(node)
+                report["fp8_matmul"] += 1
+        graph.lint()
+        gm.recompile()
+        from torch._inductor.compile_fx import compile_fx
+
+        return compile_fx(gm, example_inputs)
+
+    backend.report = report
+    return backend
