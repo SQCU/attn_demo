@@ -121,12 +121,15 @@ __global__ void compile_avc_moment_queries_kernel(
     std::int64_t contribution_capacity,
     std::int64_t* contribution_count,
     std::int64_t* unique_keys,
+    std::int64_t* unique_program_rows,
     std::int32_t* unique_sample_requirements,
     std::int64_t unique_capacity,
     std::int64_t* unique_count,
     std::int64_t* hash_keys,
     std::int64_t* hash_rows,
     std::int64_t hash_capacity,
+    const std::uint8_t* publish_topology,
+    std::int64_t topology_macroblocks_per_packet,
     std::int32_t* status) {
   const std::int64_t query = blockIdx.x;
   const int thread = threadIdx.x;
@@ -238,7 +241,13 @@ __global__ void compile_avc_moment_queries_kernel(
     const std::int64_t unique = avc_sparse_demand_insert(
         key,hash_keys,hash_rows,hash_capacity,
         unique_keys,nullptr,unique_count,unique_capacity,nullptr,status);
-    if (unique >= 0) atomicOr(unique_sample_requirements + unique,3);
+    if (unique >= 0) {
+      atomicOr(unique_sample_requirements + unique,3);
+      if (*publish_topology != 0) {
+        unique_program_rows[unique] =
+            packet * topology_macroblocks_per_packet + address;
+      }
+    }
     const std::int64_t target = contribution_begin + local;
     if (target < contribution_capacity) {
       contribution_unique_rows[target] = unique;
@@ -287,6 +296,8 @@ void compile_avc_moment_demand_cuda_out(
     const at::Tensor& unique_count,
     const at::Tensor& hash_keys,
     const at::Tensor& hash_rows,
+    const at::Tensor& publish_topology,
+    std::int64_t topology_macroblocks_per_packet,
     const at::Tensor& status) {
   TORCH_CHECK(image_sizes.is_cuda() && image_sizes.scalar_type() == at::kLong &&
                   image_sizes.dim() == 2 && image_sizes.size(1) == 2,
@@ -320,6 +331,12 @@ void compile_avc_moment_demand_cuda_out(
                   hash_keys.numel() == hash_rows.numel() &&
                   (hash_keys.numel() & (hash_keys.numel() - 1)) == 0,
               "AVC moment query hash must have power-of-two capacity");
+  TORCH_CHECK(
+      publish_topology.is_cuda() &&
+          publish_topology.scalar_type() == at::kByte &&
+          publish_topology.numel() == 1 &&
+          topology_macroblocks_per_packet > 0,
+      "AVC moment topology publication operand is invalid");
   const std::int64_t query_capacity = query_valid.numel();
   TORCH_CHECK(query_capacity ==
                   work_group_ids.numel() * cells_per_brick * 4,
@@ -361,9 +378,12 @@ void compile_avc_moment_demand_cuda_out(
       contribution_query_ids.data_ptr<std::int64_t>(),
       contribution_unique_rows.numel(),contribution_count.data_ptr<std::int64_t>(),
       unique_keys.data_ptr<std::int64_t>(),
+      unique_program_rows.data_ptr<std::int64_t>(),
       unique_sample_requirements.data_ptr<std::int32_t>(),unique_keys.numel(),
       unique_count.data_ptr<std::int64_t>(),hash_keys.data_ptr<std::int64_t>(),
       hash_rows.data_ptr<std::int64_t>(),hash_keys.numel(),
+      publish_topology.data_ptr<std::uint8_t>(),
+      topology_macroblocks_per_packet,
       status.data_ptr<std::int32_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
@@ -401,7 +421,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(m!) unique_keys, Tensor(n!) unique_program_rows, "
       "Tensor(o!) unique_sample_requirements, "
       "Tensor(p!) processed_sample_requirements, Tensor(q!) unique_count, "
-      "Tensor(r!) hash_keys, Tensor(s!) hash_rows, Tensor(t!) status) -> ()");
+      "Tensor(r!) hash_keys, Tensor(s!) hash_rows, Tensor publish_topology, "
+      "int topology_macroblocks_per_packet, Tensor(t!) status) -> ()");
   library.def(
       "resolve_avc_moment_queries_out(Tensor unique_count, "
       "Tensor unique_program_rows, Tensor(a!) status) -> ()");

@@ -464,6 +464,9 @@ def main() -> None:
                 work_group_ids=query_operands[6],
                 work_local_units=query_operands[7],
                 publish_topology=publish_topology,
+                topology_macroblocks_per_packet=(
+                    maximum_macroblocks_per_packet
+                ),
             )
             for ordinal in range(len(demands))
         )
@@ -545,6 +548,7 @@ def main() -> None:
             work_group_ids=work_group_ids,
             work_local_units=work_local_units,
             publish_topology=publish_topology,
+            topology_macroblocks_per_packet=maximum_macroblocks_per_packet,
         )
 
     def resolve_query_program(ordinal: int) -> None:

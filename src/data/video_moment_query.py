@@ -133,6 +133,7 @@ def compile_avc_moment_demand_out(
     work_group_ids: torch.Tensor,
     work_local_units: torch.Tensor,
     publish_topology: torch.Tensor,
+    topology_macroblocks_per_packet: int,
 ) -> AvcMacroblockPublicationOperand:
     """Compile queried Haar quadrants before entropy publication."""
 
@@ -166,6 +167,8 @@ def compile_avc_moment_demand_out(
         output.unique_count,
         workspace.identity_hash_keys,
         workspace.identity_hash_rows,
+        publish_topology,
+        topology_macroblocks_per_packet,
         output.status,
     )
     return AvcMacroblockPublicationOperand(

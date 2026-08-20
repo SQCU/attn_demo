@@ -414,11 +414,12 @@ __global__ void decode_avc_program_kernel(
     const std::int64_t identity = avc_macroblock_identity(nal,address);
     const std::int64_t publication_key =
         (nal_packet_ids[nal] << 32) | (address & 0xffffffffll);
-    writer.publication_unique = avc_sparse_demand_find(
-        publication_key,publication_hash_keys,publication_hash_rows,
-        publication_hash_capacity);
-    writer.enabled = *publish_all != 0 || writer.publication_unique >= 0;
     writer.topology_enabled = *publish_topology != 0;
+    writer.publication_unique = writer.topology_enabled ? -1 :
+        avc_sparse_demand_find(
+            publication_key,publication_hash_keys,publication_hash_rows,
+            publication_hash_capacity);
+    writer.enabled = *publish_all != 0 || writer.publication_unique >= 0;
     writer.topology_macroblock_row = writer.topology_enabled
         ? nal_packet_ids[nal] * output.topology_macroblocks_per_packet + address
         : -1;

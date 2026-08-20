@@ -208,7 +208,7 @@ __device__ inline std::int64_t avc_program_reserve(
     AvcProgramDeviceWriter* writer,
   int kind,
   int count) {
-  if (!writer->enabled && !(writer->topology_enabled && kind == 1)) return -1;
+  if (!writer->enabled && !(writer->topology_enabled && kind != 0)) return -1;
   if (count > kAvcProgramPageRows) {
     *writer->status = -21;
     return -1;
@@ -242,7 +242,7 @@ __device__ inline std::int64_t avc_program_begin_contiguous(
     AvcProgramDeviceWriter* writer,
     int kind,
     int maximum_count) {
-  if (!writer->enabled && !(writer->topology_enabled && kind == 1)) return -1;
+  if (!writer->enabled && !(writer->topology_enabled && kind != 0)) return -1;
   if (maximum_count > kAvcProgramPageRows) {
     *writer->status = -21;
     return -1;
