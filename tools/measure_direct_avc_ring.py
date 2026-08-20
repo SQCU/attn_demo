@@ -30,6 +30,7 @@ from src.data.video_serial_schedule import (
     VideoAccessUnitDemand,
     compile_serial_media_relation,
 )
+from src.terminal_host import terminal_host_tensor
 
 
 def _packet_span_demand(first: int, terminal: int) -> VideoAccessUnitDemand:
@@ -60,6 +61,7 @@ def main() -> None:
     parser.add_argument("--transform-capacity", type=int, required=True)
     parser.add_argument("--coefficient-capacity", type=int, required=True)
     parser.add_argument("--compile-moment-prefix", action="store_true")
+    parser.add_argument("--report-unresolved-queries", action="store_true")
     arguments = parser.parse_args()
 
     load_video_bitstream_artifact()
@@ -239,6 +241,22 @@ def main() -> None:
                 )
                 for workspace in query_operands[0]
             ))
+            if arguments.report_unresolved_queries:
+                for ordinal, workspace in enumerate(query_operands[0]):
+                    relation = workspace.relation
+                    unique_count = int(relation.unique_count)
+                    keys = relation.unique_macroblock_keys[:unique_count]
+                    missing = relation.unique_program_rows[:unique_count] < 0
+                    missing_packets, missing_counts = torch.unique(
+                        keys[missing] >> 32, return_counts=True
+                    )
+                    print(
+                        "unresolved_packets",
+                        ordinal,
+                        terminal_host_tensor(
+                            torch.stack((missing_packets, missing_counts), dim=1)
+                        ),
+                    )
     finally:
         close_video_packet_descriptors(descriptors)
 
