@@ -358,6 +358,7 @@ def main() -> None:
             if dependency_states:
                 expand_avc_prediction_dependencies_out(
                     item.program.decoded.topology,
+                    item.program.decoded.blocks,
                     query_operands[0][ordinal],
                     reference_programs[ordinal],
                     query_operands[1],
@@ -401,6 +402,7 @@ def main() -> None:
                 if dependency_states:
                     expand_avc_prediction_dependencies_out(
                         item.program.decoded.topology,
+                        item.program.decoded.blocks,
                         query_operands[0][ordinal],
                         reference_programs[ordinal],
                         query_operands[1],

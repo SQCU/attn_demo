@@ -65,7 +65,7 @@ __device__ inline void insert_avc_macroblock_dependency(
 
 __device__ inline void insert_avc_intra_dependencies(
     const AvcMacroblockTopologyRow& macroblock,
-    const AvcPredictionTopologyRow* predictions,
+    const AvcPredictionProgramRow* predictions,
     int address,
     int image_height,
     int image_width,
@@ -76,7 +76,7 @@ __device__ inline void insert_avc_intra_dependencies(
   bool needs_top_left = false;
   bool needs_top_right = false;
   for (int item = 0; item < macroblock.prediction_count; ++item) {
-    const AvcPredictionTopologyRow prediction = predictions[item];
+    const AvcPredictionProgramRow prediction = predictions[item];
     const int mode = prediction.mode;
     const bool vertical = mode == 0;
     const bool horizontal = mode == 1;
@@ -112,7 +112,7 @@ __device__ inline void insert_avc_intra_dependencies(
 }
 
 __device__ inline void insert_avc_inter_dependencies(
-    const AvcPredictionTopologyRow& prediction,
+    const AvcPredictionProgramRow& prediction,
     int list,
     std::int64_t reference_packet,
     int macroblock_x,
@@ -154,8 +154,8 @@ __device__ inline void insert_avc_inter_dependencies(
 __global__ void close_avc_prediction_dependencies_kernel(
     const AvcMacroblockTopologyRow* topology_macroblocks,
     std::int64_t topology_macroblock_capacity,
-    const AvcPredictionTopologyRow* topology_predictions,
-    std::int64_t topology_prediction_capacity,
+    const AvcPredictionProgramRow* program_predictions,
+    std::int64_t program_prediction_capacity,
     std::int64_t topology_macroblocks_per_packet,
     const std::int64_t* slice_reference_ids,
     std::int64_t nal_capacity,
@@ -193,15 +193,15 @@ __global__ void close_avc_prediction_dependencies_kernel(
         if (topology_row >= 0 && topology_row < topology_macroblock_capacity) {
           const AvcMacroblockTopologyRow macroblock =
               topology_macroblocks[topology_row];
-          const std::int64_t prediction_begin = topology_row * 16;
+          const std::int64_t prediction_begin = macroblock.prediction_begin;
           if (prediction_begin + macroblock.prediction_count <=
-              topology_prediction_capacity) {
+              program_prediction_capacity) {
             const int image_height = packet_image_sizes[packet * 2];
             const int image_width = packet_image_sizes[packet * 2 + 1];
             const int macroblock_width = (image_width + 15) >> 4;
             const int macroblock_y = address / macroblock_width;
             const int macroblock_x = address - macroblock_y * macroblock_width;
-            const auto* predictions = topology_predictions + prediction_begin;
+            const auto* predictions = program_predictions + prediction_begin;
             if (macroblock.kind <= avc_mb_intra16 ||
                 macroblock.kind == avc_mb_pcm) {
               insert_avc_intra_dependencies(
@@ -209,7 +209,7 @@ __global__ void close_avc_prediction_dependencies_kernel(
                   packet,closure);
             } else if (macroblock.nal < nal_capacity) {
               for (int item = 0; item < macroblock.prediction_count; ++item) {
-                const AvcPredictionTopologyRow prediction = predictions[item];
+                const AvcPredictionProgramRow prediction = predictions[item];
                 for (int list = 0; list < 2; ++list) {
                   if ((prediction.list_mask & (1 << list)) == 0) continue;
                   const int reference = list == 0
@@ -242,7 +242,7 @@ __global__ void close_avc_prediction_dependencies_kernel(
 
 void close_avc_prediction_dependencies_cuda_out(
     const at::Tensor& topology_macroblocks,
-    const at::Tensor& topology_predictions,
+    const at::Tensor& program_predictions,
     std::int64_t topology_macroblocks_per_packet,
     const at::Tensor& slice_reference_ids,
     const at::Tensor& packet_image_sizes,
@@ -261,10 +261,9 @@ void close_avc_prediction_dependencies_cuda_out(
       topology_macroblocks.is_cuda() &&
           topology_macroblocks.scalar_type() == at::kByte &&
           topology_macroblocks.size(1) == sizeof(AvcMacroblockTopologyRow) &&
-          topology_predictions.is_cuda() &&
-          topology_predictions.scalar_type() == at::kByte &&
-          topology_predictions.size(1) == sizeof(AvcPredictionTopologyRow) &&
-          topology_predictions.size(0) == topology_macroblocks.size(0) * 16,
+          program_predictions.is_cuda() &&
+          program_predictions.scalar_type() == at::kByte &&
+          program_predictions.size(1) == sizeof(AvcPredictionProgramRow),
       "AVC dependency closure requires compact direct-address topology");
   TORCH_CHECK(
       slice_reference_ids.is_cuda() &&
@@ -301,10 +300,10 @@ void close_avc_prediction_dependencies_cuda_out(
       reinterpret_cast<const AvcMacroblockTopologyRow*>(
           topology_macroblocks.data_ptr<std::uint8_t>());
   std::int64_t topology_macroblock_count = topology_macroblocks.size(0);
-  const auto* topology_prediction_rows =
-      reinterpret_cast<const AvcPredictionTopologyRow*>(
-          topology_predictions.data_ptr<std::uint8_t>());
-  std::int64_t topology_prediction_count = topology_predictions.size(0);
+  const auto* program_prediction_rows =
+      reinterpret_cast<const AvcPredictionProgramRow*>(
+          program_predictions.data_ptr<std::uint8_t>());
+  std::int64_t program_prediction_count = program_predictions.size(0);
   const auto* reference_ids = slice_reference_ids.data_ptr<std::int64_t>();
   std::int64_t nal_capacity = slice_reference_ids.size(0);
   const auto* image_sizes = packet_image_sizes.data_ptr<std::int64_t>();
@@ -314,7 +313,7 @@ void close_avc_prediction_dependencies_cuda_out(
   auto* complete_flag = complete.data_ptr<std::uint8_t>();
   void* arguments[] = {
       &topology_macroblock_rows,&topology_macroblock_count,
-      &topology_prediction_rows,&topology_prediction_count,
+      &program_prediction_rows,&program_prediction_count,
       &topology_macroblocks_per_packet,&reference_ids,&nal_capacity,
       &image_sizes,&packet_capacity,&closure,&wave,&initial,&complete_flag};
   C10_CUDA_CHECK(cudaLaunchCooperativeKernel(
@@ -328,7 +327,7 @@ void close_avc_prediction_dependencies_cuda_out(
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
       "close_avc_prediction_dependencies_out(Tensor topology_macroblocks, "
-      "Tensor topology_predictions, int topology_macroblocks_per_packet, "
+      "Tensor program_predictions, int topology_macroblocks_per_packet, "
       "Tensor slice_reference_ids, Tensor packet_image_sizes, "
       "Tensor(a!) hash_keys, Tensor(b!) hash_rows, Tensor(c!) unique_keys, "
       "Tensor(d!) unique_program_rows, Tensor(e!) unique_count, "

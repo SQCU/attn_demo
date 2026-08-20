@@ -8,7 +8,10 @@ import torch
 
 from .video_moment_query import AvcMomentQueryWorkspace
 from .video_reference_program import AvcReferenceProgramRelation
-from .video_serial_cuda import AvcPredictionTopologyRelation
+from .video_serial_cuda import (
+    AvcPredictionTopologyRelation,
+    AvcProgramDeviceRelation,
+)
 
 
 class AvcPredictionDependencyState(NamedTuple):
@@ -42,6 +45,7 @@ def allocate_avc_prediction_dependency_state(
 
 def expand_avc_prediction_dependencies_out(
     topology: AvcPredictionTopologyRelation,
+    program: AvcProgramDeviceRelation,
     queries: AvcMomentQueryWorkspace,
     references: AvcReferenceProgramRelation,
     packet_image_sizes: torch.Tensor,
@@ -50,7 +54,7 @@ def expand_avc_prediction_dependencies_out(
     relation = queries.relation
     torch.ops.attn_demo_video_cuda.close_avc_prediction_dependencies_out(
         topology.macroblocks,
-        topology.predictions,
+        program.predictions,
         topology.macroblocks_per_packet,
         references.slice_reference_ids,
         packet_image_sizes,

@@ -79,7 +79,6 @@ class AvcProgramDeviceRelation(NamedTuple):
 
 class AvcPredictionTopologyRelation(NamedTuple):
     macroblocks: torch.Tensor
-    predictions: torch.Tensor
     macroblocks_per_packet: int
 
 
@@ -391,13 +390,7 @@ def allocate_avc_serial_decode_workspace(
             topology=AvcPredictionTopologyRelation(
                 macroblocks=torch.empty(
                     topology_macroblock_capacity,
-                    8,
-                    dtype=torch.uint8,
-                    device=device,
-                ),
-                predictions=torch.empty(
-                    topology_macroblock_capacity * 16,
-                    16,
+                    24,
                     dtype=torch.uint8,
                     device=device,
                 ),
@@ -481,7 +474,6 @@ def lower_avc_serial_program_out(
         publication.publish_all.reshape(1),
         publication.publish_topology.reshape(1),
         topology.macroblocks,
-        topology.predictions,
         topology.macroblocks_per_packet,
         entropy.slice_ids,
         entropy.slice_count.reshape(1),
