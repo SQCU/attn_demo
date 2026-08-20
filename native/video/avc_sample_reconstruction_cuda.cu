@@ -52,7 +52,7 @@ __device__ inline void avc_reconstruct_sample_wave(
        item += replica_count) {
     avc_reconstruct_macroblock_samples(
         storage,metadata,predictions,prediction_capacity,residuals,
-        wave_rows[item],shared->references + warp,shared->inter + warp,
+        wave_rows[item],shared->references,shared->inter,
         warp,kAvcReconstructionWarps);
     __syncthreads();
   }
