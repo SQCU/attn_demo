@@ -902,6 +902,21 @@ std::int64_t avc_program_scratch_bytes() {
   return sizeof(AvcProgramKernelScratch);
 }
 
+std::int64_t avc_program_entropy_resident_lanes_cuda(
+    const at::Tensor& reference) {
+  TORCH_CHECK(reference.is_cuda(),
+              "AVC entropy compiled properties require CUDA storage");
+  const auto guard = c10::cuda::CUDAGuard(reference.device());
+  int resident_blocks_per_multiprocessor = 0;
+  C10_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+      &resident_blocks_per_multiprocessor,decode_avc_program_kernel,32,0));
+  cudaDeviceProp properties{};
+  C10_CUDA_CHECK(cudaGetDeviceProperties(
+      &properties,reference.get_device()));
+  return static_cast<std::int64_t>(resident_blocks_per_multiprocessor) *
+      properties.multiProcessorCount * 32;
+}
+
 }  // namespace
 }  // namespace attn_demo::video
 
@@ -909,6 +924,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def("avc_macroblock_state_bytes() -> int");
   library.def("avc_cabac_context_bytes() -> int");
   library.def("avc_program_scratch_bytes() -> int");
+  library.def(
+      "avc_program_entropy_resident_lanes(Tensor reference) -> int");
   library.def(
       "decode_avc_program_out(Tensor rbsp, Tensor nal_offsets, "
       "Tensor rbsp_sizes, Tensor nal_packet_ids, Tensor slices, "
@@ -930,6 +947,9 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
+  library.impl(
+      "avc_program_entropy_resident_lanes",
+      &attn_demo::video::avc_program_entropy_resident_lanes_cuda);
   library.impl(
       "decode_avc_program_out",
       &attn_demo::video::decode_avc_program_cuda_out);
