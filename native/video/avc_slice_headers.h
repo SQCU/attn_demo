@@ -9,7 +9,7 @@
 
 namespace attn_demo::video {
 
-constexpr std::size_t kAvcSliceHeaderWidth = 28;
+constexpr std::size_t kAvcSliceHeaderWidth = 30;
 
 enum AvcSliceField : std::size_t {
   slice_packet_id = 0,
@@ -40,6 +40,8 @@ enum AvcSliceField : std::size_t {
   slice_sp_for_switch,
   slice_qs,
   slice_entropy_coding_mode,
+  slice_luma_log2_weight_denom,
+  slice_chroma_log2_weight_denom,
 };
 
 using AvcSliceValues = std::array<std::int64_t, kAvcSliceHeaderWidth>;

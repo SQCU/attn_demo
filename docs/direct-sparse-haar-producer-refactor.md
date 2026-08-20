@@ -687,3 +687,223 @@ are relations in the program.  The moment consumer evaluates only their
 caller-queried dependency closure.  This keeps the direct serial decoder
 compatible with the same budget operand that controls generated text,
 procedural geometry, and ordinary image sources.
+
+The direct CUDA tranche subsequently measured the complete packed-slice
+front end through CABAC I/P/B macroblock syntax, prediction partitions, and
+signed transform-coefficient publication on one RTX 5090.  Its 64-byte
+macroblock rows point directly to contiguous 32-byte prediction and transform
+row spans; four counted 64-row page families replace globally contended
+per-row allocation.  Resolved motion state is stored component-major across
+independent entropy lanes, while only the literal left and top-left causal
+state is carried within a lane.  No raster frame or dense coefficient plane is
+produced.
+
+The same AOT kernel and media horizon measured:
+
+| access units | median latency | access units/s |
+|---:|---:|---:|
+| 1,000 | 248.56 ms | 4,023.16 |
+| 4,000 | 473.66 ms | 8,444.93 |
+| 6,000 | 503.71 ms | 11,911.50 |
+| 13,763, resolved references and queried transform inversion | 1,339.64 ms | 10,273.64 |
+| 13,763, plus queried macroblock residual assembly | 1,391.18 ms | 9,893.05 |
+
+All runs used one device lowering call and returned the same counted
+program schema without publication overflow.  The scaling curve is the
+operational reason the presentation-order sampler compiles a future decode
+horizon: independent serial entropy machines must be numerous enough to fill
+resident warp capacity.  It is not permission to size intermediate storage by
+the entire horizon.  The program is consumed through a bounded page ring; the
+future byte schedule and resident program capacity remain independent.
+
+The latter two rows use the keyframe-rooted four-slot schedule over the first
+*Animatrix* stream.  Transform inversion and residual assembly are distinct
+device functionals: the former returns one counted spatial block per coded
+transform, and the latter joins those blocks through the macroblock's direct
+transform span into the queried macroblock relation.  Their combined measured
+increment is about 1% of the syntax/reference path.
+
+Prediction closure is now one further composed functional.  The entropy pass
+publishes compact direct-address topology while transform/value rows remain
+conditioned by the caller's sparse macroblock hash.  The closure consumes that
+topology, resolved slice-reference lists, and the same counted query relation.
+It appends intra-neighbor and motion-filter dependencies to that relation by
+device-side rejection/hash insertion.  One cooperative grid processes every
+row of a dependency wave in parallel; only the graph depth separates waves.
+There is no Python depth loop, entropy replay, host count read, or row-capacity
+validity mask.
+
+Two rejected physical organizations explain the current one.  Reusing the
+selected-program page allocator for all topology rows caused global page
+allocation contention and overflow.  A persistent work-stealing kernel then
+made every row contend on one global head and spent about 1.27 seconds closing
+only tens of thousands of nodes.  Direct-address topology plus cooperative
+wave scatter reduced that closure to the small remainder of the ordinary
+syntax pass.
+
+The topology-only 13,763-access-unit, four-slot path closed 194,304--246,400
+root queries to 261,309--402,828 macroblocks per slot.  Twenty identical-work
+repetitions measured a 1,265.47 ms median, 10,875.81 access units/s, and 4.60%
+latency coefficient of variation.  Ring storage is compiled per scheduled
+slot; assigning every slot the largest packet horizon instead attempted a
+fourth 5.51 GiB topology allocation and is not retained.
+
+Value availability no longer requires a second CABAC pass.  The direct
+macroblock row now retains physical spans into the ordinary variable-length
+prediction and transform relations, and the same entropy pass publishes every
+nonzero coefficient belonging to those transforms.  At 13,763 access units,
+that complete one-pass syntax relation measured 1,340.57 ms, 10,266.52 access
+units/s, and 4.15% latency coefficient of variation.  Its four slots retained
+9.44--12.45 million prediction rows, 2.98--4.44 million transform rows, and
+6.92--9.76 million nonzero coefficients without a raster frame or dense
+spatial coefficient plane.
+
+Residual production is also query-conditioned.  One public functional derives
+every queried macroblock's direct topology address, calls the shared integer
+inverse-transform functional for only that macroblock's transform span, and
+emits one closure-sized 384-sample residual row.  It supersedes the former
+capacity-sized spatial-transform carrier.  The full syntax, closure, and
+residual path measured 1,378.82 ms, 9,981.76 access units/s, and 10.03% latency
+coefficient of variation.  The remaining image decode work is reference-sample
+prediction, deblocking, RGB child-moment accumulation, and shared Haar
+publication; none licenses expansion into raster frames or dense spatial
+coefficient rows.
+
+Reference-sample closure distinguishes two requirements on the same sparse
+macroblock key.  A prediction dependency needs the neighbor's pre-deblock
+samples.  An inter reference needs its deblocked samples, which additionally
+closes over only that macroblock's filter neighbors.  Treating both as one
+untyped edge recursively grew the requested relation toward whole frames and
+is retained only as rejected evidence.  The typed monotone relation closes
+194,304--246,400 roots to 437,179--732,760 rows across the four full-horizon
+slots.
+
+The device fixed point now carries two counted frontier queues rather than
+rescanning all accumulated rows after each wave.  One queued bit coalesces
+concurrent requirement upgrades, while one device scalar broadcasts the next
+frontier count to the cooperative grid.  The latter is essential: allowing
+each block to read a counter while block zero reset it produced a semantically
+incomplete 462,260-row first slot and is preserved in the rejected
+`655c93bfa` revision.  The corrected full path measured 1,436.92 ms,
+9,578.09 access units/s, and 5.55% latency coefficient of variation.  This is
+only about 1.5% faster than the correct whole-relation scan; it removes
+asymptotic repeated work but does not pretend closure bookkeeping is the next
+throughput lever.
+
+## Compiled width of the complete sparse-video path
+
+The complete coefficient path is composed from six separately callable
+functionals. Their current source boundaries are:
+
+1. serial packet syntax to the block program in `avc_program_cuda.cu` (with
+   direct-prediction normalization in `avc_direct_prediction_cuda.cu`);
+2. caller moment queries to typed prediction closure in
+   `avc_prediction_dependency_cuda.cu`;
+3. counted closure rows to causal packet wave relations in
+   `avc_sample_schedule_cuda.cu`;
+4. wave relations to sparse reconstructed/deblocked macroblock samples in
+   `avc_sample_reconstruction_cuda.cu`;
+5. queried sample tiles to four-child moments in
+   `avc_query_child_moments_cuda.cu`; and
+6. the shared moment-to-Haar-to-ZTC-to-rejection composition in
+   `video_sparse_coefficient_publication.py`.
+
+`video_sparse_decode.py` is the ordinary tuple-returning composition of those
+leaves. It contains no codec implementation of its own. The future sample
+compiler in `video_decode_compiler.py` lowers presentation samples to
+keyframe-rooted demands, partitions whole causal demands into bounded ring
+slots, and records the exact sample, demand, access-unit, causal-depth,
+coefficient-byte, and optimistic resident-wave widths of every slot. Source
+construction therefore decides temporal width before execution; image depth
+or a Python loop is not a kernel specialization.
+
+The relevant widths are different:
+
+- serial entropy depth is within a slice, while independent slices and GOPs
+  provide the entropy width;
+- reference depth is within one keyframe-rooted demand, while demands provide
+  the reconstruction width;
+- dependency closure, schedule scatter, moment evaluation, and coefficient
+  publication are row- or tile-parallel;
+- the coefficient carrier itself costs about 210 KiB/frame at 548 rows and
+  384 bytes/row, only about 2.1 GB/s at 10,000 frames/s.
+
+The 1,000-frame contiguous-prefix workload contains only seven GOP demands and
+is consequently a latency/underfill receipt, not the wide-source throughput
+point. On that exact workload, the accepted resident implementation moved
+from approximately 255 to 328 and then 341.78 frames/s as CTA reconstruction
+and empty-level execution were corrected. Three subsequent organizations were
+measured and removed in separate commits:
+
+- assigning every macroblock phase a globally contended task-ring entry fell
+  to 139.86 frames/s;
+- compiling one, two, four, or eight warps per macroblock from a cost which
+  omitted cooperative barrier participation fell to 149.25 frames/s; and
+- cooperatively staging the bounded 6,912-byte inter-reference neighborhood
+  fell to 166.44 frames/s because its shared-memory footprint reduced resident
+  causal width.
+
+These results distinguish traffic reduction from useful parallelism. The next
+schedule is compiled from independent GOP/slice/tile width, and the production
+functionals remain separately callable rather than being fused into one
+format-specific traversal.
+
+### Exact width compiler and complete-path receipt
+
+The execution compiler no longer treats a training publication batch as the
+storage or scheduling unit of the serial codec.  It first preserves whole
+keyframe-rooted causal demands and packs those demands into resident program
+slots.  It independently packs the sampled coefficient budgets which consume
+each resident program into publication batches.  A large GOP can therefore be
+decoded once and feed several bounded coefficient publications; a small model
+batch can share one wide entropy horizon with other future batches.  Neither
+case replays the codec merely to satisfy an unrelated tensor batch shape.
+
+The bounds are compiled from the registered kernels and the selected device.
+On the measured SM120 accelerator the current exact kernels report:
+
+```text
+resident CABAC lanes                         43,520
+resident reconstruction CTAs                   340
+maximum CTAs in one causal demand cluster       16
+```
+
+The compiler records per-program-slot entropy-lane fill and reconstruction-CTA
+fill, and per-publication-batch sample, coefficient-row, and coefficient-byte
+counts.  Storage maxima remain explicit caller operands.  They limit arenas;
+they do not become a second estimate of useful parallel width.
+
+After direct `(packet, macroblock address) -> counted sample row` publication,
+hardware-derived cluster width, and full residual-program retention for every
+node admitted by topology closure, the exact 1,536-document path measured:
+
+```text
+decoded access units                         1,927
+queried root contributions                  98,304
+reconstructed unique macroblocks         2,138,764
+serial syntax                                  846--852 ms
+sample reconstruction/deblocking             1,650--1,653 ms
+complete path                                 2,533--2,542 ms
+complete throughput                              604--606 documents/s
+latency coefficient of variation                   0.50--0.53%
+```
+
+That receipt presents only 4.43% of resident CABAC lane width, but presents
+320 of 340 resident reconstruction CTAs.  The two remaining scaling arms are
+therefore categorically different:
+
+- entropy throughput comes from compiling a sufficiently wide collection of
+  independent slices and GOPs from the future sampling horizon;
+- reconstruction throughput comes from reducing causal/barrier epochs and
+  increasing exact work per resident tile, not by inventing parallelism inside
+  one entropy chain.
+
+Two locally plausible changes were measured and removed.  Allocating program
+pages in bundles of up to sixteen changed complete throughput by about 0.1%;
+allocator atomics were not the entropy limit.  Precomputing separable
+interpolation tiles changed complete throughput from 606.4 to 604.3
+documents/s; its additional barriers cancelled its arithmetic reuse.  Neither
+organization remains as an alternate implementation.  Compiling each
+macroblock's coefficient-support cells once for deblocking is retained because
+it removes repeated transform-program scans without introducing a second
+algorithm, although its current whole-path effect is neutral.

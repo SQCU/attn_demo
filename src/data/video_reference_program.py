@@ -1,0 +1,89 @@
+"""Resolve AVC decode-span reference lists entirely on the device."""
+
+from __future__ import annotations
+
+from typing import NamedTuple
+
+import torch
+
+from .video_serial_ring import AvcScheduledVideoProgram
+
+
+class AvcReferenceProgramRelation(NamedTuple):
+    frame_poc: torch.Tensor
+    frame_reference: torch.Tensor
+    frame_long_term: torch.Tensor
+    slice_reference_ids: torch.Tensor
+    slice_reference_counts: torch.Tensor
+    demand_status: torch.Tensor
+
+
+def allocate_avc_reference_program(
+    program: AvcScheduledVideoProgram,
+) -> AvcReferenceProgramRelation:
+    """Allocate one counted lookup relation for a scheduled decode span."""
+
+    decoded = program.decoded
+    device = decoded.slices.values.device
+    packet_capacity = decoded.nal.packet_counts.shape[0]
+    nal_capacity = decoded.slices.values.shape[0]
+    demand_capacity = program.demand_access_unit_offsets.shape[0] - 1
+    return AvcReferenceProgramRelation(
+        frame_poc=torch.empty(
+            packet_capacity, dtype=torch.int32, device=device
+        ),
+        frame_reference=torch.empty(
+            packet_capacity, dtype=torch.uint8, device=device
+        ),
+        frame_long_term=torch.empty(
+            packet_capacity, dtype=torch.uint8, device=device
+        ),
+        slice_reference_ids=torch.empty(
+            nal_capacity, 2, 32, dtype=torch.int64, device=device
+        ),
+        slice_reference_counts=torch.empty(
+            nal_capacity, 2, dtype=torch.uint8, device=device
+        ),
+        demand_status=torch.empty(
+            demand_capacity, dtype=torch.int32, device=device
+        ),
+    )
+
+
+def resolve_avc_reference_program_out(
+    program: AvcScheduledVideoProgram,
+    output: AvcReferenceProgramRelation,
+) -> AvcReferenceProgramRelation:
+    """Resolve every slice list and DPB transition within each decode span."""
+
+    decoded = program.decoded
+    metadata = decoded.prediction_metadata
+    torch.ops.attn_demo_video_cuda.resolve_avc_reference_program_out(
+        program.demand_access_unit_offsets,
+        decoded.nal.packet_offsets,
+        decoded.slices.valid,
+        decoded.slices.values,
+        decoded.sequence_values,
+        decoded.picture_values,
+        metadata.reference_modifications,
+        metadata.reference_markings,
+        metadata.reference_modification_page_lengths,
+        metadata.reference_marking_page_lengths,
+        metadata.reference_modification_page_next,
+        metadata.reference_marking_page_next,
+        metadata.nal_page_heads,
+        output.frame_poc,
+        output.frame_reference,
+        output.frame_long_term,
+        output.slice_reference_ids,
+        output.slice_reference_counts,
+        output.demand_status,
+    )
+    return output
+
+
+__all__ = [
+    "AvcReferenceProgramRelation",
+    "allocate_avc_reference_program",
+    "resolve_avc_reference_program_out",
+]

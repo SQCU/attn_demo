@@ -269,6 +269,71 @@ void read_packet_bytes_out(
   ::close(descriptor);
 }
 
+void read_packet_descriptors_out(
+    const torch::Tensor& descriptors,
+    const torch::Tensor& packet_media_ids,
+    const torch::Tensor& packet_file_offsets,
+    const torch::Tensor& packet_sizes,
+    const torch::Tensor& output_offsets,
+    const torch::Tensor& output_bytes) {
+  TORCH_CHECK(descriptors.device().is_cpu(), "file descriptors must reside on CPU");
+  TORCH_CHECK(packet_media_ids.device().is_cpu(), "packet media ids must reside on CPU");
+  TORCH_CHECK(packet_file_offsets.device().is_cpu(), "file offsets must reside on CPU");
+  TORCH_CHECK(packet_sizes.device().is_cpu(), "packet sizes must reside on CPU");
+  TORCH_CHECK(output_offsets.device().is_cpu(), "output offsets must reside on CPU");
+  TORCH_CHECK(output_bytes.device().is_cpu(), "packet byte output must reside on CPU");
+  TORCH_CHECK(descriptors.scalar_type() == torch::kInt64, "file descriptors must be int64");
+  TORCH_CHECK(packet_media_ids.scalar_type() == torch::kInt64, "packet media ids must be int64");
+  TORCH_CHECK(packet_file_offsets.scalar_type() == torch::kInt64, "file offsets must be int64");
+  TORCH_CHECK(packet_sizes.scalar_type() == torch::kInt64, "packet sizes must be int64");
+  TORCH_CHECK(output_offsets.scalar_type() == torch::kInt64, "output offsets must be int64");
+  TORCH_CHECK(output_bytes.scalar_type() == torch::kUInt8, "packet bytes must be uint8");
+  TORCH_CHECK(descriptors.is_contiguous(), "file descriptors must be contiguous");
+  TORCH_CHECK(packet_media_ids.is_contiguous(), "packet media ids must be contiguous");
+  TORCH_CHECK(packet_file_offsets.is_contiguous(), "file offsets must be contiguous");
+  TORCH_CHECK(packet_sizes.is_contiguous(), "packet sizes must be contiguous");
+  TORCH_CHECK(output_offsets.is_contiguous(), "output offsets must be contiguous");
+  TORCH_CHECK(output_bytes.is_contiguous(), "packet bytes must be contiguous");
+  const std::int64_t packet_count = packet_sizes.numel();
+  TORCH_CHECK(packet_media_ids.numel() == packet_count,
+              "packet media relation width disagrees");
+  TORCH_CHECK(packet_file_offsets.numel() == packet_count,
+              "packet file relation width disagrees");
+  TORCH_CHECK(output_offsets.numel() == packet_count + 1,
+              "output offsets need one terminal");
+  const std::int64_t terminal = output_offsets.data_ptr<std::int64_t>()[packet_count];
+  TORCH_CHECK(terminal <= output_bytes.numel(), "packet output capacity is too small");
+  const auto* descriptor_values = descriptors.data_ptr<std::int64_t>();
+  const auto descriptor_count = descriptors.numel();
+  const auto* media_ids = packet_media_ids.data_ptr<std::int64_t>();
+  const auto* file_offsets = packet_file_offsets.data_ptr<std::int64_t>();
+  const auto* sizes = packet_sizes.data_ptr<std::int64_t>();
+  const auto* destinations = output_offsets.data_ptr<std::int64_t>();
+  auto* output = output_bytes.data_ptr<std::uint8_t>();
+  at::parallel_for(0, packet_count, 1, [&](std::int64_t begin, std::int64_t end) {
+    for (std::int64_t packet = begin; packet < end; ++packet) {
+      const std::int64_t media = media_ids[packet];
+      TORCH_CHECK(media >= 0 && media < descriptor_count,
+                  "packet media id is outside the descriptor relation");
+      const int descriptor = static_cast<int>(descriptor_values[media]);
+      std::int64_t remaining = sizes[packet];
+      std::int64_t source = file_offsets[packet];
+      std::int64_t destination = destinations[packet];
+      while (remaining > 0) {
+        const ssize_t read = ::pread(
+            descriptor,
+            output + destination,
+            static_cast<std::size_t>(remaining),
+            static_cast<off_t>(source));
+        TORCH_CHECK(read > 0, "encoded packet read did not reach its extent");
+        remaining -= read;
+        source += read;
+        destination += read;
+      }
+    }
+  });
+}
+
 }  // namespace
 }  // namespace attn_demo::video
 
@@ -282,6 +347,8 @@ TORCH_LIBRARY(attn_demo_video_bitstream, library) {
       "decode_avc_intra_block_program_relation(Tensor packet_bytes, Tensor nal_offsets, Tensor nal_sizes, Tensor slice_values, Tensor sequence_values, Tensor picture_values) -> (Tensor, Tensor, Tensor, Tensor, Tensor)");
   library.def(
       "read_packet_bytes_out(str path, Tensor packet_file_offsets, Tensor packet_sizes, Tensor output_offsets, Tensor(a!) output_bytes) -> ()");
+  library.def(
+      "read_packet_descriptors_out(Tensor descriptors, Tensor packet_media_ids, Tensor packet_file_offsets, Tensor packet_sizes, Tensor output_offsets, Tensor(a!) output_bytes) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CPU, library) {
@@ -295,6 +362,9 @@ TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CPU, library) {
       "decode_avc_intra_block_program_relation",
       attn_demo::video::decode_avc_intra_block_program_relation);
   library.impl("read_packet_bytes_out", attn_demo::video::read_packet_bytes_out);
+  library.impl(
+      "read_packet_descriptors_out",
+      attn_demo::video::read_packet_descriptors_out);
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CompositeExplicitAutograd, library) {
