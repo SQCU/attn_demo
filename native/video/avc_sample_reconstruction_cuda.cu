@@ -9,12 +9,9 @@
 #include <c10/cuda/CUDAStream.h>
 #include <torch/library.h>
 
-#include <cooperative_groups.h>
 #include <cuda_runtime.h>
 
 #include <cstdint>
-#include <limits>
-#include <tuple>
 
 namespace attn_demo::video {
 namespace {
@@ -50,7 +47,6 @@ __device__ inline void avc_reconstruction_demand_barrier(
   __syncthreads();
 }
 
-template <int WarpsPerMacroblock>
 __device__ inline void avc_reconstruct_sample_wave(
     std::int64_t replica,
     std::int64_t replica_count,
@@ -63,23 +59,15 @@ __device__ inline void avc_reconstruct_sample_wave(
     std::int64_t prediction_capacity,
     const std::int32_t* residuals,
     AvcReconstructionShared* shared) {
-  namespace cg = cooperative_groups;
-  constexpr int macroblocks_per_block =
-      kAvcReconstructionWarps / WarpsPerMacroblock;
   const int warp = threadIdx.x >> 5;
-  const int macroblock = warp / WarpsPerMacroblock;
-  const int sample_partition = warp - macroblock * WarpsPerMacroblock;
-  const auto sample_group = cg::tiled_partition<32 * WarpsPerMacroblock>(
-      cg::this_thread_block());
-  for (std::int64_t item =
-           begin + replica * macroblocks_per_block + macroblock;
+  for (std::int64_t item = begin + replica;
        item < terminal;
-       item += replica_count * macroblocks_per_block) {
-    avc_reconstruct_macroblock_samples<WarpsPerMacroblock>(
+       item += replica_count) {
+    avc_reconstruct_macroblock_samples(
         storage,metadata,predictions,prediction_capacity,residuals,
-        wave_rows[item],shared->references + macroblock,
-        shared->inter + macroblock,sample_partition,sample_group);
-    sample_group.sync();
+        wave_rows[item],shared->references,shared->inter,
+        warp,kAvcReconstructionWarps);
+    __syncthreads();
   }
 }
 
@@ -106,7 +94,6 @@ __device__ inline void avc_deblock_sample_wave(
   }
 }
 
-template <int WarpsPerMacroblock>
 __global__ void reconstruct_avc_sparse_samples_kernel(
     const std::int64_t* demand_offsets,
     std::int64_t demand_count,
@@ -144,7 +131,7 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
       const std::int64_t begin = wave_offsets[bucket];
       const std::int64_t terminal = wave_offsets[bucket + 1];
       if (begin == terminal) continue;
-      avc_reconstruct_sample_wave<WarpsPerMacroblock>(
+      avc_reconstruct_sample_wave(
           replica,blocks_per_demand,begin,terminal,wave_rows,
           demand_storage,metadata,predictions,prediction_capacity,
           residuals,&shared);
@@ -197,8 +184,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& barrier_counts,
     const at::Tensor& barrier_epochs,
     std::int64_t resident_worker_blocks,
-    std::int64_t maximum_wave_population,
-    std::int64_t warps_per_macroblock) {
+    std::int64_t maximum_wave_population) {
   TORCH_CHECK(
       demand_offsets.is_cuda() && demand_offsets.scalar_type() == at::kLong &&
           demand_offsets.numel() > 1 && unique_count.is_cuda() &&
@@ -218,9 +204,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
           wave_rows.is_cuda() && wave_rows.scalar_type() == at::kLong &&
           wave_rows.numel() == unique_keys.numel() && wave_count > 0 &&
           macroblocks_per_packet > 0 &&
-          resident_worker_blocks > 0 && maximum_wave_population > 0 &&
-          (warps_per_macroblock == 1 || warps_per_macroblock == 2 ||
-           warps_per_macroblock == 4 || warps_per_macroblock == 8),
+          resident_worker_blocks > 0 && maximum_wave_population > 0,
       "AVC sparse reconstruction schedule is invalid");
   TORCH_CHECK(
       topology.is_cuda() && topology.scalar_type() == at::kByte &&
@@ -306,11 +290,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
   auto* demand_status_rows = demand_status.data_ptr<std::int32_t>();
   auto* barrier_count_rows = barrier_counts.data_ptr<std::int32_t>();
   auto* barrier_epoch_rows = barrier_epochs.data_ptr<std::int32_t>();
-  const std::int64_t macroblocks_per_block =
-      kAvcReconstructionWarps / warps_per_macroblock;
-  const std::int64_t useful_blocks_per_demand =
-      (maximum_wave_population + macroblocks_per_block - 1) /
-      macroblocks_per_block;
+  const std::int64_t useful_blocks_per_demand = maximum_wave_population;
   int blocks_per_demand = static_cast<int>(useful_blocks_per_demand);
   const std::int64_t resident_blocks_per_demand =
       resident_worker_blocks / demand_count;
@@ -325,90 +305,33 @@ void reconstruct_avc_sparse_samples_cuda_out(
       &prediction_rows,&prediction_capacity,
       &transform_rows,&transform_capacity,&residual_rows,&demand_status_rows,
       &barrier_count_rows,&barrier_epoch_rows,&blocks_per_demand};
-  const void* kernel = warps_per_macroblock == 1
-      ? reinterpret_cast<const void*>(reconstruct_avc_sparse_samples_kernel<1>)
-      : (warps_per_macroblock == 2
-          ? reinterpret_cast<const void*>(
-                reconstruct_avc_sparse_samples_kernel<2>)
-          : (warps_per_macroblock == 4
-              ? reinterpret_cast<const void*>(
-                    reconstruct_avc_sparse_samples_kernel<4>)
-              : reinterpret_cast<const void*>(
-                    reconstruct_avc_sparse_samples_kernel<8>)));
   if (blocks_per_demand == 1) {
     C10_CUDA_CHECK(cudaLaunchKernel(
-        kernel,
+        reinterpret_cast<const void*>(reconstruct_avc_sparse_samples_kernel),
         dim3(static_cast<unsigned>(launch_blocks)),
         dim3(kAvcReconstructionThreads),arguments,0,stream));
   } else {
     C10_CUDA_CHECK(cudaLaunchCooperativeKernel(
-        kernel,
+        reinterpret_cast<const void*>(reconstruct_avc_sparse_samples_kernel),
         dim3(static_cast<unsigned>(launch_blocks)),
         dim3(kAvcReconstructionThreads),arguments,0,stream));
   }
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
-template <int WarpsPerMacroblock>
-std::int64_t avc_reconstruction_resident_blocks(int multiprocessors) {
-  int blocks_per_multiprocessor = 0;
-  C10_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-      &blocks_per_multiprocessor,
-      reconstruct_avc_sparse_samples_kernel<WarpsPerMacroblock>,
-      kAvcReconstructionThreads,0));
-  return static_cast<std::int64_t>(blocks_per_multiprocessor) *
-      multiprocessors;
-}
-
-std::tuple<std::int64_t,std::int64_t>
-avc_sparse_sample_reconstruction_compiled_properties_cuda(
-    const at::Tensor& reference,
-    std::int64_t demand_count,
-    std::int64_t maximum_wave_population) {
+std::int64_t avc_sparse_sample_reconstruction_worker_blocks_cuda(
+    const at::Tensor& reference) {
   TORCH_CHECK(reference.is_cuda(),
               "AVC reconstruction compiled properties require CUDA storage");
-  TORCH_CHECK(demand_count > 0 && maximum_wave_population > 0,
-              "AVC reconstruction compiled geometry must be positive");
   const auto guard = c10::cuda::CUDAGuard(reference.device());
+  int blocks_per_multiprocessor = 0;
+  C10_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+      &blocks_per_multiprocessor,reconstruct_avc_sparse_samples_kernel,
+      kAvcReconstructionThreads,0));
   cudaDeviceProp properties{};
   C10_CUDA_CHECK(cudaGetDeviceProperties(&properties,reference.get_device()));
-  std::int64_t best_resident = 0;
-  std::int64_t best_warps = 0;
-  std::int64_t best_rounds = std::numeric_limits<std::int64_t>::max();
-  const std::int64_t candidates[4][2] = {
-      {1,avc_reconstruction_resident_blocks<1>(properties.multiProcessorCount)},
-      {2,avc_reconstruction_resident_blocks<2>(properties.multiProcessorCount)},
-      {4,avc_reconstruction_resident_blocks<4>(properties.multiProcessorCount)},
-      {8,avc_reconstruction_resident_blocks<8>(properties.multiProcessorCount)},
-  };
-  for (const auto& candidate : candidates) {
-    const std::int64_t warps = candidate[0];
-    const std::int64_t resident = candidate[1];
-    const std::int64_t macroblocks_per_block =
-        kAvcReconstructionWarps / warps;
-    std::int64_t blocks_per_demand =
-        (maximum_wave_population + macroblocks_per_block - 1) /
-        macroblocks_per_block;
-    const std::int64_t resident_per_demand = resident / demand_count;
-    if (blocks_per_demand > resident_per_demand) {
-      blocks_per_demand = resident_per_demand;
-    }
-    if (blocks_per_demand < 1) blocks_per_demand = 1;
-    const std::int64_t macroblock_rounds =
-        (maximum_wave_population +
-         blocks_per_demand * macroblocks_per_block - 1) /
-        (blocks_per_demand * macroblocks_per_block);
-    const std::int64_t sample_rounds =
-        (kAvcMacroblockSampleCount + warps * 32 - 1) / (warps * 32);
-    const std::int64_t rounds = macroblock_rounds * sample_rounds;
-    if (rounds < best_rounds ||
-        (rounds == best_rounds && warps > best_warps)) {
-      best_rounds = rounds;
-      best_resident = resident;
-      best_warps = warps;
-    }
-  }
-  return {best_resident,best_warps};
+  return static_cast<std::int64_t>(blocks_per_multiprocessor) *
+      properties.multiProcessorCount;
 }
 
 }  // namespace
@@ -416,9 +339,8 @@ avc_sparse_sample_reconstruction_compiled_properties_cuda(
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
-      "avc_sparse_sample_reconstruction_compiled_properties("
-      "Tensor reference, int demand_count, int maximum_wave_population) "
-      "-> (int, int)");
+      "avc_sparse_sample_reconstruction_worker_blocks(Tensor reference) "
+      "-> int");
   library.def(
       "reconstruct_avc_sparse_samples_out(Tensor demand_offsets, "
       "Tensor unique_count, Tensor unique_keys, Tensor unique_requirements, "
@@ -432,14 +354,13 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor residuals, Tensor(a!) sample_values, Tensor(b!) sample_states, "
       "Tensor(c!) demand_status, Tensor(d!) barrier_counts, "
       "Tensor(e!) barrier_epochs, int resident_worker_blocks, "
-      "int maximum_wave_population, int warps_per_macroblock) -> ()");
+      "int maximum_wave_population) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
   library.impl(
-      "avc_sparse_sample_reconstruction_compiled_properties",
-      &attn_demo::video::
-          avc_sparse_sample_reconstruction_compiled_properties_cuda);
+      "avc_sparse_sample_reconstruction_worker_blocks",
+      &attn_demo::video::avc_sparse_sample_reconstruction_worker_blocks_cuda);
   library.impl(
       "reconstruct_avc_sparse_samples_out",
       &attn_demo::video::reconstruct_avc_sparse_samples_cuda_out);

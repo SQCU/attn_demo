@@ -381,7 +381,6 @@ __device__ inline int avc_inter_prediction_sample(
       prediction.offsets[plane][1]);
 }
 
-template <int SamplePartitionCount, typename SampleGroup>
 __device__ inline void avc_reconstruct_macroblock_samples(
     const AvcSparseSampleStorage& storage,
     const AvcSamplePredictionMetadata& metadata,
@@ -391,8 +390,8 @@ __device__ inline void avc_reconstruct_macroblock_samples(
     std::int64_t unique,
     AvcIntraReferenceSamples* shared_reference,
     AvcPreparedInterPrediction* shared_inter,
-    int sample_partition,
-    const SampleGroup& sample_group) {
+    int sample_partition = 0,
+    int sample_partition_count = 1) {
   const std::int64_t key = storage.unique_keys[unique];
   const std::int64_t packet = key >> 32;
   const int address = static_cast<int>(key & 0xffffffffll);
@@ -436,7 +435,7 @@ __device__ inline void avc_reconstruct_macroblock_samples(
   if (macroblock.kind == avc_mb_pcm) {
     for (int sample = lane + sample_partition * 32;
          sample < kAvcMacroblockSampleCount;
-         sample += SamplePartitionCount * 32) {
+         sample += sample_partition_count * 32) {
       output[sample] = avc_clip_sample(residual[sample]);
     }
     __syncwarp();
@@ -445,13 +444,13 @@ __device__ inline void avc_reconstruct_macroblock_samples(
   }
   for (int sample = lane + sample_partition * 32;
        sample < kAvcMacroblockSampleCount;
-       sample += SamplePartitionCount * 32) {
+       sample += sample_partition_count * 32) {
     output[sample] = 0;
   }
   __syncwarp();
   const bool intra = macroblock.kind <= avc_mb_intra16;
   if (intra) {
-    if constexpr (SamplePartitionCount > 1) sample_group.sync();
+    if (sample_partition_count > 1) __syncthreads();
     if (sample_partition != 0) return;
     const bool constrained = picture[pps_constrained_intra_prediction] != 0;
     for (int item = 0; item < macroblock.prediction_count; ++item) {
@@ -514,14 +513,14 @@ __device__ inline void avc_reconstruct_macroblock_samples(
             storage,metadata,prediction,slice,picture,packet,
             macroblock_x,macroblock_y,shared_inter);
       }
-      if constexpr (SamplePartitionCount > 1) {
-        sample_group.sync();
+      if (sample_partition_count > 1) {
+        __syncthreads();
       } else {
         __syncwarp();
       }
       for (int sample = lane + sample_partition * 32;
            sample < luma_width * luma_height;
-           sample += SamplePartitionCount * 32) {
+           sample += sample_partition_count * 32) {
         const int x = sample % luma_width;
         const int y = sample / luma_width;
         output[(luma_y + y) * 16 + luma_x + x] =
@@ -537,7 +536,7 @@ __device__ inline void avc_reconstruct_macroblock_samples(
       for (int plane = 1; plane < 3; ++plane) {
         for (int sample = lane + sample_partition * 32;
              sample < chroma_width * chroma_height;
-             sample += SamplePartitionCount * 32) {
+             sample += sample_partition_count * 32) {
           const int x = sample % chroma_width;
           const int y = sample / chroma_width;
           output[avc_sample_plane_offset(plane) +
@@ -548,15 +547,15 @@ __device__ inline void avc_reconstruct_macroblock_samples(
                   macroblock_y * 8 + chroma_y + y);
         }
       }
-      if constexpr (SamplePartitionCount > 1) {
-        sample_group.sync();
+      if (sample_partition_count > 1) {
+        __syncthreads();
       } else {
         __syncwarp();
       }
     }
     for (int sample = lane + sample_partition * 32;
          sample < kAvcMacroblockSampleCount;
-         sample += SamplePartitionCount * 32) {
+         sample += sample_partition_count * 32) {
       output[sample] = avc_clip_sample(output[sample] + residual[sample]);
     }
     __syncwarp();

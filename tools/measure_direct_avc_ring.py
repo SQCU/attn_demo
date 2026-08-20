@@ -450,9 +450,7 @@ def main() -> None:
             if arguments.reconstruct_samples:
                 macroblock_samples = tuple(
                     allocate_avc_macroblock_sample_relation(
-                        workspace,
-                        device_demand_offsets[ordinal],
-                        sample_schedules[ordinal],
+                        workspace, device_demand_offsets[ordinal]
                     )
                     for ordinal, workspace in enumerate(query_operands[0])
                 )
