@@ -83,13 +83,21 @@ span, add the decoded detail, as keyed segmented operations over emitted
 rows.  Query times are evaluated from the root and absolute time, not by
 recursive stepping.
 
-One doctrinal decision is named here and left open: whether the gauge may
-transform query position operands directly, or must remain sequence tokens
-that attention interprets.  Transformed positions make the decoder's
-transport a shallow resampling circuit; token-only gauges require
-attention to reconstruct the coordinate transform internally.  The choice
-bounds required decoder depth and must be made explicitly, not inherited
-silently.
+The gauge consumption decision is resolved by the finite-dictionary
+endgame.  The gauge is transmitted only as causal sequence tokens:
+charged to the document, quantizable by the same RVQ machinery, and
+truncatable by prefix dropout.  Once transmitted, the decoder consumes it
+structurally by applying the in-context gauge to query position operands,
+the same class of operation as rotary position application.  The
+side-channel prohibition bans untransmitted numerical operands; it does
+not ban structural consumption of transmitted symbols, and the geometry
+header words already instantiate this rule: exact, charged as serialized
+words, and consumed through a projection rather than attention.
+Token-only consumption is rejected because it entangles pose with content
+codes: a finite dictionary would then have to span the orbit of every
+template under the transform group, which is the negation of dictionary
+reuse.  Coordinate consumption keeps content codes pose-invariant and
+reusable and keeps decoder transport a shallow resampling circuit.
 
 ## Losses
 
