@@ -438,6 +438,8 @@ __global__ void decode_avc_program_kernel(
         static_cast<std::uint8_t>(
             contexts[404].probability_state * 2 +
             contexts[404].most_probable_symbol);
+    std::uint16_t inter_reference_entry_range = 256;
+    std::uint16_t inter_reference_entry_offset = 0;
     const int normalized_slice_type = slice[slice_type];
     const bool p_slice = normalized_slice_type == 0;
     const bool b_slice = normalized_slice_type == 1;
@@ -541,6 +543,10 @@ __global__ void decode_avc_program_kernel(
         const int part_count = avc_build_inter_partitions(
             &decoder,contexts,normalized_slice_type,macroblock_type,
             scratch->partitions,&no_small_subpart);
+        inter_reference_entry_range =
+            static_cast<std::uint16_t>(decoder.range);
+        inter_reference_entry_offset =
+            static_cast<std::uint16_t>(decoder.offset);
         avc_decode_inter_motion(
             &decoder,contexts,&writer,current,&scratch->current_motion,
             neighbor,identity,
@@ -622,7 +628,8 @@ __global__ void decode_avc_program_kernel(
           transform_begin,writer.count[2] - transform_count_begin,
           macroblock_entropy_bit_begin,macroblock_entropy_range_begin,
           macroblock_entropy_offset_begin,
-          macroblock_entropy_context_404_begin);
+          macroblock_entropy_context_404_begin,
+          inter_reference_entry_range,inter_reference_entry_offset);
     }
     decoder.enter_phase(17);
     if (decoder.decode_terminate() != 0) {
