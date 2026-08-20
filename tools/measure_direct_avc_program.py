@@ -70,6 +70,8 @@ def main() -> None:
         prediction_capacity=maximum_macroblocks * 4,
         transform_capacity=maximum_macroblocks * 8,
         coefficient_capacity=maximum_macroblocks * 32,
+        topology_macroblock_capacity=1,
+        topology_macroblocks_per_packet=1,
     )
 
     publication = allocate_dense_avc_publication_operand(device_bytes)

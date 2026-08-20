@@ -77,6 +77,12 @@ class AvcProgramDeviceRelation(NamedTuple):
     coefficient_page_lengths: torch.Tensor
 
 
+class AvcPredictionTopologyRelation(NamedTuple):
+    macroblocks: torch.Tensor
+    predictions: torch.Tensor
+    macroblocks_per_packet: int
+
+
 class AvcDecodedVideoProgram(NamedTuple):
     nal: AvcNALDeviceRelation
     slices: AvcSliceDeviceRelation
@@ -106,6 +112,7 @@ class AvcEntropyDeviceWorkspace(NamedTuple):
     lane_error_bits: torch.Tensor
     overflow_status: torch.Tensor
     program: AvcProgramDeviceRelation
+    topology: AvcPredictionTopologyRelation
     maximum_macroblock_width: int
 
 
@@ -173,6 +180,8 @@ def allocate_avc_serial_decode_workspace(
     prediction_capacity: int,
     transform_capacity: int,
     coefficient_capacity: int,
+    topology_macroblock_capacity: int,
+    topology_macroblocks_per_packet: int,
 ) -> AvcSerialDecodeWorkspace:
     if packet_bytes.device.type != "cuda" or packet_bytes.dtype != torch.uint8:
         raise ValueError("direct AVC packet arena must be CUDA uint8")
@@ -378,6 +387,21 @@ def allocate_avc_serial_decode_workspace(
                     device=device,
                 ),
             ),
+            topology=AvcPredictionTopologyRelation(
+                macroblocks=torch.empty(
+                    topology_macroblock_capacity,
+                    4,
+                    dtype=torch.uint8,
+                    device=device,
+                ),
+                predictions=torch.empty(
+                    topology_macroblock_capacity * 16,
+                    16,
+                    dtype=torch.uint8,
+                    device=device,
+                ),
+                macroblocks_per_packet=topology_macroblocks_per_packet,
+            ),
             maximum_macroblock_width=maximum_macroblock_width,
         ),
     )
@@ -440,6 +464,7 @@ def lower_avc_serial_program_out(
     )
     entropy = workspace.entropy
     program = entropy.program
+    topology = entropy.topology
     torch.ops.attn_demo_video_cuda.decode_avc_program_out(
         workspace.rbsp.bytes,
         workspace.nal.byte_offsets,
@@ -454,6 +479,9 @@ def lower_avc_serial_program_out(
         publication.program_rows,
         publication.publish_all.reshape(1),
         publication.publish_topology.reshape(1),
+        topology.macroblocks,
+        topology.predictions,
+        topology.macroblocks_per_packet,
         entropy.slice_ids,
         entropy.slice_count.reshape(1),
         entropy.context_arena,
@@ -497,6 +525,7 @@ __all__ = [
     "AvcSerialDecodeWorkspace",
     "AvcSliceDeviceRelation",
     "AvcPredictionMetadataDeviceRelation",
+    "AvcPredictionTopologyRelation",
     "allocate_avc_serial_decode_workspace",
     "allocate_dense_avc_publication_operand",
     "load_video_decode_cuda_artifact",

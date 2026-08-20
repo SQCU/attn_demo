@@ -69,6 +69,8 @@ def _allocate_program_slot(
     prediction_capacity: int,
     transform_capacity: int,
     coefficient_capacity: int,
+    topology_macroblock_capacity: int,
+    topology_macroblocks_per_packet: int,
 ) -> AvcSerialProgramSlot:
     device = reference.device
     host_packet_bytes = torch.empty(
@@ -104,6 +106,8 @@ def _allocate_program_slot(
         prediction_capacity=prediction_capacity,
         transform_capacity=transform_capacity,
         coefficient_capacity=coefficient_capacity,
+        topology_macroblock_capacity=topology_macroblock_capacity,
+        topology_macroblocks_per_packet=topology_macroblocks_per_packet,
     )
     return AvcSerialProgramSlot(
         host_packet_bytes=host_packet_bytes,
@@ -135,6 +139,8 @@ def allocate_avc_serial_program_ring(
     prediction_capacity: int,
     transform_capacity: int,
     coefficient_capacity: int,
+    topology_macroblock_capacity: int,
+    topology_macroblocks_per_packet: int,
 ) -> AvcSerialProgramRing:
     """Allocate a fixed resident ring independent of the future horizon."""
 
@@ -156,6 +162,8 @@ def allocate_avc_serial_program_ring(
                 prediction_capacity=prediction_capacity,
                 transform_capacity=transform_capacity,
                 coefficient_capacity=coefficient_capacity,
+                topology_macroblock_capacity=topology_macroblock_capacity,
+                topology_macroblocks_per_packet=topology_macroblocks_per_packet,
             )
             for _ in range(slot_count)
         ),

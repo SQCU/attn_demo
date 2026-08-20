@@ -416,6 +416,10 @@ __global__ void decode_avc_program_kernel(
         publication_hash_capacity);
     writer.enabled = *publish_all != 0 || writer.publication_unique >= 0;
     writer.topology_enabled = *publish_topology != 0;
+    writer.topology_macroblock_row = writer.topology_enabled
+        ? nal_packet_ids[nal] * output.topology_macroblocks_per_packet + address
+        : -1;
+    writer.topology_prediction_count = 0;
     const std::int64_t prediction_begin =
         avc_program_begin_contiguous(&writer,1,16);
     const std::int64_t transform_begin =
@@ -628,6 +632,9 @@ void decode_avc_program_cuda_out(
     const at::Tensor& publication_program_rows,
     const at::Tensor& publish_all,
     const at::Tensor& publish_topology,
+    const at::Tensor& topology_macroblocks,
+    const at::Tensor& topology_predictions,
+    std::int64_t topology_macroblocks_per_packet,
     const at::Tensor& slice_ids,
     const at::Tensor& slice_count,
     const at::Tensor& context_arena,
@@ -673,6 +680,18 @@ void decode_avc_program_cuda_out(
           publish_topology.scalar_type() == at::kByte &&
           publish_topology.numel() == 1,
       "AVC publication operand must be a device hash and scalar predicate");
+  TORCH_CHECK(
+      topology_macroblocks.is_cuda() &&
+          topology_macroblocks.scalar_type() == at::kByte &&
+          topology_macroblocks.dim() == 2 &&
+          topology_macroblocks.size(1) == sizeof(AvcMacroblockTopologyRow) &&
+          topology_predictions.is_cuda() &&
+          topology_predictions.scalar_type() == at::kByte &&
+          topology_predictions.dim() == 2 &&
+          topology_predictions.size(1) == sizeof(AvcPredictionTopologyRow) &&
+          topology_predictions.size(0) == topology_macroblocks.size(0) * 16 &&
+          topology_macroblocks_per_packet > 0,
+      "AVC topology publication requires direct-address compact carriers");
   TORCH_CHECK(
       state_arena.is_cuda() && state_arena.scalar_type() == at::kByte &&
           state_arena.numel() >=
@@ -798,7 +817,14 @@ void decode_avc_program_cuda_out(
           transforms.data_ptr<std::uint8_t>()),transforms.size(0),
       coefficient_positions.data_ptr<std::uint8_t>(),
       coefficient_values.data_ptr<std::int32_t>(),
-      coefficient_positions.numel(),logical_counts.data_ptr<std::int64_t>(),
+      coefficient_positions.numel(),
+      reinterpret_cast<AvcMacroblockTopologyRow*>(
+          topology_macroblocks.data_ptr<std::uint8_t>()),
+      topology_macroblocks.size(0),
+      reinterpret_cast<AvcPredictionTopologyRow*>(
+          topology_predictions.data_ptr<std::uint8_t>()),
+      topology_predictions.size(0),topology_macroblocks_per_packet,
+      logical_counts.data_ptr<std::int64_t>(),
       page_counts.data_ptr<std::int64_t>(),
       macroblock_page_lengths.data_ptr<std::int32_t>(),
       prediction_page_lengths.data_ptr<std::int32_t>(),
@@ -855,6 +881,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor publication_hash_keys, Tensor publication_hash_rows, "
       "Tensor publication_program_rows, Tensor publish_all, "
       "Tensor publish_topology, "
+      "Tensor topology_macroblocks, Tensor topology_predictions, "
+      "int topology_macroblocks_per_packet, "
       "Tensor slice_ids, Tensor slice_count, Tensor context_arena, "
       "Tensor state_arena, Tensor motion_arena, Tensor scratch_arena, "
       "int maximum_macroblock_width, Tensor macroblocks, "

@@ -93,9 +93,33 @@ struct alignas(8) AvcTransformProgramRow {
   std::uint8_t reserved[7];
 };
 
+struct alignas(4) AvcMacroblockTopologyRow {
+  std::uint8_t prediction_count;
+  std::uint8_t kind;
+  std::uint8_t chroma_prediction_mode;
+  std::uint8_t transform_8x8;
+};
+
+struct alignas(4) AvcPredictionTopologyRow {
+  std::int16_t motion_x0;
+  std::int16_t motion_y0;
+  std::int16_t motion_x1;
+  std::int16_t motion_y1;
+  std::int8_t reference0;
+  std::int8_t reference1;
+  std::int8_t mode;
+  std::uint8_t x4;
+  std::uint8_t y4;
+  std::uint8_t width4;
+  std::uint8_t height4;
+  std::uint8_t list_mask;
+};
+
 static_assert(sizeof(AvcMacroblockProgramRow) == 64);
 static_assert(sizeof(AvcPredictionProgramRow) == 32);
 static_assert(sizeof(AvcTransformProgramRow) == 32);
+static_assert(sizeof(AvcMacroblockTopologyRow) == 4);
+static_assert(sizeof(AvcPredictionTopologyRow) == 16);
 
 struct AvcProgramDeviceOutput {
   AvcMacroblockProgramRow* macroblocks;
@@ -107,6 +131,11 @@ struct AvcProgramDeviceOutput {
   std::uint8_t* coefficient_positions;
   std::int32_t* coefficient_values;
   std::int64_t coefficient_capacity;
+  AvcMacroblockTopologyRow* topology_macroblocks;
+  std::int64_t topology_macroblock_capacity;
+  AvcPredictionTopologyRow* topology_predictions;
+  std::int64_t topology_prediction_capacity;
+  std::int64_t topology_macroblocks_per_packet;
   std::int64_t* logical_counts;
   std::int64_t* page_counts;
   std::int32_t* macroblock_page_lengths;
@@ -120,6 +149,8 @@ struct AvcProgramDeviceWriter {
   std::int32_t* status;
   bool enabled;
   bool topology_enabled;
+  std::int64_t topology_macroblock_row;
+  int topology_prediction_count;
   std::int64_t publication_unique;
   std::int64_t* publication_program_rows;
   std::int64_t page[4];
@@ -153,6 +184,8 @@ __device__ inline void initialize_avc_program_writer(
   writer->status = status;
   writer->enabled = true;
   writer->topology_enabled = false;
+  writer->topology_macroblock_row = -1;
+  writer->topology_prediction_count = 0;
   writer->publication_unique = -1;
   writer->publication_program_rows = nullptr;
   for (int kind = 0; kind < 4; ++kind) {
@@ -166,7 +199,7 @@ __device__ inline std::int64_t avc_program_reserve(
     AvcProgramDeviceWriter* writer,
   int kind,
   int count) {
-  if (!writer->enabled && !(writer->topology_enabled && kind < 2)) return -1;
+  if (!writer->enabled) return -1;
   if (count > kAvcProgramPageRows) {
     *writer->status = -21;
     return -1;
@@ -263,6 +296,14 @@ __device__ inline void publish_avc_macroblock(
     std::int64_t transform_begin,
     std::int64_t transform_count,
     std::int64_t run_length = 1) {
+  if (writer->topology_enabled && writer->topology_macroblock_row >= 0 &&
+      writer->topology_macroblock_row <
+          writer->output->topology_macroblock_capacity) {
+    writer->output->topology_macroblocks[writer->topology_macroblock_row] =
+        AvcMacroblockTopologyRow{
+            static_cast<std::uint8_t>(writer->topology_prediction_count),
+            state.kind,state.chroma_prediction_mode,state.transform_8x8};
+  }
   const std::int64_t row = avc_program_reserve(writer,0,1);
   if (row < 0) {
     return;
@@ -300,6 +341,29 @@ __device__ inline void publish_avc_prediction(
     std::int64_t motion_x1,
     std::int64_t motion_y1,
     std::int64_t mode) {
+  if (writer->topology_enabled && writer->topology_macroblock_row >= 0 &&
+      writer->topology_prediction_count < 16) {
+    const std::int64_t topology_row =
+        writer->topology_macroblock_row * 16 +
+        writer->topology_prediction_count;
+    if (topology_row < writer->output->topology_prediction_capacity) {
+      writer->output->topology_predictions[topology_row] =
+          AvcPredictionTopologyRow{
+              static_cast<std::int16_t>(motion_x0),
+              static_cast<std::int16_t>(motion_y0),
+              static_cast<std::int16_t>(motion_x1),
+              static_cast<std::int16_t>(motion_y1),
+              static_cast<std::int8_t>(reference0),
+              static_cast<std::int8_t>(reference1),
+              static_cast<std::int8_t>(mode),
+              static_cast<std::uint8_t>(x4),
+              static_cast<std::uint8_t>(y4),
+              static_cast<std::uint8_t>(width4),
+              static_cast<std::uint8_t>(height4),
+              static_cast<std::uint8_t>(list_mask)};
+      ++writer->topology_prediction_count;
+    }
+  }
   const std::int64_t row = avc_program_reserve(writer,1,1);
   if (row < 0) {
     return;

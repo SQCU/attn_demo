@@ -174,6 +174,17 @@ def main() -> None:
         demand.access_unit_packet_ids.shape[0] for demand in demands
     )
     maximum_width = int(parameters.sequence_values[:, 18].max())
+    maximum_macroblocks_per_packet = int(
+        (
+            parameters.sequence_values[:, 18]
+            * parameters.sequence_values[:, 19]
+        ).max()
+    )
+    topology_macroblock_capacity = (
+        packet_capacity * maximum_macroblocks_per_packet
+        if arguments.publish_prediction_topology
+        else 1
+    )
     reference = torch.empty((), dtype=torch.uint8, device="cuda")
     ring = allocate_avc_serial_program_ring(
         reference,
@@ -190,6 +201,8 @@ def main() -> None:
         prediction_capacity=arguments.prediction_capacity,
         transform_capacity=arguments.transform_capacity,
         coefficient_capacity=arguments.coefficient_capacity,
+        topology_macroblock_capacity=topology_macroblock_capacity,
+        topology_macroblocks_per_packet=maximum_macroblocks_per_packet,
     )
     record = VideoMediaRecord(
         path=str(arguments.path),
