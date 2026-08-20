@@ -27,6 +27,7 @@ from src.data.video_serial_cuda import (
 )
 from src.data.video_serial_pipeline import stage_access_unit_demand
 from src.data.video_serial_ring import (
+    AvcSerialSlotCompiledProperties,
     allocate_avc_serial_program_ring,
     release_avc_serial_program,
 )
@@ -179,28 +180,33 @@ def main() -> None:
             * parameters.sequence_values[:, 19]
         ).max()
     )
-    topology_macroblock_capacity = (
-        packet_capacity * maximum_macroblocks_per_packet
-        if arguments.expand_prediction_dependencies
-        else 1
+    slot_properties = tuple(
+        AvcSerialSlotCompiledProperties(
+            packet_byte_capacity=byte_capacities[ordinal],
+            packet_capacity=demand.access_unit_packet_ids.shape[0],
+            nal_capacity=demand.access_unit_packet_ids.shape[0] * 4,
+            entropy_lane_capacity=demand.access_unit_packet_ids.shape[0] * 2,
+            macroblock_capacity=arguments.macroblock_capacity,
+            prediction_capacity=arguments.prediction_capacity,
+            transform_capacity=arguments.transform_capacity,
+            coefficient_capacity=arguments.coefficient_capacity,
+            topology_macroblock_capacity=(
+                demand.access_unit_packet_ids.shape[0]
+                * maximum_macroblocks_per_packet
+                if arguments.expand_prediction_dependencies
+                else 1
+            ),
+        )
+        for ordinal, demand in enumerate(demands)
     )
     reference = torch.empty((), dtype=torch.uint8, device="cuda")
     ring = allocate_avc_serial_program_ring(
         reference,
         parameters.sequence_values.to("cuda", non_blocking=True),
         parameters.picture_values.to("cuda", non_blocking=True),
-        slot_count=arguments.slots,
-        packet_byte_capacity=max(byte_capacities),
-        packet_capacity=packet_capacity,
-        nal_capacity=packet_capacity * 4,
+        slot_properties=slot_properties,
         length_size=index.nal_length_size,
         maximum_macroblock_width=maximum_width,
-        entropy_lane_capacity=packet_capacity * 2,
-        macroblock_capacity=arguments.macroblock_capacity,
-        prediction_capacity=arguments.prediction_capacity,
-        transform_capacity=arguments.transform_capacity,
-        coefficient_capacity=arguments.coefficient_capacity,
-        topology_macroblock_capacity=topology_macroblock_capacity,
         topology_macroblocks_per_packet=maximum_macroblocks_per_packet,
     )
     record = VideoMediaRecord(

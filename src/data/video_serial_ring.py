@@ -35,6 +35,18 @@ class AvcSerialProgramSlot(NamedTuple):
     reusable: torch.cuda.Event
 
 
+class AvcSerialSlotCompiledProperties(NamedTuple):
+    packet_byte_capacity: int
+    packet_capacity: int
+    nal_capacity: int
+    entropy_lane_capacity: int
+    macroblock_capacity: int
+    prediction_capacity: int
+    transform_capacity: int
+    coefficient_capacity: int
+    topology_macroblock_capacity: int
+
+
 class AvcSerialProgramRing(NamedTuple):
     slots: tuple[AvcSerialProgramSlot, ...]
     sequence_values: torch.Tensor
@@ -59,37 +71,29 @@ class StagedAvcSerialProgram(NamedTuple):
 def _allocate_program_slot(
     reference: torch.Tensor,
     *,
-    packet_byte_capacity: int,
-    packet_capacity: int,
-    nal_capacity: int,
+    properties: AvcSerialSlotCompiledProperties,
     length_size: int,
     maximum_macroblock_width: int,
-    entropy_lane_capacity: int,
-    macroblock_capacity: int,
-    prediction_capacity: int,
-    transform_capacity: int,
-    coefficient_capacity: int,
-    topology_macroblock_capacity: int,
     topology_macroblocks_per_packet: int,
 ) -> AvcSerialProgramSlot:
     device = reference.device
     host_packet_bytes = torch.empty(
-        packet_byte_capacity, dtype=torch.uint8, pin_memory=True
+        properties.packet_byte_capacity, dtype=torch.uint8, pin_memory=True
     )
     host_packet_offsets = torch.empty(
-        packet_capacity + 1, dtype=torch.int64, pin_memory=True
+        properties.packet_capacity + 1, dtype=torch.int64, pin_memory=True
     )
     host_demand_access_unit_offsets = torch.empty(
-        packet_capacity + 1, dtype=torch.int64, pin_memory=True
+        properties.packet_capacity + 1, dtype=torch.int64, pin_memory=True
     )
     device_packet_bytes = torch.empty(
-        packet_byte_capacity, dtype=torch.uint8, device=device
+        properties.packet_byte_capacity, dtype=torch.uint8, device=device
     )
     device_packet_offsets = torch.empty(
-        packet_capacity + 1, dtype=torch.int64, device=device
+        properties.packet_capacity + 1, dtype=torch.int64, device=device
     )
     device_demand_access_unit_offsets = torch.empty(
-        packet_capacity + 1, dtype=torch.int64, device=device
+        properties.packet_capacity + 1, dtype=torch.int64, device=device
     )
     producer_stream = torch.cuda.Stream(device=device)
     ready = torch.cuda.Event(blocking=False)
@@ -97,16 +101,16 @@ def _allocate_program_slot(
     reusable.record(torch.cuda.current_stream(device))
     workspace = allocate_avc_serial_decode_workspace(
         device_packet_bytes,
-        packet_capacity=packet_capacity,
-        nal_capacity=nal_capacity,
+        packet_capacity=properties.packet_capacity,
+        nal_capacity=properties.nal_capacity,
         length_size=length_size,
         maximum_macroblock_width=maximum_macroblock_width,
-        entropy_lane_capacity=entropy_lane_capacity,
-        macroblock_capacity=macroblock_capacity,
-        prediction_capacity=prediction_capacity,
-        transform_capacity=transform_capacity,
-        coefficient_capacity=coefficient_capacity,
-        topology_macroblock_capacity=topology_macroblock_capacity,
+        entropy_lane_capacity=properties.entropy_lane_capacity,
+        macroblock_capacity=properties.macroblock_capacity,
+        prediction_capacity=properties.prediction_capacity,
+        transform_capacity=properties.transform_capacity,
+        coefficient_capacity=properties.coefficient_capacity,
+        topology_macroblock_capacity=properties.topology_macroblock_capacity,
         topology_macroblocks_per_packet=topology_macroblocks_per_packet,
     )
     return AvcSerialProgramSlot(
@@ -128,44 +132,27 @@ def allocate_avc_serial_program_ring(
     sequence_values: torch.Tensor,
     picture_values: torch.Tensor,
     *,
-    slot_count: int,
-    packet_byte_capacity: int,
-    packet_capacity: int,
-    nal_capacity: int,
+    slot_properties: tuple[AvcSerialSlotCompiledProperties, ...],
     length_size: int,
     maximum_macroblock_width: int,
-    entropy_lane_capacity: int,
-    macroblock_capacity: int,
-    prediction_capacity: int,
-    transform_capacity: int,
-    coefficient_capacity: int,
-    topology_macroblock_capacity: int,
     topology_macroblocks_per_packet: int,
 ) -> AvcSerialProgramRing:
     """Allocate a fixed resident ring independent of the future horizon."""
 
     if reference.device.type != "cuda":
         raise ValueError("the AVC program ring is device-resident")
-    if slot_count < 2:
+    if len(slot_properties) < 2:
         raise ValueError("an asynchronous program ring needs at least two slots")
     return AvcSerialProgramRing(
         slots=tuple(
             _allocate_program_slot(
                 reference,
-                packet_byte_capacity=packet_byte_capacity,
-                packet_capacity=packet_capacity,
-                nal_capacity=nal_capacity,
+                properties=properties,
                 length_size=length_size,
                 maximum_macroblock_width=maximum_macroblock_width,
-                entropy_lane_capacity=entropy_lane_capacity,
-                macroblock_capacity=macroblock_capacity,
-                prediction_capacity=prediction_capacity,
-                transform_capacity=transform_capacity,
-                coefficient_capacity=coefficient_capacity,
-                topology_macroblock_capacity=topology_macroblock_capacity,
                 topology_macroblocks_per_packet=topology_macroblocks_per_packet,
             )
-            for _ in range(slot_count)
+            for properties in slot_properties
         ),
         sequence_values=sequence_values,
         picture_values=picture_values,
@@ -280,6 +267,7 @@ def release_avc_serial_program(
 __all__ = [
     "AvcSerialProgramRing",
     "AvcSerialProgramSlot",
+    "AvcSerialSlotCompiledProperties",
     "AvcScheduledVideoProgram",
     "StagedAvcSerialProgram",
     "allocate_avc_serial_program_ring",
