@@ -18,17 +18,27 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.data.audio_synthetic_sources import (  # noqa: E402
-    FAMILY_NAMES,
-    synthesize_family,
+import importlib.util
+
+
+def _load(name: str, relative: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+_sources = _load(
+    "audio_synthetic_sources",
+    "src/data/audio_synthetic_sources.py",
 )
-from src.data.chirp_gauged_lifting import (  # noqa: E402
-    analyze_chirp_gauged,
-    critical_field,
-    synthesize_chirp_gauged,
-    transport_gauge_track,
-    truncate_by_epsilon,
-)
+_lifting = _load("chirp_gauged_lifting", "src/data/chirp_gauged_lifting.py")
+FAMILY_NAMES = _sources.FAMILY_NAMES
+synthesize_family = _sources.synthesize_family
+analyze_chirp_gauged = _lifting.analyze_chirp_gauged
+critical_field = _lifting.critical_field
+synthesize_chirp_gauged = _lifting.synthesize_chirp_gauged
+transport_gauge_track = _lifting.transport_gauge_track
+truncate_by_epsilon = _lifting.truncate_by_epsilon
 
 
 def evaluate_document(

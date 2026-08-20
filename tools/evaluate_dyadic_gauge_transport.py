@@ -19,14 +19,22 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.data.dyadic_morton_gauge import (  # noqa: E402
-    DyadicGauge,
-    IDENTITY_GAUGE,
-    compose,
-    morton_deinterleave,
-    morton_interleave,
-    transport_addresses,
-)
+import importlib.util
+
+
+def _load(name: str, relative: str):
+    spec = importlib.util.spec_from_file_location(name, ROOT / relative)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+_gauge = _load("dyadic_morton_gauge", "src/data/dyadic_morton_gauge.py")
+DyadicGauge = _gauge.DyadicGauge
+IDENTITY_GAUGE = _gauge.IDENTITY_GAUGE
+compose = _gauge.compose
+morton_deinterleave = _gauge.morton_deinterleave
+morton_interleave = _gauge.morton_interleave
+transport_addresses = _gauge.transport_addresses
 
 # FORCED: orthonormal Haar normalization, matching src.data.haar.
 _SCALE = 1.0 / math.sqrt(2.0)
