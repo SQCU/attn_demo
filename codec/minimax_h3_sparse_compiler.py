@@ -14,6 +14,10 @@ import torch
 from codec.minimax_h3_teacher import H3AdaLNFamily, H3TeacherFFN
 
 
+def _combined_expert_count(variable_count: int, shared_count: int) -> int:
+    return variable_count + shared_count
+
+
 class H3SparseFFNTopology(NamedTuple):
     """The one admitted H3 fine-grained MoE geometry."""
 
@@ -26,11 +30,17 @@ class H3SparseFFNTopology(NamedTuple):
 
     @property
     def total_expert_count(self) -> int:
-        return self.routed_expert_count + self.shared_expert_count
+        return _combined_expert_count(
+            self.routed_expert_count,
+            self.shared_expert_count,
+        )
 
     @property
     def active_expert_count(self) -> int:
-        return self.shared_expert_count + self.routed_per_token
+        return _combined_expert_count(
+            self.routed_per_token,
+            self.shared_expert_count,
+        )
 
     @property
     def projection_parameters_per_expert(self) -> int:

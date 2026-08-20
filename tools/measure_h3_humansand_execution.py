@@ -228,7 +228,7 @@ def main() -> None:
             "capability": torch.cuda.get_device_capability(device),
             "torch": torch.__version__,
         },
-        "geometry": {
+        "deployed_architecture": {
             "deployed_routed_experts": (
                 MINIMAX_H3_SPARSE_FFN_TOPOLOGY.routed_expert_count
             ),
@@ -241,19 +241,21 @@ def main() -> None:
             "deployed_active_expert_equivalents_per_token": (
                 MINIMAX_H3_SPARSE_FFN_TOPOLOGY.active_expert_count
             ),
-            "measurement_resident_experts": 16,
-            "measurement_active_experts_per_token": route_count,
-            "deployed_resident_ffn_projection_parameters_50_blocks": (
+            "hidden": MINIMAX_H3_SPARSE_FFN_TOPOLOGY.hidden_width,
+            "expert_width": MINIMAX_H3_SPARSE_FFN_TOPOLOGY.expert_width,
+            "resident_ffn_projection_parameters_50_blocks": (
                 50
                 * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.resident_projection_parameters_per_block
             ),
-            "deployed_active_ffn_projection_parameters_50_blocks": (
+            "active_ffn_projection_parameters_50_blocks": (
                 50
                 * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.active_projection_parameters_per_block
             ),
+        },
+        "measurement_fixture": {
+            "resident_experts": 16,
+            "active_experts_per_token": route_count,
             "tokens": tokens,
-            "hidden": MINIMAX_H3_SPARSE_FFN_TOPOLOGY.hidden_width,
-            "expert_width": MINIMAX_H3_SPARSE_FFN_TOPOLOGY.expert_width,
         },
         "packing": {
             "seconds": pack_seconds,

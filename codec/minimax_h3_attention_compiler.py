@@ -29,6 +29,12 @@ class H3AttentionSupportHomotopy(NamedTuple):
     retained_fractions: torch.Tensor
 
 
+class H3RaggedAttentionIndices(NamedTuple):
+    counts: torch.Tensor
+    indices: torch.Tensor
+    utility: torch.Tensor
+
+
 def compile_h3_attention_support_homotopy(
     training_coordinates: torch.Tensor,
 ) -> H3AttentionSupportHomotopy:
@@ -169,6 +175,32 @@ def dense_attention_far_field_targets(
     utility = dense_probabilities.float().mean(dim=1)
     excluded = local_mask | mandatory_mask
     far_field_utility = utility.masked_fill(excluded[None, :, :], 0.0)
+    ragged = _ragged_top_fraction_attention_indices(
+        utility,
+        far_field_utility,
+        excluded,
+        retained_fraction,
+    )
+    far_field_mass = far_field_utility.sum(dim=-1)
+    selected_mass = ragged.utility.sum(dim=-1)
+    return H3AttentionSupport(
+        local_mask,
+        far_field_utility,
+        ragged.indices,
+        ragged.counts,
+        ragged.utility,
+        selected_mass,
+        far_field_mass,
+        retained_fraction,
+    )
+
+
+def _ragged_top_fraction_attention_indices(
+    utility: torch.Tensor,
+    far_field_utility: torch.Tensor,
+    excluded: torch.Tensor,
+    retained_fraction: torch.Tensor,
+) -> H3RaggedAttentionIndices:
     eligible = (~excluded).sum(dim=-1)[None, :].expand(utility.shape[0], -1)
     selected_counts = torch.ceil(
         eligible.to(torch.float32) * retained_fraction.to(torch.float32)
@@ -194,17 +226,10 @@ def dense_attention_far_field_targets(
         far_field_utility.gather(-1, ordered_indices),
         torch.zeros_like(far_field_utility),
     )
-    far_field_mass = far_field_utility.sum(dim=-1)
-    selected_mass = selected_utility.sum(dim=-1)
-    return H3AttentionSupport(
-        local_mask,
-        far_field_utility,
-        selected_indices,
+    return H3RaggedAttentionIndices(
         selected_counts,
+        selected_indices,
         selected_utility,
-        selected_mass,
-        far_field_mass,
-        retained_fraction,
     )
 
 
