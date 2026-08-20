@@ -182,3 +182,6 @@ keeps it by construction.
 
 The execution mapping onto the existing sparse multi-LOD implementation is
 specified in `docs/gauged-temporal-execution-entailment.md`.
+
+The modality-generic schema generalizing this construction is specified
+in `docs/refinement-poset-codec-schema.md`.
