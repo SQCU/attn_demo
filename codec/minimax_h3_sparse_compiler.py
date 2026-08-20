@@ -14,6 +14,56 @@ import torch
 from codec.minimax_h3_teacher import H3AdaLNFamily, H3TeacherFFN
 
 
+class H3ExpertCounts(NamedTuple):
+    resident: int
+    active: int
+
+
+class H3ProjectionParameterCounts(NamedTuple):
+    resident_per_block: int
+    active_per_block: int
+
+
+class H3SparseFFNTopology(NamedTuple):
+    """The one admitted H3 fine-grained MoE geometry."""
+
+    hidden_width: int
+    teacher_width: int
+    expert_width: int
+    routed_expert_count: int
+    shared_expert_count: int
+    routed_per_token: int
+
+    @property
+    def expert_counts(self) -> H3ExpertCounts:
+        return H3ExpertCounts(
+            self.routed_expert_count + self.shared_expert_count,
+            self.routed_per_token + self.shared_expert_count,
+        )
+
+    @property
+    def projection_parameters_per_expert(self) -> int:
+        return 3 * self.hidden_width * self.expert_width
+
+    @property
+    def projection_parameter_counts(self) -> H3ProjectionParameterCounts:
+        per_expert = self.projection_parameters_per_expert
+        return H3ProjectionParameterCounts(
+            self.expert_counts.resident * per_expert,
+            self.expert_counts.active * per_expert,
+        )
+
+
+MINIMAX_H3_SPARSE_FFN_TOPOLOGY = H3SparseFFNTopology(
+    hidden_width=5_376,
+    teacher_width=14_336,
+    expert_width=896,
+    routed_expert_count=160,
+    shared_expert_count=2,
+    routed_per_token=6,
+)
+
+
 class H3AtomSignatures(NamedTuple):
     """Down-aware value and tangent energy of every teacher SwiGLU atom."""
 
@@ -31,7 +81,7 @@ class H3SparseFFNWeights(NamedTuple):
     up_bias: torch.Tensor
     down: torch.Tensor
     atom_order: torch.Tensor
-    copies_per_atom: int
+    routed_copies_per_atom: int
 
 
 class H3CompiledRoutes(NamedTuple):
@@ -46,13 +96,12 @@ class H3CompiledRoutes(NamedTuple):
 
 
 class H3FFNCompilation(NamedTuple):
-    """One block's exact birth plus its first sparse condition schedule."""
+    """One block's analytical birth and permanently sparse route schedule."""
 
     anchor_weights: H3SparseFFNWeights
     weights: H3SparseFFNWeights
     signatures: H3AtomSignatures
     routes: H3CompiledRoutes
-    full_cover_scale: torch.Tensor
 
 
 class H3SelectedDesign(NamedTuple):
@@ -156,53 +205,74 @@ def spectral_balanced_atom_order(
 def partition_of_unity_swiglu_birth(
     ffn: H3TeacherFFN,
     atom_order: torch.Tensor,
-    expert_count: int,
-    expert_width: int,
+    topology: H3SparseFFNTopology,
+    shared_atom_blocks: torch.Tensor,
 ) -> H3SparseFFNWeights:
-    """Create an exact overcomplete birth by splitting teacher down columns.
+    """Create the routed bank and isolated shared expert-equivalents.
 
-    For H3's 14,336 atoms and the 160-by-896 proposal, each atom appears ten
-    times and every copied down column carries one tenth of its teacher value.
-    Summing all expert outputs therefore reproduces the dense FFN exactly in
-    full precision for every input.
+    The 160 routed experts form ten copies of the teacher's sixteen width-896
+    atom blocks.  Each isolated shared block is an eleventh copy of its source
+    block.  Down columns are divided by ten or eleven accordingly, so summing
+    the complete analytical parameterization reproduces the dense FFN.  That
+    identity is a compiler fact; the executable route is always two shared
+    plus six routed experts.
     """
 
     teacher_width = ffn.gate_weight.shape[0]
-    experts_per_copy = teacher_width // expert_width
-    copies_per_atom = expert_count // experts_per_copy
+    experts_per_copy = teacher_width // topology.expert_width
+    routed_copies_per_atom = topology.routed_expert_count // experts_per_copy
     ordered_gate = ffn.gate_weight.index_select(0, atom_order).reshape(
         experts_per_copy,
-        expert_width,
+        topology.expert_width,
         -1,
     )
     ordered_up = ffn.up_weight.index_select(0, atom_order).reshape(
         experts_per_copy,
-        expert_width,
+        topology.expert_width,
         -1,
     )
     ordered_down = ffn.down_weight.index_select(1, atom_order).reshape(
         ffn.down_weight.shape[0],
         experts_per_copy,
-        expert_width,
+        topology.expert_width,
     ).permute(1, 0, 2)
+    shared_membership = torch.nn.functional.one_hot(
+        shared_atom_blocks,
+        num_classes=experts_per_copy,
+    ).sum(dim=0).to(ordered_down.dtype)
+    split_count = routed_copies_per_atom + shared_membership
+    routed_gate = ordered_gate.repeat(routed_copies_per_atom, 1, 1)
+    routed_up = ordered_up.repeat(routed_copies_per_atom, 1, 1)
+    routed_down = (
+        ordered_down[None, :, :, :] / split_count[None, :, None, None]
+    ).expand(routed_copies_per_atom, -1, -1, -1).reshape(
+        topology.routed_expert_count,
+        ordered_down.shape[1],
+        topology.expert_width,
+    )
+    shared_gate = ordered_gate.index_select(0, shared_atom_blocks)
+    shared_up = ordered_up.index_select(0, shared_atom_blocks)
+    shared_down = ordered_down.index_select(0, shared_atom_blocks) / (
+        routed_copies_per_atom + 1
+    )
     return H3SparseFFNWeights(
-        gate=ordered_gate.repeat(copies_per_atom, 1, 1),
-        up=ordered_up.repeat(copies_per_atom, 1, 1),
+        gate=torch.cat((routed_gate, shared_gate), dim=0),
+        up=torch.cat((routed_up, shared_up), dim=0),
         gate_bias=torch.zeros(
-            expert_count,
-            expert_width,
+            topology.expert_counts.resident,
+            topology.expert_width,
             device=ffn.gate_weight.device,
             dtype=ffn.gate_weight.dtype,
         ),
         up_bias=torch.zeros(
-            expert_count,
-            expert_width,
+            topology.expert_counts.resident,
+            topology.expert_width,
             device=ffn.up_weight.device,
             dtype=ffn.up_weight.dtype,
         ),
-        down=ordered_down.repeat(copies_per_atom, 1, 1) / copies_per_atom,
+        down=torch.cat((routed_down, shared_down), dim=0),
         atom_order=atom_order,
-        copies_per_atom=copies_per_atom,
+        routed_copies_per_atom=routed_copies_per_atom,
     )
 
 
@@ -228,29 +298,47 @@ def transplant_adaln_chart_centers(
         up_bias,
         down,
         anchor.atom_order,
-        anchor.copies_per_atom,
+        anchor.routed_copies_per_atom,
     )
+
+
+def persistent_shared_atom_blocks(
+    signatures: H3AtomSignatures,
+    atom_order: torch.Tensor,
+    topology: H3SparseFFNTopology,
+) -> torch.Tensor:
+    """Select shared source blocks by worst-condition retained energy."""
+
+    ordered = signatures.combined.index_select(1, atom_order).reshape(
+        signatures.combined.shape[0],
+        topology.teacher_width // topology.expert_width,
+        topology.expert_width,
+    )
+    persistent = ordered.sum(dim=-1).amin(dim=0)
+    return torch.argsort(persistent, descending=True, stable=True)[
+        : topology.shared_expert_count
+    ]
 
 
 def compile_condition_routes(
     signatures: H3AtomSignatures,
     weights: H3SparseFFNWeights,
     condition_coordinate: torch.Tensor,
-    shared_count: int,
-    routed_count: int,
+    topology: H3SparseFFNTopology,
+    shared_atom_blocks: torch.Tensor,
     variant_locality_weight: torch.Tensor,
 ) -> H3CompiledRoutes:
     """Initialize shared and routed referents from condition-local utility."""
 
-    expert_count, _, expert_width = weights.down.shape
-    experts_per_copy = expert_count // weights.copies_per_atom
+    _, _, expert_width = weights.down.shape
+    experts_per_copy = topology.teacher_width // topology.expert_width
     ordered = signatures.combined.index_select(1, weights.atom_order)
     base_utility = ordered.reshape(
         ordered.shape[0],
         experts_per_copy,
         expert_width,
     ).sum(dim=-1)
-    utility = base_utility.repeat(1, weights.copies_per_atom)
+    routed_utility = base_utility.repeat(1, weights.routed_copies_per_atom)
 
     coordinate_min = condition_coordinate.amin()
     coordinate_span = (condition_coordinate.amax() - coordinate_min).clamp_min(
@@ -260,7 +348,7 @@ def compile_condition_routes(
     variant_centers = torch.linspace(
         0.0,
         1.0,
-        weights.copies_per_atom,
+        weights.routed_copies_per_atom,
         device=condition_coordinate.device,
         dtype=condition_coordinate.dtype,
     )
@@ -268,29 +356,26 @@ def compile_condition_routes(
         normalized_coordinate[:, None] - variant_centers[None, :]
     ).abs()
     locality = locality.clamp_min(0.0).repeat_interleave(experts_per_copy, dim=1)
-    utility = utility + variant_locality_weight * locality
-
-    persistent_utility = utility.amin(dim=0)
-    shared_experts = torch.argsort(
-        persistent_utility,
-        descending=True,
-        stable=True,
-    )[:shared_count]
-    routed_utility = utility.clone().index_fill(1, shared_experts, -torch.inf)
-    expert_ids = torch.arange(
-        expert_count,
+    routed_utility = routed_utility + variant_locality_weight * locality
+    shared_utility = base_utility.index_select(1, shared_atom_blocks)
+    utility = torch.cat((routed_utility, shared_utility), dim=1)
+    shared_experts = torch.arange(
+        topology.routed_expert_count,
+        topology.expert_counts.resident,
         device=utility.device,
         dtype=torch.int64,
     )
-    routed_candidates = expert_ids[
-        ~(expert_ids[:, None] == shared_experts[None, :]).any(dim=1)
-    ]
+    routed_candidates = torch.arange(
+        topology.routed_expert_count,
+        device=utility.device,
+        dtype=torch.int64,
+    )
     routed_experts = torch.argsort(
         routed_utility,
         dim=1,
         descending=True,
         stable=True,
-    )[:, :routed_count]
+    )[:, : topology.routed_per_token]
     selected_experts = torch.cat(
         (
             shared_experts[None, :].expand(utility.shape[0], -1),
@@ -392,10 +477,7 @@ def compile_h3_sparse_ffn(
     ffn: H3TeacherFFN,
     output_projection: torch.Tensor,
     condition_coordinate: torch.Tensor,
-    expert_count: int,
-    expert_width: int,
-    shared_count: int,
-    routed_count: int,
+    topology: H3SparseFFNTopology,
     retained_modes: int,
     value_weight: torch.Tensor,
     jvp_weight: torch.Tensor,
@@ -413,32 +495,38 @@ def compile_h3_sparse_ffn(
         jvp_weight,
     )
     order = spectral_balanced_atom_order(signatures, retained_modes)
+    shared_atom_blocks = persistent_shared_atom_blocks(signatures, order, topology)
     anchor_weights = partition_of_unity_swiglu_birth(
         ffn,
         order,
-        expert_count,
-        expert_width,
+        topology,
+        shared_atom_blocks,
     )
     routes = compile_condition_routes(
         signatures,
         anchor_weights,
         condition_coordinate,
-        shared_count,
-        routed_count,
+        topology,
+        shared_atom_blocks,
         variant_locality_weight,
     )
-    experts_per_copy = expert_count // anchor_weights.copies_per_atom
+    experts_per_copy = topology.teacher_width // topology.expert_width
     variant_centers = torch.linspace(
         condition_coordinate.amin(),
         condition_coordinate.amax(),
-        anchor_weights.copies_per_atom,
+        anchor_weights.routed_copies_per_atom,
         device=condition_coordinate.device,
         dtype=condition_coordinate.dtype,
     )
     variant_conditions = (
         variant_centers[:, None] - condition_coordinate[None, :]
     ).abs().argsort(dim=1, stable=True)[:, 0]
-    expert_conditions = variant_conditions.repeat_interleave(experts_per_copy)
+    routed_conditions = variant_conditions.repeat_interleave(experts_per_copy)
+    shared_condition = (
+        condition_coordinate - condition_coordinate.mean()
+    ).abs().argsort(stable=True)[0]
+    shared_conditions = shared_condition.expand(topology.shared_expert_count)
+    expert_conditions = torch.cat((routed_conditions, shared_conditions))
     weights = transplant_adaln_chart_centers(
         anchor_weights,
         family,
@@ -449,11 +537,6 @@ def compile_h3_sparse_ffn(
         weights,
         signatures,
         routes,
-        torch.tensor(
-            float(weights.copies_per_atom),
-            device=ffn.down_weight.device,
-            dtype=ffn.down_weight.dtype,
-        ),
     )
 
 
@@ -461,14 +544,19 @@ __all__ = [
     "H3AtomSignatures",
     "H3CompiledRoutes",
     "H3FFNCompilation",
+    "H3ExpertCounts",
+    "H3ProjectionParameterCounts",
     "H3DownRefit",
     "H3SelectedDesign",
     "H3SparseFFNWeights",
+    "H3SparseFFNTopology",
+    "MINIMAX_H3_SPARSE_FFN_TOPOLOGY",
     "compile_condition_routes",
     "compile_h3_sparse_ffn",
     "h3_swiglu_atom_signatures",
     "joint_refit_expert_down_chunk",
     "partition_of_unity_swiglu_birth",
+    "persistent_shared_atom_blocks",
     "selected_expert_design",
     "spectral_balanced_atom_order",
     "transplant_adaln_chart_centers",

@@ -10,14 +10,41 @@ from codec.minimax_h3_affine_compiler import joint_affine_refit
 
 
 class H3AttentionSupport(NamedTuple):
-    """Construction-time local support and dense-teacher far-field labels."""
+    """Ragged construction-time support and dense-teacher far-field labels."""
 
     local_mask: torch.Tensor
     far_field_utility: torch.Tensor
     selected_indices: torch.Tensor
+    selected_counts: torch.Tensor
     selected_utility: torch.Tensor
     selected_mass: torch.Tensor
     far_field_mass: torch.Tensor
+    retained_fraction: torch.Tensor
+
+
+class H3AttentionSupportHomotopy(NamedTuple):
+    """Training coordinates and their sole dense-to-sparse attention policy."""
+
+    training_coordinates: torch.Tensor
+    retained_fractions: torch.Tensor
+
+
+class H3RaggedAttentionIndices(NamedTuple):
+    counts: torch.Tensor
+    indices: torch.Tensor
+    utility: torch.Tensor
+
+
+def compile_h3_attention_support_homotopy(
+    training_coordinates: torch.Tensor,
+) -> H3AttentionSupportHomotopy:
+    """Map the declared training coordinates from full support to top 10%."""
+
+    coordinates = training_coordinates.to(torch.float32).clamp(0.0, 1.0)
+    return H3AttentionSupportHomotopy(
+        training_coordinates,
+        1.0 - 0.9 * coordinates,
+    )
 
 
 class H3AttentionDistillation(NamedTuple):
@@ -136,30 +163,86 @@ def dense_attention_far_field_targets(
     dense_probabilities: torch.Tensor,
     local_mask: torch.Tensor,
     mandatory_mask: torch.Tensor,
-    index_topk: int,
+    retained_fraction: torch.Tensor,
 ) -> H3AttentionSupport:
-    """Compile dense bidirectional attention into local support plus top-k labels."""
+    """Compile dense attention into ragged top-fraction far-field labels.
+
+    The returned index width is static while ``selected_counts`` supplies the
+    logical per-query cardinality. Negative referents are inactive sentinels.
+    At fraction one, local plus indexed support is full bidirectional attention.
+    """
 
     utility = dense_probabilities.float().mean(dim=1)
     excluded = local_mask | mandatory_mask
     far_field_utility = utility.masked_fill(excluded[None, :, :], 0.0)
-    selected_indices = torch.argsort(
+    ragged = _ragged_top_fraction_attention_indices(
+        utility,
         far_field_utility,
-        dim=-1,
-        descending=True,
-        stable=True,
-    )[..., :index_topk]
-    selected_utility = far_field_utility.gather(-1, selected_indices)
+        excluded,
+        retained_fraction,
+    )
     far_field_mass = far_field_utility.sum(dim=-1)
-    selected_mass = selected_utility.sum(dim=-1)
+    selected_mass = ragged.utility.sum(dim=-1)
     return H3AttentionSupport(
         local_mask,
         far_field_utility,
-        selected_indices,
-        selected_utility,
+        ragged.indices,
+        ragged.counts,
+        ragged.utility,
         selected_mass,
         far_field_mass,
+        retained_fraction,
     )
+
+
+def _ragged_top_fraction_attention_indices(
+    utility: torch.Tensor,
+    far_field_utility: torch.Tensor,
+    excluded: torch.Tensor,
+    retained_fraction: torch.Tensor,
+) -> H3RaggedAttentionIndices:
+    eligible = (~excluded).sum(dim=-1)[None, :].expand(utility.shape[0], -1)
+    selected_counts = torch.ceil(
+        eligible.to(torch.float32) * retained_fraction.to(torch.float32)
+    ).to(torch.int64)
+    ordered_indices = torch.argsort(
+        utility.masked_fill(excluded[None, :, :], -torch.inf),
+        dim=-1,
+        descending=True,
+        stable=True,
+    )
+    selected_mask = torch.arange(
+        ordered_indices.shape[-1],
+        device=ordered_indices.device,
+        dtype=torch.int64,
+    )[None, None, :] < selected_counts[:, :, None]
+    selected_indices = torch.where(
+        selected_mask,
+        ordered_indices,
+        torch.full_like(ordered_indices, -1),
+    )
+    selected_utility = torch.where(
+        selected_mask,
+        far_field_utility.gather(-1, ordered_indices),
+        torch.zeros_like(far_field_utility),
+    )
+    return H3RaggedAttentionIndices(
+        selected_counts,
+        selected_indices,
+        selected_utility,
+    )
+
+
+def h3_attention_flex_mask(support: H3AttentionSupport) -> torch.Tensor:
+    """Materialize the batch mask consumed when constructing a BlockMask."""
+
+    valid = support.selected_indices >= 0
+    safe_indices = support.selected_indices.clamp_min(0)
+    indexed = torch.zeros_like(
+        support.far_field_utility,
+        dtype=torch.int32,
+    ).scatter_add(-1, safe_indices, valid.to(torch.int32)) > 0
+    return support.local_mask[None, :, :] | indexed
 
 
 def h3_attention_shadow_objective(
@@ -212,8 +295,11 @@ __all__ = [
     "H3AttentionDistillation",
     "H3AttentionProjectionRefit",
     "H3AttentionSupport",
+    "H3AttentionSupportHomotopy",
+    "compile_h3_attention_support_homotopy",
     "dense_attention_far_field_targets",
     "h3_attention_shadow_objective",
+    "h3_attention_flex_mask",
     "h3_bidirectional_local_mask",
     "refit_adaln_free_attention_projections",
 ]

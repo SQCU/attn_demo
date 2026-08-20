@@ -7,6 +7,7 @@ from typing import NamedTuple
 
 import torch
 
+from codec.minimax_h3_task import H3TaskProgram
 from codec.minimax_h3_teacher import H3AdaLNFamily
 
 
@@ -31,6 +32,26 @@ class H3TeacherStackCapture(NamedTuple):
 class H3BehaviorJVP(NamedTuple):
     value: torch.Tensor
     tangent: torch.Tensor
+
+
+class H3TeacherObservationProgram(NamedTuple):
+    """All task, packing, perturbation, and split choices for one observation."""
+
+    task: H3TaskProgram
+    condition_indices: torch.Tensor
+    rotary: tuple[torch.Tensor, torch.Tensor]
+    attention_mask: torch.Tensor | None
+    jvp_directions: tuple[torch.Tensor, ...]
+    fit_rows: torch.Tensor
+    holdout_rows: torch.Tensor
+
+
+class H3TeacherObservationArchive(NamedTuple):
+    """One immutable stack observation consumed by the compiler."""
+
+    program: H3TeacherObservationProgram
+    stack: H3TeacherStackCapture
+    behavior_jvps: tuple[H3BehaviorJVP, ...]
 
 
 def capture_h3_teacher_block(
@@ -106,11 +127,48 @@ def h3_behavior_jvp(
     return H3BehaviorJVP(value, jvp)
 
 
+def observe_h3_teacher_stack(
+    hidden: torch.Tensor,
+    blocks: tuple[torch.nn.Module, ...],
+    families: tuple[H3AdaLNFamily, ...],
+    program: H3TeacherObservationProgram,
+) -> H3TeacherObservationArchive:
+    """Capture values and perturbation responses under one authored program."""
+
+    stack = capture_h3_teacher_stack(
+        hidden,
+        blocks,
+        families,
+        program.condition_indices,
+        program.rotary,
+        program.attention_mask,
+    )
+
+    def operation(state: torch.Tensor) -> torch.Tensor:
+        return capture_h3_teacher_stack(
+            state,
+            blocks,
+            families,
+            program.condition_indices,
+            program.rotary,
+            program.attention_mask,
+        ).output
+
+    behavior_jvps = tuple(
+        h3_behavior_jvp(operation, hidden, direction)
+        for direction in program.jvp_directions
+    )
+    return H3TeacherObservationArchive(program, stack, behavior_jvps)
+
+
 __all__ = [
     "H3BehaviorJVP",
+    "H3TeacherObservationArchive",
+    "H3TeacherObservationProgram",
     "H3TeacherBlockCapture",
     "H3TeacherStackCapture",
     "capture_h3_teacher_block",
     "capture_h3_teacher_stack",
     "h3_behavior_jvp",
+    "observe_h3_teacher_stack",
 ]
