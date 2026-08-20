@@ -195,34 +195,31 @@ def measure_rows(items, measure_one, out_path, cleanup=None) -> list:
 def graphed_call(function, example):
     """Manual CUDA-graph wrap of a compiled callable: ``(replay, error)``.
 
-    The composition mechanism: any surviving candidate (typed FX graph,
-    future macrokernels) can be graph-captured without a second dynamo
-    JIT — capture replays only device work, so the candidate's kernels
-    ride under one launch. Inference, static shapes, single tensor
-    argument. Failure returns the error channel; callers record it and
-    the portfolio floor is untouched.
+    The composition mechanism: any surviving candidate can be
+    graph-captured without a second dynamo JIT. Two dtype/mode traps this
+    encodes (both burned rounds): the compiled callable must be CALLED
+    under inference_mode (autograd-mode warmup triggers a dynamo recompile
+    whose backward custom ops don't provide), but the static input/output
+    tensors must be created OUTSIDE inference_mode (an inference tensor
+    rejects the replay-time copy_). Failure returns the error channel.
     """
 
     from direct_style import error_string
 
     try:
-        # inference_mode throughout: the callable was compiled under
-        # inference inputs; warming it in autograd mode triggers a dynamo
-        # RECOMPILE whose backward pass our custom ops don't provide
-        # (round 725584779: BackendCompilerFailed on every rewritten graph).
-        inference = torch.inference_mode()
-        inference.__enter__()
-        static_in = example.clone()
+        static_in = example.clone()  # normal tensor: replay copies into it
         side = torch.cuda.Stream()
         side.wait_stream(torch.cuda.current_stream())
         with torch.cuda.stream(side):
-            for _ in range(3):
-                function(static_in)
+            with torch.inference_mode():
+                for _ in range(3):
+                    function(static_in)
         torch.cuda.current_stream().wait_stream(side)
         torch.cuda.synchronize()
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph):
-            static_out = function(static_in)
+            with torch.inference_mode():
+                static_out = function(static_in)
 
         def replay(argument):
             static_in.copy_(argument)
@@ -231,7 +228,6 @@ def graphed_call(function, example):
 
         replay(example)
         torch.cuda.synchronize()
-        inference.__exit__(None, None, None)
         return replay, None
     except Exception as error:
         return None, error_string(error)

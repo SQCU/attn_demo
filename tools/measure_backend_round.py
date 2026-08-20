@@ -149,18 +149,21 @@ def measure(name: str, plan: dict, allow_reduce_overhead: bool = False) -> dict:
         and record.get("typed_ms") is not None
         and "typed_rolled_back" not in record
     ):
-        replay, graph_error = graphed_call(survivor, batch)
-        if replay is None:
-            record["typed_graph_error"] = graph_error
-        else:
-            with torch.inference_mode():
-                graph_out = replay(batch).float()
+        def graph_phase() -> dict:
+            replay, graph_error = graphed_call(survivor, batch)
+            if replay is None:
+                return {"typed_graph_error": graph_error}
+            graph_out = replay(batch).float()
             graph_parity = parity_max_rel(graph_out, reference)
-            if graph_parity <= PARITY_TOLERANCE:
-                record["typed_graph_ms"] = median_ms(replay, batch)
-                record["typed_graph_parity"] = graph_parity
-            else:
-                record["typed_graph_error"] = f"parity {graph_parity} > {PARITY_TOLERANCE}"
+            if graph_parity > PARITY_TOLERANCE:
+                return {"typed_graph_error": f"parity {graph_parity} > {PARITY_TOLERANCE}"}
+            return {"typed_graph_ms": median_ms(replay, batch), "typed_graph_parity": graph_parity}
+
+        graph_fields, graph_phase_error = attempt(graph_phase)
+        if graph_phase_error is not None:
+            record["typed_graph_error"] = graph_phase_error
+        else:
+            record.update(graph_fields)
     return record
 
 
