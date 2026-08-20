@@ -275,18 +275,29 @@ __device__ inline void avc_deblock_macroblock_samples(
       } else if (!current_required) {
         continue;
       }
-      const int luma_lines = 16;
-      for (int line = lane; line < luma_lines; line += 32) {
-        const int q_cell_x = vertical != 0 ? edge : (line >> 2);
-        const int q_cell_y = vertical != 0 ? (line >> 2) : edge;
+      int luma_segment_strength = 0;
+      if (lane < 4) {
+        const int q_cell_x = vertical != 0 ? edge : lane;
+        const int q_cell_y = vertical != 0 ? lane : edge;
         const int p_cell_x = external && vertical != 0 ? 3 :
             (vertical != 0 ? edge - 1 : q_cell_x);
         const int p_cell_y = external && vertical == 0 ? 3 :
             (vertical != 0 ? q_cell_y : edge - 1);
-        const int strength = avc_boundary_strength(
+        luma_segment_strength = avc_boundary_strength(
             adjacent,current,predictions,prediction_capacity,
             transforms,transform_capacity,metadata,
             p_cell_x,p_cell_y,q_cell_x,q_cell_y,external);
+      }
+      int adjacent_qp = lane == 0
+          ? avc_macroblock_qp(adjacent,metadata,0) : 0;
+      int current_qp = lane == 0
+          ? avc_macroblock_qp(current,metadata,0) : 0;
+      adjacent_qp = __shfl_sync(0xffffffff,adjacent_qp,0);
+      current_qp = __shfl_sync(0xffffffff,current_qp,0);
+      const int luma_strength = __shfl_sync(
+          0xffffffff,luma_segment_strength,(lane & 15) >> 2);
+      if (lane < 16) {
+        const int line = lane;
         const int p_base = external
             ? (vertical != 0 ? line * 16 + 15 : 15 * 16 + line)
             : (vertical != 0 ? line * 16 + edge * 4 - 1
@@ -296,42 +307,54 @@ __device__ inline void avc_deblock_macroblock_samples(
             : edge * 4 * 16 + line;
         avc_filter_sparse_edge(
             p_values,q_values,p_base,q_base,vertical != 0 ? 1 : 16,
-            strength,avc_macroblock_qp(adjacent,metadata,0),
-            avc_macroblock_qp(current,metadata,0),
+            luma_strength,adjacent_qp,current_qp,
             static_cast<int>(slice[slice_alpha_c0_offset]),
             static_cast<int>(slice[slice_beta_offset]),false);
       }
       __syncwarp();
       if (edge > 1) continue;
-      for (int plane = 1; plane < 3; ++plane) {
-        const int plane_offset = avc_sample_plane_offset(plane);
-        for (int line = lane; line < 8; line += 32) {
-          const int q_cell_x = vertical != 0 ? edge * 2 : (line >> 1);
-          const int q_cell_y = vertical != 0 ? (line >> 1) : edge * 2;
-          const int p_cell_x = external && vertical != 0 ? 3 :
-              (vertical != 0 ? edge * 2 - 1 : q_cell_x);
-          const int p_cell_y = external && vertical == 0 ? 3 :
-              (vertical != 0 ? q_cell_y : edge * 2 - 1);
-          const int strength = avc_boundary_strength(
-              adjacent,current,predictions,prediction_capacity,
-              transforms,transform_capacity,metadata,
-              p_cell_x,p_cell_y,q_cell_x,q_cell_y,external);
-          const int p_base = plane_offset + (external
-              ? (vertical != 0 ? line * 8 + 7 : 7 * 8 + line)
-              : (vertical != 0 ? line * 8 + edge * 4 - 1
-                               : (edge * 4 - 1) * 8 + line));
-          const int q_base = plane_offset + (vertical != 0
-              ? line * 8 + edge * 4
-              : edge * 4 * 8 + line);
-          avc_filter_sparse_edge(
-              p_values,q_values,p_base,q_base,vertical != 0 ? 1 : 8,
-              strength,avc_macroblock_qp(adjacent,metadata,plane),
-              avc_macroblock_qp(current,metadata,plane),
-              static_cast<int>(slice[slice_alpha_c0_offset]),
-              static_cast<int>(slice[slice_beta_offset]),true);
-        }
-        __syncwarp();
+      int chroma_segment_strength = 0;
+      if (lane < 4) {
+        const int q_cell_x = vertical != 0 ? edge * 2 : lane;
+        const int q_cell_y = vertical != 0 ? lane : edge * 2;
+        const int p_cell_x = external && vertical != 0 ? 3 :
+            (vertical != 0 ? edge * 2 - 1 : q_cell_x);
+        const int p_cell_y = external && vertical == 0 ? 3 :
+            (vertical != 0 ? q_cell_y : edge * 2 - 1);
+        chroma_segment_strength = avc_boundary_strength(
+            adjacent,current,predictions,prediction_capacity,
+            transforms,transform_capacity,metadata,
+            p_cell_x,p_cell_y,q_cell_x,q_cell_y,external);
       }
+      const int chroma_plane = (lane >> 3) + 1;
+      const int chroma_line = lane & 7;
+      const int chroma_strength = __shfl_sync(
+          0xffffffff,chroma_segment_strength,chroma_line >> 1);
+      adjacent_qp = lane < 2
+          ? avc_macroblock_qp(adjacent,metadata,lane + 1) : 0;
+      current_qp = lane < 2
+          ? avc_macroblock_qp(current,metadata,lane + 1) : 0;
+      adjacent_qp = __shfl_sync(
+          0xffffffff,adjacent_qp,chroma_plane - 1);
+      current_qp = __shfl_sync(
+          0xffffffff,current_qp,chroma_plane - 1);
+      if (lane < 16) {
+        const int plane_offset = avc_sample_plane_offset(chroma_plane);
+        const int p_base = plane_offset + (external
+            ? (vertical != 0 ? chroma_line * 8 + 7
+                             : 7 * 8 + chroma_line)
+            : (vertical != 0 ? chroma_line * 8 + edge * 4 - 1
+                             : (edge * 4 - 1) * 8 + chroma_line));
+        const int q_base = plane_offset + (vertical != 0
+            ? chroma_line * 8 + edge * 4
+            : edge * 4 * 8 + chroma_line);
+        avc_filter_sparse_edge(
+            p_values,q_values,p_base,q_base,vertical != 0 ? 1 : 8,
+            chroma_strength,adjacent_qp,current_qp,
+            static_cast<int>(slice[slice_alpha_c0_offset]),
+            static_cast<int>(slice[slice_beta_offset]),true);
+      }
+      __syncwarp();
     }
   }
   if (lane == 0 && current_required) storage.states[unique] = 2;
