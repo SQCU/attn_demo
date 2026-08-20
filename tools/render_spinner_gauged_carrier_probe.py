@@ -196,6 +196,17 @@ def main() -> None:
         )
         passes = gauge_passes(theta, shear, size)
         canonical = apply_passes(frame, passes)
+        fine_frame, _, _ = _base.render_board(
+            index,
+            arguments.frames,
+            size * 2,
+        )
+        fine_passes = gauge_passes(theta, shear, size * 2)
+        halfpel = (
+            apply_passes(fine_frame, fine_passes)
+            .view(size, 2, size, 2)
+            .mean(dim=(1, 3))
+        )
         restored = invert_passes(canonical, passes)
         worst_recovery = max(
             worst_recovery,
@@ -209,7 +220,11 @@ def main() -> None:
                 (canonical - reference).abs().mean().item()
             ),
         }
-        for label, field in (("identity", frame), ("gauged", canonical)):
+        for label, field in (
+            ("identity", frame),
+            ("gauged", canonical),
+            ("halfpel", halfpel),
+        ):
             approximation, details = _base.analyze(field, levels)
             rms = _base.document_rms(approximation, details)
             maxima = _base.descendant_maxima(details)
@@ -218,6 +233,8 @@ def main() -> None:
                 sum(mask.sum().item() for mask in masks)
             )
             record[f"{label}_interior"] = interior_count(masks, size)
+            if label == "halfpel":
+                continue
             if label == "identity":
                 if identity_tube is None:
                     identity_tube = [mask.clone() for mask in masks]
@@ -292,6 +309,8 @@ def main() -> None:
         "gauged_mean_retained": mean("gauged_retained"),
         "identity_mean_interior": mean("identity_interior"),
         "gauged_mean_interior": mean("gauged_interior"),
+        "halfpel_mean_retained": mean("halfpel_retained"),
+        "halfpel_mean_interior": mean("halfpel_interior"),
         "gauged_mean_delta_retained": mean("gauged_delta_retained"),
         "gauged_mean_delta_interior": mean("gauged_delta_interior"),
         "identity_tube": int(
