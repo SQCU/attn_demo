@@ -5059,6 +5059,277 @@
      "swapped_examples": []
     }
    ]
+  },
+  {
+   "seed": 3792334110,
+   "kind": "backend-vs-backend v1 (0 rewrites fired; harness parity proven)",
+   "samples": [
+    {
+     "suite": "timm-dynamic2",
+     "entry": "cait_xs24_384"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "mixnet_xxl"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "resnetv2_34d"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_medium_patch16_gap_256"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "swinv2_cr_tiny_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_little_patch16_reg4_gap_256"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "resnetv2_50d_evos"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "gmlp_s16_224"
+    }
+   ]
+  },
+  {
+   "seed": 783506964,
+   "kind": "backend-vs-backend v1.1 (nominal plans landed; rewrites blocked by target identity + placeholder weights)",
+   "samples": [
+    {
+     "suite": "timm-dynamic2",
+     "entry": "nf_regnet_b5"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_base_patch32_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "convnext_large"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "cspresnet50w"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "efficientnet_cc_b0_4e"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "test_byobnet"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "skresnet18"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "seresnextaa201d_32x8d"
+    }
+   ]
+  },
+  {
+   "seed": 2067864653,
+   "kind": "backend v2: linear_gelu rewrite fired (blocked at constant lifting); parity clean elsewhere",
+   "samples": [
+    {
+     "suite": "timm-dynamic2",
+     "entry": "resnetblur101d"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "semnasnet_140"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "eva02_tiny_patch14_336"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "lcnet_100"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_srelpos_medium_patch16_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "legacy_seresnet34"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "tf_efficientnet_es"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "naflexvit_base_patch16_parfac_gap"
+    }
+   ]
+  },
+  {
+   "seed": 3215285767,
+   "kind": "backend v3 (constant registry): COMPOSED REWRITES FIRED end-to-end",
+   "samples": [
+    {
+     "suite": "timm-dynamic2",
+     "entry": "convnext_atto_ols"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_base_patch14_reg1_tipsv2"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "dpn48b"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "efficientformerv2_s1"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "res2next50"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "repvgg_b0"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_giant_patch14_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "maxvit_rmlp_small_rw_224"
+    }
+   ],
+   "outcome": "linear_gelu fired 12/40/18x + fp8_linear 4x on three models; parity 0.005-0.012 (numerics-rung scale); typed 0.84-0.97x vs inductor where fired -> naive tile schedule loses on skinny shapes; 1 dtype crash (efficientformerv2, fp8 bias dtype).",
+   "results": [
+    {
+     "model": "convnext_atto_ols",
+     "batch": 8,
+     "inductor_compile_s": 4.96,
+     "inductor_ms": 0.489,
+     "typed_compile_s": 0.76,
+     "typed_ms": 0.492,
+     "rewrites": {
+      "fp8_linear": 0,
+      "fp8_matmul": 0,
+      "linear_gelu": 0,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 0.994,
+     "parity_max_rel": 0.0
+    },
+    {
+     "model": "vit_base_patch14_reg1_tipsv2",
+     "batch": 8,
+     "inductor_compile_s": 3.12,
+     "inductor_ms": 11.111,
+     "typed_compile_s": 3.6,
+     "typed_ms": 13.21,
+     "rewrites": {
+      "fp8_linear": 0,
+      "fp8_matmul": 0,
+      "linear_gelu": 12,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 0.841,
+     "parity_max_rel": 0.00987
+    },
+    {
+     "model": "dpn48b",
+     "batch": 8,
+     "inductor_compile_s": 9.14,
+     "inductor_ms": 0.849,
+     "typed_compile_s": 1.48,
+     "typed_ms": 0.871,
+     "rewrites": {
+      "fp8_linear": 0,
+      "fp8_matmul": 0,
+      "linear_gelu": 0,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 0.975,
+     "parity_max_rel": 0.0
+    },
+    {
+     "model": "efficientformerv2_s1",
+     "error": "RuntimeError: expected scalar type Float but found BFloat16"
+    },
+    {
+     "model": "res2next50",
+     "batch": 8,
+     "inductor_compile_s": 7.02,
+     "inductor_ms": 1.435,
+     "typed_compile_s": 2.24,
+     "typed_ms": 1.441,
+     "rewrites": {
+      "fp8_linear": 0,
+      "fp8_matmul": 0,
+      "linear_gelu": 0,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 0.996,
+     "parity_max_rel": 0.0
+    },
+    {
+     "model": "repvgg_b0",
+     "batch": 8,
+     "inductor_compile_s": 4.1,
+     "inductor_ms": 0.929,
+     "typed_compile_s": 1.7,
+     "typed_ms": 0.924,
+     "rewrites": {
+      "fp8_linear": 0,
+      "fp8_matmul": 0,
+      "linear_gelu": 0,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 1.005,
+     "parity_max_rel": 0.0
+    },
+    {
+     "model": "vit_giant_patch14_224",
+     "batch": 8,
+     "inductor_compile_s": 10.74,
+     "inductor_ms": 31.267,
+     "typed_compile_s": 9.73,
+     "typed_ms": 32.32,
+     "rewrites": {
+      "fp8_linear": 0,
+      "fp8_matmul": 0,
+      "linear_gelu": 40,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 0.967,
+     "parity_max_rel": 0.01163
+    },
+    {
+     "model": "maxvit_rmlp_small_rw_224",
+     "batch": 8,
+     "inductor_compile_s": 22.08,
+     "inductor_ms": 3.815,
+     "typed_compile_s": 18.89,
+     "typed_ms": 4.21,
+     "rewrites": {
+      "fp8_linear": 4,
+      "fp8_matmul": 0,
+      "linear_gelu": 18,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 0.906,
+     "parity_max_rel": 0.0045
+    }
+   ]
   }
  ]
 }

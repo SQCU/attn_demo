@@ -1,0 +1,91 @@
+{
+ "sample": "vit_srelpos_medium_patch16_224",
+ "gemm_sites": 10,
+ "rungs": {
+  "fp8_e4m3": 2,
+  "bf16": 7,
+  "bf16_unknown": 1
+ },
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 27"
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "statement": "self.proj(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.vision_transformer_relpos:RelPosAttention.forward@78",
+   "statement": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim).permute(2,",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 212"
+  },
+  {
+   "site": "timm.models.vision_transformer_relpos:RelPosAttention.forward@78",
+   "statement": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 212"
+  },
+  {
+   "site": "timm.models.vision_transformer_relpos:RelPosAttention.forward@78",
+   "statement": "self.qkv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 212"
+  },
+  {
+   "site": "timm.models.vision_transformer_relpos:RelPosAttention.forward@105",
+   "statement": "x = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 212"
+  },
+  {
+   "site": "timm.models.vision_transformer_relpos:RelPosAttention.forward@105",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 212"
+  },
+  {
+   "site": "timm.models.vision_transformer_relpos:RelPosAttention.forward@108",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 212"
+  },
+  {
+   "site": "timm.models.vision_transformer_relpos:VisionTransformerRelPos.forward_head@530",
+   "statement": "self.head(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  }
+ ]
+}

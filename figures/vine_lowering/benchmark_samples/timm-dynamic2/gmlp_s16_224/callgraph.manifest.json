@@ -1,0 +1,410 @@
+{
+  "entries": [
+    "timm.models.mlp_mixer:MlpMixer.forward",
+    "timm.layers.mlp:GatedMlp.forward",
+    "timm.layers.patch_embed:PatchEmbed.forward",
+    "timm.models.mlp_mixer:SpatialGatingBlock.forward",
+    "timm.models.mlp_mixer:SpatialGatingUnit.forward"
+  ],
+  "bodies": {
+    "timm.layers.mlp:GatedMlp.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.patch_embed:PatchEmbed.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 6,
+        "leaf_call": 64
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 6
+    },
+    "timm.models.mlp_mixer:MlpMixer.forward": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.models.mlp_mixer:SpatialGatingBlock.forward": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.mlp_mixer:SpatialGatingUnit.forward": {
+      "constructs": {
+        "leaf_call": 13
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "timm.layers.drop:DropPath.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.format:nchw_to": {
+      "constructs": {
+        "if": 3,
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.mlp_mixer:MlpMixer.forward_features": {
+      "constructs": {
+        "call": 3,
+        "if": 1,
+        "leaf_call": 5,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.models.mlp_mixer:MlpMixer.forward_head": {
+      "constructs": {
+        "if": 1,
+        "if_expression": 1,
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.drop:drop_path": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 14,
+        "return": 1,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "timm.models._manipulate:checkpoint_seq": {
+      "constructs": {
+        "call": 1,
+        "for": 1,
+        "if": 6,
+        "leaf_call": 22,
+        "nested_definition_skipped": 1,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "timm.layers.config:use_reentrant_ckpt": {
+      "constructs": {},
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.layers.mlp:GatedMlp.forward",
+      "vine": "m_timm_layers_mlp::f_GatedMlp_forward",
+      "params": [
+        [
+          "p_self",
+          "T_GatedMlp"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/mlp.py",
+      "line": 204
+    },
+    {
+      "key": "timm.layers.patch_embed:PatchEmbed.forward",
+      "vine": "m_timm_layers_patch_embed::f_PatchEmbed_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PatchEmbed"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.format:nchw_to"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/patch_embed.py",
+      "line": 117
+    },
+    {
+      "key": "timm.models.mlp_mixer:MlpMixer.forward",
+      "vine": "m_timm_models_mlp_mixer::f_MlpMixer_forward",
+      "params": [
+        [
+          "p_self",
+          "T_MlpMixer"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.mlp_mixer:MlpMixer.forward_features",
+        "timm.models.mlp_mixer:MlpMixer.forward_head"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/mlp_mixer.py",
+      "line": 512
+    },
+    {
+      "key": "timm.models.mlp_mixer:SpatialGatingBlock.forward",
+      "vine": "m_timm_models_mlp_mixer::f_SpatialGatingBlock_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SpatialGatingBlock"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.drop:DropPath.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/mlp_mixer.py",
+      "line": 259
+    },
+    {
+      "key": "timm.models.mlp_mixer:SpatialGatingUnit.forward",
+      "vine": "m_timm_models_mlp_mixer::f_SpatialGatingUnit_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SpatialGatingUnit"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/mlp_mixer.py",
+      "line": 206
+    },
+    {
+      "key": "timm.layers.drop:DropPath.forward",
+      "vine": "m_timm_layers_drop::f_DropPath_forward",
+      "params": [
+        [
+          "p_self",
+          "T_DropPath"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:drop_path"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 186
+    },
+    {
+      "key": "timm.layers.format:nchw_to",
+      "vine": "m_timm_layers_format::f_nchw_to",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_fmt",
+          "T_Format"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/format.py",
+      "line": 57
+    },
+    {
+      "key": "timm.models.mlp_mixer:MlpMixer.forward_features",
+      "vine": "m_timm_models_mlp_mixer::f_MlpMixer_forward_features",
+      "params": [
+        [
+          "p_self",
+          "T_MlpMixer"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.patch_embed:PatchEmbed.forward",
+        "timm.models._manipulate:checkpoint_seq"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/mlp_mixer.py",
+      "line": 487
+    },
+    {
+      "key": "timm.models.mlp_mixer:MlpMixer.forward_head",
+      "vine": "m_timm_models_mlp_mixer::f_MlpMixer_forward_head",
+      "params": [
+        [
+          "p_self",
+          "T_MlpMixer"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/mlp_mixer.py",
+      "line": 497
+    },
+    {
+      "key": "timm.layers.drop:drop_path",
+      "vine": "m_timm_layers_drop::f_drop_path",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_drop_prob",
+          "F32"
+        ],
+        [
+          "p_training",
+          "Bool"
+        ],
+        [
+          "p_scale_by_keep",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 158
+    },
+    {
+      "key": "timm.models._manipulate:checkpoint_seq",
+      "vine": "m_timm_models__manipulate::f_checkpoint_seq",
+      "params": [
+        [
+          "p_functions",
+          "T_Any"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_every",
+          "N32"
+        ],
+        [
+          "p_flatten",
+          "Bool"
+        ],
+        [
+          "p_skip_last",
+          "Bool"
+        ],
+        [
+          "p_use_reentrant",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.config:use_reentrant_ckpt"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+      "line": 213
+    },
+    {
+      "key": "timm.layers.config:use_reentrant_ckpt",
+      "vine": "m_timm_layers_config::f_use_reentrant_ckpt",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+      "line": 159
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_DropPath": "opaque: class timm.layers.drop:DropPath",
+    "T_Format": "opaque: class timm.layers.format:Format",
+    "T_GatedMlp": "opaque: class timm.layers.mlp:GatedMlp",
+    "T_MlpMixer": "opaque: class timm.models.mlp_mixer:MlpMixer",
+    "T_NCHW": "opaque: class attribute external:NCHW",
+    "T_PatchEmbed": "opaque: class timm.layers.patch_embed:PatchEmbed",
+    "T_Sequential": "opaque: class attribute external:Sequential",
+    "T_SpatialGatingBlock": "opaque: class timm.models.mlp_mixer:SpatialGatingBlock",
+    "T_SpatialGatingUnit": "opaque: class timm.models.mlp_mixer:SpatialGatingUnit",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "timm.layers.drop:DropPath": "opaque struct T_DropPath",
+    "timm.layers.format:Format": "opaque struct T_Format",
+    "timm.layers.mlp:GatedMlp": "opaque struct T_GatedMlp",
+    "timm.layers.patch_embed:PatchEmbed": "opaque struct T_PatchEmbed",
+    "timm.models.mlp_mixer:MlpMixer": "opaque struct T_MlpMixer",
+    "timm.models.mlp_mixer:SpatialGatingBlock": "opaque struct T_SpatialGatingBlock",
+    "timm.models.mlp_mixer:SpatialGatingUnit": "opaque struct T_SpatialGatingUnit"
+  },
+  "unmapped_annotations": {}
+}

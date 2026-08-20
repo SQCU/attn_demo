@@ -1,0 +1,31 @@
+{
+ "sample": "nf_regnet_b5",
+ "gemm_sites": 3,
+ "rungs": {
+  "bf16": 3
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 28"
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@60",
+   "statement": "self.fc1(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 54"
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@62",
+   "statement": "self.fc2(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 54"
+  }
+ ]
+}

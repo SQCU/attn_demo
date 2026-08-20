@@ -1,0 +1,166 @@
+{
+ "sample": "efficientformerv2_s1",
+ "gemm_sites": 22,
+ "rungs": {
+  "fp8_e4m3": 12,
+  "bf16_unknown": 1,
+  "bf16": 9
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+   "statement": "self.conv(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
+   "statement": "getattr(self, 'aa', None)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
+   "statement": "self.aa(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 17"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:Attention2d.forward@217",
+   "statement": "q @ k",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:Attention2d.forward@219",
+   "statement": "self.talking_head1(attn)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:Attention2d.forward@221",
+   "statement": "self.talking_head2(attn)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:Attention2d.forward@223",
+   "statement": "x = (attn @ v).transpose(2, 3)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:Attention2d.forward@223",
+   "statement": "(attn @ v).transpose(2, 3)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:Attention2d.forward@223",
+   "statement": "attn @ v",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:Attention2d.forward@229",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 182"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:Attention2dDownsample.forward@360",
+   "statement": "q @ k",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:Attention2dDownsample.forward@364",
+   "statement": "x = (attn @ v).transpose(2, 3)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:Attention2dDownsample.forward@364",
+   "statement": "(attn @ v).transpose(2, 3)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:Attention2dDownsample.forward@364",
+   "statement": "attn @ v",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:ConvMlpWithNorm.forward@470",
+   "statement": "self.fc1(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 263"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:ConvMlpWithNorm.forward@471",
+   "statement": "self.mid(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 263"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:ConvNorm.forward@102",
+   "statement": "self.conv(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:Downsample.forward@415",
+   "statement": "self.conv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 281"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:LocalGlobalQuery.forward@248",
+   "statement": "self.local(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 329"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:EfficientFormerV2.forward_features@838",
+   "statement": "self.stem(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 449 (method:norm)"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:EfficientFormerV2.forward_head@849",
+   "statement": "self.head(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 287"
+  },
+  {
+   "site": "timm.models.efficientformer_v2:EfficientFormerV2.forward_head@849",
+   "statement": "self.head_dist(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 287"
+  }
+ ]
+}

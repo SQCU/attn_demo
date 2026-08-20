@@ -1,0 +1,71 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 58,
+  "torch_functional": 2
+ },
+ "counts": {
+  "inplace_mutation_on_borrowed": 1,
+  "scalar_structure_leak": 1
+ },
+ "annotations": [
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "timm.layers.drop:drop_path",
+   "py": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:172",
+   "statement": "x.new_empty(shape)",
+   "origin": "(x.shape[0],) + (1,) * (x.ndim - 1)",
+   "origin_py": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:171",
+   "evidence_path": [
+    191,
+    190,
+    199,
+    200
+   ],
+   "vine_tir": {
+    "191": [
+     "Bool",
+     "(Bool,)",
+     "T_Tensor"
+    ],
+    "190": [
+     "()",
+     "Bool"
+    ],
+    "200": [
+     "T_Any",
+     "Bool"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "add_",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py:116",
+   "statement": "self.num_batches_tracked.add_(1)",
+   "evidence_path": [
+    61
+   ],
+   "vine_tir": {
+    "61": [
+     "T_Tensor",
+     "T_Any",
+     "N32"
+    ]
+   },
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  }
+ ]
+}

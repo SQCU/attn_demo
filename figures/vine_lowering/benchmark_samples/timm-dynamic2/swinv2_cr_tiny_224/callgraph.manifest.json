@@ -1,0 +1,705 @@
+{
+  "entries": [
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr.forward",
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+    "timm.layers.classifier:ClassifierHead.forward",
+    "timm.layers.mlp:Mlp.forward",
+    "timm.models.swin_transformer_v2_cr:PatchEmbed.forward",
+    "timm.models.swin_transformer_v2_cr:PatchMerging.forward",
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock.forward",
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrStage.forward",
+    "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward"
+  ],
+  "bodies": {
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward": {
+      "constructs": {
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.classifier:ClassifierHead.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.mlp:Mlp.forward": {
+      "constructs": {
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.swin_transformer_v2_cr:PatchEmbed.forward": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 22
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 4
+    },
+    "timm.models.swin_transformer_v2_cr:PatchMerging.forward": {
+      "constructs": {
+        "leaf_call": 20
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 6
+    },
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr.forward": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock.forward": {
+      "constructs": {
+        "call": 4,
+        "leaf_call": 13
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 3,
+      "python_locals": 4
+    },
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrStage.forward": {
+      "constructs": {
+        "call": 5,
+        "for": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 4,
+      "python_locals": 1
+    },
+    "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 52
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 10
+    },
+    "timm.layers.drop:DropPath.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models._manipulate:checkpoint": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr.forward_features": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr.forward_head": {
+      "constructs": {
+        "call": 2,
+        "if_expression": 1
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock._shifted_window_attn": {
+      "constructs": {
+        "call": 4,
+        "if": 3,
+        "leaf_call": 57
+      },
+      "holes_at_type_conflicts": 10,
+      "static_edges": 4,
+      "python_locals": 15
+    },
+    "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention._relative_positional_encodings": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 10
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 2
+    },
+    "timm.models.swin_transformer_v2_cr:bchw_to_bhwc": {
+      "constructs": {
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.swin_transformer_v2_cr:bhwc_to_bchw": {
+      "constructs": {
+        "leaf_call": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.config:use_reentrant_ckpt": {
+      "constructs": {},
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.drop:drop_path": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 14,
+        "return": 1,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock.get_attn_mask": {
+      "constructs": {
+        "call": 1,
+        "for": 2,
+        "if": 2,
+        "leaf_call": 56
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 1,
+      "python_locals": 6
+    },
+    "timm.models.swin_transformer_v2_cr:window_partition": {
+      "constructs": {
+        "leaf_call": 18
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 5
+    },
+    "timm.models.swin_transformer_v2_cr:window_reverse": {
+      "constructs": {
+        "leaf_call": 15
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 4
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "vine": "m_timm_layers_adaptive_avgmax_pool::f_SelectAdaptivePool2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SelectAdaptivePool2d"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+      "line": 171
+    },
+    {
+      "key": "timm.layers.classifier:ClassifierHead.forward",
+      "vine": "m_timm_layers_classifier::f_ClassifierHead_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ClassifierHead"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+      "line": 136
+    },
+    {
+      "key": "timm.layers.mlp:Mlp.forward",
+      "vine": "m_timm_layers_mlp::f_Mlp_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Mlp"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/mlp.py",
+      "line": 47
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:PatchEmbed.forward",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_PatchEmbed_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PatchEmbed"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 575
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:PatchMerging.forward",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_PatchMerging_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PatchMerging"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 506
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr.forward",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_SwinTransformerV2Cr_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SwinTransformerV2Cr"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr.forward_features",
+        "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr.forward_head"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 981
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock.forward",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_SwinTransformerV2CrBlock_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SwinTransformerV2CrBlock"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.drop:DropPath.forward",
+        "timm.layers.mlp:Mlp.forward",
+        "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock._shifted_window_attn"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 458
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrStage.forward",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_SwinTransformerV2CrStage_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SwinTransformerV2CrStage"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models._manipulate:checkpoint",
+        "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock.forward",
+        "timm.models.swin_transformer_v2_cr:bchw_to_bhwc",
+        "timm.models.swin_transformer_v2_cr:bhwc_to_bchw"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 694
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_WindowMultiHeadAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_WindowMultiHeadAttention"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_mask",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention._relative_positional_encodings"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 205
+    },
+    {
+      "key": "timm.layers.drop:DropPath.forward",
+      "vine": "m_timm_layers_drop::f_DropPath_forward",
+      "params": [
+        [
+          "p_self",
+          "T_DropPath"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:drop_path"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 186
+    },
+    {
+      "key": "timm.models._manipulate:checkpoint",
+      "vine": "m_timm_models__manipulate::f_checkpoint",
+      "params": [
+        [
+          "p_function",
+          "T_Any"
+        ],
+        [
+          "p_use_reentrant",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.config:use_reentrant_ckpt"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+      "line": 191
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr.forward_features",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_SwinTransformerV2Cr_forward_features",
+      "params": [
+        [
+          "p_self",
+          "T_SwinTransformerV2Cr"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.swin_transformer_v2_cr:PatchEmbed.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 973
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr.forward_head",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_SwinTransformerV2Cr_forward_head",
+      "params": [
+        [
+          "p_self",
+          "T_SwinTransformerV2Cr"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.classifier:ClassifierHead.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 978
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock._shifted_window_attn",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_SwinTransformerV2CrBlock__shifted_window_attn",
+      "params": [
+        [
+          "p_self",
+          "T_SwinTransformerV2CrBlock"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock.get_attn_mask",
+        "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward",
+        "timm.models.swin_transformer_v2_cr:window_partition",
+        "timm.models.swin_transformer_v2_cr:window_reverse"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 416
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention._relative_positional_encodings",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_WindowMultiHeadAttention__relative_positional_encodings",
+      "params": [
+        [
+          "p_self",
+          "T_WindowMultiHeadAttention"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.mlp:Mlp.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 191
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:bchw_to_bhwc",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_bchw_to_bhwc",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 52
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:bhwc_to_bchw",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_bhwc_to_bchw",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 57
+    },
+    {
+      "key": "timm.layers.config:use_reentrant_ckpt",
+      "vine": "m_timm_layers_config::f_use_reentrant_ckpt",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+      "line": 159
+    },
+    {
+      "key": "timm.layers.drop:drop_path",
+      "vine": "m_timm_layers_drop::f_drop_path",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_drop_prob",
+          "F32"
+        ],
+        [
+          "p_training",
+          "Bool"
+        ],
+        [
+          "p_scale_by_keep",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 158
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock.get_attn_mask",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_SwinTransformerV2CrBlock_get_attn_mask",
+      "params": [
+        [
+          "p_self",
+          "T_SwinTransformerV2CrBlock"
+        ],
+        [
+          "p_x",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_device",
+          "Option[T_device]"
+        ],
+        [
+          "p_dtype",
+          "Option[T_dtype]"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "timm.models.swin_transformer_v2_cr:window_partition"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 361
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:window_partition",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_window_partition",
+      "params": [
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_window_size",
+          "(N32, N32)"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 62
+    },
+    {
+      "key": "timm.models.swin_transformer_v2_cr:window_reverse",
+      "vine": "m_timm_models_swin_transformer_v2_cr::f_window_reverse",
+      "params": [
+        [
+          "p_windows",
+          "T_Tensor"
+        ],
+        [
+          "p_window_size",
+          "(N32, N32)"
+        ],
+        [
+          "p_img_size",
+          "(N32, N32)"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py",
+      "line": 79
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_ClassifierHead": "opaque: class timm.layers.classifier:ClassifierHead",
+    "T_DropPath": "opaque: class timm.layers.drop:DropPath",
+    "T_Mlp": "opaque: class timm.layers.mlp:Mlp",
+    "T_Parameter": "opaque: class attribute external:Parameter",
+    "T_PatchEmbed": "opaque: class timm.models.swin_transformer_v2_cr:PatchEmbed",
+    "T_PatchMerging": "opaque: class timm.models.swin_transformer_v2_cr:PatchMerging",
+    "T_SelectAdaptivePool2d": "opaque: class timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d",
+    "T_SwinTransformerV2Cr": "opaque: class timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr",
+    "T_SwinTransformerV2CrBlock": "opaque: class timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock",
+    "T_SwinTransformerV2CrStage": "opaque: class timm.models.swin_transformer_v2_cr:SwinTransformerV2CrStage",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor",
+    "T_WindowMultiHeadAttention": "opaque: class timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention",
+    "T_device": "opaque: external torch.device",
+    "T_dtype": "opaque: external torch.dtype"
+  },
+  "class_decisions": {
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d": "opaque struct T_SelectAdaptivePool2d",
+    "timm.layers.classifier:ClassifierHead": "opaque struct T_ClassifierHead",
+    "timm.layers.drop:DropPath": "opaque struct T_DropPath",
+    "timm.layers.mlp:Mlp": "opaque struct T_Mlp",
+    "timm.models.swin_transformer_v2_cr:PatchEmbed": "opaque struct T_PatchEmbed",
+    "timm.models.swin_transformer_v2_cr:PatchMerging": "opaque struct T_PatchMerging",
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2Cr": "opaque struct T_SwinTransformerV2Cr",
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock": "opaque struct T_SwinTransformerV2CrBlock",
+    "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrStage": "opaque struct T_SwinTransformerV2CrStage",
+    "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention": "opaque struct T_WindowMultiHeadAttention"
+  },
+  "unmapped_annotations": {}
+}

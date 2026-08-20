@@ -1,0 +1,7 @@
+{
+ "sample": "gmlp_s16_224",
+ "gemm_sites": 0,
+ "rungs": {},
+ "fused_chains": [],
+ "plan": []
+}

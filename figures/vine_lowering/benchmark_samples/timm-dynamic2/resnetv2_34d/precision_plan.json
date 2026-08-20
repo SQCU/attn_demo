@@ -1,0 +1,7 @@
+{
+ "sample": "resnetv2_34d",
+ "gemm_sites": 0,
+ "rungs": {},
+ "fused_chains": [],
+ "plan": []
+}

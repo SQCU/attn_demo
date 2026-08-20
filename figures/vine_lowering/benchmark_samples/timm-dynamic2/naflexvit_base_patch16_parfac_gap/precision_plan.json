@@ -1,0 +1,273 @@
+{
+ "sample": "naflexvit_base_patch16_parfac_gap",
+ "gemm_sites": 36,
+ "rungs": {
+  "bf16_unknown": 23,
+  "fp8_e4m3": 3,
+  "bf16": 10
+ },
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.attention:Attention.forward@118",
+   "statement": "self.gate(x).sigmoid() if self.gate is not None else None",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.attention:Attention.forward@118",
+   "statement": "self.gate(x).sigmoid()",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:Attention.forward@118",
+   "statement": "self.gate(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:Attention.forward@119",
+   "statement": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim).permute(2,",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:Attention.forward@119",
+   "statement": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:Attention.forward@119",
+   "statement": "self.qkv(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:Attention.forward@124",
+   "statement": "F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:Attention.forward@137",
+   "statement": "x = attn @ v",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.attention:Attention.forward@137",
+   "statement": "attn @ v",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.attention:Attention.forward@143",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 83"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 112"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds.forward@893",
+   "statement": "_assert(x.ndim == 4, 'Expecting 2D image input with input ndim == 4')",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds.forward@908",
+   "statement": "self.patch_interpolator(x, self.proj.weight, self.proj.bias, patch_siz",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 305"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds.forward@920",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 305"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds.forward@929",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 305"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexVit.forward@1890",
+   "statement": "x.get('patch_valid', patch_valid)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 344"
+  },
+  {
+   "site": "timm.models.vision_transformer:Block.forward@212",
+   "statement": "x + self.drop_path1(self.ls1(self.attn(self.norm1(x), attn_mask=attn_m",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 358"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds._apply_factorized_naflex_pos_embed@769",
+   "statement": "min(x.shape[1], pos.shape[1])",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds._apply_factorized_naflex_pos_embed_grid_sample@821",
+   "statement": "torch.arange(B, device=device, dtype=torch.long)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds._apply_learned_naflex_pos_embed@626",
+   "statement": "x[:, :seq_len].index_add_(0, torch.as_tensor(batch_indices, device=x.d",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds._apply_learned_naflex_pos_embed_grid_sample@661",
+   "statement": "torch.zeros(B, 2, 3, device=device, dtype=torch.float32)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds._apply_learned_naflex_pos_embed_grid_sample@667",
+   "statement": "F.affine_grid(theta, (B, C, grid_size_y, grid_size_x), align_corners=F",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds._apply_learned_naflex_pos_embed_grid_sample@668",
+   "statement": "F.grid_sample(self.pos_embed.permute(0, 3, 1, 2).expand(B, -1, -1, -1)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds._apply_learned_naflex_pos_embed_grid_sample@668",
+   "statement": "F.grid_sample(self.pos_embed.permute(0, 3, 1, 2).expand(B, -1, -1, -1)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds._apply_learned_naflex_pos_embed_grid_sample@669",
+   "statement": "self.pos_embed.permute(0, 3, 1, 2).expand(B, -1, -1, -1).float()",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds._apply_learned_naflex_pos_embed_grid_sample@669",
+   "statement": "self.pos_embed.permute(0, 3, 1, 2).expand(B, -1, -1, -1)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds._apply_learned_naflex_pos_embed_grid_sample@676",
+   "statement": "torch.arange(B, device=device, dtype=torch.long)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexEmbeds._apply_learned_pos_embed@695",
+   "statement": "self.pos_embed.reshape(1, orig_h * orig_w, -1)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexVit.forward_features@1777",
+   "statement": "embeds.get('keep_indices', None)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 912 (method:norm)"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexVit.forward_features@1787",
+   "statement": "apply_keep_indices_nlc(x, rope_embed, keep_indices, pos_embed_has_batc",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "path reaches sensitive node 912 (method:norm)"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexVit.forward_features@1803",
+   "statement": "blk(x, rope=rope_embeds, attn_mask=attn_mask)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 912 (method:norm)"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexVit.forward_head@1860",
+   "statement": "self.head(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexVit._generate_rope_naflex@1467",
+   "statement": "unique_sizes.append(grid_size)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexVit._generate_rope_naflex@1468",
+   "statement": "size_to_indices[grid_size].append(bi)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.models.naflexvit:NaFlexVit._generate_rope_naflex@1500",
+   "statement": "self.rope.get_embed(shape=grid_size)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  }
+ ]
+}

@@ -1,0 +1,7 @@
+{
+ "sample": "resnetv2_50d_evos",
+ "gemm_sites": 0,
+ "rungs": {},
+ "fused_chains": [],
+ "plan": []
+}

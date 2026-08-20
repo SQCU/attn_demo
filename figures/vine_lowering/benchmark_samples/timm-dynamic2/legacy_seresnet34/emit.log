@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/legacy_seresnet34/callgraph.vi (6 fns, 23 leaf kernels, 97 py nodes, 82 dataflow edges, 6 structs); 8 holes at type conflicts, 10 unification conflicts
+constructs: call=8, if=2, if_expression=1, leaf_call=27
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/legacy_seresnet34/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/legacy_seresnet34/callgraph.pygraph.json

@@ -1,0 +1,41 @@
+{
+ "sample": "res2next50",
+ "gemm_sites": 3,
+ "rungs": {
+  "fp8_e4m3": 2,
+  "bf16": 1
+ },
+ "fused_chains": [
+  {
+   "owner": "Bottle2neck",
+   "linear_attr": "conv1",
+   "activation": "relu",
+   "activation_attr": "relu",
+   "rung": "fp8_e4m3",
+   "site": "timm.models.res2net:Bottle2neck.forward@93"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.models.res2net:Bottle2neck.forward@93",
+   "statement": "self.conv1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.res2net:Bottle2neck.forward@116",
+   "statement": "self.conv3(out)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.resnet:ResNet.forward_features@745",
+   "statement": "self.conv1(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 108"
+  }
+ ]
+}

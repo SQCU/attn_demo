@@ -1,0 +1,52 @@
+{
+ "sample": "cait_xs24_384",
+ "gemm_sites": 6,
+ "rungs": {
+  "bf16": 6
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.models.cait:ClassAttn.forward@72",
+   "statement": "x_cls = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 196"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@72",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 196"
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@178",
+   "statement": "x = (attn @ v).transpose(1, 2).reshape(B, N, C)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 297"
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@178",
+   "statement": "(attn @ v).transpose(1, 2).reshape(B, N, C)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 297"
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@178",
+   "statement": "(attn @ v).transpose(1, 2)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 297"
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@178",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 297"
+  }
+ ]
+}

@@ -1,0 +1,31 @@
+{
+ "sample": "seresnextaa201d_32x8d",
+ "gemm_sites": 3,
+ "rungs": {
+  "bf16": 3
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@60",
+   "statement": "self.fc1(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 38"
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@62",
+   "statement": "self.fc2(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 38"
+  },
+  {
+   "site": "timm.models.resnet:ResNet.forward_features@745",
+   "statement": "self.conv1(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 102"
+  }
+ ]
+}

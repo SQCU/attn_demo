@@ -1,0 +1,40 @@
+{
+ "sample": "dpn48b",
+ "gemm_sites": 4,
+ "rungs": {
+  "fp8_e4m3": 1,
+  "bf16_unknown": 1,
+  "bf16": 2
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+   "statement": "self.conv(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
+   "statement": "getattr(self, 'aa', None)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
+   "statement": "self.aa(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 21"
+  },
+  {
+   "site": "timm.models.dpn:DPN.forward_features@282",
+   "statement": "self.features(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 111"
+  }
+ ]
+}

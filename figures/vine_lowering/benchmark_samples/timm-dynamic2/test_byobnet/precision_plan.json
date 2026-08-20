@@ -1,0 +1,131 @@
+{
+ "sample": "test_byobnet",
+ "gemm_sites": 17,
+ "rungs": {
+  "bf16": 13,
+  "fp8_e4m3": 3,
+  "bf16_unknown": 1
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 28"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+   "statement": "self.conv(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
+   "statement": "getattr(self, 'aa', None)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
+   "statement": "self.aa(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 45"
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@60",
+   "statement": "self.fc1(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 139"
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@62",
+   "statement": "self.fc2(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 139"
+  },
+  {
+   "site": "timm.models.byobnet:BasicBlock.forward@405",
+   "statement": "self.conv1_kxk(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.byobnet:BasicBlock.forward@407",
+   "statement": "self.conv2_kxk(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.byobnet:BottleneckBlock.forward@493",
+   "statement": "self.conv1_1x1(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 188"
+  },
+  {
+   "site": "timm.models.byobnet:BottleneckBlock.forward@494",
+   "statement": "self.conv2_kxk(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 188"
+  },
+  {
+   "site": "timm.models.byobnet:BottleneckBlock.forward@497",
+   "statement": "self.conv3_1x1(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 188"
+  },
+  {
+   "site": "timm.models.byobnet:DarkBlock.forward@577",
+   "statement": "self.conv1_1x1(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 217"
+  },
+  {
+   "site": "timm.models.byobnet:DarkBlock.forward@579",
+   "statement": "self.conv2_kxk(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 217"
+  },
+  {
+   "site": "timm.models.byobnet:DownsampleAvg.forward@303",
+   "statement": "self.conv(self.pool(x))",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 222"
+  },
+  {
+   "site": "timm.models.byobnet:EdgeBlock.forward@656",
+   "statement": "self.conv1_kxk(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 245"
+  },
+  {
+   "site": "timm.models.byobnet:EdgeBlock.forward@658",
+   "statement": "self.conv2_1x1(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 245"
+  },
+  {
+   "site": "timm.models.byobnet:ByobNet.forward_features@1758",
+   "statement": "self.stem(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 197"
+  }
+ ]
+}

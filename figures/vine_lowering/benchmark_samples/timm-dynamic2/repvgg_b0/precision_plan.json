@@ -1,0 +1,75 @@
+{
+ "sample": "repvgg_b0",
+ "gemm_sites": 9,
+ "rungs": {
+  "bf16": 7,
+  "fp8_e4m3": 1,
+  "bf16_unknown": 1
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 20"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+   "statement": "self.conv(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
+   "statement": "getattr(self, 'aa', None)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
+   "statement": "self.aa(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 37"
+  },
+  {
+   "site": "timm.models.byobnet:RepVggBlock.forward@745",
+   "statement": "self.reparam_conv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 119"
+  },
+  {
+   "site": "timm.models.byobnet:RepVggBlock.forward@748",
+   "statement": "self.conv_1x1(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 146"
+  },
+  {
+   "site": "timm.models.byobnet:RepVggBlock.forward@748",
+   "statement": "self.conv_kxk(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 146"
+  },
+  {
+   "site": "timm.models.byobnet:RepVggBlock.forward@751",
+   "statement": "self.conv_1x1(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 146"
+  },
+  {
+   "site": "timm.models.byobnet:RepVggBlock.forward@751",
+   "statement": "self.conv_kxk(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 146"
+  }
+ ]
+}

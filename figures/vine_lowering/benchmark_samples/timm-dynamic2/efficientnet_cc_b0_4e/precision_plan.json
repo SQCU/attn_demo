@@ -1,0 +1,77 @@
+{
+ "sample": "efficientnet_cc_b0_4e",
+ "gemm_sites": 8,
+ "rungs": {
+  "bf16": 6,
+  "bf16_unknown": 1,
+  "fp8_e4m3": 1
+ },
+ "fused_chains": [
+  {
+   "owner": "CondConvResidual",
+   "linear_attr": "routing_fn",
+   "activation": "sigmoid",
+   "activation_attr": null,
+   "rung": "fp8_e4m3",
+   "site": "timm.models._efficientnet_blocks:CondConvResidual.forward@665"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.cond_conv2d:CondConv2d.forward@102",
+   "statement": "weight = torch.matmul(routing_weights, self.weight)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 75"
+  },
+  {
+   "site": "timm.layers.cond_conv2d:CondConv2d.forward@102",
+   "statement": "torch.matmul(routing_weights, self.weight)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 75"
+  },
+  {
+   "site": "timm.layers.cond_conv2d:CondConv2d.forward@106",
+   "statement": "if self.bias is not None:\n    bias = torch.matmul(routing_weights, sel",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.cond_conv2d:CondConv2d.forward@107",
+   "statement": "bias = torch.matmul(routing_weights, self.bias)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 75"
+  },
+  {
+   "site": "timm.layers.cond_conv2d:CondConv2d.forward@107",
+   "statement": "torch.matmul(routing_weights, self.bias)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 75"
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:CondConvResidual.forward@665",
+   "statement": "self.routing_fn(pooled_inputs)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:SqueezeExcite.forward@80",
+   "statement": "self.conv_reduce(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 260"
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:SqueezeExcite.forward@82",
+   "statement": "self.conv_expand(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 260"
+  }
+ ]
+}

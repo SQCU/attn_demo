@@ -1,0 +1,80 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 83,
+  "torch_functional": 6
+ },
+ "counts": {
+  "scalar_structure_leak": 2
+ },
+ "annotations": [
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "timm.layers.drop:drop_path",
+   "py": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:172",
+   "statement": "x.new_empty(shape)",
+   "origin": "(x.shape[0],) + (1,) * (x.ndim - 1)",
+   "origin_py": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:171",
+   "evidence_path": [
+    428,
+    427,
+    436,
+    437
+   ],
+   "vine_tir": {
+    "428": [
+     "N32",
+     "(T_Any,)",
+     "T_Any",
+     "Bool"
+    ],
+    "427": [
+     "()",
+     "N32"
+    ],
+    "437": [
+     "T_Any",
+     "N32"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "timm.models.swin_transformer_v2_cr:SwinTransformerV2CrBlock.get_attn_mask",
+   "py": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py:374",
+   "statement": "torch.zeros((1, x.shape[1], x.shape[2], 1), device=x.device, dtype=x.dtype)",
+   "origin": "x.shape[1]",
+   "origin_py": ".venv/lib/python3.12/site-packages/timm/models/swin_transformer_v2_cr.py:374",
+   "evidence_path": [
+    462,
+    461
+   ],
+   "vine_tir": {
+    "462": [
+     "T_Any",
+     "N32"
+    ],
+    "461": [
+     "T_Any",
+     "(N32, T_Any, Bool, N32)",
+     "N32",
+     "Bool"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  }
+ ]
+}
