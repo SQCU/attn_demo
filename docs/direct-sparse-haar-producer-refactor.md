@@ -780,3 +780,61 @@ incomplete 462,260-row first slot and is preserved in the rejected
 only about 1.5% faster than the correct whole-relation scan; it removes
 asymptotic repeated work but does not pretend closure bookkeeping is the next
 throughput lever.
+
+## Compiled width of the complete sparse-video path
+
+The complete coefficient path is composed from six separately callable
+functionals. Their current source boundaries are:
+
+1. serial packet syntax to the block program in `avc_program_cuda.cu` (with
+   direct-prediction normalization in `avc_direct_prediction_cuda.cu`);
+2. caller moment queries to typed prediction closure in
+   `avc_prediction_dependency_cuda.cu`;
+3. counted closure rows to causal packet wave relations in
+   `avc_sample_schedule_cuda.cu`;
+4. wave relations to sparse reconstructed/deblocked macroblock samples in
+   `avc_sample_reconstruction_cuda.cu`;
+5. queried sample tiles to four-child moments in
+   `avc_query_child_moments_cuda.cu`; and
+6. the shared moment-to-Haar-to-ZTC-to-rejection composition in
+   `video_sparse_coefficient_publication.py`.
+
+`video_sparse_decode.py` is the ordinary tuple-returning composition of those
+leaves. It contains no codec implementation of its own. The future sample
+compiler in `video_decode_compiler.py` lowers presentation samples to
+keyframe-rooted demands, partitions whole causal demands into bounded ring
+slots, and records the exact sample, demand, access-unit, causal-depth,
+coefficient-byte, and optimistic resident-wave widths of every slot. Source
+construction therefore decides temporal width before execution; image depth
+or a Python loop is not a kernel specialization.
+
+The relevant widths are different:
+
+- serial entropy depth is within a slice, while independent slices and GOPs
+  provide the entropy width;
+- reference depth is within one keyframe-rooted demand, while demands provide
+  the reconstruction width;
+- dependency closure, schedule scatter, moment evaluation, and coefficient
+  publication are row- or tile-parallel;
+- the coefficient carrier itself costs about 210 KiB/frame at 548 rows and
+  384 bytes/row, only about 2.1 GB/s at 10,000 frames/s.
+
+The 1,000-frame contiguous-prefix workload contains only seven GOP demands and
+is consequently a latency/underfill receipt, not the wide-source throughput
+point. On that exact workload, the accepted resident implementation moved
+from approximately 255 to 328 and then 341.78 frames/s as CTA reconstruction
+and empty-level execution were corrected. Three subsequent organizations were
+measured and removed in separate commits:
+
+- assigning every macroblock phase a globally contended task-ring entry fell
+  to 139.86 frames/s;
+- compiling one, two, four, or eight warps per macroblock from a cost which
+  omitted cooperative barrier participation fell to 149.25 frames/s; and
+- cooperatively staging the bounded 6,912-byte inter-reference neighborhood
+  fell to 166.44 frames/s because its shared-memory footprint reduced resident
+  causal width.
+
+These results distinguish traffic reduction from useful parallelism. The next
+schedule is compiled from independent GOP/slice/tile width, and the production
+functionals remain separately callable rather than being fused into one
+format-specific traversal.

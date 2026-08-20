@@ -17,9 +17,9 @@ from .video_sampling_schedule import VideoSamplingSchedule
 
 class VideoSerialMediaRelation(NamedTuple):
     indices: tuple[MatroskaVideoIndex, ...]
-    presentation_to_packet: tuple[torch.Tensor, ...]
-    packet_to_presentation: tuple[torch.Tensor, ...]
-    packet_keyframe_roots: tuple[torch.Tensor, ...]
+    presentation_media_offsets: torch.Tensor
+    presentation_to_packet_rows: torch.Tensor
+    packet_keyframe_root_rows: torch.Tensor
     packet_media_offsets: torch.Tensor
     packet_file_offsets: torch.Tensor
     packet_sizes: torch.Tensor
@@ -42,22 +42,6 @@ class VideoAccessUnitDemand(NamedTuple):
 def compile_serial_media_relation(
     indices: tuple[MatroskaVideoIndex, ...],
 ) -> VideoSerialMediaRelation:
-    presentation_to_packet = tuple(
-        torch.argsort(index.packet_timecodes, stable=True)
-        for index in indices
-    )
-    packet_to_presentation = tuple(
-        torch.argsort(order, stable=True) for order in presentation_to_packet
-    )
-    roots: list[torch.Tensor] = []
-    for index in indices:
-        packet_ids = torch.arange(index.packet_sizes.shape[0], dtype=torch.int64)
-        keyframes = torch.where(
-            torch.bitwise_and(index.packet_flags, 1) != 0,
-            packet_ids,
-            torch.full_like(packet_ids, -1),
-        )
-        roots.append(torch.cummax(keyframes, dim=0).values)
     packet_counts = torch.tensor(
         tuple(index.packet_sizes.shape[0] for index in indices),
         dtype=torch.int64,
@@ -67,20 +51,48 @@ def compile_serial_media_relation(
     )
     packet_media_offsets[0] = 0
     torch.cumsum(packet_counts, 0, out=packet_media_offsets[1:])
+    packet_file_offsets = torch.cat(tuple(
+        index.packet_file_offsets for index in indices
+    ))
+    packet_sizes = torch.cat(tuple(index.packet_sizes for index in indices))
+    packet_timecodes = torch.cat(tuple(
+        index.packet_timecodes for index in indices
+    ))
+    packet_flags = torch.cat(tuple(index.packet_flags for index in indices))
+    packet_media_ids = torch.repeat_interleave(
+        torch.arange(len(indices), dtype=torch.int64), packet_counts
+    )
+    global_packet_ids = torch.arange(packet_sizes.shape[0], dtype=torch.int64)
+    local_packet_ids = (
+        global_packet_ids - packet_media_offsets[packet_media_ids]
+    )
+    presentation_order = torch.argsort(packet_timecodes, stable=True)
+    presentation_order = presentation_order[
+        torch.argsort(packet_media_ids[presentation_order], stable=True)
+    ]
+    presentation_to_packet_rows = local_packet_ids[presentation_order]
+    keyframe_rows = torch.where(
+        torch.logical_or(
+            torch.bitwise_and(packet_flags, 1) != 0,
+            local_packet_ids == 0,
+        ),
+        global_packet_ids,
+        torch.full_like(global_packet_ids, -1),
+    )
+    packet_keyframe_root_rows = (
+        torch.cummax(keyframe_rows, dim=0).values
+        - packet_media_offsets[packet_media_ids]
+    )
     return VideoSerialMediaRelation(
         indices=indices,
-        presentation_to_packet=presentation_to_packet,
-        packet_to_presentation=packet_to_presentation,
-        packet_keyframe_roots=tuple(roots),
+        presentation_media_offsets=packet_media_offsets,
+        presentation_to_packet_rows=presentation_to_packet_rows,
+        packet_keyframe_root_rows=packet_keyframe_root_rows,
         packet_media_offsets=packet_media_offsets,
-        packet_file_offsets=torch.cat(tuple(
-            index.packet_file_offsets for index in indices
-        )),
-        packet_sizes=torch.cat(tuple(index.packet_sizes for index in indices)),
-        packet_timecodes=torch.cat(tuple(
-            index.packet_timecodes for index in indices
-        )),
-        packet_flags=torch.cat(tuple(index.packet_flags for index in indices)),
+        packet_file_offsets=packet_file_offsets,
+        packet_sizes=packet_sizes,
+        packet_timecodes=packet_timecodes,
+        packet_flags=packet_flags,
     )
 
 
@@ -89,17 +101,15 @@ def compile_access_unit_demand(
     media: VideoSerialMediaRelation,
 ) -> VideoAccessUnitDemand:
     sampled_media_ids = schedule.media_indices
-    sampled_packet_ids = torch.empty_like(schedule.frame_indices)
-    sampled_roots = torch.empty_like(schedule.frame_indices)
-    for media_id, (presentation, roots) in enumerate(zip(
-        media.presentation_to_packet,
-        media.packet_keyframe_roots,
-        strict=True,
-    )):
-        rows = torch.nonzero(sampled_media_ids == media_id).flatten()
-        packets = presentation[schedule.frame_indices[rows]]
-        sampled_packet_ids[rows] = packets
-        sampled_roots[rows] = roots[packets]
+    presentation_rows = (
+        media.presentation_media_offsets[sampled_media_ids]
+        + schedule.frame_indices
+    )
+    sampled_packet_ids = media.presentation_to_packet_rows[presentation_rows]
+    sampled_packet_rows = (
+        media.packet_media_offsets[sampled_media_ids] + sampled_packet_ids
+    )
+    sampled_roots = media.packet_keyframe_root_rows[sampled_packet_rows]
     span_keys = torch.bitwise_xor(
         sampled_media_ids << 48,
         sampled_roots,
