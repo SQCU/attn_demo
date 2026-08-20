@@ -86,7 +86,8 @@ __global__ void scatter_avc_sample_schedule_kernel(
     std::int64_t macroblocks_per_packet,
     std::int64_t wave_count,
     std::int64_t* wave_cursors,
-    std::int64_t* wave_rows) {
+    std::int64_t* wave_rows,
+    std::int64_t* sample_rows) {
   const std::int64_t terminal = *unique_count < unique_capacity
       ? *unique_count : unique_capacity;
   for (std::int64_t unique =
@@ -111,6 +112,7 @@ __global__ void scatter_avc_sample_schedule_kernel(
     const std::int64_t destination = atomicAdd(
         reinterpret_cast<unsigned long long*>(wave_cursors + bucket),1ull);
     if (destination < unique_capacity) wave_rows[destination] = unique;
+    sample_rows[packet * macroblocks_per_packet + address] = unique;
   }
 }
 
@@ -138,6 +140,7 @@ void compile_avc_sample_schedule_cuda_out(
     std::int64_t packet_capacity,
     std::int64_t macroblocks_per_packet,
     std::int64_t wave_count,
+    const at::Tensor& sample_rows,
     const at::Tensor& wave_counts,
     const at::Tensor& wave_offsets,
     const at::Tensor& wave_cursors,
@@ -156,6 +159,8 @@ void compile_avc_sample_schedule_cuda_out(
       "AVC sample schedule geometry operands are invalid");
   TORCH_CHECK(
       packet_capacity > 0 && macroblocks_per_packet > 0 && wave_count > 0 &&
+          sample_rows.is_cuda() && sample_rows.scalar_type() == at::kLong &&
+          sample_rows.numel() == packet_capacity * macroblocks_per_packet &&
           wave_counts.is_cuda() && wave_counts.scalar_type() == at::kLong &&
           wave_offsets.is_cuda() && wave_offsets.scalar_type() == at::kLong &&
           wave_offsets.numel() == wave_counts.numel() + 1 &&
@@ -181,6 +186,9 @@ void compile_avc_sample_schedule_cuda_out(
   C10_CUDA_CHECK(cudaMemsetAsync(
       wave_counts.data_ptr(),0,
       wave_counts.numel() * wave_counts.element_size(),stream));
+  C10_CUDA_CHECK(cudaMemsetAsync(
+      sample_rows.data_ptr(),0xff,
+      sample_rows.numel() * sample_rows.element_size(),stream));
   C10_CUDA_CHECK(cudaMemsetAsync(status.data_ptr(),0,sizeof(std::int32_t),stream));
   count_avc_sample_schedule_kernel<<<
       blocks,kAvcSampleScheduleThreads,0,stream>>>(
@@ -208,7 +216,8 @@ void compile_avc_sample_schedule_cuda_out(
       unique_keys.data_ptr<std::int64_t>(),unique_keys.numel(),
       image_sizes.data_ptr<std::int64_t>(),packet_capacity,
       macroblocks_per_packet,wave_count,
-      wave_cursors.data_ptr<std::int64_t>(),wave_rows.data_ptr<std::int64_t>());
+      wave_cursors.data_ptr<std::int64_t>(),wave_rows.data_ptr<std::int64_t>(),
+      sample_rows.data_ptr<std::int64_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -222,9 +231,9 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "compile_avc_sample_schedule_out(Tensor unique_count, "
       "Tensor unique_keys, Tensor image_sizes, "
       "int packet_capacity, int macroblocks_per_packet, int wave_count, "
-      "Tensor(a!) wave_counts, Tensor(b!) wave_offsets, "
-      "Tensor(c!) wave_cursors, Tensor(d!) wave_rows, "
-      "Tensor scan_workspace, Tensor(e!) status) -> ()");
+      "Tensor(a!) sample_rows, Tensor(b!) wave_counts, "
+      "Tensor(c!) wave_offsets, Tensor(d!) wave_cursors, "
+      "Tensor(e!) wave_rows, Tensor scan_workspace, Tensor(f!) status) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
