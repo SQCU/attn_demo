@@ -300,15 +300,15 @@ void close_avc_prediction_dependencies_cuda_out(
   const auto* topology_macroblock_rows =
       reinterpret_cast<const AvcMacroblockTopologyRow*>(
           topology_macroblocks.data_ptr<std::uint8_t>());
-  const std::int64_t topology_macroblock_count = topology_macroblocks.size(0);
+  std::int64_t topology_macroblock_count = topology_macroblocks.size(0);
   const auto* topology_prediction_rows =
       reinterpret_cast<const AvcPredictionTopologyRow*>(
           topology_predictions.data_ptr<std::uint8_t>());
-  const std::int64_t topology_prediction_count = topology_predictions.size(0);
+  std::int64_t topology_prediction_count = topology_predictions.size(0);
   const auto* reference_ids = slice_reference_ids.data_ptr<std::int64_t>();
-  const std::int64_t nal_capacity = slice_reference_ids.size(0);
+  std::int64_t nal_capacity = slice_reference_ids.size(0);
   const auto* image_sizes = packet_image_sizes.data_ptr<std::int64_t>();
-  const std::int64_t packet_capacity = packet_image_sizes.size(0);
+  std::int64_t packet_capacity = packet_image_sizes.size(0);
   auto* wave = wave_begin.data_ptr<std::int64_t>();
   auto* initial = initial_unique_count.data_ptr<std::int64_t>();
   auto* complete_flag = complete.data_ptr<std::uint8_t>();
