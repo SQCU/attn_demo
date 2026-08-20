@@ -1,14 +1,16 @@
 """Exact residual-frame and value/output gauges for MiniMax-H3.
 
 The residual-frame compiler distinguishes two legal constructions.  A general
-Parseval isometry is exact when normalization is evaluated by pullback to the
-teacher coordinates and pushforward to the frame.  A coordinate injection is
-also compatible with an ordinary learned RMSNorm after the frame is scaled by
-``sqrt(expanded_width / hidden_width)``.  The latter permits zero-capable,
-tile-aligned widening without changing the represented full-precision
-function.  H3's bulk widths (5,376 residual, 14,336 FFN, and 128 per head)
-are already 128-aligned, so any widening here is a numerical-frame
-intervention rather than padding.
+Parseval isometry is deployably exact after each learned RMSNorm gain is folded
+into its consumers and the expanded RMSNorm is non-affine.  Pullback followed
+by pushforward normalization is retained only as a construction-time
+diagnostic; it would add dense work not charged by the deployment cost model.
+A coordinate injection is additionally compatible with ordinary learned
+RMSNorm after the frame is scaled by ``sqrt(expanded_width / hidden_width)``.
+The latter permits zero-capable, tile-aligned widening without changing the
+represented full-precision function.  H3's bulk widths (5,376 residual,
+14,336 FFN, and 128 per head) are already 128-aligned, so any widening here is
+a numerical-frame intervention rather than padding.
 
 Attention exposes an independent exact gauge after its probabilities: value
 coordinates may be permuted and positively balanced within each head when the
@@ -172,22 +174,13 @@ def compile_parseval_residual_frame(isometry: torch.Tensor) -> H3ResidualFrame:
     return H3ResidualFrame(isometry, synthesis, analysis)
 
 
-def synthesize_h3_residual(
+def apply_h3_residual_coordinates(
     hidden: torch.Tensor,
-    frame: H3ResidualFrame,
+    transform: torch.Tensor,
 ) -> torch.Tensor:
-    """Map a row-major residual state into the redundant frame."""
+    """Apply one row-major synthesis or analysis coordinate map."""
 
-    return torch.nn.functional.linear(hidden, frame.synthesis)
-
-
-def analyze_h3_residual(
-    hidden: torch.Tensor,
-    frame: H3ResidualFrame,
-) -> torch.Tensor:
-    """Pull a row-major framed residual state back to teacher coordinates."""
-
-    return torch.nn.functional.linear(hidden, frame.analysis)
+    return torch.nn.functional.linear(hidden, transform)
 
 
 def h3_frame_rms_norm(
@@ -196,12 +189,21 @@ def h3_frame_rms_norm(
     norm_eps: float,
     frame: H3ResidualFrame,
 ) -> torch.Tensor:
-    """Evaluate the exact pullback/base-RMSNorm/pushforward composition."""
+    """Diagnose exact pullback/base-RMSNorm/pushforward normalization.
 
-    base = analyze_h3_residual(hidden, frame)
+    This is not the deployed dense-frame norm: deployment folds the learned
+    gain into each consumer and uses ordinary non-affine RMSNorm directly in
+    frame coordinates.  This diagnostic intentionally remains outside
+    ``summarize_h3_residual_frame_cost``.
+    """
+
+    base = apply_h3_residual_coordinates(hidden, frame.analysis)
     denominator = base.float().square().mean(dim=-1, keepdim=True)
     normalized = base * torch.rsqrt(denominator + norm_eps).to(base.dtype)
-    return synthesize_h3_residual(normalized * norm_weight, frame)
+    return apply_h3_residual_coordinates(
+        normalized * norm_weight,
+        frame.synthesis,
+    )
 
 
 def lift_h3_zero_frame_norm_weight(
@@ -250,6 +252,26 @@ def lift_h3_residual_consumer(
     return H3FramedAffine(weight @ frame.analysis, bias)
 
 
+def lift_h3_gain_folded_residual_consumer(
+    weight: torch.Tensor,
+    bias: torch.Tensor,
+    norm_weight: torch.Tensor,
+    frame: H3ResidualFrame,
+) -> H3FramedAffine:
+    """Fold a learned base RMSNorm gain into a framed branch consumer.
+
+    With ``A = sqrt(D/d) E`` and ``B A = I``, ordinary non-affine RMSNorm
+    obeys ``RMSNorm_D(A x) = A RMSNorm_d(x)``.  Therefore
+    ``W diag(g) B`` after the framed non-affine norm exactly equals the
+    original learned-gain consumer ``W diag(g)`` on the frame range.
+    """
+
+    return H3FramedAffine(
+        (weight * norm_weight[None, :]) @ frame.analysis,
+        bias,
+    )
+
+
 def lift_h3_residual_affine(
     weight: torch.Tensor,
     bias: torch.Tensor,
@@ -269,7 +291,12 @@ def summarize_h3_residual_frame_cost(
     active_bytes_per_parameter: float,
     pack_replicas: int,
 ) -> H3ResidualFrameCost:
-    """Publish dense parameter and active-byte expansion for authored roles."""
+    """Publish deployable parameter/byte expansion for gain-folded frames.
+
+    The synthesis and analysis are compile-time maps folded into boundary and
+    branch projections.  The diagnostic dense frame norm is not deployable and
+    is consequently not represented by this cost.
+    """
 
     expanded_width = frame.synthesis.shape[0]
     base_parameters = sum(
@@ -330,11 +357,7 @@ def sensitivity_balanced_h3_value_output_gauge(
     coordinate by ``s`` and its output column by ``1/s`` preserves attention.
     """
 
-    head_width = refit.value_weight.shape[0] // heads
-    value = refit.value_weight.reshape(heads, head_width, -1)
-    output = refit.output_weight.reshape(
-        refit.output_weight.shape[0], heads, head_width
-    ).permute(1, 0, 2)
+    value, _, output = _h3_value_output_axes(refit, heads)
     value_energy = torch.einsum(
         "hwi,i,hwi->hw",
         value,
@@ -379,12 +402,7 @@ def block_scale_ordered_h3_value_output_gauge(
         output_sensitivity,
         identity.channel_permutation,
     )
-    head_width = refit.value_weight.shape[0] // heads
-    value = refit.value_weight.reshape(heads, head_width, -1)
-    value_bias = refit.value_bias.reshape(heads, head_width)
-    output = refit.output_weight.reshape(
-        refit.output_weight.shape[0], heads, head_width
-    ).permute(1, 0, 2)
+    value, value_bias, output = _h3_value_output_axes(refit, heads)
     value_range = torch.maximum(
         value.abs().amax(dim=-1),
         value_bias.abs(),
@@ -402,11 +420,7 @@ def apply_exact_h3_value_output_gauge(
     """Fold an exact per-head value permutation/balance into V and O."""
 
     heads, head_width = gauge.channel_permutation.shape
-    value = refit.value_weight.reshape(heads, head_width, -1)
-    value_bias = refit.value_bias.reshape(heads, head_width)
-    output = refit.output_weight.reshape(
-        refit.output_weight.shape[0], heads, head_width
-    ).permute(1, 0, 2)
+    value, value_bias, output = _h3_value_output_axes(refit, heads)
     value_index = gauge.channel_permutation[:, :, None].expand_as(value)
     output_index = gauge.channel_permutation[:, None, :].expand_as(output)
     value = value.gather(1, value_index)
@@ -428,6 +442,21 @@ def apply_exact_h3_value_output_gauge(
         refit.input_residual,
         refit.output_residual,
     )
+
+
+def _h3_value_output_axes(
+    refit: H3AttentionProjectionRefit,
+    heads: int,
+) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    """Expose the one head-major V-row/O-column relation used by all gauges."""
+
+    head_width = refit.value_weight.shape[0] // heads
+    value = refit.value_weight.reshape(heads, head_width, -1)
+    value_bias = refit.value_bias.reshape(heads, head_width)
+    output = refit.output_weight.reshape(
+        refit.output_weight.shape[0], heads, head_width
+    ).permute(1, 0, 2)
+    return value, value_bias, output
 
 
 def evaluate_exact_packed_h3_value_output_gauges(
@@ -519,7 +548,7 @@ __all__ = [
     "H3ResidualFrameRole",
     "H3ResidualFrameSchedule",
     "H3ValueOutputGauge",
-    "analyze_h3_residual",
+    "apply_h3_residual_coordinates",
     "apply_exact_h3_value_output_gauge",
     "block_scale_ordered_h3_value_output_gauge",
     "compile_parseval_residual_frame",
@@ -531,9 +560,9 @@ __all__ = [
     "identity_h3_value_output_gauge",
     "lift_h3_residual_affine",
     "lift_h3_residual_consumer",
+    "lift_h3_gain_folded_residual_consumer",
     "lift_h3_residual_producer",
     "lift_h3_zero_frame_norm_weight",
     "sensitivity_balanced_h3_value_output_gauge",
     "summarize_h3_residual_frame_cost",
-    "synthesize_h3_residual",
 ]
