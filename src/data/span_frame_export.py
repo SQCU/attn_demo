@@ -87,6 +87,7 @@ def _coefficient_document(frame: span_frame_types.SpanFrame) -> CoefficientDocum
         frame.support,
         frame.rows,
         extent_0 >> 1,
+        extent_1 >> 1,
         depth,
     )
     return approximation, details
