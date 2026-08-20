@@ -30,10 +30,28 @@ ROLLOUT_LEDGER = PROJECT_ROOT / "figures" / "vine_lowering" / "tile_rollouts.jso
 
 # Intrinsics our committed kernels prove on-device, plus tile arithmetic.
 # Anything outside is rejected as unproven_intrinsic — a probe queue, not sin.
-CT_ALLOWLIST = {
-    "kernel", "load", "store", "mma", "zeros", "astype", "tanh", "exp",
+CT_STRUCTURAL = {
+    "kernel", "load", "store", "mma", "zeros", "astype",
     "num_tiles", "bid", "float32", "bfloat16", "Constant",
 }
+
+
+def ct_allowlist() -> set:
+    """Structural intrinsics plus every device-PROVEN compute intrinsic.
+
+    Coupled to the probe evidence (tile_synthesis.proven_intrinsics), so
+    the admission filter's accepted set grows with the same metadata that
+    grows the synthesis vocabulary — filters and mappers move together,
+    by construction.
+    """
+
+    from tile_synthesis import proven_intrinsics
+
+    proven = proven_intrinsics()
+    if "where_compare" in proven:  # the joint probe proves ct.where + tile compare
+        proven = proven | {"where"}
+    named = {"tanh", "exp", "maximum", "minimum", "where", "abs", "sqrt", "log", "erf"}
+    return CT_STRUCTURAL | (named & proven)
 
 
 def cell_document(region: dict, kernel_source: str, sample: str) -> str:
@@ -62,9 +80,10 @@ def cell_document(region: dict, kernel_source: str, sample: str) -> str:
     ])
 
 
-def validate_candidate(source: str) -> tuple:
+def validate_candidate(source: str, allowlist: set | None = None) -> tuple:
     """Static in-IR admission: ``(ok, reasons)``. Re-parse, never run."""
 
+    allowlist = ct_allowlist() if allowlist is None else allowlist
     reasons: list[str] = []
     try:
         tree = ast.parse(source)
@@ -102,7 +121,7 @@ def validate_candidate(source: str) -> tuple:
             if isinstance(node, ast.Call):
                 fun = node.func
                 if isinstance(fun, ast.Attribute) and isinstance(fun.value, ast.Name) and fun.value.id == "ct":
-                    if fun.attr not in CT_ALLOWLIST:
+                    if fun.attr not in allowlist:
                         reasons.append(f"unproven_intrinsic: ct.{fun.attr}")
                     if fun.attr == "load":
                         loads += 1

@@ -25,77 +25,133 @@ from pathlib import Path
 
 from direct_style import error_string
 
-VOCABULARY_VERSION = 1
+VOCABULARY_VERSION = 2
 
-# op key -> {"expr": template over {x}, "requires": intrinsics beyond arithmetic}
-# Enabled set: expressible with arithmetic + tanh + exp (proven intrinsics).
-POINTWISE_TILE: dict[str, dict] = {
-    "identity": {"expr": "{x}"},
-    "gelu": {  # tanh approximation of erf-GELU; parity gate arbitrates (documented)
-        "expr": "0.5 * {x} * (1.0 + ct.tanh(0.7978845608 * ({x} + 0.044715 * {x} * {x} * {x})))",
-        "requires": ["tanh"],
-        "note": "tanh approx of erf gelu; max abs deviation ~3e-3, parity-gated",
-    },
-    "gelu_tanh": {
-        "expr": "0.5 * {x} * (1.0 + ct.tanh(0.7978845608 * ({x} + 0.044715 * {x} * {x} * {x})))",
-        "requires": ["tanh"],
-    },
-    "quick_gelu": {"expr": "{x} * (1.0 / (1.0 + ct.exp(-1.702 * {x})))", "requires": ["exp"]},
-    "silu": {"expr": "{x} * (1.0 / (1.0 + ct.exp(-{x})))", "requires": ["exp"]},
-    "swish": {"expr": "{x} * (1.0 / (1.0 + ct.exp(-{x})))", "requires": ["exp"]},
-    "sigmoid": {"expr": "1.0 / (1.0 + ct.exp(-{x}))", "requires": ["exp"]},
-    "tanh": {"expr": "ct.tanh({x})", "requires": ["tanh"]},
-    "exp": {"expr": "ct.exp({x})", "requires": ["exp"]},
-}
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROBE_DUMP = PROJECT_ROOT / "figures" / "vine_lowering" / "tile_intrinsic_probe.json"
 
-# Pointwise class members whose tile expressions need intrinsics not yet
-# probed on the device toolchain (clamp/max/abs/log/erf/where). They are
-# REJECTED WITH REASON, which the region dump logs for review; enabling
-# them is a device-probe task, not a per-benchmark rewrite.
-POINTWISE_PENDING: dict[str, str] = {
-    "relu": "needs max/where intrinsic (unprobed)",
-    "relu6": "needs clamp intrinsic (unprobed)",
-    "hardswish": "needs clamp intrinsic (unprobed)",
-    "hardsigmoid": "needs clamp intrinsic (unprobed)",
-    "hardtanh": "needs clamp intrinsic (unprobed)",
-    "leaky_relu": "needs where/max intrinsic (unprobed)",
-    "elu": "needs where intrinsic (unprobed)",
-    "mish": "needs log intrinsic for softplus (unprobed)",
-    "softplus": "needs log intrinsic (unprobed)",
-    "log_sigmoid": "needs log intrinsic (unprobed)",
-    "abs": "needs abs intrinsic (unprobed)",
-    "sqrt": "needs sqrt intrinsic (unprobed)",
-    "rsqrt": "needs sqrt intrinsic (unprobed)",
-    "erf": "needs erf intrinsic (exact gelu; tanh approx available as 'gelu')",
+# Intrinsics proven by committed, device-measured kernels before any probe.
+PROVEN_BASELINE = {"tanh", "exp"}
+
+# op -> ordered ALTERNATIVES [(expr template over {x}, required intrinsics)].
+# The resolver picks the first alternative whose requirements are proven by
+# the device probe dump (plus the baseline). This is the mapper that makes
+# rejection meaningful: an op is rejected ONLY while no alternative's
+# intrinsics are device-proven, and the probe converts that state — the
+# accepted set is open and grows with evidence, never a hand list.
+POINTWISE_CANDIDATES: dict[str, list] = {
+    "identity": [("{x}", set())],
+    "gelu": [
+        ("0.5 * {x} * (1.0 + ct.erf({x} * 0.7071067811865476))", {"erf"}),  # exact, preferred
+        ("0.5 * {x} * (1.0 + ct.tanh(0.7978845608 * ({x} + 0.044715 * {x} * {x} * {x})))", {"tanh"}),
+    ],
+    "gelu_tanh": [("0.5 * {x} * (1.0 + ct.tanh(0.7978845608 * ({x} + 0.044715 * {x} * {x} * {x})))", {"tanh"})],
+    "quick_gelu": [("{x} * (1.0 / (1.0 + ct.exp(-1.702 * {x})))", {"exp"})],
+    "silu": [("{x} * (1.0 / (1.0 + ct.exp(-{x})))", {"exp"})],
+    "swish": [("{x} * (1.0 / (1.0 + ct.exp(-{x})))", {"exp"})],
+    "sigmoid": [("1.0 / (1.0 + ct.exp(-{x}))", {"exp"})],
+    "tanh": [("ct.tanh({x})", {"tanh"})],
+    "exp": [("ct.exp({x})", {"exp"})],
+    "relu": [
+        ("ct.maximum({x}, 0.0)", {"maximum"}),
+        ("ct.where({x} > 0.0, {x}, 0.0 * {x})", {"where_compare"}),
+    ],
+    "relu6": [("ct.minimum(ct.maximum({x}, 0.0), 6.0)", {"maximum", "minimum"})],
+    "hardtanh": [("ct.minimum(ct.maximum({x}, -1.0), 1.0)", {"maximum", "minimum"})],
+    "hardsigmoid": [("ct.minimum(ct.maximum({x} + 3.0, 0.0), 6.0) * 0.16666666666666666", {"maximum", "minimum"})],
+    "hardswish": [("{x} * ct.minimum(ct.maximum({x} + 3.0, 0.0), 6.0) * 0.16666666666666666", {"maximum", "minimum"})],
+    "leaky_relu": [("ct.maximum({x}, 0.0) + 0.01 * ct.minimum({x}, 0.0)", {"maximum", "minimum"})],
+    "abs": [("ct.abs({x})", {"abs"})],
+    "sqrt": [("ct.sqrt({x})", {"sqrt"})],
+    "erf": [("ct.erf({x})", {"erf"})],
+    "softplus": [("ct.log(1.0 + ct.exp({x}))", {"log", "exp"})],
+    "log_sigmoid": [("0.0 - ct.log(1.0 + ct.exp(-{x}))", {"log", "exp"})],
+    "mish": [("{x} * ct.tanh(ct.log(1.0 + ct.exp({x})))", {"log", "exp", "tanh"})],
+    "elu": [("ct.where({x} > 0.0, {x}, ct.exp({x}) - 1.0)", {"where_compare", "exp"})],
 }
 
 # Name normalization: dynamo/source-level spellings -> vocabulary keys.
 OP_ALIASES = {
-    "silu": "silu", "swish": "swish", "gelu": "gelu", "gelu_tanh": "gelu_tanh",
-    "quick_gelu": "quick_gelu", "quickgelu": "quick_gelu", "sigmoid": "sigmoid",
-    "tanh": "tanh", "exp": "exp", "identity": "identity",
-    "relu": "relu", "relu6": "relu6", "relu_": "relu", "silu_": "silu",
+    "silu": "silu", "silu_": "silu", "swish": "swish", "gelu": "gelu",
+    "gelu_tanh": "gelu_tanh", "quick_gelu": "quick_gelu", "quickgelu": "quick_gelu",
+    "sigmoid": "sigmoid", "tanh": "tanh", "exp": "exp", "identity": "identity",
+    "relu": "relu", "relu_": "relu", "relu6": "relu6",
     "hardswish": "hardswish", "hard_swish": "hardswish",
     "hardsigmoid": "hardsigmoid", "hard_sigmoid": "hardsigmoid",
     "hardtanh": "hardtanh", "leaky_relu": "leaky_relu", "elu": "elu",
-    "mish": "mish", "softplus": "softplus", "erf": "erf",
+    "mish": "mish", "softplus": "softplus", "log_sigmoid": "log_sigmoid",
+    "abs": "abs", "sqrt": "sqrt", "erf": "erf",
 }
+
+_RESOLVED_CACHE: dict = {}
+
+
+def proven_intrinsics(probe: dict | None = None) -> set:
+    """Baseline plus every intrinsic the device probe dump proves."""
+
+    proven = set(PROVEN_BASELINE)
+    if probe is None and PROBE_DUMP.exists():
+        probe = json.loads(PROBE_DUMP.read_text())
+    for name, row in (probe or {}).get("intrinsics", {}).items():
+        if row.get("available"):
+            proven.add(name)
+    return proven
+
+
+def resolve_vocabulary(proven: set | None = None, probe: dict | None = None) -> dict:
+    """op -> {"expr", "requires"}: first alternative whose intrinsics are proven.
+
+    When the probe dump carries end-to-end op results, an op additionally
+    requires its device numerics to have passed — synthesis only ever
+    emits device-proven expressions.
+    """
+
+    cache_key = tuple(sorted(proven)) if proven is not None else "dump"
+    if cache_key in _RESOLVED_CACHE:
+        return _RESOLVED_CACHE[cache_key]
+    if probe is None and PROBE_DUMP.exists():
+        probe = json.loads(PROBE_DUMP.read_text())
+    proven_set = proven if proven is not None else proven_intrinsics(probe)
+    op_results = (probe or {}).get("ops", {})
+    resolved = {}
+    for op, alternatives in POINTWISE_CANDIDATES.items():
+        for expr, requires in alternatives:
+            if not (set(requires) <= proven_set):
+                continue
+            device_row = op_results.get(op)
+            if device_row is not None and not device_row.get("passed"):
+                continue  # expressible but device-refuted: stays out
+            resolved[op] = {"expr": expr, "requires": sorted(requires)}
+            break
+    _RESOLVED_CACHE[cache_key] = resolved
+    return resolved
+
+
+def missing_intrinsics(op: str, proven: set | None = None) -> list:
+    proven_set = proven if proven is not None else proven_intrinsics()
+    best = None
+    for _expr, requires in POINTWISE_CANDIDATES.get(op, []):
+        gap = sorted(set(requires) - proven_set)
+        if best is None or len(gap) < len(best):
+            best = gap
+    return best or []
 
 
 def classify_op(name: str) -> tuple[str | None, str | None]:
-    """``(vocabulary_key, None)`` when synthesizable, ``(None, reason)`` when not.
+    """``(vocabulary_key, None)`` when synthesizable NOW, ``(None, reason)`` when not.
 
-    Total on the pointwise class by construction: unknown names get the
-    reason ``not_pointwise_or_unknown`` (the boundary of the region, or a
-    vocabulary gap to review — either way, logged, never silent).
+    Total on the pointwise class: unknown names are the region boundary
+    (``not_pointwise_or_unknown``); known-but-unproven ops name exactly
+    the intrinsic gap the probe must close. Both are logged, never silent.
     """
 
     key = OP_ALIASES.get(name)
     if key is None:
         return None, f"not_pointwise_or_unknown: {name}"
-    if key in POINTWISE_TILE:
+    if key in resolve_vocabulary():
         return key, None
-    return None, f"intrinsic_unavailable: {POINTWISE_PENDING.get(key, key)}"
+    gap = missing_intrinsics(key)
+    return None, f"intrinsic_unavailable: {key} needs {gap or 'device op proof'} (probe: {PROBE_DUMP.name})"
 
 
 def epilogue_signature(ops: tuple, bias: bool) -> str:
@@ -111,12 +167,13 @@ def synthesize_kernel_source(ops: tuple, bias: bool) -> tuple:
     per-activation kernels anywhere downstream of this function.
     """
 
+    vocabulary = resolve_vocabulary()
     exprs = []
     for op in ops:
         key, reason = classify_op(op)
         if key is None:
             return None, reason
-        exprs.append(POINTWISE_TILE[key]["expr"])
+        exprs.append(vocabulary[key]["expr"])
     sig = epilogue_signature(ops, bias)
     lines = [
         '"""AOT-synthesized cuTile region kernel — generated by tile_synthesis; do not edit."""',
