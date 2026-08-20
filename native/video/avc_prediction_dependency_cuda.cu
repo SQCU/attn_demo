@@ -211,10 +211,12 @@ __device__ inline void insert_avc_inter_dependencies(
   int top = source_y0 - 2;
   int right = source_x1 + 3;
   int bottom = source_y1 + 3;
-  left = left < 0 ? 0 : left;
-  top = top < 0 ? 0 : top;
-  right = right >= image_width ? image_width - 1 : right;
-  bottom = bottom >= image_height ? image_height - 1 : bottom;
+  left = left < 0 ? 0 : (left >= image_width ? image_width - 1 : left);
+  top = top < 0 ? 0 : (top >= image_height ? image_height - 1 : top);
+  right = right < 0 ? 0 : (
+      right >= image_width ? image_width - 1 : right);
+  bottom = bottom < 0 ? 0 : (
+      bottom >= image_height ? image_height - 1 : bottom);
   const int macroblock_height = (image_height + 15) >> 4;
   const int macroblock_width = (image_width + 15) >> 4;
   for (int row = top >> 4; row <= (bottom >> 4); ++row) {

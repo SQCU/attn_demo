@@ -222,12 +222,14 @@ __device__ inline void avc_prepare_inter_reference_cache(
       (target_x + target_width - 1) * 4 + motion_x,4) + 4;
   int terminal_y = avc_floor_divide(
       (target_y + target_height - 1) * 4 + motion_y,4) + 4;
-  first_x = first_x < 0 ? 0 : first_x;
-  first_y = first_y < 0 ? 0 : first_y;
-  terminal_x = terminal_x > output->luma_width
-      ? output->luma_width : terminal_x;
-  terminal_y = terminal_y > output->luma_height
-      ? output->luma_height : terminal_y;
+  first_x = first_x < 0 ? 0 : (
+      first_x >= output->luma_width ? output->luma_width - 1 : first_x);
+  first_y = first_y < 0 ? 0 : (
+      first_y >= output->luma_height ? output->luma_height - 1 : first_y);
+  terminal_x = terminal_x <= 0 ? 1 : (
+      terminal_x > output->luma_width ? output->luma_width : terminal_x);
+  terminal_y = terminal_y <= 0 ? 1 : (
+      terminal_y > output->luma_height ? output->luma_height : terminal_y);
   output->column_begin = first_x >> 4;
   output->row_begin = first_y >> 4;
   const int column_terminal = (terminal_x + 15) >> 4;
