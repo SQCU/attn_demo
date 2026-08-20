@@ -797,7 +797,7 @@ __device__ inline AvcCabacDevicePosition avc_decode_inter_motion(
   for (int list = 0; list < (slice_type == 1 ? 2 : 1); ++list) {
     for (int part = 0; part < part_count; ++part) {
       const auto& item = parts[part];
-      if ((item.list_mask & (1 << list)) == 0 ||
+      if (item.direct || (item.list_mask & (1 << list)) == 0 ||
           group_reference[list][item.group] >= 0) {
         continue;
       }
