@@ -44,6 +44,10 @@ from codec.minimax_h3_humansand import (
     H3HumanSandFFNArtifact,
     H3HumanSandFFNBlockArtifact,
 )
+from codec.minimax_h3_humansand_attention import (
+    H3HumanSandAttentionArtifact,
+    construct_h3_humansand_attention_modules,
+)
 from codec.minimax_h3_sparse_compiler import (
     H3FFNCompilation,
     MINIMAX_H3_SPARSE_FFN_TOPOLOGY,
@@ -651,12 +655,14 @@ def construct_h3_humansand_sparse_student(
     teacher,
     artifact: H3CompilationArtifact,
     human_sand: H3HumanSandFFNArtifact,
+    human_sand_attention: H3HumanSandAttentionArtifact,
     backends: H3HumanSandStudentBackends,
     token_rank: int,
     maximum_selected_rows: int,
+    maximum_attention_rows: int,
     timestep_carrier_scale: float,
 ) -> AdaLNFreeSparseH3Denoiser:
-    """Construct H3 with every sparse FFN borrowing its published FP4 payload."""
+    """Construct H3 with packed FP4 FFN and attention projection payloads."""
 
     analysis = artifact.analysis
     main_ffns = construct_h3_humansand_ffn_modules(
@@ -671,15 +677,17 @@ def construct_h3_humansand_sparse_student(
         token_rank,
         maximum_selected_rows,
     )
-    main_attention = construct_h3_sparse_attention_modules(
-        teacher,
-        analysis,
+    main_attention = construct_h3_humansand_attention_modules(
+        tuple(teacher.transformer_blocks),
+        human_sand_attention.main,
         backends.main_attention,
+        maximum_attention_rows,
     )
-    refiner_attention = construct_h3_sparse_refiner_attention_modules(
-        teacher,
-        analysis,
+    refiner_attention = construct_h3_humansand_attention_modules(
+        tuple(teacher.token_refiner.refiner_blocks),
+        human_sand_attention.refiner,
         backends.refiner_attention,
+        maximum_attention_rows,
     )
     text_refiner = construct_h3_sparse_text_refiner(
         teacher,

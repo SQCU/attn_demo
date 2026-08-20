@@ -1,0 +1,56 @@
+{
+ "sample": "mambaout_base_tall_rw",
+ "gemm_sites": 5,
+ "rungs": {
+  "bf16": 3,
+  "fp8_e4m3": 2
+ },
+ "fused_chains": [
+  {
+   "owner": "GatedConvBlock",
+   "linear_attr": "conv",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.models.mambaout:GatedConvBlock.forward@244",
+   "act_line": 246
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClNormMlpClassifierHead.forward@299",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 18"
+  },
+  {
+   "site": "timm.models.mambaout:DownsampleNormFirst.forward@97",
+   "statement": "self.conv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 57"
+  },
+  {
+   "site": "timm.models.mambaout:GatedConvBlock.forward@241",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.mambaout:GatedConvBlock.forward@244",
+   "statement": "self.conv(c)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.mambaout:GatedConvBlock.forward@246",
+   "statement": "self.fc2(self.act(g) * torch.cat((i, c), dim=-1))",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 95"
+  }
+ ]
+}

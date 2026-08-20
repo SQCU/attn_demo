@@ -1,0 +1,13 @@
+paired 92 fragments; 283 py-node attachments
+loops: 1 (Counter({'for': 1}))
+loops with kernel calls: 1
+loops whose iterations are independent (no reassigned local live across the loop): 0
+  CARRY for           timm/models/_manipulate.py:277 depth 1 kernels 6 carried=['l_end', 'p_x'] borrowed=[] compute=['k_op_add_a2', 'k_op_sub_a2', 'k_op_sub_a2', 'k_run_function_a3', 'k_torch_utils_checkpoint_checkpoint_a3']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 3
+    2x k_getattr_normalized_shape_a1 -> k_getattr_weight_a1 -> k_getattr_bias_a1
+    2x k_getattr_weight_a1 -> k_getattr_bias_a1 -> k_getattr_eps_a1
+    2x k_m_permute_a5 -> k_m_conv_a2 -> k_m_permute_a5
+python locals: 56; forked (read >1): 42; dropped unread: 4
+type conflicts recorded: 130
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mambaout_base_tall_rw/callgraph.paired.json

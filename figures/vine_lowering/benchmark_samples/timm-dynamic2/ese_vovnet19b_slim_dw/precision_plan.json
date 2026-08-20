@@ -1,0 +1,68 @@
+{
+ "sample": "ese_vovnet19b_slim_dw",
+ "gemm_sites": 8,
+ "rungs": {
+  "bf16": 6,
+  "fp8_e4m3": 1,
+  "bf16_unknown": 1
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 20"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+   "statement": "self.conv(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
+   "statement": "getattr(self, 'aa', None)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
+   "statement": "self.aa(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 37"
+  },
+  {
+   "site": "timm.layers.squeeze_excite:EffectiveSEModule.forward@93",
+   "statement": "self.fc(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 133"
+  },
+  {
+   "site": "timm.models.vovnet:OsaBlock.forward@96",
+   "statement": "self.conv_reduction(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 164"
+  },
+  {
+   "site": "timm.models.vovnet:OsaBlock.forward@98",
+   "statement": "self.conv_concat(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 164"
+  },
+  {
+   "site": "timm.models.vovnet:VovNet.forward_features@341",
+   "statement": "self.stem(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 213"
+  }
+ ]
+}

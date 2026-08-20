@@ -11,6 +11,7 @@ import torch
 from codec.minimax_h3_artifact import (
     H3AcceptedCoordinateMap,
     H3AnalyticalCompilation,
+    H3CompilationArtifact,
     H3CompilationObjectiveTrace,
     H3SparseExecutionSchedule,
 )
@@ -18,6 +19,12 @@ from codec.minimax_h3_checkpoint import H3DeployedTeacherProjectionMap
 from codec.minimax_h3_humansand import (
     H3HumanSandCompiledStudent,
     construct_h3_humansand_compiled_student,
+)
+from codec.minimax_h3_humansand_attention import (
+    H3HumanSandAttentionArtifact,
+    H3HumanSandOutputArtifact,
+    construct_h3_humansand_attention_artifact,
+    construct_h3_humansand_output_artifact,
 )
 from codec.minimax_h3_nursery import (
     H3ExpertLifecycle,
@@ -50,6 +57,8 @@ class H3HumanSandBirth(NamedTuple):
 
     analysis: H3AnalyticalCompilation
     compiled: H3HumanSandCompiledStudent
+    attention: H3HumanSandAttentionArtifact
+    output: H3HumanSandOutputArtifact
     main_lifecycles: tuple[H3ExpertLifecycle, ...]
     refiner_lifecycles: tuple[H3ExpertLifecycle, ...]
 
@@ -157,6 +166,24 @@ def compile_h3_humansand_birth(
         program.index_schedules,
         program.objective_trace,
     )
+    attention = construct_h3_humansand_attention_artifact(
+        analysis.attention_refits,
+        analysis.refiner_attention_refits,
+    )
+    output = construct_h3_humansand_output_artifact(analysis.output_refit)
+    compilation = compiled.compilation
+    compiled = H3HumanSandCompiledStudent(
+        H3CompilationArtifact(
+            compilation.analysis,
+            compilation.teacher,
+            compilation.coordinate_maps,
+            compilation.projections + attention.projections + output.projections,
+            compilation.route_schedules,
+            compilation.index_schedules,
+            compilation.objective_trace,
+        ),
+        compiled.ffn,
+    )
     generation = torch.zeros(
         (),
         device=analysis.ffn_blocks[0].routes.utility.device,
@@ -165,6 +192,8 @@ def compile_h3_humansand_birth(
     return H3HumanSandBirth(
         analysis,
         compiled,
+        attention,
+        output,
         _h3_birth_lifecycles(
             tuple(block.routes for block in analysis.ffn_blocks),
             generation,

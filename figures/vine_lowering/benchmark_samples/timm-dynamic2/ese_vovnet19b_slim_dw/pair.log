@@ -1,0 +1,11 @@
+paired 78 fragments; 232 py-node attachments
+loops: 2 (Counter({'for': 2}))
+loops with kernel calls: 2
+loops whose iterations are independent (no reassigned local live across the loop): 1
+  INDEP for           timm/models/vovnet.py:35 depth 1 kernels 3 carried=[] borrowed=[] compute=['k_op_eq_a2']
+  CARRY for           timm/models/_manipulate.py:277 depth 1 kernels 6 carried=['l_end', 'p_x'] borrowed=[] compute=['k_op_add_a2', 'k_op_sub_a2', 'k_op_sub_a2', 'k_run_function_a3', 'k_torch_utils_checkpoint_checkpoint_a3']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 0
+python locals: 43; forked (read >1): 33; dropped unread: 3
+type conflicts recorded: 65
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ese_vovnet19b_slim_dw/callgraph.paired.json

@@ -14,6 +14,7 @@ from codec.minimax_h3_btrm import (
     construct_masked_h3_trajectory_program,
 )
 from codec.minimax_h3_humansand import ArtifactHumanSandH3SparseSwiGLU
+from codec.minimax_h3_humansand_linear import ArtifactHumanSandH3Linear
 from codec.minimax_h3_trainer import (
     H3BTRMProgram,
     H3BTRMRuntime,
@@ -36,7 +37,8 @@ class H3BTRMTrainingProgram(NamedTuple):
     archive_measure: H3BTRMArchiveMeasure
     archive_sample_count: int
     optimizer: torch.optim.Optimizer
-    low_precision_modules: tuple[ArtifactHumanSandH3SparseSwiGLU, ...]
+    expert_modules: tuple[ArtifactHumanSandH3SparseSwiGLU, ...]
+    linear_modules: tuple[ArtifactHumanSandH3Linear, ...]
 
 
 class H3BTRMTrainingStep(NamedTuple):
@@ -147,7 +149,13 @@ def run_h3_btrm_training_step(
     tuple(
         map(
             ArtifactHumanSandH3SparseSwiGLU.refresh_low_precision_training_state_,
-            program.low_precision_modules,
+            program.expert_modules,
+        )
+    )
+    tuple(
+        map(
+            ArtifactHumanSandH3Linear.refresh_low_precision_training_state_,
+            program.linear_modules,
         )
     )
     return H3BTRMTrainingStep(game, student_objective.detach())

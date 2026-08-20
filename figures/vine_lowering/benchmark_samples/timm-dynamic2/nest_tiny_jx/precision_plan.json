@@ -1,0 +1,92 @@
+{
+ "sample": "nest_tiny_jx",
+ "gemm_sites": 10,
+ "rungs": {
+  "fp8_e4m3": 2,
+  "bf16": 7,
+  "bf16_unknown": 1
+ },
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "act_line": 49
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 32"
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "statement": "self.proj(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@89",
+   "statement": "self.qkv(x).reshape(B, T, N, 3, self.num_heads, C // self.num_heads).p",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 221"
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@89",
+   "statement": "self.qkv(x).reshape(B, T, N, 3, self.num_heads, C // self.num_heads)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 221"
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@89",
+   "statement": "self.qkv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 221"
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@93",
+   "statement": "F.scaled_dot_product_attention(q, k, v, dropout_p=self.attn_drop.p if ",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@99",
+   "statement": "x = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 221"
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@99",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 221"
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@103",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 221"
+  }
+ ]
+}

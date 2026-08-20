@@ -1,0 +1,78 @@
+{
+ "sample": "skresnet50",
+ "gemm_sites": 8,
+ "rungs": {
+  "fp8_e4m3": 5,
+  "bf16_unknown": 1,
+  "bf16": 2
+ },
+ "fused_chains": [
+  {
+   "owner": "SelectiveKernelAttn",
+   "linear_attr": "fc_reduce",
+   "activation": "relu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.selective_kernel:SelectiveKernelAttn.forward@51",
+   "act_line": 53
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+   "statement": "self.conv(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
+   "statement": "getattr(self, 'aa', None)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
+   "statement": "self.aa(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 21"
+  },
+  {
+   "site": "timm.layers.selective_kernel:SelectiveKernelAttn.forward@51",
+   "statement": "self.fc_reduce(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.selective_kernel:SelectiveKernelAttn.forward@54",
+   "statement": "self.fc_select(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.sknet:SelectiveKernelBottleneck.forward@158",
+   "statement": "self.conv1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.sknet:SelectiveKernelBottleneck.forward@160",
+   "statement": "self.conv3(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.resnet:ResNet.forward_features@745",
+   "statement": "self.conv1(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 174"
+  }
+ ]
+}

@@ -1,0 +1,119 @@
+{
+ "sample": "coatnet_0_224",
+ "gemm_sites": 14,
+ "rungs": {
+  "bf16": 11,
+  "bf16_unknown": 3
+ },
+ "fused_chains": [
+  {
+   "owner": "ConvMlp",
+   "linear_attr": "fc1",
+   "activation": "relu",
+   "activation_attr": "act",
+   "rung": "bf16",
+   "site": "timm.layers.mlp:ConvMlp.forward@243",
+   "act_line": 245
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:NormMlpClassifierHead.forward@219",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 45"
+  },
+  {
+   "site": "timm.layers.mlp:ConvMlp.forward@243",
+   "statement": "self.fc1(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 52 (method:norm)"
+  },
+  {
+   "site": "timm.layers.mlp:ConvMlp.forward@247",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 61"
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@60",
+   "statement": "self.fc1(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 181"
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@62",
+   "statement": "self.fc2(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 181"
+  },
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@219",
+   "statement": "self.qkv(x).view(B, self.num_heads, self.dim_head * 3, -1).chunk(3, di",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@219",
+   "statement": "self.qkv(x).view(B, self.num_heads, self.dim_head * 3, -1)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@219",
+   "statement": "self.qkv(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@221",
+   "statement": "self.qkv(x).reshape(B, 3, self.num_heads, self.dim_head, -1).unbind(1)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 305"
+  },
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@221",
+   "statement": "self.qkv(x).reshape(B, 3, self.num_heads, self.dim_head, -1)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 305"
+  },
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@221",
+   "statement": "self.qkv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 305"
+  },
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@246",
+   "statement": "x = (v @ attn.transpose(-2, -1)).view(B, -1, H, W)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 305"
+  },
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@246",
+   "statement": "(v @ attn.transpose(-2, -1)).view(B, -1, H, W)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 305"
+  },
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@248",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 305"
+  }
+ ]
+}
