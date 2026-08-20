@@ -26,8 +26,6 @@ struct AvcSamplePredictionMetadata {
 };
 
 constexpr int kAvcInterReferenceCacheRows = 9;
-constexpr int kAvcInterReferenceCacheSampleCount =
-    kAvcInterReferenceCacheRows * kAvcMacroblockSampleCount;
 
 struct AvcInterReferenceCache {
   std::int64_t packet;
@@ -54,7 +52,6 @@ struct AvcPreparedInterPrediction {
 struct AvcInterSampleFetch {
   const AvcSparseSampleStorage* storage;
   const AvcInterReferenceCache* reference;
-  const std::uint8_t* values;
   int plane;
 
   __device__ int operator()(int x, int y) const {
@@ -74,37 +71,23 @@ struct AvcInterSampleFetch {
       atomicCAS(storage->status,0,12 + plane);
       return 0;
     }
-    const int block = local_row * reference->column_count + local_column;
+    const std::int64_t row = reference->rows[
+        local_row * reference->column_count + local_column];
+    if (row < 0 || row >= storage->unique_capacity) {
+      atomicCAS(storage->status,0,20 + plane);
+      return 0;
+    }
+    if (storage->states[row] < 2) {
+      atomicCAS(storage->status,0,30 + plane);
+      return 0;
+    }
     const int local_x = x - block_x * plane_block;
     const int local_y = y - block_y * plane_block;
-    return values[
-        block * kAvcMacroblockSampleCount + avc_sample_plane_offset(plane) +
+    return storage->values[
+        row * kAvcMacroblockSampleCount + avc_sample_plane_offset(plane) +
         local_y * plane_block + local_x];
   }
 };
-
-__device__ inline void avc_stage_inter_reference_samples(
-    const AvcSparseSampleStorage& storage,
-    const AvcInterReferenceCache& reference,
-    std::uint8_t* output) {
-  const int sample_count =
-      reference.row_count * reference.column_count *
-      kAvcMacroblockSampleCount;
-  for (int sample = threadIdx.x; sample < sample_count;
-       sample += blockDim.x) {
-    const int block = sample / kAvcMacroblockSampleCount;
-    const int local_sample = sample - block * kAvcMacroblockSampleCount;
-    const std::int64_t row = reference.rows[block];
-    if (row < 0 || row >= storage.unique_capacity ||
-        storage.states[row] < 2) {
-      atomicCAS(storage.status,0,20);
-      output[sample] = 0;
-    } else {
-      output[sample] = storage.values[
-          row * kAvcMacroblockSampleCount + local_sample];
-    }
-  }
-}
 
 __device__ inline const std::int64_t* avc_sample_picture_row(
     const AvcSamplePredictionMetadata& metadata,
@@ -366,19 +349,13 @@ __device__ inline void avc_prepare_inter_prediction(
 __device__ inline int avc_inter_prediction_sample(
     const AvcSparseSampleStorage& storage,
     const AvcPreparedInterPrediction& prediction,
-    const std::uint8_t* reference_samples,
     int plane,
     int x,
     int y) {
   int samples[2] = {0,0};
   for (int list = 0; list < 2; ++list) {
     if (!prediction.used[list]) continue;
-    AvcInterSampleFetch fetch{
-        &storage,
-        prediction.references + list,
-        reference_samples + list * kAvcInterReferenceCacheSampleCount,
-        plane,
-    };
+    AvcInterSampleFetch fetch{&storage,prediction.references + list,plane};
     if (plane == 0) {
       const int coordinate_x = x * 4 + prediction.motion_x[list];
       const int coordinate_y = y * 4 + prediction.motion_y[list];
@@ -413,7 +390,6 @@ __device__ inline void avc_reconstruct_macroblock_samples(
     std::int64_t unique,
     AvcIntraReferenceSamples* shared_reference,
     AvcPreparedInterPrediction* shared_inter,
-    std::uint8_t* shared_inter_samples,
     int sample_partition = 0,
     int sample_partition_count = 1) {
   const std::int64_t key = storage.unique_keys[unique];
@@ -542,15 +518,6 @@ __device__ inline void avc_reconstruct_macroblock_samples(
       } else {
         __syncwarp();
       }
-      for (int list = 0; list < 2; ++list) {
-        if (shared_inter->used[list]) {
-          avc_stage_inter_reference_samples(
-              storage,shared_inter->references[list],
-              shared_inter_samples +
-                  list * kAvcInterReferenceCacheSampleCount);
-        }
-      }
-      __syncthreads();
       for (int sample = lane + sample_partition * 32;
            sample < luma_width * luma_height;
            sample += sample_partition_count * 32) {
@@ -558,7 +525,7 @@ __device__ inline void avc_reconstruct_macroblock_samples(
         const int y = sample / luma_width;
         output[(luma_y + y) * 16 + luma_x + x] =
             avc_inter_prediction_sample(
-                storage,*shared_inter,shared_inter_samples,0,
+                storage,*shared_inter,0,
                 macroblock_x * 16 + luma_x + x,
                 macroblock_y * 16 + luma_y + y);
       }
@@ -575,7 +542,7 @@ __device__ inline void avc_reconstruct_macroblock_samples(
           output[avc_sample_plane_offset(plane) +
               (chroma_y + y) * 8 + chroma_x + x] =
               avc_inter_prediction_sample(
-                  storage,*shared_inter,shared_inter_samples,plane,
+                  storage,*shared_inter,plane,
                   macroblock_x * 8 + chroma_x + x,
                   macroblock_y * 8 + chroma_y + y);
         }
