@@ -5,8 +5,6 @@
 #include <torch/library.h>
 
 #include <cub/device/device_scan.cuh>
-#include <cub/device/device_select.cuh>
-#include <cub/iterator/counting_input_iterator.cuh>
 
 #include <algorithm>
 #include <cstdint>
@@ -200,6 +198,38 @@ __global__ void scatter_packed_wave_tasks_kernel(
   }
 }
 
+__global__ void prepare_active_level_scan_kernel(
+    const std::uint8_t* level_flags,
+    std::int64_t* active_counts,
+    std::int64_t level_capacity) {
+  for (std::int64_t level =
+           static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+       level < level_capacity;
+       level += static_cast<std::int64_t>(gridDim.x) * blockDim.x) {
+    active_counts[level] = static_cast<std::int64_t>(level_flags[level] != 0);
+  }
+}
+
+__global__ void scatter_active_levels_kernel(
+    const std::uint8_t* level_flags,
+    const std::int64_t* active_offsets,
+    std::int64_t level_capacity,
+    std::int64_t* active_levels,
+    std::int64_t* active_level_count) {
+  for (std::int64_t level =
+           static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+       level < level_capacity;
+       level += static_cast<std::int64_t>(gridDim.x) * blockDim.x) {
+    if (level_flags[level] != 0) {
+      active_levels[active_offsets[level]] = level;
+    }
+  }
+  if (blockIdx.x == 0 && threadIdx.x == 0) {
+    *active_level_count = active_offsets[level_capacity - 1] +
+        static_cast<std::int64_t>(level_flags[level_capacity - 1] != 0);
+  }
+}
+
 std::size_t packed_task_workspace_bytes(
     std::int64_t level_capacity,
     cudaStream_t stream) {
@@ -207,13 +237,7 @@ std::size_t packed_task_workspace_bytes(
   cub::DeviceScan::ExclusiveSum(
       nullptr,scan_bytes,static_cast<const std::int64_t*>(nullptr),
       static_cast<std::int64_t*>(nullptr),level_capacity,stream);
-  std::size_t select_bytes = 0;
-  cub::CountingInputIterator<std::int64_t> levels(0);
-  cub::DeviceSelect::Flagged(
-      nullptr,select_bytes,levels,static_cast<const std::uint8_t*>(nullptr),
-      static_cast<std::int64_t*>(nullptr),
-      static_cast<std::int64_t*>(nullptr),level_capacity,stream);
-  return std::max(scan_bytes,select_bytes);
+  return scan_bytes;
 }
 
 std::int64_t avc_packed_wave_task_workspace_bytes_cuda(
@@ -338,12 +362,21 @@ void compile_avc_packed_wave_tasks_cuda_out(
       packet_capacity,macroblocks_per_packet,maximum_packet_depth,wave_count,
       level_cursors.data_ptr<std::int64_t>(),task_rows.data_ptr<std::int64_t>(),
       task_rows.numel(),status.data_ptr<std::int32_t>());
+  prepare_active_level_scan_kernel<<<
+      level_blocks,kPackedTaskThreads,0,stream>>>(
+      level_flags.data_ptr<std::uint8_t>(),
+      level_cursors.data_ptr<std::int64_t>(),level_capacity);
   workspace_bytes = scan_workspace.numel();
-  cub::CountingInputIterator<std::int64_t> levels(0);
-  cub::DeviceSelect::Flagged(
-      scan_workspace.data_ptr(),workspace_bytes,levels,
-      level_flags.data_ptr<std::uint8_t>(),active_levels.data_ptr<std::int64_t>(),
-      active_level_count.data_ptr<std::int64_t>(),level_capacity,stream);
+  cub::DeviceScan::ExclusiveSum(
+      scan_workspace.data_ptr(),workspace_bytes,
+      level_cursors.data_ptr<std::int64_t>(),
+      level_counts.data_ptr<std::int64_t>(),level_capacity,stream);
+  scatter_active_levels_kernel<<<
+      level_blocks,kPackedTaskThreads,0,stream>>>(
+      level_flags.data_ptr<std::uint8_t>(),
+      level_counts.data_ptr<std::int64_t>(),level_capacity,
+      active_levels.data_ptr<std::int64_t>(),
+      active_level_count.data_ptr<std::int64_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
