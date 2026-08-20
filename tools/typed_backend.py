@@ -37,6 +37,12 @@ import torch.nn.functional as F
 FP8_MAX = 448.0
 TM, TN, TK = 128, 128, 64
 
+# Baked constants (quantized weights, scales, transposed weights) live in a
+# process registry referenced by index: dynamo-produced GraphModules reject
+# post-hoc attributes ("not found in param_name_to_source"), a registry op
+# does not touch the module at all.
+CONSTANTS: list[torch.Tensor] = []
+
 _REGISTERED = False
 _CUTILE = None
 
@@ -111,6 +117,15 @@ def _ensure_ops() -> None:
     def _(x, weight_t, bias2d):
         return x.new_empty(*x.shape[:-1], weight_t.shape[1])
 
+    @torch.library.custom_op("typed_lowering::fetch_const", mutates_args=())
+    def fetch_const(index: int) -> torch.Tensor:
+        return CONSTANTS[index]
+
+    @fetch_const.register_fake
+    def _(index):
+        real = CONSTANTS[index]
+        return torch.empty(real.shape, dtype=real.dtype, device=real.device)
+
 
 def _target_name(node) -> str:
     return getattr(node.target, "__name__", str(node.target))
@@ -182,13 +197,9 @@ def typed_backend(plan: dict, use_cutile: bool = True):
             n.name: v for n, v in zip(placeholders, example_inputs)
             if isinstance(v, torch.Tensor)
         }
-        counter = [0]
-
-        def add_buffer(prefix, tensor):
-            name = f"_typed_{prefix}_{counter[0]}"
-            counter[0] += 1
-            gm.register_buffer(name, tensor)
-            return name
+        def add_constant(tensor: torch.Tensor) -> int:
+            CONSTANTS.append(tensor)
+            return len(CONSTANTS) - 1
 
         for node in list(graph.nodes):
             if node.op != "call_function":
@@ -215,11 +226,11 @@ def typed_backend(plan: dict, use_cutile: bool = True):
                 )
                 if chain_hit:
                     gelu_node = users[0]
-                    wt = add_buffer("wt", weight.detach().t().contiguous().to(torch.bfloat16))
-                    b2 = add_buffer("b2", bias.detach().reshape(1, -1).contiguous().to(torch.bfloat16))
+                    wt = add_constant(weight.detach().t().contiguous().to(torch.bfloat16).cuda())
+                    b2 = add_constant(bias.detach().reshape(1, -1).contiguous().to(torch.bfloat16).cuda())
                     with graph.inserting_before(node):
-                        wt_node = graph.get_attr(wt)
-                        b2_node = graph.get_attr(b2)
+                        wt_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (wt,))
+                        b2_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (b2,))
                         fused = graph.call_function(
                             torch.ops.typed_lowering.linear_gelu.default,
                             (node.args[0], wt_node, b2_node),
@@ -232,11 +243,11 @@ def typed_backend(plan: dict, use_cutile: bool = True):
                 if _matches(node, fp8_sites) and weight.shape[1] % 16 == 0 and weight.shape[0] % 16 == 0:
                     amax = weight.detach().abs().amax(dim=1, keepdim=True).clamp(min=1e-8).float()
                     scale = amax / FP8_MAX
-                    w8 = add_buffer("w8", (weight.detach() / scale).to(torch.float8_e4m3fn))
-                    ws = add_buffer("ws", scale)
+                    w8 = add_constant((weight.detach() / scale).to(torch.float8_e4m3fn).cuda())
+                    ws = add_constant(scale.cuda())
                     with graph.inserting_before(node):
-                        w8_node = graph.get_attr(w8)
-                        ws_node = graph.get_attr(ws)
+                        w8_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (w8,))
+                        ws_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (ws,))
                         replaced = graph.call_function(
                             torch.ops.typed_lowering.fp8_linear.default,
                             (node.args[0], w8_node, ws_node, bias_node),
