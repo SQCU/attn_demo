@@ -103,6 +103,31 @@ __device__ inline int avc_sort_schedule_tile(
   return count;
 }
 
+__device__ inline void avc_prepare_schedule_group(
+    AvcReconstructionShared* shared,
+    int count) {
+  if (threadIdx.x == 0) {
+    const std::uint32_t level =
+        shared->values.keys[shared->values.group_begin] >> 12;
+    int terminal = shared->values.group_begin + 1;
+    while (terminal < count &&
+           (shared->values.keys[terminal] >> 12) == level) {
+      ++terminal;
+    }
+    shared->values.group_end = terminal;
+  }
+  __syncthreads();
+}
+
+__device__ inline void avc_advance_schedule_group(
+    AvcReconstructionShared* shared) {
+  __syncthreads();
+  if (threadIdx.x == 0) {
+    shared->values.group_begin = shared->values.group_end;
+  }
+  __syncthreads();
+}
+
 __global__ void reconstruct_avc_sparse_samples_kernel(
     const std::int64_t* demand_offsets,
     std::int64_t demand_count,
@@ -134,17 +159,7 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
       }
       __syncthreads();
       while (shared.values.group_begin < count) {
-        if (threadIdx.x == 0) {
-          const std::uint32_t level =
-              shared.values.keys[shared.values.group_begin] >> 12;
-          int terminal = shared.values.group_begin + 1;
-          while (terminal < count &&
-                 (shared.values.keys[terminal] >> 12) == level) {
-            ++terminal;
-          }
-          shared.values.group_end = terminal;
-        }
-        __syncthreads();
+        avc_prepare_schedule_group(&shared,count);
         const int warp = threadIdx.x >> 5;
         for (int item = shared.values.group_begin + warp;
              item < shared.values.group_end;
@@ -153,24 +168,29 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
               storage,metadata,predictions,prediction_capacity,residuals,
               shared.values.rows[item],shared.values.references + warp);
         }
-        __syncthreads();
-        if (threadIdx.x == 0) {
-          shared.values.group_begin = shared.values.group_end;
-        }
-        __syncthreads();
+        avc_advance_schedule_group(&shared);
       }
     }
     for (std::int64_t tile = 0; tile < tile_count; ++tile) {
       const std::int64_t bucket = packet * tile_count + tile;
       const int count = avc_sort_schedule_tile(
-          storage,tile_offsets,tile_rows,bucket,false,&shared);
-      for (int item = 0; item < count; ++item) {
-        if (threadIdx.x < 32) {
+          storage,tile_offsets,tile_rows,bucket,true,&shared);
+      if (threadIdx.x == 0) {
+        shared.values.group_begin = 0;
+        shared.values.group_end = 0;
+      }
+      __syncthreads();
+      while (shared.values.group_begin < count) {
+        avc_prepare_schedule_group(&shared,count);
+        const int warp = threadIdx.x >> 5;
+        for (int item = shared.values.group_begin + warp;
+             item < shared.values.group_end;
+             item += kAvcReconstructionThreads / 32) {
           avc_deblock_macroblock_samples(
               storage,metadata,predictions,prediction_capacity,
               transforms,transform_capacity,shared.values.rows[item]);
         }
-        __syncthreads();
+        avc_advance_schedule_group(&shared);
       }
     }
   }
