@@ -117,6 +117,7 @@ __global__ void compile_avc_moment_queries_kernel(
     std::int64_t* query_contribution_begins,
     std::int32_t* query_contribution_lengths,
     std::int64_t* contribution_unique_rows,
+    std::int64_t* contribution_query_ids,
     std::int64_t contribution_capacity,
     std::int64_t* contribution_count,
     std::int64_t* unique_keys,
@@ -241,6 +242,7 @@ __global__ void compile_avc_moment_queries_kernel(
     const std::int64_t target = contribution_begin + local;
     if (target < contribution_capacity) {
       contribution_unique_rows[target] = unique;
+      contribution_query_ids[target] = query;
     }
   }
 }
@@ -276,6 +278,7 @@ void compile_avc_moment_demand_cuda_out(
     const at::Tensor& query_contribution_begins,
     const at::Tensor& query_contribution_lengths,
     const at::Tensor& contribution_unique_rows,
+    const at::Tensor& contribution_query_ids,
     const at::Tensor& contribution_count,
     const at::Tensor& unique_keys,
     const at::Tensor& unique_program_rows,
@@ -302,6 +305,9 @@ void compile_avc_moment_demand_cuda_out(
                   query_normalization_spans.scalar_type() == at::kFloat,
               "AVC moment query metadata carriers are invalid");
   TORCH_CHECK(contribution_unique_rows.scalar_type() == at::kLong &&
+                  contribution_query_ids.scalar_type() == at::kLong &&
+                  contribution_query_ids.numel() ==
+                      contribution_unique_rows.numel() &&
                   unique_keys.scalar_type() == at::kLong &&
                   unique_program_rows.scalar_type() == at::kLong &&
                   unique_sample_requirements.scalar_type() == at::kInt &&
@@ -352,6 +358,7 @@ void compile_avc_moment_demand_cuda_out(
       query_contribution_begins.data_ptr<std::int64_t>(),
       query_contribution_lengths.data_ptr<std::int32_t>(),
       contribution_unique_rows.data_ptr<std::int64_t>(),
+      contribution_query_ids.data_ptr<std::int64_t>(),
       contribution_unique_rows.numel(),contribution_count.data_ptr<std::int64_t>(),
       unique_keys.data_ptr<std::int64_t>(),
       unique_sample_requirements.data_ptr<std::int32_t>(),unique_keys.numel(),
@@ -389,11 +396,12 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(e!) query_bounds, Tensor(f!) query_normalization_spans, "
       "Tensor(g!) query_valid, Tensor(h!) query_contribution_begins, "
       "Tensor(i!) query_contribution_lengths, "
-      "Tensor(j!) contribution_unique_rows, Tensor(k!) contribution_count, "
-      "Tensor(l!) unique_keys, Tensor(m!) unique_program_rows, "
-      "Tensor(n!) unique_sample_requirements, "
-      "Tensor(o!) processed_sample_requirements, Tensor(p!) unique_count, "
-      "Tensor(q!) hash_keys, Tensor(r!) hash_rows, Tensor(s!) status) -> ()");
+      "Tensor(j!) contribution_unique_rows, "
+      "Tensor(k!) contribution_query_ids, Tensor(l!) contribution_count, "
+      "Tensor(m!) unique_keys, Tensor(n!) unique_program_rows, "
+      "Tensor(o!) unique_sample_requirements, "
+      "Tensor(p!) processed_sample_requirements, Tensor(q!) unique_count, "
+      "Tensor(r!) hash_keys, Tensor(s!) hash_rows, Tensor(t!) status) -> ()");
   library.def(
       "resolve_avc_moment_queries_out(Tensor unique_count, "
       "Tensor unique_program_rows, Tensor(a!) status) -> ()");
