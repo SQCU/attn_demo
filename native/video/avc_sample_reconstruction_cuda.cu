@@ -17,7 +17,7 @@
 namespace attn_demo::video {
 namespace {
 
-constexpr int kAvcReconstructionThreads = 512;
+constexpr int kAvcReconstructionThreads = 256;
 constexpr int kAvcReconstructionWarps = kAvcReconstructionThreads / 32;
 constexpr int kAvcPortableClusterBlocks = 8;
 
