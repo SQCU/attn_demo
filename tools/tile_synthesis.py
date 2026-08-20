@@ -30,6 +30,26 @@ VOCABULARY_VERSION = 2
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PROBE_DUMP = PROJECT_ROOT / "figures" / "vine_lowering" / "tile_intrinsic_probe.json"
 
+
+def _find_probe_dump() -> Path | None:
+    """Locate the probe evidence in repo layout OR flattened deploy.
+
+    Candidates, first hit wins: the canonical repo path, the module's own
+    directory (flat deploy drops the dump beside the tools), and a
+    figures/ subtree under the module directory (flat deploy running the
+    probe with a relative --out).
+    """
+
+    module_dir = Path(__file__).resolve().parent
+    for candidate in (
+        PROBE_DUMP,
+        module_dir / "tile_intrinsic_probe.json",
+        module_dir / "figures" / "vine_lowering" / "tile_intrinsic_probe.json",
+    ):
+        if candidate.exists():
+            return candidate
+    return None
+
 # Intrinsics proven by committed, device-measured kernels before any probe.
 PROVEN_BASELINE = {"tanh", "exp"}
 
@@ -90,8 +110,9 @@ def proven_intrinsics(probe: dict | None = None) -> set:
     """Baseline plus every intrinsic the device probe dump proves."""
 
     proven = set(PROVEN_BASELINE)
-    if probe is None and PROBE_DUMP.exists():
-        probe = json.loads(PROBE_DUMP.read_text())
+    if probe is None:
+        found = _find_probe_dump()
+        probe = json.loads(found.read_text()) if found else None
     for name, row in (probe or {}).get("intrinsics", {}).items():
         if row.get("available"):
             proven.add(name)
@@ -109,8 +130,9 @@ def resolve_vocabulary(proven: set | None = None, probe: dict | None = None) -> 
     cache_key = tuple(sorted(proven)) if proven is not None else "dump"
     if cache_key in _RESOLVED_CACHE:
         return _RESOLVED_CACHE[cache_key]
-    if probe is None and PROBE_DUMP.exists():
-        probe = json.loads(PROBE_DUMP.read_text())
+    if probe is None:
+        found = _find_probe_dump()
+        probe = json.loads(found.read_text()) if found else None
     proven_set = proven if proven is not None else proven_intrinsics(probe)
     op_results = (probe or {}).get("ops", {})
     resolved = {}
@@ -151,7 +173,7 @@ def classify_op(name: str) -> tuple[str | None, str | None]:
     if key in resolve_vocabulary():
         return key, None
     gap = missing_intrinsics(key)
-    return None, f"intrinsic_unavailable: {key} needs {gap or 'device op proof'} (probe: {PROBE_DUMP.name})"
+    return None, f"intrinsic_unavailable: {key} needs {gap or 'device op proof'} (probe dump: {_find_probe_dump() or 'absent'})"
 
 
 def epilogue_signature(ops: tuple, bias: bool) -> str:
