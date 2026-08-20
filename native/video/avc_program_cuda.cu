@@ -28,20 +28,6 @@ struct AvcProgramKernelScratch {
   AvcResidualDeviceScratch residual;
 };
 
-int avc_compiled_page_bundle(
-    std::int64_t row_capacity,
-    std::int64_t lane_capacity) {
-  const std::int64_t page_capacity = row_capacity / kAvcProgramPageRows;
-  const std::int64_t fragmentation_bound =
-      page_capacity / (4 * (lane_capacity > 0 ? lane_capacity : 1));
-  int bundle = 1;
-  while (bundle * 2 <= kAvcProgramMaximumPageBundle &&
-         bundle * 2 <= fragmentation_bound) {
-    bundle *= 2;
-  }
-  return bundle;
-}
-
 __device__ const std::int64_t* avc_find_parameter_row(
     const std::int64_t* rows,
     std::int64_t count,
@@ -877,14 +863,7 @@ void decode_avc_program_cuda_out(
       macroblock_page_lengths.data_ptr<std::int32_t>(),
       prediction_page_lengths.data_ptr<std::int32_t>(),
       transform_page_lengths.data_ptr<std::int32_t>(),
-      coefficient_page_lengths.data_ptr<std::int32_t>(),
-      {
-          avc_compiled_page_bundle(macroblocks.size(0),lane_capacity),
-          avc_compiled_page_bundle(predictions.size(0),lane_capacity),
-          avc_compiled_page_bundle(transforms.size(0),lane_capacity),
-          avc_compiled_page_bundle(
-              coefficient_positions.numel(),lane_capacity),
-      }};
+      coefficient_page_lengths.data_ptr<std::int32_t>()};
   const std::int64_t entropy_blocks = (lane_capacity + 31) / 32;
   decode_avc_program_kernel<<<entropy_blocks,32,0,stream>>>(
       rbsp.data_ptr<std::uint8_t>(),nal_offsets.data_ptr<std::int64_t>(),

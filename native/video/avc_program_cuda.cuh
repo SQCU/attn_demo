@@ -5,7 +5,6 @@
 namespace attn_demo::video {
 
 constexpr int kAvcProgramPageRows = 64;
-constexpr int kAvcProgramMaximumPageBundle = 16;
 
 enum AvcDeviceMacroblockKind : std::uint8_t {
   avc_mb_intra4 = 0,
@@ -154,7 +153,6 @@ struct AvcProgramDeviceOutput {
   std::int32_t* prediction_page_lengths;
   std::int32_t* transform_page_lengths;
   std::int32_t* coefficient_page_lengths;
-  int page_bundle_pages[4];
 };
 
 struct AvcProgramDeviceWriter {
@@ -166,7 +164,6 @@ struct AvcProgramDeviceWriter {
   std::int64_t publication_unique;
   std::int64_t* publication_program_rows;
   std::int64_t page[4];
-  std::int64_t page_terminal[4];
   std::int32_t used[4];
   std::int64_t count[4];
 };
@@ -202,7 +199,6 @@ __device__ inline void initialize_avc_program_writer(
   writer->publication_program_rows = nullptr;
   for (int kind = 0; kind < 4; ++kind) {
     writer->page[kind] = -1;
-    writer->page_terminal[kind] = -1;
     writer->used[kind] = 0;
     writer->count[kind] = 0;
   }
@@ -219,30 +215,18 @@ __device__ inline bool avc_program_require_page(
   if (writer->page[kind] >= 0) {
     avc_program_page_lengths(*writer->output,kind)[writer->page[kind]] =
         writer->used[kind];
-    const std::int64_t next = writer->page[kind] + 1;
-    if (next < writer->page_terminal[kind]) {
-      writer->page[kind] = next;
-      writer->used[kind] = 0;
-      return true;
-    }
   }
-  const int bundle = writer->output->page_bundle_pages[kind];
   const std::int64_t page = atomicAdd(
       reinterpret_cast<unsigned long long*>(
           writer->output->page_counts + kind),
-      static_cast<unsigned long long>(bundle));
+      1ull);
   const std::int64_t page_capacity =
       avc_program_capacity(*writer->output,kind) / kAvcProgramPageRows;
-  if (page < 0 || page + bundle > page_capacity) {
+  if (page < 0 || page >= page_capacity) {
     *writer->status = -20;
     return false;
   }
-  auto* lengths = avc_program_page_lengths(*writer->output,kind);
-  for (int local = 0; local < bundle; ++local) {
-    lengths[page + local] = 0;
-  }
   writer->page[kind] = page;
-  writer->page_terminal[kind] = page + bundle;
   writer->used[kind] = 0;
   return true;
 }
