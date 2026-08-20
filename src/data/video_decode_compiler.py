@@ -86,6 +86,7 @@ def _segment_offsets(counts: torch.Tensor) -> torch.Tensor:
 
 def _compile_program_slot_ids(
     access_unit_counts: torch.Tensor,
+    media_ids: torch.Tensor,
     *,
     maximum_access_units_per_slot: int,
     maximum_demands_per_slot: int,
@@ -99,8 +100,10 @@ def _compile_program_slot_ids(
     slot = 0
     slot_access_units = 0
     slot_demands = 0
+    slot_media = -1
     for demand, access_units_value in enumerate(access_unit_counts.tolist()):
         access_units = int(access_units_value)
+        media = int(media_ids[demand])
         if access_units > maximum_access_units_per_slot:
             raise ValueError("one causal video demand exceeds program capacity")
         saturated = (
@@ -113,10 +116,14 @@ def _compile_program_slot_ids(
             > maximum_access_units_per_slot
             or slot_demands + 1 > maximum_demands_per_slot
         )
-        if slot_demands > 0 and (saturated or over_capacity):
+        if slot_demands > 0 and (
+            media != slot_media or saturated or over_capacity
+        ):
             slot += 1
             slot_access_units = 0
             slot_demands = 0
+        if slot_demands == 0:
+            slot_media = media
         slot_ids[demand] = slot
         slot_access_units += access_units
         slot_demands += 1
@@ -204,6 +211,7 @@ def compile_video_decode_schedule(
     )
     natural_slot_ids = _compile_program_slot_ids(
         natural_lengths,
+        natural_demand.demand_media_ids,
         maximum_access_units_per_slot=maximum_access_units_per_slot,
         maximum_demands_per_slot=maximum_demands_per_slot,
         resident_entropy_lanes=machine.resident_entropy_lanes,
