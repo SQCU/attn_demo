@@ -838,3 +838,63 @@ These results distinguish traffic reduction from useful parallelism. The next
 schedule is compiled from independent GOP/slice/tile width, and the production
 functionals remain separately callable rather than being fused into one
 format-specific traversal.
+
+### Exact width compiler and complete-path receipt
+
+The execution compiler no longer treats a training publication batch as the
+storage or scheduling unit of the serial codec.  It first preserves whole
+keyframe-rooted causal demands and packs those demands into resident program
+slots.  It independently packs the sampled coefficient budgets which consume
+each resident program into publication batches.  A large GOP can therefore be
+decoded once and feed several bounded coefficient publications; a small model
+batch can share one wide entropy horizon with other future batches.  Neither
+case replays the codec merely to satisfy an unrelated tensor batch shape.
+
+The bounds are compiled from the registered kernels and the selected device.
+On the measured SM120 accelerator the current exact kernels report:
+
+```text
+resident CABAC lanes                         43,520
+resident reconstruction CTAs                   340
+maximum CTAs in one causal demand cluster       16
+```
+
+The compiler records per-program-slot entropy-lane fill and reconstruction-CTA
+fill, and per-publication-batch sample, coefficient-row, and coefficient-byte
+counts.  Storage maxima remain explicit caller operands.  They limit arenas;
+they do not become a second estimate of useful parallel width.
+
+After direct `(packet, macroblock address) -> counted sample row` publication,
+hardware-derived cluster width, and full residual-program retention for every
+node admitted by topology closure, the exact 1,536-document path measured:
+
+```text
+decoded access units                         1,927
+queried root contributions                  98,304
+reconstructed unique macroblocks         2,138,764
+serial syntax                                  846--852 ms
+sample reconstruction/deblocking             1,650--1,653 ms
+complete path                                 2,533--2,542 ms
+complete throughput                              604--606 documents/s
+latency coefficient of variation                   0.50--0.53%
+```
+
+That receipt presents only 4.43% of resident CABAC lane width, but presents
+320 of 340 resident reconstruction CTAs.  The two remaining scaling arms are
+therefore categorically different:
+
+- entropy throughput comes from compiling a sufficiently wide collection of
+  independent slices and GOPs from the future sampling horizon;
+- reconstruction throughput comes from reducing causal/barrier epochs and
+  increasing exact work per resident tile, not by inventing parallelism inside
+  one entropy chain.
+
+Two locally plausible changes were measured and removed.  Allocating program
+pages in bundles of up to sixteen changed complete throughput by about 0.1%;
+allocator atomics were not the entropy limit.  Precomputing separable
+interpolation tiles changed complete throughput from 606.4 to 604.3
+documents/s; its additional barriers cancelled its arithmetic reuse.  Neither
+organization remains as an alternate implementation.  Compiling each
+macroblock's coefficient-support cells once for deblocking is retained because
+it removes repeated transform-program scans without introducing a second
+algorithm, although its current whole-path effect is neutral.
