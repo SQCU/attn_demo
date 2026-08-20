@@ -56,12 +56,14 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def _git_commit(path: Path) -> str:
-    """HEAD commit of the repository at ``path``, or an ``error:`` string.
+def _git_commit(path: Path) -> tuple:
+    """``(commit_or_None, error_or_None)`` for the repository at ``path``.
 
     Provenance must distinguish a real commit, "git absent / no such
     directory" (the OSError channel), and "git failed" (non-zero rc with
-    stderr kept) — the drift check is only as good as this field.
+    stderr kept). The commit field stays None on failure so consumers
+    checking ``is None`` never mistake an error string for a commit; the
+    error travels in its own key.
     """
 
     result, error = attempt(
@@ -72,10 +74,10 @@ def _git_commit(path: Path) -> str:
         text=True,
     )
     if error is not None:
-        return f"error: {error}"
+        return None, error
     if result.returncode != 0:
-        return f"error: git rev-parse rc={result.returncode}: {result.stderr.strip()[:300]}"
-    return result.stdout.strip()
+        return None, f"git rev-parse rc={result.returncode}: {result.stderr.strip()[:300]}"
+    return result.stdout.strip(), None
 
 
 def pack(directory: Path, name: str, out: Path | None) -> Path:
@@ -95,11 +97,14 @@ def pack(directory: Path, name: str, out: Path | None) -> Path:
             source = PROJECT_ROOT / file_name
             if source.exists():
                 annotated_sources[file_name] = _sha256(source)
+    repo_commit, repo_error = _git_commit(PROJECT_ROOT)
+    vine_commit, vine_error = _git_commit(PROJECT_ROOT / "third_party" / "vine")
     index = {
         "name": name,
         "created_unix": int(time.time()),
-        "repo_commit": _git_commit(PROJECT_ROOT),
-        "vine_commit": _git_commit(PROJECT_ROOT / "third_party" / "vine"),
+        "repo_commit": repo_commit,
+        "vine_commit": vine_commit,
+        "commit_errors": {k: v for k, v in (("repo", repo_error), ("vine", vine_error)) if v},
         "members": {path.name: _sha256(path) for path in files},
         "annotated_source_sha256": annotated_sources,
     }

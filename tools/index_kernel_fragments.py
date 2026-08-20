@@ -183,7 +183,8 @@ def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, default=DEFAULT_BUNDLE)
     parser.add_argument("--capture", type=Path, default=None,
-                        help="launch-capture JSON to join perf_us from (recorded into the index)")
+                        help="launch-capture JSON to join perf_us from (recorded into the index); "
+                             "defaults to the bundle-adjacent capture file when one exists")
     parser.add_argument("--out", type=Path, default=None)
     parser.add_argument("--similar", type=int, default=None)
     parser.add_argument("--compose", default=None)
@@ -193,7 +194,14 @@ def main() -> None:
     if out.exists() and (arguments.similar is not None or arguments.compose):
         index = json.loads(out.read_text())
     else:
-        index = build_index(arguments.bundle, arguments.capture)
+        capture = arguments.capture
+        if capture is None:
+            # Baseline default restored: auto-join the bundle-adjacent capture
+            # when present (dropping it silently was a review MAJOR — perf_us
+            # went null with nothing in the artifact signalling the omission).
+            adjacent = arguments.bundle.parent / "launch_capture_ws1_6s.json"
+            capture = adjacent if adjacent.exists() else None
+        index = build_index(arguments.bundle, capture)
         out.write_text(json.dumps(index) + "\n")
         cross = sum(
             1 for ids in index["lookup"]["by_sequence"].values()

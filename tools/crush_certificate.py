@@ -91,6 +91,11 @@ def main() -> None:
     parser.add_argument("--tax-threshold", type=float, default=0.25, help="min boundary-tax fraction to report as crushable")
     arguments = parser.parse_args()
     row_files = [path for pattern in arguments.rows for path in sorted(glob(pattern))]
+    if not row_files:
+        # A glob matching nothing must not atomically overwrite the previous
+        # certificates with [] (review finding: silent destruction path).
+        print(f"no row files matched {arguments.rows}; leaving existing certificates untouched")
+        return
     reports = []
     for row_file in row_files:
         # One corrupt frozen row file becomes a ledgered error row instead

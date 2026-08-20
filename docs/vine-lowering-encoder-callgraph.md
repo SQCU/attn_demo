@@ -16,7 +16,7 @@ local flex), before and after the normalizer/analyzer.
 Pipeline:
 
 ```text
-tools/report_encoder_callgraph_loc.py    ast-only call graph, 138 fns / 164 edges
+tools/report_encoder_callgraph_loc.py    symbol-resolution library (CLI retired; the emitter imports it — the ast-only call graph, 138 fns / 164 edges, now emerges from the emit stage)
   -> tools/emit_encoder_callgraph_vine.py
        fn per Python function, param/return types = Vine image of the
        annotations; NamedTuple -> struct* over an object; other classes and

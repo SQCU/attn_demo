@@ -288,7 +288,11 @@ def main() -> None:
         # The canonical per-dir seam artifact build_measure_manifest reads;
         # previously only run_dynamic_round.stage_plan wrote it, so a
         # standalone plan pass produced nothing the manifest could see.
-        write_json_atomic(sample_dir / PLAN_FILENAME, report)
+        # Written only when the plan carries sites or chains (matching
+        # stage_plan): a zero-site artifact would let the manifest queue
+        # JITs for models with nothing planned.
+        if report["gemm_sites"] or report.get("fused_chains"):
+            write_json_atomic(sample_dir / PLAN_FILENAME, report)
         if report["gemm_sites"]:
             reports.append(report)
             print(f"{report['sample'][:55]:55s} sites={report['gemm_sites']:3d} rungs={report['rungs']}")

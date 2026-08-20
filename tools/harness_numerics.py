@@ -38,17 +38,21 @@ PARITY_TOLERANCE = 0.05
 GEMM_TOKENS = ("gemm", "matmul", "cutlass", "wgmma", "nvjet", "attention", "flash", "mha")
 
 
-def apply_numeric_config(tf32: bool = True) -> dict:
+def apply_numeric_config(tf32: bool | None = True) -> dict:
     """Set the harness numerics and return the provenance stamp. Single authority.
 
-    Sets both TF32 backend flags to ``tf32`` (part of the backend-config
-    key: rows measured under different TF32 states are distinct immutable
-    ledger rows). Callers stamp the returned dict into every row so rows
-    are never compared across silently different numerics.
+    ``tf32=True``/``False`` sets both TF32 backend flags (part of the
+    backend-config key: rows measured under different TF32 states are
+    distinct immutable ledger rows). ``tf32=None`` touches nothing and
+    stamps the observed process defaults — the pre-consolidation behavior
+    of env-gated harnesses (cudnn defaults ON; forcing False here was the
+    review's CRITICAL numerics flip). Callers stamp the returned dict into
+    every row so rows are never compared across silently different numerics.
     """
 
-    torch.backends.cuda.matmul.allow_tf32 = tf32
-    torch.backends.cudnn.allow_tf32 = tf32
+    if tf32 is not None:
+        torch.backends.cuda.matmul.allow_tf32 = tf32
+        torch.backends.cudnn.allow_tf32 = tf32
     return {
         "tf32_matmul": torch.backends.cuda.matmul.allow_tf32,
         "tf32_cudnn": torch.backends.cudnn.allow_tf32,

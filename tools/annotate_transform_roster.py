@@ -130,6 +130,10 @@ def main() -> None:
     def vine_evidence(path_ids) -> dict:
         evidence = {}
         for node_id in path_ids:
+            # Twin-MERGED TIR evidence (deliberate adoption, same correction
+            # class as the round-2492088144 blocker): types attached to either
+            # call/leaf twin now appear in vine_tir; roster evidence hashes in
+            # bundles change accordingly. Defect detection is unaffected.
             tys = pair.merged_tir(node_id)
             if tys:
                 evidence[str(node_id)] = tys[:6]

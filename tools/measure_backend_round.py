@@ -112,9 +112,12 @@ def measure(name: str, plan: dict) -> dict:
                             half_typed(batch)
                         half_ms = median_ms(half_typed, batch)
                         half_out = half_typed(batch).float()
-                    half_parity = parity_max_rel(half_out, reference)
+                    # Gate on the UNROUNDED value (baseline salvage semantics);
+                    # rounding-before-compare moved the certification boundary.
+                    half_raw = ((half_out - reference).abs().max() / (reference.abs().max() + 1e-8)).item()
+                    half_parity = round(half_raw, 5)
                     fields["half_parity"] = half_parity
-                    if half_parity <= PARITY_TOLERANCE:
+                    if half_raw <= PARITY_TOLERANCE:
                         fields["typed_ms"] = half_ms
                         fields["typed_vs_inductor"] = round(record["inductor_ms"] / half_ms, 3)
                         fields["parity_max_rel"] = half_parity

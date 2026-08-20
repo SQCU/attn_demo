@@ -263,6 +263,7 @@ def main() -> None:
         started = time.perf_counter()
         status = "ok"
         error = None
+        error_traceback_tail = None
         try:
             train(
                 arguments.configuration,
@@ -274,8 +275,13 @@ def main() -> None:
         except SystemExit as exit_:  # the trainer may exit deliberately
             status = f"SystemExit({exit_.code})"
         except Exception as exception:  # keep the capture even when the run dies late
+            import traceback as _traceback
+
             status = "exception"
             error = error_string(exception)
+            # Crash artifacts need the stack, not just the ledger-row format
+            # (review finding: localization provenance was lost).
+            error_traceback_tail = _traceback.format_exc()[-2000:]
         elapsed = time.perf_counter() - started
         torch.cuda.synchronize()
 
@@ -290,6 +296,7 @@ def main() -> None:
         "torch": torch.__version__,
         "status": status,
         "error": error,
+        "error_traceback_tail": error_traceback_tail,
         "elapsed_seconds": elapsed,
         "telemetry_rows": steps,
         "launches": launch_recorder.summary(),

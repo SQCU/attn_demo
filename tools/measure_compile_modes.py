@@ -40,7 +40,9 @@ from harness_numerics import (
 # under TF32 are distinct immutable ledger rows, never overwrites. Both
 # TF32 flags are set (not bypassed) so the stamped state is the whole
 # numeric configuration, not whatever the process inherited.
-NUMERIC_CONFIG = apply_numeric_config(tf32=os.environ.get("ALLOW_TF32") == "1")
+# ALLOW_TF32=1 forces TF32 on; otherwise observe process defaults
+# (baseline behavior — cudnn TF32 defaults on; never silently force off).
+NUMERIC_CONFIG = apply_numeric_config(tf32=True if os.environ.get("ALLOW_TF32") == "1" else None)
 
 MODES = tuple(
     os.environ.get("MODES_OVERRIDE", "default,reduce-overhead,max-autotune-no-cudagraphs,max-autotune").split(",")

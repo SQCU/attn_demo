@@ -50,10 +50,6 @@ from cutile_kernels import FP8_RUNGS
 from device_model import BF16_RIDGE_FLOPS_PER_BYTE, RIDGE_MARGIN
 from direct_style import attempt, error_string
 
-# Legacy channel, kept only so existing imports keep resolving. capture()
-# no longer writes here: bind ``with capture() as snapshots:`` instead.
-SNAPSHOTS: list[dict] = []
-
 FILE_LINE = re.compile(r'File "([^"]+)", line (\d+)')
 
 SEAM_BYTES_THRESHOLD = 1 << 20  # 1 MiB intermediate: below this a seam is noise
@@ -121,7 +117,7 @@ def capture():
     """Snapshot Inductor's post-fusion plan into a fresh local list and
     yield it: ``with capture() as snapshots:``. One invocation, one list —
     nested or repeated captures never share state, and the module-global
-    SNAPSHOTS stays untouched (no clear-at-a-distance). Error records
+    Error records
     (``{"error": ...}``) land in the same yielded list as data snapshots,
     so callers see capture failures instead of silently losing them.
     Forces cache-off within the scope: a warm FX-graph-cache compile
@@ -191,7 +187,12 @@ def _kernels_at(snapshot: dict, location: tuple[str, str]) -> list[dict]:
 
 
 def gemm_intensity(m: int, k: int, n: int) -> float:
-    """Arithmetic intensity of an (m,k)x(k,n) GEMM: FLOPs per element moved."""
+    """MACs per element moved for an (m,k)x(k,n) GEMM.
+
+    Compared against BF16_RIDGE_FLOPS_PER_BYTE (flops/byte): dimensionally
+    consistent for bf16 only because 2 flops/MAC cancels 2 bytes/element.
+    Revisit before feeding fp8/fp4 element sizes through the same gate.
+    """
 
     return (m * k * n) / max(m * k + k * n + m * n, 1)
 

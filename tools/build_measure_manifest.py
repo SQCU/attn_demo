@@ -49,11 +49,14 @@ def build(models: list[str], samples_root: Path, plan_root: str = "plans") -> di
             continue
         roster_path = artifact_path(sample_dir, "transform_roster")
         host_sync = 0
-        roster_error = None
         if roster_path.exists():
             roster, roster_error = attempt(_read_json, roster_path)
             if roster_error is None:
                 host_sync = int(roster.get("counts", {}).get("host_sync_in_network", 0))
+        else:
+            # No roster at all is also no witness (the asymmetry the review
+            # flagged: unreadable roster was unauthorized, missing was not).
+            roster_error = "roster missing (static stage incomplete)"
         entry = {
             "plan": f"{plan_root}/{name}.json",
             # Conservative when the roster is unreadable: without a

@@ -124,7 +124,9 @@ def safe_unparse(node: ast.AST) -> str:
     """``ast.unparse`` for labels; degrade to the node class name on failure."""
     try:
         return ast.unparse(node)
-    except (ValueError, RecursionError):
+    except (ValueError, TypeError, AttributeError, RecursionError):
+        # TypeError/AttributeError: ast.unparse on malformed or synthesized
+        # nodes must degrade, not crash a whole sample's emit stage.
         return type(node).__name__
 
 

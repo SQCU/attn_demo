@@ -45,12 +45,24 @@ from sample_benchmark_callgraphs import OUT_ROOT
 
 
 def body_records(sample_dir: Path):
-    """Yield one record per function body in one aligned pair."""
+    """Yield records per function body; first yield may be an error marker.
 
+    A failed pair load yields one ``{"sample", "error"}`` marker so the
+    census can report shrunken coverage instead of silently dropping the
+    sample (review MAJOR: attempt() had widened the old loud OSError/
+    JSONDecodeError crash into a silent skip). A missing paired sidecar
+    is skipped as at baseline — pair-stage-failed samples never entered
+    the population as untyped bodies.
+    """
+
+    if not artifact_path(sample_dir, "paired").exists():
+        yield {"sample": sample_dir.name, "error": "paired sidecar missing (pair stage failed)"}
+        return
     # Twin-merged pair (PairGraph): TIR evidence attached to either
     # call/leaf twin lands on the one canonical leaf the sequences read.
     pair, error = attempt(PairGraph, sample_dir)
     if error is not None:
+        yield {"sample": sample_dir.name, "error": error}
         return
     # Roster load guarded through the same channel as the pair load
     # (previously the pair load was guarded but a corrupt roster aborted
@@ -147,9 +159,12 @@ def main() -> None:
     arguments = parser.parse_args()
 
     bodies: list[dict] = []
+    load_errors: list[dict] = []
     for _suite, sample_dir in iter_sample_dirs():
-        bodies.extend(body_records(sample_dir))
-    print(f"{len(bodies)} function bodies across the population")
+        for record in body_records(sample_dir):
+            (load_errors if "error" in record else bodies).append(record)
+    failed = f" ({len(load_errors)} samples failed to load)" if load_errors else ""
+    print(f"{len(bodies)} function bodies across the population{failed}")
 
     # 1. exact congruence across distinct modules
     by_signature: dict[str, list[int]] = defaultdict(list)
@@ -217,6 +232,7 @@ def main() -> None:
 
     report = {
         "bodies": len(bodies),
+        "load_errors": load_errors,
         "congruence": {
             "classes_multi_module": len(congruent),
             "classes_multi_program": len(cross_sample),

@@ -81,7 +81,7 @@ def _used_entries(ledger: dict, sections) -> set[str]:
     }
 
 
-def fresh_draw(sections, population, count, seed=None):
+def fresh_draw(sections, population, count, seed=None, rng=None):
     """One ledgered fresh draw -> ``(seed, chosen)``; the protocol's mechanism.
 
     ``seed`` defaults to entropy and is returned so the round records it.
@@ -90,6 +90,10 @@ def fresh_draw(sections, population, count, seed=None):
     excluded by name over rounds+dynamic_rounds; this file excluded
     (suite, entry) pairs over rounds only): once an entry is drawn in any
     listed section it is never drawable again.
+
+    Multi-suite callers pass one shared ``rng`` so a recorded seed
+    reproduces the whole round's draws (per-suite reseeding broke
+    seed-based audit of the ledger's own records).
     """
 
     if seed is None:
@@ -97,7 +101,7 @@ def fresh_draw(sections, population, count, seed=None):
     ledger = json.loads(LEDGER.read_text()) if LEDGER.exists() else {"rounds": []}
     used = _used_entries(ledger, sections)
     fresh = [entry for entry in population if entry not in used]
-    random.Random(seed).shuffle(fresh)
+    (rng or random.Random(seed)).shuffle(fresh)
     return seed, fresh[:count]
 
 
@@ -279,12 +283,13 @@ def main() -> None:
 
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
     sections = ("rounds", "dynamic_rounds")  # cross-section exclusion: see fresh_draw
-    seed = arguments.seed
+    seed = arguments.seed if arguments.seed is not None else int.from_bytes(os.urandom(4), "big")
+    rng = random.Random(seed)  # ONE stream across suites: the seed reproduces the round
     chosen: list[tuple[str, str]] = []
     for suite, (entries, _skipped) in suites.items():
         if arguments.suites and suite not in arguments.suites:
             continue
-        seed, picks = fresh_draw(sections, entries, arguments.per_suite, seed)
+        seed, picks = fresh_draw(sections, entries, arguments.per_suite, seed, rng=rng)
         chosen += [(suite, entry) for entry in picks]
 
     results = []
