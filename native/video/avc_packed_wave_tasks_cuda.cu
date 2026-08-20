@@ -15,8 +15,6 @@ namespace attn_demo::video {
 namespace {
 
 constexpr int kPackedTaskThreads = 256;
-constexpr int kAvcDeblockedSamples = 2;
-
 __global__ void compile_packet_depths_kernel(
     const std::int64_t* demand_offsets,
     std::int64_t demand_count,
@@ -119,12 +117,10 @@ __global__ void count_packed_wave_tasks_kernel(
         reinterpret_cast<unsigned long long*>(
             level_counts + reconstruction_level),
         1ull);
-    if ((unique_requirements[unique] & kAvcDeblockedSamples) != 0) {
-      atomicAdd(
-          reinterpret_cast<unsigned long long*>(
-              level_counts + reconstruction_level + wave_count),
-          1ull);
-    }
+    atomicAdd(
+        reinterpret_cast<unsigned long long*>(
+            level_counts + reconstruction_level + wave_count),
+        1ull);
   }
 }
 
@@ -190,18 +186,16 @@ __global__ void scatter_packed_wave_tasks_kernel(
     } else {
       atomicExch(status,6);
     }
-    if ((unique_requirements[unique] & kAvcDeblockedSamples) != 0) {
-      const std::int64_t deblock_level =
-          reconstruction_level + wave_count;
-      const std::int64_t deblock = atomicAdd(
-          reinterpret_cast<unsigned long long*>(
-              level_cursors + deblock_level),
-          1ull);
-      if (deblock < task_capacity) {
-        task_rows[deblock] = unique;
-      } else {
-        atomicExch(status,6);
-      }
+    const std::int64_t deblock_level =
+        reconstruction_level + wave_count;
+    const std::int64_t deblock = atomicAdd(
+        reinterpret_cast<unsigned long long*>(
+            level_cursors + deblock_level),
+        1ull);
+    if (deblock < task_capacity) {
+      task_rows[deblock] = unique;
+    } else {
+      atomicExch(status,6);
     }
   }
 }
