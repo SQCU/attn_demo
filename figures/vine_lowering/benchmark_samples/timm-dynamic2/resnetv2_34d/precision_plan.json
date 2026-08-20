@@ -1,7 +1,17 @@
 {
  "sample": "resnetv2_34d",
- "gemm_sites": 0,
- "rungs": {},
+ "gemm_sites": 1,
+ "rungs": {
+  "bf16": 1
+ },
  "fused_chains": [],
- "plan": []
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 20"
+  }
+ ]
 }

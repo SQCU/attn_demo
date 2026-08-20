@@ -1,7 +1,24 @@
 {
  "sample": "mixnet_xxl",
- "gemm_sites": 0,
- "rungs": {},
+ "gemm_sites": 2,
+ "rungs": {
+  "bf16": 2
+ },
  "fused_chains": [],
- "plan": []
+ "plan": [
+  {
+   "site": "timm.models._efficientnet_blocks:SqueezeExcite.forward@80",
+   "statement": "self.conv_reduce(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 177"
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:SqueezeExcite.forward@82",
+   "statement": "self.conv_expand(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 177"
+  }
+ ]
 }

@@ -1,11 +1,114 @@
 {
  "sample": "cait_xs24_384",
- "gemm_sites": 6,
+ "gemm_sites": 29,
  "rungs": {
-  "bf16": 6
+  "fp8_e4m3": 3,
+  "bf16": 17,
+  "bf16_unknown": 8,
+  "nvfp4": 1
  },
- "fused_chains": [],
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  }
+ ],
  "plan": [
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 18"
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "statement": "self.proj(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@58",
+   "statement": "self.q(x[:, 0]).unsqueeze(1).reshape(B, 1, self.num_heads, C // self.n",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@58",
+   "statement": "self.q(x[:, 0]).unsqueeze(1).reshape(B, 1, self.num_heads, C // self.n",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@58",
+   "statement": "self.q(x[:, 0]).unsqueeze(1)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@58",
+   "statement": "self.q(x[:, 0])",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@59",
+   "statement": "self.k(x).reshape(B, N, self.num_heads, C // self.num_heads).permute(0",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@59",
+   "statement": "self.k(x).reshape(B, N, self.num_heads, C // self.num_heads)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@59",
+   "statement": "self.k(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@60",
+   "statement": "self.v(x).reshape(B, N, self.num_heads, C // self.num_heads).permute(0",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 196"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@60",
+   "statement": "self.v(x).reshape(B, N, self.num_heads, C // self.num_heads)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 196"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@60",
+   "statement": "self.v(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 196"
+  },
   {
    "site": "timm.models.cait:ClassAttn.forward@72",
    "statement": "x_cls = attn @ v",
@@ -19,6 +122,62 @@
    "rung": "bf16",
    "weight_static": false,
    "certificate": "reaches entry return at 196"
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@75",
+   "statement": "self.proj(x_cls)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 196"
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@166",
+   "statement": "self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads).perm",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 297"
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@166",
+   "statement": "self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 297"
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@166",
+   "statement": "self.qkv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 297"
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@171",
+   "statement": "self.proj_l(attn.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@171",
+   "statement": "self.proj_l(attn.permute(0, 2, 3, 1))",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@175",
+   "statement": "self.proj_w(attn.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 297"
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@175",
+   "statement": "self.proj_w(attn.permute(0, 2, 3, 1))",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 297"
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@178",
@@ -47,6 +206,20 @@
    "rung": "bf16",
    "weight_static": false,
    "certificate": "reaches entry return at 297"
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@179",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 297"
+  },
+  {
+   "site": "timm.models.cait:Cait.forward_head@475",
+   "statement": "self.head(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
   }
  ]
 }

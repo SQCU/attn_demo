@@ -1,7 +1,56 @@
 {
  "sample": "gmlp_ti16_224",
- "gemm_sites": 0,
- "rungs": {},
- "fused_chains": [],
- "plan": []
+ "gemm_sites": 5,
+ "rungs": {
+  "fp8_e4m3": 2,
+  "bf16": 2,
+  "bf16_unknown": 1
+ },
+ "fused_chains": [
+  {
+   "owner": "GatedMlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:GatedMlp.forward@205"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.mlp:GatedMlp.forward@205",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:GatedMlp.forward@210",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 20"
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "statement": "self.proj(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.mlp_mixer:SpatialGatingUnit.forward@210",
+   "statement": "self.proj(v.transpose(-1, -2))",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 149"
+  },
+  {
+   "site": "timm.models.mlp_mixer:MlpMixer.forward_head@510",
+   "statement": "self.head(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  }
+ ]
 }

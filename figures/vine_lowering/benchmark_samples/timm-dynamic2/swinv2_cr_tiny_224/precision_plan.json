@@ -1,11 +1,77 @@
 {
  "sample": "swinv2_cr_tiny_224",
- "gemm_sites": 4,
+ "gemm_sites": 13,
  "rungs": {
-  "bf16": 4
+  "bf16": 11,
+  "fp8_e4m3": 2
  },
- "fused_chains": [],
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  }
+ ],
  "plan": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 20"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 42"
+  },
+  {
+   "site": "timm.models.swin_transformer_v2_cr:PatchEmbed.forward@588",
+   "statement": "self.proj(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.swin_transformer_v2_cr:PatchMerging.forward@523",
+   "statement": "self.reduction(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 115"
+  },
+  {
+   "site": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward@217",
+   "statement": "self.qkv(x).view(Bw, L, 3, self.num_heads, C // self.num_heads).permut",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 267"
+  },
+  {
+   "site": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward@217",
+   "statement": "self.qkv(x).view(Bw, L, 3, self.num_heads, C // self.num_heads)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 267"
+  },
+  {
+   "site": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward@217",
+   "statement": "self.qkv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 267"
+  },
   {
    "site": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward@235",
    "statement": "x = (attn @ value).transpose(1, 2).reshape(Bw, L, -1)",
@@ -30,6 +96,13 @@
   {
    "site": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward@235",
    "statement": "attn @ value",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 267"
+  },
+  {
+   "site": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward@236",
+   "statement": "self.proj(x)",
    "rung": "bf16",
    "weight_static": false,
    "certificate": "reaches entry return at 267"

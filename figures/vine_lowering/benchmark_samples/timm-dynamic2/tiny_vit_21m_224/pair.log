@@ -1,0 +1,20 @@
+paired 122 fragments; 426 py-node attachments
+loops: 1 (Counter({'for': 1}))
+loops with kernel calls: 1
+loops whose iterations are independent (no reassigned local live across the loop): 0
+  CARRY for           timm/models/_manipulate.py:277 depth 1 kernels 6 carried=['l_end', 'p_x'] borrowed=[] compute=['k_op_add_a2', 'k_op_sub_a2', 'k_op_sub_a2', 'k_min_a2', 'k_run_function_a3']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 15
+    4x k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_unpack_a2
+    2x k_getattr_normalized_shape_a1 -> k_getattr_weight_a1 -> k_getattr_bias_a1
+    2x k_getattr_weight_a1 -> k_getattr_bias_a1 -> k_getattr_eps_a1
+    2x k_getattr_shape_a1 -> k_op_unpack_a2 -> k_op_unpack_a2
+    2x k_getattr_attention_biases_a1 -> k_getattr_attention_bias_idxs_a1 -> k_op_getitem_a2
+    2x k_m_conv1_a2 -> k_m_act1_a2 -> k_m_conv2_a2
+    2x k_m_act1_a2 -> k_m_conv2_a2 -> k_m_act2_a2
+    2x k_m_conv2_a2 -> k_m_act2_a2 -> k_m_conv3_a2
+    2x k_getattr_window_size_a1 -> k_getattr_window_size_a1 -> k_op_mod_a2
+    2x k_getattr_window_size_a1 -> k_op_mod_a2 -> k_op_sub_a2
+python locals: 82; forked (read >1): 67; dropped unread: 6
+type conflicts recorded: 97
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/tiny_vit_21m_224/callgraph.paired.json

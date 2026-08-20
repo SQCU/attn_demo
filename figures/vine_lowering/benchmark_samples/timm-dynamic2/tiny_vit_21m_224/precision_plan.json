@@ -1,0 +1,77 @@
+{
+ "sample": "tiny_vit_21m_224",
+ "gemm_sites": 8,
+ "rungs": {
+  "bf16": 6,
+  "bf16_unknown": 1,
+  "fp8_e4m3": 1
+ },
+ "fused_chains": [
+  {
+   "owner": "NormMlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.models.tiny_vit:NormMlp.forward@206"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:NormMlpClassifierHead.forward@219",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 26"
+  },
+  {
+   "site": "timm.models.tiny_vit:Attention.forward@277",
+   "statement": "self.qkv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 124"
+  },
+  {
+   "site": "timm.models.tiny_vit:Attention.forward@286",
+   "statement": "F.scaled_dot_product_attention(q, k, v, attn_mask=attn_bias)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.tiny_vit:Attention.forward@292",
+   "statement": "x = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 124"
+  },
+  {
+   "site": "timm.models.tiny_vit:Attention.forward@292",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 124"
+  },
+  {
+   "site": "timm.models.tiny_vit:Attention.forward@294",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 124"
+  },
+  {
+   "site": "timm.models.tiny_vit:NormMlp.forward@206",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.tiny_vit:NormMlp.forward@209",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 173"
+  }
+ ]
+}

@@ -1,7 +1,41 @@
 {
  "sample": "convnextv2_femto",
- "gemm_sites": 0,
- "rungs": {},
- "fused_chains": [],
- "plan": []
+ "gemm_sites": 3,
+ "rungs": {
+  "bf16": 2,
+  "fp8_e4m3": 1
+ },
+ "fused_chains": [
+  {
+   "owner": "GlobalResponseNormMlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:GlobalResponseNormMlp.forward@284"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:NormMlpClassifierHead.forward@219",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 30"
+  },
+  {
+   "site": "timm.layers.mlp:GlobalResponseNormMlp.forward@284",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:GlobalResponseNormMlp.forward@288",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 73"
+  }
+ ]
 }
