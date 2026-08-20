@@ -47,14 +47,13 @@ __device__ inline void avc_reconstruct_sample_wave(
   const std::int64_t begin = wave_offsets[bucket];
   const std::int64_t terminal = wave_offsets[bucket + 1];
   const int warp = threadIdx.x >> 5;
-  for (std::int64_t item = begin + replica;
+  for (std::int64_t item =
+           begin + replica * kAvcReconstructionWarps + warp;
        item < terminal;
-       item += replica_count) {
+       item += replica_count * kAvcReconstructionWarps) {
     avc_reconstruct_macroblock_samples(
         storage,metadata,predictions,prediction_capacity,residuals,
-        wave_rows[item],shared->references,shared->inter,
-        warp,kAvcReconstructionWarps);
-    __syncthreads();
+        wave_rows[item],shared->references + warp,shared->inter + warp);
   }
 }
 
