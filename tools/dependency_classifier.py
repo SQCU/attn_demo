@@ -61,6 +61,13 @@ ALLOC_LABELS = {
     "torch.full_like", "method:zeros_like",
 }
 METADATA_TOKENS = ("shape", "dtype", "device", "ndim", "numel", "size", "stride", "is_cuda", "item", "dim")
+HOST_HEADS = {
+    "_assert", "isinstance", "len", "print", "getattr", "hasattr", "min",
+    "max", "int", "float", "bool", "enumerate", "zip", "range", "tuple",
+    "list", "sorted", "callable", "id", "type",
+}
+CONTROL_WRAPPERS = ("checkpoint", "checkpoint_seq", "torch.utils.checkpoint")
+COMPARISON = re.compile(r"(==|!=|<=|>=|<|>| is | in | and | or | not )")
 LOW_RANK_LABELS = {
     "F.softmax", "method:softmax", "F.layer_norm", "F.batch_norm",
     "F.group_norm", "method:mean", "method:sum", "torch.sum", "method:amax",
@@ -98,6 +105,17 @@ def classify_node(node, tir_types: list[str], pred_tir: list[str]) -> str:
         return "not_a_seam"  # bare name/attr mention (SSA plumbing)
     if label in ALLOC_LABELS or head.rsplit(".", 1)[-1] in ("new_empty", "new_full", "new_zeros", "zeros_like", "empty_like", "full_like"):
         return "alloc"
+    simple_head = head.rsplit(".", 1)[-1]
+    if simple_head in HOST_HEADS:
+        return "not_a_seam"  # host-side guard/introspection
+    if any(w in head for w in CONTROL_WRAPPERS):
+        return "inset_call_passthrough"  # control wrapper: seams live in the wrapped body
+    if simple_head in ("item", "tolist"):
+        return "not_a_seam"  # host sync: the roster's domain, not a tile seam
+    if COMPARISON.search(f" {text} ") and "(" not in text:
+        # bare comparison/boolean: tensor-typed -> pointwise mask (identity);
+        # otherwise host control flow.
+        return "identity" if any(t.startswith("T_Tensor") for t in tir_types) else "not_a_seam"
     if label in CONTRACTION_LABELS:
         return "contraction"
     if label in LOW_RANK_LABELS:
@@ -252,6 +270,8 @@ def analyze(sample_dir: Path) -> dict | None:
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--suites", nargs="*", default=["timm-dynamic2", "timm-dynamic", "timm", "transformers"])
+    parser.add_argument("--audit-budget", type=int, default=None,
+                        help="fail (exit 1) if any program's audit residual exceeds this")
     arguments = parser.parse_args()
     rows = []
     for suite in arguments.suites:
@@ -284,6 +304,12 @@ def main() -> None:
     out = SAMPLES / "dependency_census.json"
     out.write_text(json.dumps(rows, indent=1) + "\n")
     print(f"wrote {out}")
+    if arguments.audit_budget is not None:
+        violators = [(r["sample"], r["audit_count"]) for r in rows if r.get("audit_count", 0) > arguments.audit_budget]
+        if violators:
+            print(f"AUDIT BUDGET EXCEEDED ({arguments.audit_budget}): {violators[:10]}")
+            raise SystemExit(1)
+        print(f"audit budget ok (<= {arguments.audit_budget} per program)")
 
 
 if __name__ == "__main__":
