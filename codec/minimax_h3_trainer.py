@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
@@ -14,8 +13,10 @@ from codec.minimax_h3_attention_compiler import (
 )
 from codec.minimax_h3_btrm import (
     H3BTRMArchive,
+    H3BTRMFeatureMap,
     H3BTRMHeadUpdate,
     H3BTRMObjectives,
+    H3DenoisingContext,
     H3MaskedTrajectoryProgram,
     H3MaskedTrajectoryRollout,
     LinearH3BTRMHeads,
@@ -39,18 +40,22 @@ from codec.minimax_h3_teacher import (
 from codec.minimax_h3_warmup import (
     H3FactorizedRoleState,
     H3FactorizedRoleStep,
-    H3PackedMasterUpdate,
     apply_h3_master_update,
     factorized_h3_role_step,
     lift_retained_matrix_direction,
 )
-from src.dnn.modules import (
-    AdaLNFreeH3SparseBlock,
-    AdaLNFreeSparseH3Denoiser,
-    CompiledH3SparseSwiGLU,
+from src.dnn.modules.minimax_h3_sparse_attention import (
     CompiledH3BidirectionalSparseAttention,
+    H3SparseAttentionBackend,
+)
+from src.dnn.modules.minimax_h3_sparse_ffn import (
+    AdaLNFreeH3SparseBlock,
+    CompiledH3SparseSwiGLU,
     H3ConditionExpertRouter,
     H3FourierTimestepCarrier,
+)
+from src.dnn.modules.minimax_h3_sparse_model import (
+    AdaLNFreeSparseH3Denoiser,
     SparseH3TokenRefiner,
 )
 
@@ -88,19 +93,29 @@ class H3OutputCompilerOperands(NamedTuple):
     timestep_indices: torch.Tensor
 
 
-class H3AttentionOperationBinding(NamedTuple):
-    """One layer's already-selected indexer, rotary, and sparse attention ops."""
+class H3StudentBirthPlan(NamedTuple):
+    """The sole topology, task-coordinate, and compilation-weight authority."""
 
-    indexer: Callable
-    rotary: Callable
-    selected_attention: Callable
+    task: H3TaskProgram
+    time_embeddings: torch.Tensor
+    expert_count: int
+    expert_width: int
+    shared_count: int
+    routed_count: int
+    retained_modes: int
+    value_weight: torch.Tensor
+    jvp_weight: torch.Tensor
+    variant_locality_weight: torch.Tensor
 
 
-class H3WarmupForward(NamedTuple):
-    """One whole-model objective and detached publication evidence."""
+class H3StudentBackends(NamedTuple):
+    """One jointly constructed backend product for the complete student."""
 
-    objective: torch.Tensor
-    evidence: object
+    main_experts: tuple[torch.nn.Module, ...]
+    refiner_experts: tuple[torch.nn.Module, ...]
+    main_attention: tuple[H3SparseAttentionBackend, ...]
+    refiner_attention: tuple[H3SparseAttentionBackend, ...]
+    role_packers: tuple[torch.nn.Module, ...]
 
 
 class H3WarmupRoleBatch(NamedTuple):
@@ -113,8 +128,16 @@ class H3WarmupRoleBatch(NamedTuple):
     fit_mass: torch.Tensor
 
 
+class H3WarmupObservation(NamedTuple):
+    """One whole-model objective, evidence, and its captured semantic roles."""
+
+    objective: torch.Tensor
+    evidence: tuple[torch.Tensor, ...]
+    roles: tuple[H3WarmupRoleBatch, ...]
+
+
 class H3WarmupRoleProgram(NamedTuple):
-    """Every fixed operand and operation for one master matrix."""
+    """Every fixed numerical operand for one semantic master-matrix role."""
 
     input_projection: torch.Tensor
     output_projection: torch.Tensor
@@ -126,26 +149,22 @@ class H3WarmupRoleProgram(NamedTuple):
     damping: torch.Tensor
     noise_variance: torch.Tensor
     learning_rate: torch.Tensor
-    pack_operation: Callable[[torch.Tensor], object]
 
 
 class H3WarmupRoleRuntime(NamedTuple):
     """Owned FP32 master, packed payload, and factorized optimizer state."""
 
     master: torch.Tensor
-    packed: object
+    packed: tuple[torch.Tensor, ...]
     statistics: H3FactorizedRoleState
 
 
 class H3WarmupProgram(NamedTuple):
-    """One fixed whole-model forward/capture program and its semantic roles."""
+    """Data-only task and semantic-role update schedule."""
 
     task: H3TaskProgram
-    forward_operation: Callable[[object], H3WarmupForward]
-    gradient_capture_operation: Callable[
-        [H3WarmupForward, object], tuple[H3WarmupRoleBatch, ...]
-    ]
     roles: tuple[H3WarmupRoleProgram, ...]
+    packers: tuple[torch.nn.Module, ...]
 
 
 class H3WarmupRuntime(NamedTuple):
@@ -155,27 +174,26 @@ class H3WarmupRuntime(NamedTuple):
 class H3WarmupStep(NamedTuple):
     """Published result of one fixed-call-graph sparse warmup update."""
 
-    forward: H3WarmupForward
+    observation: H3WarmupObservation
     role_steps: tuple[H3FactorizedRoleStep, ...]
     runtime: H3WarmupRuntime
 
 
 class H3BTRMProgram(NamedTuple):
-    """Trajectory, feature, archive-mixture, and online-head program."""
+    """Concrete trajectory, teacher, feature map, and online-head program."""
 
     trajectory: H3MaskedTrajectoryProgram
-    feature_operation: Callable[[H3MaskedTrajectoryRollout], torch.Tensor]
+    teacher_policy: torch.nn.Module
+    feature_map: H3BTRMFeatureMap
     partition_head_weights: torch.Tensor
     student_head_weights: torch.Tensor
     head_ridge: torch.Tensor
     head_learning_rate: torch.Tensor
-    student_update_operation: Callable[[torch.Tensor, object], tuple[object, object]]
 
 
 class H3BTRMRuntime(NamedTuple):
     heads: LinearH3BTRMHeads
     archive: H3BTRMArchive
-    student: object
 
 
 class H3BTRMStep(NamedTuple):
@@ -185,55 +203,54 @@ class H3BTRMStep(NamedTuple):
     features: torch.Tensor
     objectives: H3BTRMObjectives
     head_update: H3BTRMHeadUpdate
-    student_evidence: object
     runtime: H3BTRMRuntime
 
 
-class H3TrainerState(NamedTuple):
-    """All mutable owners advanced only by construction-scheduled calls."""
+def construct_h3_btrm_program(
+    trajectory: H3MaskedTrajectoryProgram,
+    teacher_policy: torch.nn.Module,
+    state_width: int,
+    retained_width: int,
+    feature_radius: float,
+    partition_head_weights: torch.Tensor,
+    student_head_weights: torch.Tensor,
+    head_ridge: torch.Tensor,
+    head_learning_rate: torch.Tensor,
+) -> H3BTRMProgram:
+    """Bind trajectory-derived features and one resident teacher exactly once."""
 
-    student: object
-    warmup: H3WarmupRuntime
-    btrm: H3BTRMRuntime
+    return H3BTRMProgram(
+        trajectory,
+        teacher_policy,
+        H3BTRMFeatureMap(
+            state_width,
+            retained_width,
+            trajectory,
+            feature_radius,
+        ),
+        partition_head_weights,
+        student_head_weights,
+        head_ridge,
+        head_learning_rate,
+    )
 
 
-class H3TrainerCallResult(NamedTuple):
-    state: H3TrainerState
-    evidence: object
+def construct_h3_warmup_program(
+    task: H3TaskProgram,
+    roles: tuple[H3WarmupRoleProgram, ...],
+    backends: H3StudentBackends,
+) -> H3WarmupProgram:
+    """Bind every semantic role to the one jointly constructed backend product."""
 
-
-class H3TrainerCall(NamedTuple):
-    """One fixed operation and operand product in the trainer call graph."""
-
-    operation: Callable[[H3TrainerState, object], H3TrainerCallResult]
-    operands: object
-
-
-class H3TrainerProgram(NamedTuple):
-    calls: tuple[H3TrainerCall, ...]
-
-
-class H3TrainerRun(NamedTuple):
-    state: H3TrainerState
-    evidence: tuple[object, ...]
+    return H3WarmupProgram(task, roles, backends.role_packers)
 
 
 def compile_diffusers_h3_student_birth(
     model,
-    task: H3TaskProgram,
-    time_embeddings: torch.Tensor,
+    plan: H3StudentBirthPlan,
     block_operands: tuple[H3CompilerBlockOperands, ...],
     refiner_operands: tuple[H3CompilerBlockOperands, ...],
     output_operands: H3OutputCompilerOperands,
-    condition_coordinate: torch.Tensor,
-    expert_count: int,
-    expert_width: int,
-    shared_count: int,
-    routed_count: int,
-    retained_modes: int,
-    value_weight: torch.Tensor,
-    jvp_weight: torch.Tensor,
-    variant_locality_weight: torch.Tensor,
 ) -> H3CompilationArtifact:
     """Compile all official Diffusers H3 denoiser blocks in declared order."""
 
@@ -242,7 +259,7 @@ def compile_diffusers_h3_student_birth(
         for block in model.transformer_blocks
     )
     families = tuple(
-        evaluate_h3_adaln_family(time_embeddings, block)
+        evaluate_h3_adaln_family(plan.time_embeddings, block)
         for block in extracted
     )
     compiled = tuple(
@@ -252,15 +269,15 @@ def compile_diffusers_h3_student_birth(
             family,
             block.ffn,
             operands.output_projection,
-            condition_coordinate,
-            expert_count,
-            expert_width,
-            shared_count,
-            routed_count,
-            retained_modes,
-            value_weight,
-            jvp_weight,
-            variant_locality_weight,
+            plan.task.log_snr,
+            plan.expert_count,
+            plan.expert_width,
+            plan.shared_count,
+            plan.routed_count,
+            plan.retained_modes,
+            plan.value_weight,
+            plan.jvp_weight,
+            plan.variant_locality_weight,
         )
         for block, family, operands in zip(
             extracted,
@@ -305,14 +322,14 @@ def compile_diffusers_h3_student_birth(
                 device=ffn.gate_weight.device,
                 dtype=ffn.gate_weight.dtype,
             ),
-            expert_count,
-            expert_width,
-            shared_count,
-            routed_count,
-            retained_modes,
-            value_weight,
-            jvp_weight,
-            variant_locality_weight,
+            plan.expert_count,
+            plan.expert_width,
+            plan.shared_count,
+            plan.routed_count,
+            plan.retained_modes,
+            plan.value_weight,
+            plan.jvp_weight,
+            plan.variant_locality_weight,
         )
         for ffn, family, operands in zip(
             refiner_ffns,
@@ -341,12 +358,12 @@ def compile_diffusers_h3_student_birth(
     output_refit = refit_adaln_free_output_heads(
         output_operands.student_normalized_inputs,
         output_operands.teacher_hidden,
-        time_embeddings,
+        plan.time_embeddings,
         output_operands.timestep_indices,
         model,
     )
     return H3CompilationArtifact(
-        task,
+        plan.task,
         families,
         compiled,
         attention_refits,
@@ -359,7 +376,7 @@ def compile_diffusers_h3_student_birth(
 def construct_h3_sparse_ffn_modules(
     blocks: tuple[H3FFNCompilation, ...],
     token_rank: int,
-    expert_operation: Callable[..., torch.Tensor],
+    expert_backends: tuple[torch.nn.Module, ...],
 ) -> tuple[CompiledH3SparseSwiGLU, ...]:
     """Construct any compiled main-stack or identity-chart refiner FFN tuple."""
 
@@ -378,16 +395,16 @@ def construct_h3_sparse_ffn_modules(
                 routed_count=block.routes.routed_experts.shape[1],
                 token_rank=token_rank,
             ),
-            expert_operation,
+            expert_backend,
         )
-        for block in blocks
+        for block, expert_backend in zip(blocks, expert_backends, strict=True)
     )
 
 
 def construct_h3_sparse_attention_modules(
     teacher,
     artifact: H3CompilationArtifact,
-    bindings: tuple[H3AttentionOperationBinding, ...],
+    backends: tuple[H3SparseAttentionBackend, ...],
 ) -> tuple[CompiledH3BidirectionalSparseAttention, ...]:
     """Bind analytical projection refits to DCA selected-attention programs."""
 
@@ -400,14 +417,12 @@ def construct_h3_sparse_attention_modules(
             key_norm=copy.deepcopy(block.attn.norm_k),
             output=_linear_from_refit(refit.output_weight, refit.output_bias),
             heads=int(block.attn.heads),
-            indexer_operation=binding.indexer,
-            rotary_operation=binding.rotary,
-            selected_attention_operation=binding.selected_attention,
+            backend=backend,
         )
-        for block, refit, binding in zip(
+        for block, refit, backend in zip(
             teacher.transformer_blocks,
             artifact.attention_refits,
-            bindings,
+            backends,
             strict=True,
         )
     )
@@ -416,7 +431,7 @@ def construct_h3_sparse_attention_modules(
 def construct_h3_sparse_refiner_attention_modules(
     teacher,
     artifact: H3CompilationArtifact,
-    bindings: tuple[H3AttentionOperationBinding, ...],
+    backends: tuple[H3SparseAttentionBackend, ...],
 ) -> tuple[CompiledH3BidirectionalSparseAttention, ...]:
     """Bind sparse attention to the two unconditioned text-refiner blocks."""
 
@@ -429,14 +444,12 @@ def construct_h3_sparse_refiner_attention_modules(
             key_norm=copy.deepcopy(block.attn.norm_k),
             output=_linear_from_refit(refit.output_weight, refit.output_bias),
             heads=int(block.attn.heads),
-            indexer_operation=binding.indexer,
-            rotary_operation=binding.rotary,
-            selected_attention_operation=binding.selected_attention,
+            backend=backend,
         )
-        for block, refit, binding in zip(
+        for block, refit, backend in zip(
             teacher.token_refiner.refiner_blocks,
             artifact.refiner_attention_refits,
-            bindings,
+            backends,
             strict=True,
         )
     )
@@ -570,21 +583,65 @@ def construct_h3_sparse_denoiser(
     )
 
 
+def construct_h3_sparse_student(
+    teacher,
+    artifact: H3CompilationArtifact,
+    backends: H3StudentBackends,
+    token_rank: int,
+    timestep_carrier_scale: float,
+) -> AdaLNFreeSparseH3Denoiser:
+    """Construct the entire student from one artifact and one backend product."""
+
+    main_ffns = construct_h3_sparse_ffn_modules(
+        artifact.ffn_blocks,
+        token_rank,
+        backends.main_experts,
+    )
+    refiner_ffns = construct_h3_sparse_ffn_modules(
+        artifact.refiner_ffn_blocks,
+        token_rank,
+        backends.refiner_experts,
+    )
+    main_attention = construct_h3_sparse_attention_modules(
+        teacher,
+        artifact,
+        backends.main_attention,
+    )
+    refiner_attention = construct_h3_sparse_refiner_attention_modules(
+        teacher,
+        artifact,
+        backends.refiner_attention,
+    )
+    text_refiner = construct_h3_sparse_text_refiner(
+        teacher,
+        artifact,
+        refiner_ffns,
+        refiner_attention,
+    )
+    return construct_h3_sparse_denoiser(
+        teacher,
+        artifact,
+        main_ffns,
+        main_attention,
+        text_refiner,
+        timestep_carrier_scale,
+    )
+
+
 def run_h3_warmup_step(
-    batch: object,
+    observation: H3WarmupObservation,
     program: H3WarmupProgram,
     runtime: H3WarmupRuntime,
 ) -> H3WarmupStep:
-    """Execute one model/capture/update/repack sequence with no phase branching."""
+    """Apply one already-captured warmup observation to every resident role."""
 
-    forward = program.forward_operation(batch)
-    role_batches = program.gradient_capture_operation(forward, batch)
     role_steps = []
     next_roles = []
-    for role_program, role_runtime, role_batch in zip(
+    for role_program, role_runtime, role_batch, packer in zip(
         program.roles,
         runtime.roles,
-        role_batches,
+        observation.roles,
+        program.packers,
         strict=True,
     ):
         role_step = factorized_h3_role_step(
@@ -614,7 +671,7 @@ def run_h3_warmup_step(
             role_runtime.master,
             lifted,
             role_program.learning_rate,
-            role_program.pack_operation,
+            packer,
         )
         role_steps.append(role_step)
         next_roles.append(
@@ -625,7 +682,7 @@ def run_h3_warmup_step(
             )
         )
     return H3WarmupStep(
-        forward,
+        observation,
         tuple(role_steps),
         H3WarmupRuntime(tuple(next_roles)),
     )
@@ -633,6 +690,8 @@ def run_h3_warmup_step(
 
 def run_h3_btrm_step(
     initial_state: torch.Tensor,
+    context: H3DenoisingContext,
+    student_policy: torch.nn.Module,
     partitions: torch.Tensor,
     generations: torch.Tensor,
     archive_indices: torch.Tensor,
@@ -641,8 +700,14 @@ def run_h3_btrm_step(
 ) -> H3BTRMStep:
     """Execute every mask, form both game losses, and update online heads."""
 
-    rollout = run_masked_h3_trajectory(initial_state, program.trajectory)
-    features = program.feature_operation(rollout)
+    rollout = run_masked_h3_trajectory(
+        initial_state,
+        context,
+        program.trajectory,
+        program.teacher_policy,
+        student_policy,
+    )
+    features = program.feature_map(rollout)
     objectives = online_h3_btrm_objectives(
         features,
         partitions,
@@ -667,38 +732,17 @@ def run_h3_btrm_step(
         program.head_ridge,
         program.head_learning_rate,
     )
-    student_evidence, next_student = program.student_update_operation(
-        objectives.student,
-        runtime.student,
-    )
     next_runtime = H3BTRMRuntime(
         runtime.heads,
         objectives.archive,
-        next_student,
     )
     return H3BTRMStep(
         rollout,
         features,
         objectives,
         head_update,
-        student_evidence,
         next_runtime,
     )
-
-
-def run_h3_trainer_program(
-    initial_state: H3TrainerState,
-    program: H3TrainerProgram,
-) -> H3TrainerRun:
-    """Interpret the single construction-authored sequence of trainer calls."""
-
-    state = initial_state
-    evidence = []
-    for call in program.calls:
-        result = call.operation(state, call.operands)
-        state = result.state
-        evidence.append(result.evidence)
-    return H3TrainerRun(state, tuple(evidence))
 
 
 __all__ = [
@@ -706,15 +750,11 @@ __all__ = [
     "H3BTRMRuntime",
     "H3BTRMStep",
     "H3CompilationArtifact",
-    "H3AttentionOperationBinding",
     "H3CompilerBlockOperands",
     "H3OutputCompilerOperands",
-    "H3TrainerCall",
-    "H3TrainerCallResult",
-    "H3TrainerProgram",
-    "H3TrainerRun",
-    "H3TrainerState",
-    "H3WarmupForward",
+    "H3StudentBirthPlan",
+    "H3StudentBackends",
+    "H3WarmupObservation",
     "H3WarmupProgram",
     "H3WarmupRoleBatch",
     "H3WarmupRoleProgram",
@@ -722,12 +762,14 @@ __all__ = [
     "H3WarmupRuntime",
     "H3WarmupStep",
     "compile_diffusers_h3_student_birth",
+    "construct_h3_btrm_program",
+    "construct_h3_warmup_program",
     "construct_h3_sparse_ffn_modules",
     "construct_h3_sparse_denoiser",
     "construct_h3_sparse_attention_modules",
     "construct_h3_sparse_refiner_attention_modules",
     "construct_h3_sparse_text_refiner",
+    "construct_h3_sparse_student",
     "run_h3_btrm_step",
-    "run_h3_trainer_program",
     "run_h3_warmup_step",
 ]

@@ -2,17 +2,28 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
 
+from src.dnn.modules.minimax_h3_sparse_model import H3PackedExecutionLayout
 
-class H3TransitionStep(NamedTuple):
-    """One solver transition with all operands bound at construction."""
 
-    operation: Callable[[torch.Tensor, object], torch.Tensor]
-    operands: object
+class H3FlowTransition(NamedTuple):
+    """One declared solver edge in an ordinary denoising schedule."""
+
+    timestep: torch.Tensor
+    next_timestep: torch.Tensor
+    state_scale: torch.Tensor
+    prediction_scale: torch.Tensor
+
+
+class H3DenoisingContext(NamedTuple):
+    """Conditioning inputs and the one packed-layout authority."""
+
+    audio_hidden: torch.Tensor
+    text_hidden: torch.Tensor
+    layout: H3PackedExecutionLayout
 
 
 class H3BTRMPairProgram(NamedTuple):
@@ -29,10 +40,9 @@ class H3BTRMPairProgram(NamedTuple):
 class H3MaskedTrajectoryProgram(NamedTuple):
     """Construction-authored prefix, mixed window, and teacher suffix."""
 
-    prefix: tuple[H3TransitionStep, ...]
-    teacher_window: tuple[H3TransitionStep, ...]
-    student_window: tuple[H3TransitionStep, ...]
-    suffix: tuple[H3TransitionStep, ...]
+    prefix: tuple[H3FlowTransition, ...]
+    window: tuple[H3FlowTransition, ...]
+    suffix: tuple[H3FlowTransition, ...]
     pairs: H3BTRMPairProgram
 
 
@@ -115,15 +125,35 @@ def construct_btrm_pair_program(
     )
 
 
+def construct_masked_h3_trajectory_program(
+    prefix: tuple[H3FlowTransition, ...],
+    window: tuple[H3FlowTransition, ...],
+    suffix: tuple[H3FlowTransition, ...],
+    *,
+    device: torch.device,
+) -> H3MaskedTrajectoryProgram:
+    """Bind schedule edges and the complete mask cube from one window owner."""
+
+    return H3MaskedTrajectoryProgram(
+        prefix,
+        window,
+        suffix,
+        construct_btrm_pair_program(len(window), device=device),
+    )
+
+
 def run_masked_h3_trajectory(
     initial_state: torch.Tensor,
+    context: H3DenoisingContext,
     program: H3MaskedTrajectoryProgram,
+    teacher_policy: torch.nn.Module,
+    student_policy: torch.nn.Module,
 ) -> H3MaskedTrajectoryRollout:
     """Execute the complete short mask hypercube inside one ordinary trajectory."""
 
     prefix_state = initial_state
     for step in program.prefix:
-        prefix_state = step.operation(prefix_state, step.operands)
+        prefix_state = teacher_policy(prefix_state, context, step)
 
     mask_count = program.pairs.masks.shape[0]
     state = prefix_state[:, None].expand(
@@ -133,11 +163,9 @@ def run_masked_h3_trajectory(
     )
     states = [state]
     state_tail = (1,) * (state.ndim - 2)
-    for ordinal, (teacher_step, student_step) in enumerate(
-        zip(program.teacher_window, program.student_window, strict=True)
-    ):
-        teacher_state = teacher_step.operation(state, teacher_step.operands)
-        student_state = student_step.operation(state, student_step.operands)
+    for ordinal, step in enumerate(program.window):
+        teacher_state = teacher_policy(state, context, step)
+        student_state = student_policy(state, context, step)
         teacher_bit = program.pairs.masks[:, ordinal].reshape(
             1,
             mask_count,
@@ -147,7 +175,7 @@ def run_masked_h3_trajectory(
         states.append(state)
 
     for step in program.suffix:
-        state = step.operation(state, step.operands)
+        state = teacher_policy(state, context, step)
     return H3MaskedTrajectoryRollout(torch.stack(states, dim=0), state)
 
 
@@ -191,11 +219,11 @@ class H3BTRMFeatureMap(torch.nn.Module):
         self,
         state_width: int,
         retained_width: int,
-        window_length: int,
+        trajectory: H3MaskedTrajectoryProgram,
         feature_radius: float,
     ) -> None:
         super().__init__()
-        self.window_length = int(window_length)
+        self.window_length = len(trajectory.window)
         projection = torch.empty(state_width, retained_width)
         torch.nn.init.orthogonal_(projection)
         self.register_buffer("projection", projection)
@@ -380,13 +408,15 @@ __all__ = [
     "H3BTRMObjectives",
     "H3BTRMHeadUpdate",
     "H3BTRMPairProgram",
+    "H3DenoisingContext",
+    "H3FlowTransition",
     "H3MaskedTrajectoryProgram",
     "H3MaskedTrajectoryRollout",
     "H3BTRMFeatureMap",
-    "H3TransitionStep",
     "LinearH3BTRMHeads",
     "append_btrm_archive",
     "construct_btrm_pair_program",
+    "construct_masked_h3_trajectory_program",
     "online_h3_btrm_objectives",
     "online_newton_btrm_head_step",
     "run_masked_h3_trajectory",

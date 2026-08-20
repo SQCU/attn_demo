@@ -1,0 +1,73 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 129,
+  "torch_functional": 14
+ },
+ "counts": {
+  "inplace_mutation_on_borrowed": 1,
+  "scalar_structure_leak": 1
+ },
+ "annotations": [
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "timm.layers.drop:drop_path",
+   "py": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:172",
+   "statement": "x.new_empty(shape)",
+   "origin": "(x.shape[0],) + (1,) * (x.ndim - 1)",
+   "origin_py": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:171",
+   "evidence_path": [
+    403,
+    402,
+    411,
+    412
+   ],
+   "vine_tir": {
+    "403": [
+     "T_Tensor",
+     "(Bool,)",
+     "Bool",
+     "T_Any"
+    ],
+    "402": [
+     "()",
+     "T_Tensor"
+    ],
+    "412": [
+     "Bool",
+     "T_Any",
+     "T_Tensor"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "mul_",
+   "function": "timm.layers.layer_scale:LayerScale.forward",
+   "py": ".venv/lib/python3.12/site-packages/timm/layers/layer_scale.py:27",
+   "statement": "x.mul_(self.gamma)",
+   "evidence_path": [
+    342
+   ],
+   "vine_tir": {
+    "342": [
+     "T_Any",
+     "T_Tensor",
+     "N32"
+    ]
+   },
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  }
+ ]
+}

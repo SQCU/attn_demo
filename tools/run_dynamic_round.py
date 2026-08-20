@@ -27,7 +27,7 @@ import sys
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "tools"))
 
-from sample_benchmark_callgraphs import OUT_ROOT, LEDGER, pipeline  # noqa: E402, ledger_append
+from sample_benchmark_callgraphs import OUT_ROOT, LEDGER, ledger_append, pipeline  # noqa: E402
 import infer_numeric_refinements  # noqa: E402
 
 

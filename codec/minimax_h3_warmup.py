@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
@@ -88,7 +87,7 @@ class H3PackedMasterUpdate(NamedTuple):
     """Updated FP32 master and its construction-selected packed shadows."""
 
     master: torch.Tensor
-    packed: object
+    packed: tuple[torch.Tensor, ...]
 
 
 def bonferroni_confidence_radii(
@@ -440,13 +439,13 @@ def apply_h3_master_update(
     master: torch.Tensor,
     direction: torch.Tensor,
     learning_rate: torch.Tensor,
-    pack_operation: Callable[[torch.Tensor], object],
+    packer: torch.nn.Module,
 ) -> H3PackedMasterUpdate:
     """Mutate the FP32 master once, then publish both packed training shadows."""
 
     with torch.no_grad():
         master.add_(learning_rate * direction)
-    return H3PackedMasterUpdate(master, pack_operation(master))
+    return H3PackedMasterUpdate(master, packer(master))
 
 
 __all__ = [

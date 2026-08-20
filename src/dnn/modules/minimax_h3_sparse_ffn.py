@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
@@ -77,6 +76,32 @@ def reference_selected_h3_swiglu(
     return (expert_outputs * amplitudes[:, :, None]).sum(dim=1)
 
 
+class ReferenceSelectedH3SwiGLU(torch.nn.Module):
+    """Resident correctness backend with the native expert ABI."""
+
+    def forward(
+        self,
+        hidden: torch.Tensor,
+        selected_experts: torch.Tensor,
+        amplitudes: torch.Tensor,
+        gate_weight: torch.Tensor,
+        up_weight: torch.Tensor,
+        gate_bias: torch.Tensor,
+        up_bias: torch.Tensor,
+        down_weight: torch.Tensor,
+    ) -> torch.Tensor:
+        return reference_selected_h3_swiglu(
+            hidden,
+            selected_experts,
+            amplitudes,
+            gate_weight,
+            up_weight,
+            gate_bias,
+            up_bias,
+            down_weight,
+        )
+
+
 class H3ConditionExpertRouter(torch.nn.Module):
     """Condition-table prior plus zero-born low-rank token correction."""
 
@@ -140,7 +165,7 @@ class CompiledH3SparseSwiGLU(torch.nn.Module):
         up_bias: torch.Tensor,
         down_weight: torch.Tensor,
         router: H3ConditionExpertRouter,
-        expert_operation: Callable[..., torch.Tensor],
+        expert_backend: torch.nn.Module,
     ) -> None:
         super().__init__()
         self.gate_weight = torch.nn.Parameter(gate_weight)
@@ -149,7 +174,7 @@ class CompiledH3SparseSwiGLU(torch.nn.Module):
         self.up_bias = torch.nn.Parameter(up_bias)
         self.down_weight = torch.nn.Parameter(down_weight)
         self.router = router
-        self._expert_operation = expert_operation
+        self.expert_backend = expert_backend
 
     def forward(
         self,
@@ -164,7 +189,7 @@ class CompiledH3SparseSwiGLU(torch.nn.Module):
             condition_logits.reshape(flat.shape[0], -1),
             condition_amplitudes.reshape(flat.shape[0], -1),
         )
-        output = self._expert_operation(
+        output = self.expert_backend(
             flat,
             routing.selected_experts,
             routing.amplitudes,
@@ -239,5 +264,6 @@ __all__ = [
     "H3FourierTimestepCarrier",
     "H3SparseBlockOutput",
     "H3SparseFFNOutput",
+    "ReferenceSelectedH3SwiGLU",
     "reference_selected_h3_swiglu",
 ]

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
@@ -18,9 +17,42 @@ class H3IndexerSelection(NamedTuple):
 class H3SparseAttentionOperands(NamedTuple):
     """All row geometry and local support authored before block execution."""
 
-    rotary: object
-    local_support: object
-    indexer: object
+    rotary: tuple[torch.Tensor, torch.Tensor]
+    local_support: torch.Tensor
+    indexer: torch.Tensor
+
+
+class H3SparseAttentionBackend(torch.nn.Module):
+    """One resident rotary/indexer/selected-attention implementation."""
+
+    def __init__(
+        self,
+        rotary: torch.nn.Module,
+        indexer: torch.nn.Module,
+        selected_attention: torch.nn.Module,
+    ) -> None:
+        super().__init__()
+        self.rotary = rotary
+        self.indexer = indexer
+        self.selected_attention = selected_attention
+
+    def forward(
+        self,
+        hidden: torch.Tensor,
+        query: torch.Tensor,
+        key: torch.Tensor,
+        value: torch.Tensor,
+        operands: H3SparseAttentionOperands,
+    ) -> torch.Tensor:
+        query, key = self.rotary(query, key, operands.rotary)
+        selection = self.indexer(hidden, query, key, operands.indexer)
+        return self.selected_attention(
+            query,
+            key,
+            value,
+            selection.indices,
+            operands.local_support,
+        )
 
 
 class CompiledH3BidirectionalSparseAttention(torch.nn.Module):
@@ -35,15 +67,7 @@ class CompiledH3BidirectionalSparseAttention(torch.nn.Module):
         key_norm: torch.nn.Module,
         output: torch.nn.Module,
         heads: int,
-        indexer_operation: Callable[
-            [torch.Tensor, torch.Tensor, torch.Tensor, object], H3IndexerSelection
-        ],
-        rotary_operation: Callable[
-            [torch.Tensor, torch.Tensor, object], tuple[torch.Tensor, torch.Tensor]
-        ],
-        selected_attention_operation: Callable[
-            [torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, object], torch.Tensor
-        ],
+        backend: H3SparseAttentionBackend,
     ) -> None:
         super().__init__()
         self.query = query
@@ -53,9 +77,7 @@ class CompiledH3BidirectionalSparseAttention(torch.nn.Module):
         self.key_norm = key_norm
         self.output = output
         self.heads = int(heads)
-        self._indexer_operation = indexer_operation
-        self._rotary_operation = rotary_operation
-        self._selected_attention_operation = selected_attention_operation
+        self.backend = backend
 
     def forward(
         self,
@@ -67,14 +89,12 @@ class CompiledH3BidirectionalSparseAttention(torch.nn.Module):
         value = self.value(hidden).unflatten(-1, (self.heads, -1))
         query = self.query_norm(query)
         key = self.key_norm(key)
-        query, key = self._rotary_operation(query, key, operands.rotary)
-        selection = self._indexer_operation(hidden, query, key, operands.indexer)
-        attended = self._selected_attention_operation(
+        attended = self.backend(
+            hidden,
             query,
             key,
             value,
-            selection.indices,
-            operands.local_support,
+            operands,
         )
         return self.output(attended.flatten(-2, -1))
 
@@ -82,5 +102,6 @@ class CompiledH3BidirectionalSparseAttention(torch.nn.Module):
 __all__ = [
     "CompiledH3BidirectionalSparseAttention",
     "H3IndexerSelection",
+    "H3SparseAttentionBackend",
     "H3SparseAttentionOperands",
 ]

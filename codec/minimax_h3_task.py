@@ -48,15 +48,6 @@ class H3NormalizedPoint(NamedTuple):
     residual_scale: torch.Tensor
 
 
-def h3_condition_indices(
-    timestep_indices: torch.Tensor,
-    modality_ids: torch.Tensor,
-) -> torch.Tensor:
-    """Map timestep rows and H3's three modalities into one condition base."""
-
-    return timestep_indices.to(torch.int64) * 3 + modality_ids.to(torch.int64)
-
-
 def construct_h3_task_program(
     log_snr: torch.Tensor,
     alpha: torch.Tensor,
@@ -194,7 +185,6 @@ __all__ = [
     "H3NormalizedPoint",
     "H3TaskProgram",
     "construct_h3_task_program",
-    "h3_condition_indices",
     "normalize_h3_flow_point",
     "reconstruct_h3_clean_state",
     "teacher_prediction_to_student_target",

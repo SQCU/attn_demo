@@ -1,0 +1,387 @@
+{
+ "sample": "eva_giant_patch14_224",
+ "gemm_sites": 52,
+ "rungs": {
+  "fp8_e4m3": 2,
+  "bf16": 21,
+  "bf16_unknown": 25,
+  "nvfp4": 4
+ },
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "act_line": 49
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 18"
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "statement": "self.proj(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@218",
+   "statement": "self.gate(x).sigmoid() if self.gate is not None else None",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@218",
+   "statement": "self.gate(x).sigmoid()",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@218",
+   "statement": "self.gate(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@222",
+   "statement": "self.qkv(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@226",
+   "statement": "self.qkv(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@229",
+   "statement": "F.linear(x, weight=self.qkv.weight, bias=qkv_bias)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@233",
+   "statement": "self.q_proj(x).reshape(B, N, self.num_heads, -1).transpose(1, 2)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@233",
+   "statement": "self.q_proj(x).reshape(B, N, self.num_heads, -1)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@233",
+   "statement": "self.q_proj(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@234",
+   "statement": "self.k_proj(x).reshape(B, N, self.num_heads, -1).transpose(1, 2)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@234",
+   "statement": "self.k_proj(x).reshape(B, N, self.num_heads, -1)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@234",
+   "statement": "self.k_proj(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@235",
+   "statement": "self.v_proj(x).reshape(B, N, self.num_heads, -1).transpose(1, 2)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "path reaches sensitive node 285 (method:norm)"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@235",
+   "statement": "self.v_proj(x).reshape(B, N, self.num_heads, -1)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "path reaches sensitive node 285 (method:norm)"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@235",
+   "statement": "self.v_proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 285 (method:norm)"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@246",
+   "statement": "F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@259",
+   "statement": "x = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 285 (method:norm)"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@259",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 285 (method:norm)"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@265",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 296"
+  },
+  {
+   "site": "timm.models.eva:EvaBlock.forward@401",
+   "statement": "x + self.drop_path2(self.mlp(self.norm2(x)))",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 325"
+  },
+  {
+   "site": "timm.layers.attention:resolve_self_attn_mask@37",
+   "statement": "attn_bias.masked_fill_(~attn_mask, float('-inf'))",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.attention:resolve_self_attn_mask@37",
+   "statement": "float('-inf')",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.fast_norm:fast_layer_norm@110",
+   "statement": "x.to(dt)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.mlp:GluMlp.forward@102",
+   "statement": "self.fc1(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.mlp:GluMlp.forward@107",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 453"
+  },
+  {
+   "site": "timm.models.eva:Eva.forward_features@1048",
+   "statement": "checkpoint(blk, x, rope=rot_pos_embed[i], attn_mask=attn_mask, is_caus",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.eva:Eva.forward_features@1050",
+   "statement": "blk(x, rope=rot_pos_embed[i], attn_mask=attn_mask, is_causal=is_causal",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.eva:Eva.forward_head@1075",
+   "statement": "self.head(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.drop:drop_path@171",
+   "statement": "(x.shape[0],) + (1,) * (x.ndim - 1)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 359"
+  },
+  {
+   "site": "timm.layers.drop:drop_path@172",
+   "statement": "x.new_empty(shape).bernoulli_(keep_prob)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 359"
+  },
+  {
+   "site": "timm.layers.drop:drop_path@172",
+   "statement": "x.new_empty(shape)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 359"
+  },
+  {
+   "site": "timm.models.eva:Eva._pos_embed@870",
+   "statement": "resample_abs_pos_embed(self.pos_embed, new_size=(H, W), old_size=prev_",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@107",
+   "statement": "x + self.pos_embed.unsqueeze(0).to(x.dtype)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "path reaches sensitive node 843 (method:norm)"
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@107",
+   "statement": "self.pos_embed.unsqueeze(0).to(x.dtype)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "path reaches sensitive node 843 (method:norm)"
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@110",
+   "statement": "self.q(q_latent).reshape(B, self.latent_len, self.num_heads, self.head",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@110",
+   "statement": "self.q(q_latent).reshape(B, self.latent_len, self.num_heads, self.head",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@110",
+   "statement": "self.q(q_latent)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@112",
+   "statement": "self.kv(x).reshape(B, N, 2, self.num_heads, self.head_dim).permute(2, ",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "path reaches sensitive node 843 (method:norm)"
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@112",
+   "statement": "self.kv(x).reshape(B, N, 2, self.num_heads, self.head_dim)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "path reaches sensitive node 843 (method:norm)"
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@112",
+   "statement": "self.kv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 843 (method:norm)"
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@118",
+   "statement": "F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@124",
+   "statement": "x = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 843 (method:norm)"
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@124",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 843 (method:norm)"
+  },
+  {
+   "site": "timm.layers.pool1d:global_pool_nlc@31",
+   "statement": "0.5 * (x.amax(dim=1) + x.mean(dim=1))",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.pool1d:global_pool_nlc@31",
+   "statement": "x.amax(dim=1) + x.mean(dim=1)",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.pos_embed_sincos:apply_keep_indices_nlc@322",
+   "statement": "(x.shape[0],) + (-1,) * pos_embed.ndim",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.pos_embed_sincos:apply_keep_indices_nlc@322",
+   "statement": "(-1,) * pos_embed.ndim",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.patch_dropout:patch_dropout_forward@37",
+   "statement": "int(L * (1.0 - prob))",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 859"
+  },
+  {
+   "site": "timm.layers.patch_dropout:patch_dropout_forward@37",
+   "statement": "L * (1.0 - prob)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 859"
+  }
+ ]
+}

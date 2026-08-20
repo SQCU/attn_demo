@@ -39,7 +39,7 @@ class H3TeacherBlock(NamedTuple):
     ffn: H3TeacherFFN
     adaln_weight: torch.Tensor
     adaln_bias: torch.Tensor
-    attention: object
+    attention: torch.nn.Module
 
 
 def extract_diffusers_h3_block(block) -> H3TeacherBlock:

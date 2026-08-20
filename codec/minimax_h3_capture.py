@@ -38,7 +38,7 @@ def capture_h3_teacher_block(
     block,
     family: H3AdaLNFamily,
     condition_indices: torch.Tensor,
-    rotary: object,
+    rotary: tuple[torch.Tensor, torch.Tensor],
     attention_mask: torch.Tensor | None,
 ) -> H3TeacherBlockCapture:
     """Execute the official H3 block algebra while retaining behavior seams."""
@@ -71,10 +71,10 @@ def capture_h3_teacher_block(
 
 def capture_h3_teacher_stack(
     hidden: torch.Tensor,
-    blocks: tuple[object, ...],
+    blocks: tuple[torch.nn.Module, ...],
     families: tuple[H3AdaLNFamily, ...],
     condition_indices: torch.Tensor,
-    rotary: object,
+    rotary: tuple[torch.Tensor, torch.Tensor],
     attention_mask: torch.Tensor | None,
 ) -> H3TeacherStackCapture:
     """Capture all H3 denoiser blocks in their declared construction order."""

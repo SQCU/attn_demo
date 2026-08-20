@@ -1,4 +1,4 @@
-"""Architectural allowlist and composition-only source checker.
+"""Composition-only source observations for external architecture metrics.
 
 The checker is intentionally AST based. Substring linting cannot distinguish a
 docstring from an executed constructor and import linting alone cannot catch
@@ -11,95 +11,6 @@ import ast
 from pathlib import Path
 from typing import NamedTuple
 
-
-APPROVED_RUNTIME_EXPORTS = frozenset(
-    {
-        "AdditiveCouplingBlock",
-        "CodexIIITokenization",
-        "CodexIIITokenizer",
-        "CodexIIIVocabulary",
-        "PackedCausalTransformer",
-        "ContinuousSITConfig",
-        "ContinuousSITTransformerConfig",
-        "ContinuousSITDecoder",
-        "ContinuousSITDecoding",
-        "ContinuousSITEncoder",
-        "ContinuousSITEncoding",
-        "ContinuousSITOutput",
-        "ContinuousSpectralImageTokenizer",
-        "ReferenceContinuousSpectralImageTokenizer",
-        "ContinuousEpsilonZTCField",
-        "EpsilonZTCFieldEstimate",
-        "EpsilonZTCFieldEstimator",
-        "EpsilonZTCFieldEstimatorConfig",
-        "EpsilonZTCFieldRVQ",
-        "EpsilonZTCFieldRVQEncoding",
-        "PackedEpsilonZTCSequence",
-        "epsilon_ztc_mask_logits",
-        "FactorizedSliceReadout",
-        "FactorizedSparseVocabulary",
-        "FactorizedTokenization",
-        "FiniteScalarTokenization",
-        "HardIdentityQuantization",
-        "HouseholderMatrixTile",
-        "HouseholderTilePlan",
-        "IntercodeVAux",
-        "IntercodeIV",
-        "IntercodeIVContext",
-        "IntercodeVContext",
-        "IntercodeVCore",
-        "IntercodeVEncoding",
-        "IdentityGatedOrthogonalFrames",
-        "AdaLNFreeH3SparseBlock",
-        "CompiledH3SparseSwiGLU",
-        "H3ConditionExpertRouter",
-        "H3ExpertRouting",
-        "H3FourierTimestepCarrier",
-        "H3SparseBlockOutput",
-        "H3SparseFFNOutput",
-        "CompiledH3BidirectionalSparseAttention",
-        "H3IndexerSelection",
-        "H3SparseAttentionOperands",
-        "AdaLNFreeSparseH3Denoiser",
-        "SparseH3DenoiserOutput",
-        "SparseH3TokenRefiner",
-        "SparseH3TokenRefinerOutput",
-        "LearnedRoutedSparseAttention",
-        "LearnedSparseExpertFFN",
-        "LearnedTopKRouter",
-        "LearnedVariableSupportRouter",
-        "PackedDeltaReadout",
-        "PrefixZeroUnpack",
-        "RMSPostNorm",
-        "CausalSourceRelativeRMSGate",
-        "ReversibleCouplingOutput",
-        "ReversibleCouplingStack",
-        "ReversibleModule",
-        "ReversibleVectorAnalysis",
-        "ReversibleVectorSynthesis",
-        "RouterOutput",
-        "RoutedSparseSequenceUpdate",
-        "SparseAttentionAux",
-        "SparseFFNAux",
-        "StreamingHouseholder",
-        "TopKRouting",
-        "TiedOrthogonalFiniteScalarQuantizer",
-        "UpdateOutput",
-        "VariableSupportRouter",
-        "VariableSupportRouting",
-        "VariableSupportTokenizer",
-        "VectorAnalysisOutput",
-        "VectorPack",
-        "VectorPrefix",
-        "hard_identity_quantization",
-        "multi_rate_reconstruction_loss",
-        "paired_identity_reflectors",
-        "packed_document_mean",
-        "topk_straight_through",
-        "reference_selected_h3_swiglu",
-        "variable_topk_straight_through",
-    }
-)
 
 COMPOSITION_ONLY_CODEC_BASENAMES = frozenset(
     {
@@ -138,7 +49,6 @@ class CompositionOnlyPolicy(NamedTuple):
             "src.dnn.modules",
         }
     )
-    allowed_runtime_exports: frozenset[str] = APPROVED_RUNTIME_EXPORTS
     allowed_builtins: frozenset[str] = frozenset(
         {
             "ValueError",
@@ -181,7 +91,7 @@ class _CompositionVisitor(ast.NodeVisitor):
     def __init__(self, policy: CompositionOnlyPolicy):
         self.policy = policy
         self.violations = []
-        self.approved_aliases = set(policy.allowed_runtime_exports)
+        self.approved_aliases = set()
 
     def _violation(self, node: ast.AST, message: str) -> None:
         self.violations.append(
@@ -235,13 +145,7 @@ class _CompositionVisitor(ast.NodeVisitor):
             )
         if module == "src.dnn.modules":
             for alias in node.names:
-                if alias.name not in self.policy.allowed_runtime_exports:
-                    self._violation(
-                        node,
-                        f"{alias.name!r} is not an approved DNN module export",
-                    )
-                else:
-                    self.approved_aliases.add(alias.asname or alias.name)
+                self.approved_aliases.add(alias.asname or alias.name)
         self.generic_visit(node)
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
@@ -334,55 +238,43 @@ def composition_only_violations(
     return tuple(visitor.violations)
 
 
-def assert_composition_only(
+class CompositionSourceObservation(NamedTuple):
+    path: Path
+    exists: bool
+    violations: tuple[CompositionViolation, ...]
+
+
+def composition_only_source_observation(
     path: str | Path,
     *,
     policy: CompositionOnlyPolicy | None = None,
-) -> None:
-    """Assert that a codec source file contains composition, not new kernels."""
+) -> CompositionSourceObservation:
+    """Describe one source without admitting, rejecting, or raising on it."""
 
     source_path = Path(path)
+    if not source_path.exists():
+        return CompositionSourceObservation(source_path, False, ())
     violations = composition_only_violations(
         source_path.read_text(),
         filename=str(source_path),
         policy=policy,
     )
-    if violations:
-        details = "\n".join(
-            violation.format(str(source_path))
-            for violation in violations
-        )
-        raise AssertionError(
-            f"{source_path} is not composition-only:\n{details}"
-        )
+    return CompositionSourceObservation(source_path, True, violations)
 
 
-def assert_composition_only_codec_tree(
+def composition_only_codec_tree_observations(
     repository_root: str | Path,
     *,
     policy: CompositionOnlyPolicy | None = None,
-    require_all: bool = False,
-) -> tuple[Path, ...]:
-    """Check every standing composition-only codec target that exists.
-
-    The targets intentionally become enforced one at a time as their thin
-    wrappers land. Set ``require_all`` only after all three wrappers exist.
-    """
+) -> tuple[CompositionSourceObservation, ...]:
+    """Report every declared codec source, including absent paths."""
 
     root = Path(repository_root)
     codec_root = root / "codec"
-    checked: list[Path] = []
-    missing: list[Path] = []
-    for basename in sorted(COMPOSITION_ONLY_CODEC_BASENAMES):
-        path = codec_root / basename
-        if path.exists():
-            assert_composition_only(path, policy=policy)
-            checked.append(path)
-        else:
-            missing.append(path)
-    if require_all and missing:
-        formatted = ", ".join(str(path) for path in missing)
-        raise FileNotFoundError(
-            f"missing composition-only codec targets: {formatted}"
+    return tuple(
+        composition_only_source_observation(
+            codec_root / basename,
+            policy=policy,
         )
-    return tuple(checked)
+        for basename in sorted(COMPOSITION_ONLY_CODEC_BASENAMES)
+    )

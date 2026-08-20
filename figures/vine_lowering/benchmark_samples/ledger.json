@@ -6594,6 +6594,105 @@
      }
     }
    ]
+  },
+  {
+   "seed": 2926661151,
+   "kind": "instance-grounded-static+plan",
+   "note": "record reconstructed: ledger_append import bug crashed the driver after all samples completed",
+   "samples": [
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_small_patch16_384"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "aimv2_1b_patch14_336"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "gcvit_base"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "eva_giant_patch14_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "nf_resnet26"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "xcit_nano_12_p16_224"
+    }
+   ],
+   "results": [
+    {
+     "model": "vit_small_patch16_384",
+     "gemm_sites": 28,
+     "plan_rungs": {
+      "bf16_unknown": 17,
+      "fp8_e4m3": 7,
+      "bf16": 4
+     },
+     "error": null,
+     "results_reconstructed": true
+    },
+    {
+     "model": "aimv2_1b_patch14_336",
+     "gemm_sites": 32,
+     "plan_rungs": {
+      "bf16_unknown": 16,
+      "fp8_e4m3": 10,
+      "bf16": 5,
+      "nvfp4": 1
+     },
+     "error": null,
+     "results_reconstructed": true
+    },
+    {
+     "model": "gcvit_base",
+     "gemm_sites": 16,
+     "plan_rungs": {
+      "bf16": 13,
+      "fp8_e4m3": 2,
+      "bf16_unknown": 1
+     },
+     "error": null,
+     "results_reconstructed": true
+    },
+    {
+     "model": "eva_giant_patch14_224",
+     "gemm_sites": 52,
+     "plan_rungs": {
+      "fp8_e4m3": 2,
+      "bf16": 21,
+      "bf16_unknown": 25,
+      "nvfp4": 4
+     },
+     "error": null,
+     "results_reconstructed": true
+    },
+    {
+     "model": "nf_resnet26",
+     "gemm_sites": 1,
+     "plan_rungs": {
+      "bf16": 1
+     },
+     "error": null,
+     "results_reconstructed": true
+    },
+    {
+     "model": "xcit_nano_12_p16_224",
+     "gemm_sites": 25,
+     "plan_rungs": {
+      "fp8_e4m3": 2,
+      "bf16": 15,
+      "bf16_unknown": 8
+     },
+     "error": null,
+     "results_reconstructed": true
+    }
+   ]
   }
  ]
 }

@@ -1,0 +1,152 @@
+{
+ "sample": "gcvit_base",
+ "gemm_sites": 16,
+ "rungs": {
+  "bf16": 13,
+  "fp8_e4m3": 2,
+  "bf16_unknown": 1
+ },
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "act_line": 49
+  },
+  {
+   "owner": "SEModule",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "bf16",
+   "site": "timm.layers.squeeze_excite:SEModule.forward@60",
+   "act_line": 61
+  },
+  {
+   "owner": "MbConvBlock",
+   "linear_attr": "conv_dw",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.models.gcvit:MbConvBlock.forward@85",
+   "act_line": 86
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 32"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 62"
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@60",
+   "statement": "self.fc1(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 129"
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@62",
+   "statement": "self.fc2(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 129"
+  },
+  {
+   "site": "timm.models.gcvit:MbConvBlock.forward@85",
+   "statement": "self.conv_dw(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.gcvit:MbConvBlock.forward@88",
+   "statement": "self.conv_pw(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 213"
+  },
+  {
+   "site": "timm.models.gcvit:WindowAttentionGlobal.forward@216",
+   "statement": "self.qkv(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.gcvit:WindowAttentionGlobal.forward@223",
+   "statement": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim).permute(2,",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 316"
+  },
+  {
+   "site": "timm.models.gcvit:WindowAttentionGlobal.forward@223",
+   "statement": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 316"
+  },
+  {
+   "site": "timm.models.gcvit:WindowAttentionGlobal.forward@223",
+   "statement": "self.qkv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 316"
+  },
+  {
+   "site": "timm.models.gcvit:WindowAttentionGlobal.forward@232",
+   "statement": "x = (attn @ v).transpose(1, 2).reshape(B, N, C)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 316"
+  },
+  {
+   "site": "timm.models.gcvit:WindowAttentionGlobal.forward@232",
+   "statement": "(attn @ v).transpose(1, 2).reshape(B, N, C)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 316"
+  },
+  {
+   "site": "timm.models.gcvit:WindowAttentionGlobal.forward@232",
+   "statement": "(attn @ v).transpose(1, 2)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 316"
+  },
+  {
+   "site": "timm.models.gcvit:WindowAttentionGlobal.forward@232",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 316"
+  },
+  {
+   "site": "timm.models.gcvit:WindowAttentionGlobal.forward@233",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 316"
+  }
+ ]
+}

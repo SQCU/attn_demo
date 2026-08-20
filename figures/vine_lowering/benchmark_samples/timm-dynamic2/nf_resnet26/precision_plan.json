@@ -1,0 +1,17 @@
+{
+ "sample": "nf_resnet26",
+ "gemm_sites": 1,
+ "rungs": {
+  "bf16": 1
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 20"
+  }
+ ]
+}

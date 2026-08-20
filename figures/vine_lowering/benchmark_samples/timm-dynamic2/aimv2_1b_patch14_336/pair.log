@@ -1,0 +1,21 @@
+paired 169 fragments; 671 py-node attachments
+loops: 2 (Counter({'for': 2}))
+loops with kernel calls: 2
+loops whose iterations are independent (no reassigned local live across the loop): 0
+  CARRY for           timm/models/_manipulate.py:277 depth 1 kernels 6 carried=['l_end', 'p_x'] borrowed=[] compute=['k_op_add_a2', 'k_op_sub_a2', 'k_op_sub_a2', 'k_min_a2', 'k_run_function_a3']
+  CARRY for           timm/models/vision_transformer.py:1245 depth 2 kernels 1 carried=['p_x'] borrowed=[] compute=['k_blk_a3']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 27
+    7x k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_unpack_a2
+    6x k_getattr_patch_size_a1 -> k_op_getitem_a2 -> k_op_mod_a2
+    4x k_getattr_shape_a1 -> k_op_unpack_a2 -> k_op_unpack_a2
+    3x k_getattr_shape_a1 -> k_op_getitem_a2 -> k_op_usub_a1
+    2x k_getattr_scale_a1 -> k_op_mult_a2 -> k_op_usub_a1
+    2x k_op_mult_a2 -> k_op_usub_a1 -> k_op_usub_a1
+    2x k_op_usub_a1 -> k_op_usub_a1 -> k_m_transpose_a3
+    2x k_op_usub_a1 -> k_m_transpose_a3 -> k_op_matmult_a2
+    2x k_getattr_normalized_shape_a1 -> k_getattr_weight_a1 -> k_getattr_eps_a1
+    2x k_getattr_img_size_a1 -> k_op_getitem_a2 -> k_op_eq_a2
+python locals: 122; forked (read >1): 77; dropped unread: 11
+type conflicts recorded: 300
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/aimv2_1b_patch14_336/callgraph.paired.json

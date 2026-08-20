@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from typing import NamedTuple
 
 import torch
@@ -22,19 +21,18 @@ class H3PackedGaugeCandidate(NamedTuple):
     """One exact-function master representation and exact packed evaluation."""
 
     weights: H3SparseFFNWeights
-    payload: object
+    payload: tuple[torch.Tensor, ...]
     objective: torch.Tensor
     forward_error: torch.Tensor
     transpose_error: torch.Tensor
     cell_margin: torch.Tensor
 
 
-class H3PackedGaugeSelection(NamedTuple):
-    """All evaluated candidates and the accepted single construction payload."""
+class H3PackedGaugeEvaluation(NamedTuple):
+    """All fixed candidates and tensor objectives, with no implicit admission."""
 
     candidates: tuple[H3PackedGaugeCandidate, ...]
-    selected_index: torch.Tensor
-    selected: H3PackedGaugeCandidate
+    objectives: torch.Tensor
 
 
 def sensitivity_balanced_swiglu_gauge(
@@ -111,37 +109,31 @@ def apply_exact_swiglu_gauge(
     )
 
 
-def select_exact_packed_gauge(
+def evaluate_exact_packed_gauges(
     weights: H3SparseFFNWeights,
     gauges: tuple[H3SwiGLUGauge, ...],
-    pack_operation: Callable[[H3SparseFFNWeights], object],
-    metric_operation: Callable[
-        [H3SparseFFNWeights, object], tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
-    ],
-) -> H3PackedGaugeSelection:
-    """Execute every scheduled exact-pack candidate, then choose one objective."""
+    packer: torch.nn.Module,
+    metric: torch.nn.Module,
+) -> H3PackedGaugeEvaluation:
+    """Measure every authored gauge without choosing executable configuration."""
 
     candidates = tuple(
-        _evaluate_packed_gauge(weights, gauge, pack_operation, metric_operation)
+        _evaluate_packed_gauge(weights, gauge, packer, metric)
         for gauge in gauges
     )
     objectives = torch.stack(tuple(candidate.objective for candidate in candidates))
-    selected_index = torch.argsort(objectives, stable=True)[0]
-    selected = candidates[int(selected_index)]
-    return H3PackedGaugeSelection(candidates, selected_index, selected)
+    return H3PackedGaugeEvaluation(candidates, objectives)
 
 
 def _evaluate_packed_gauge(
     weights: H3SparseFFNWeights,
     gauge: H3SwiGLUGauge,
-    pack_operation: Callable[[H3SparseFFNWeights], object],
-    metric_operation: Callable[
-        [H3SparseFFNWeights, object], tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]
-    ],
+    packer: torch.nn.Module,
+    metric: torch.nn.Module,
 ) -> H3PackedGaugeCandidate:
     gauged = apply_exact_swiglu_gauge(weights, gauge)
-    payload = pack_operation(gauged)
-    objective, forward_error, transpose_error, cell_margin = metric_operation(
+    payload = packer(gauged)
+    objective, forward_error, transpose_error, cell_margin = metric(
         gauged,
         payload,
     )
@@ -157,9 +149,9 @@ def _evaluate_packed_gauge(
 
 __all__ = [
     "H3PackedGaugeCandidate",
-    "H3PackedGaugeSelection",
+    "H3PackedGaugeEvaluation",
     "H3SwiGLUGauge",
     "apply_exact_swiglu_gauge",
-    "select_exact_packed_gauge",
+    "evaluate_exact_packed_gauges",
     "sensitivity_balanced_swiglu_gauge",
 ]
