@@ -4,6 +4,7 @@
 #include <c10/cuda/CUDAGuard.h>
 #include <c10/cuda/CUDAException.h>
 #include <c10/cuda/CUDAStream.h>
+#include <cuda_runtime_api.h>
 #include <torch/library.h>
 
 #include <cstdint>
@@ -294,17 +295,20 @@ __global__ void decode_avc_program_kernel(
     std::int64_t picture_count,
     std::uint8_t* context_arena,
     std::uint8_t* state_arena,
+    std::uint8_t* scratch_arena,
     std::int64_t maximum_macroblock_width,
     AvcProgramDeviceOutput output,
     std::int32_t* lane_status,
     std::int64_t* lane_error_addresses,
     std::int64_t* lane_error_bits) {
-  const std::int64_t lane = blockIdx.x;
+  const std::int64_t lane =
+      static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (lane >= lane_capacity || lane >= *slice_count) {
     return;
   }
   const std::int64_t nal = slice_ids[lane];
-  __shared__ AvcProgramKernelScratch scratch;
+  auto* scratch = reinterpret_cast<AvcProgramKernelScratch*>(
+      scratch_arena + lane * sizeof(AvcProgramKernelScratch));
   const std::int64_t* slice = slices + nal * kAvcSliceHeaderWidth;
   auto* contexts = reinterpret_cast<AvcCabacDeviceContext*>(
       context_arena + lane * kCabacContextStride);
@@ -346,7 +350,7 @@ __global__ void decode_avc_program_kernel(
       slice[slice_data_bit_offset]);
   int current_qp = slice[slice_qp];
   int previous_delta_qp = 0;
-  initialize_avc_macroblock_state(&scratch.left);
+  initialize_avc_macroblock_state(&scratch->left);
   bool left_valid = false;
   bool reached_end = false;
   std::int64_t skipped_run_address = -1;
@@ -371,9 +375,9 @@ __global__ void decode_avc_program_kernel(
         reinterpret_cast<std::uint8_t*>(top_states) +
         x * kMacroblockStateStride);
     const AvcNeighborDeviceState neighbor{
-        left_valid ? &scratch.left : nullptr,
+        left_valid ? &scratch->left : nullptr,
         y != 0 && top_slot->decoded ? top_slot : nullptr};
-    AvcMacroblockDeviceState* current = &scratch.current;
+    AvcMacroblockDeviceState* current = &scratch->current;
     initialize_avc_macroblock_state(current);
     const std::int64_t identity = avc_macroblock_identity(nal,address);
     const int normalized_slice_type = slice[slice_type];
@@ -448,7 +452,7 @@ __global__ void decode_avc_program_kernel(
         bool no_small_subpart = true;
         const int part_count = avc_build_inter_partitions(
             &decoder,contexts,normalized_slice_type,macroblock_type,
-            scratch.partitions,&no_small_subpart);
+            scratch->partitions,&no_small_subpart);
         avc_decode_inter_motion(
             &decoder,contexts,&writer,current,neighbor,identity,
             normalized_slice_type,
@@ -479,13 +483,13 @@ __global__ void decode_avc_program_kernel(
           current_qp,picture[pps_second_chroma_qp_offset]);
       if (current->kind != avc_mb_pcm) {
         avc_decode_macroblock_residuals(
-            &decoder,contexts,&writer,&scratch.residual,current,neighbor,
+            &decoder,contexts,&writer,&scratch->residual,current,neighbor,
             identity,current_qp,qp_u,qp_v,intra);
       }
     }
     current->decoded = 1;
     *top_slot = *current;
-    scratch.left = *current;
+    scratch->left = *current;
     left_valid = true;
     if (current->skipped != 0) {
       if (skipped_run_length == 0) {
@@ -551,6 +555,7 @@ void decode_avc_program_cuda_out(
     const at::Tensor& slice_count,
     const at::Tensor& context_arena,
     const at::Tensor& state_arena,
+    const at::Tensor& scratch_arena,
     std::int64_t maximum_macroblock_width,
     const at::Tensor& macroblocks,
     const at::Tensor& predictions,
@@ -579,6 +584,12 @@ void decode_avc_program_cuda_out(
   TORCH_CHECK(context_arena.is_cuda() &&
                   context_arena.scalar_type() == at::kByte,
               "AVC CABAC context arena must be CUDA uint8");
+  TORCH_CHECK(
+      scratch_arena.is_cuda() && scratch_arena.scalar_type() == at::kByte &&
+          scratch_arena.numel() >=
+              slice_ids.numel() *
+                  static_cast<std::int64_t>(sizeof(AvcProgramKernelScratch)),
+      "AVC entropy scratch arena must be capacity-sized CUDA uint8");
   TORCH_CHECK(macroblocks.is_cuda() && macroblocks.scalar_type() == at::kByte &&
                   macroblocks.size(1) == sizeof(AvcMacroblockProgramRow),
               "AVC macroblock program has the wrong carrier");
@@ -689,7 +700,17 @@ void decode_avc_program_cuda_out(
       prediction_page_lengths.data_ptr<std::int32_t>(),
       transform_page_lengths.data_ptr<std::int32_t>(),
       coefficient_page_lengths.data_ptr<std::int32_t>()};
-  decode_avc_program_kernel<<<lane_capacity,1,0,stream>>>(
+  static const int entropy_threads = [] {
+    int minimum_grid_size = 0;
+    int compiled_block_size = 0;
+    C10_CUDA_CHECK(cudaOccupancyMaxPotentialBlockSize(
+        &minimum_grid_size,&compiled_block_size,
+        decode_avc_program_kernel,0,0));
+    return compiled_block_size;
+  }();
+  const std::int64_t entropy_blocks =
+      (lane_capacity + entropy_threads - 1) / entropy_threads;
+  decode_avc_program_kernel<<<entropy_blocks,entropy_threads,0,stream>>>(
       rbsp.data_ptr<std::uint8_t>(),nal_offsets.data_ptr<std::int64_t>(),
       rbsp_sizes.data_ptr<std::int64_t>(),
       nal_packet_ids.data_ptr<std::int64_t>(),
@@ -698,7 +719,8 @@ void decode_avc_program_cuda_out(
       sequences.data_ptr<std::int64_t>(),sequences.size(0),
       pictures.data_ptr<std::int64_t>(),pictures.size(0),
       context_arena.data_ptr<std::uint8_t>(),
-      state_arena.data_ptr<std::uint8_t>(),maximum_macroblock_width,
+      state_arena.data_ptr<std::uint8_t>(),
+      scratch_arena.data_ptr<std::uint8_t>(),maximum_macroblock_width,
       output,lane_status.data_ptr<std::int32_t>(),
       lane_error_addresses.data_ptr<std::int64_t>(),
       lane_error_bits.data_ptr<std::int64_t>());
@@ -713,18 +735,23 @@ std::int64_t avc_cabac_context_bytes() {
   return kCabacContextStride;
 }
 
+std::int64_t avc_program_scratch_bytes() {
+  return sizeof(AvcProgramKernelScratch);
+}
+
 }  // namespace
 }  // namespace attn_demo::video
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def("avc_macroblock_state_bytes() -> int");
   library.def("avc_cabac_context_bytes() -> int");
+  library.def("avc_program_scratch_bytes() -> int");
   library.def(
       "decode_avc_program_out(Tensor rbsp, Tensor nal_offsets, "
       "Tensor rbsp_sizes, Tensor nal_packet_ids, Tensor slices, "
       "Tensor slice_valid, Tensor sequences, Tensor pictures, "
       "Tensor slice_ids, Tensor slice_count, Tensor context_arena, "
-      "Tensor state_arena, "
+      "Tensor state_arena, Tensor scratch_arena, "
       "int maximum_macroblock_width, Tensor macroblocks, "
       "Tensor predictions, Tensor transforms, Tensor coefficient_positions, "
       "Tensor coefficient_values, Tensor logical_counts, Tensor page_counts, "
@@ -748,4 +775,7 @@ TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CatchAll, library) {
   library.impl(
       "avc_cabac_context_bytes",
       &attn_demo::video::avc_cabac_context_bytes);
+  library.impl(
+      "avc_program_scratch_bytes",
+      &attn_demo::video::avc_program_scratch_bytes);
 }

@@ -7,7 +7,7 @@
 
 namespace attn_demo::video {
 
-inline constexpr std::int64_t kAvcCabacZeroPaddingBits = 64 * 8;
+inline constexpr std::int64_t kAvcCabacZeroPaddingBits = 16;
 
 struct AvcCabacDeviceContext {
   std::uint8_t probability_state;
