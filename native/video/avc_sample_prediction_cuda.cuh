@@ -324,39 +324,49 @@ __device__ inline int avc_luma_interpolate(
     int fraction_y) {
   const int integer = fetch(x,y);
   if (fraction_x == 0 && fraction_y == 0) return integer;
-  const int horizontal = avc_luma_half_horizontal(fetch,x,y);
-  const int vertical = avc_luma_half_vertical(fetch,x,y);
   if (fraction_y == 0) {
+    const int horizontal = avc_luma_half_horizontal(fetch,x,y);
     if (fraction_x == 2) return horizontal;
     return avc_half_average(
         fraction_x == 1 ? integer : fetch(x + 1,y),horizontal);
   }
   if (fraction_x == 0) {
+    const int vertical = avc_luma_half_vertical(fetch,x,y);
     if (fraction_y == 2) return vertical;
     return avc_half_average(
         fraction_y == 1 ? integer : fetch(x,y + 1),vertical);
   }
   const int diagonal = avc_luma_half_diagonal(fetch,x,y);
-  const int horizontal_below = avc_luma_half_horizontal(fetch,x,y + 1);
-  const int vertical_right = avc_luma_half_vertical(fetch,x + 1,y);
   if (fraction_x == 2) {
+    const int horizontal = avc_luma_half_horizontal(fetch,x,y);
+    const int horizontal_below = avc_luma_half_horizontal(fetch,x,y + 1);
     return avc_half_average(
         diagonal,fraction_y == 1 ? horizontal : horizontal_below);
   }
   if (fraction_y == 2) {
+    const int vertical = avc_luma_half_vertical(fetch,x,y);
+    const int vertical_right = avc_luma_half_vertical(fetch,x + 1,y);
     return avc_half_average(
         diagonal,fraction_x == 1 ? vertical : vertical_right);
   }
   if (fraction_x == 1 && fraction_y == 1) {
-    return avc_half_average(horizontal,vertical);
+    return avc_half_average(
+        avc_luma_half_horizontal(fetch,x,y),
+        avc_luma_half_vertical(fetch,x,y));
   }
   if (fraction_x == 3 && fraction_y == 1) {
-    return avc_half_average(horizontal,vertical_right);
+    return avc_half_average(
+        avc_luma_half_horizontal(fetch,x,y),
+        avc_luma_half_vertical(fetch,x + 1,y));
   }
   if (fraction_x == 1 && fraction_y == 3) {
-    return avc_half_average(vertical,horizontal_below);
+    return avc_half_average(
+        avc_luma_half_vertical(fetch,x,y),
+        avc_luma_half_horizontal(fetch,x,y + 1));
   }
-  return avc_half_average(vertical_right,horizontal_below);
+  return avc_half_average(
+      avc_luma_half_vertical(fetch,x + 1,y),
+      avc_luma_half_horizontal(fetch,x,y + 1));
 }
 
 template <typename Fetch>
