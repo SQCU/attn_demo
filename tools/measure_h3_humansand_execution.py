@@ -148,6 +148,65 @@ def _elapsed_milliseconds(call, repetitions: int) -> float:
     return float(begin.elapsed_time(end)) / repetitions
 
 
+def _deployed_architecture_metrics() -> dict:
+    topology = MINIMAX_H3_SPARSE_FFN_TOPOLOGY
+    return {
+        "routed_experts": topology.routed_expert_count,
+        "shared_expert_equivalents": topology.shared_expert_count,
+        "routed_experts_per_token": topology.routed_per_token,
+        "active_expert_equivalents_per_token": topology.expert_counts.active,
+        "hidden": topology.hidden_width,
+        "expert_width": topology.expert_width,
+        "resident_ffn_projection_parameters_50_blocks": (
+            50 * topology.resident_projection_parameters_per_block
+        ),
+        "active_ffn_projection_parameters_50_blocks": (
+            50 * topology.active_projection_parameters_per_block
+        ),
+    }
+
+
+def _projection_metrics(artifact) -> tuple[dict, ...]:
+    return tuple(
+        {
+            "forward_relative_mse": float(metric.forward_relative_mse),
+            "transpose_relative_mse": float(metric.transpose_relative_mse),
+            "forward_max_abs": float(metric.forward_max_abs),
+            "transpose_max_abs": float(metric.transpose_max_abs),
+            "four_over_six_forward_four_range_fraction": float(
+                metric.forward_four_range_fraction
+            ),
+            "four_over_six_transpose_four_range_fraction": float(
+                metric.transpose_four_range_fraction
+            ),
+        }
+        for metric in artifact.metrics
+    )
+
+
+def _numerical_metrics(
+    output_delta: torch.Tensor,
+    reference: torch.Tensor,
+    hidden_gradient_cosine: torch.Tensor,
+    module: ArtifactHumanSandH3SparseSwiGLU,
+) -> dict:
+    return {
+        "output_relative_mse": float(
+            (
+                output_delta.square().mean()
+                / reference.float().square().mean().clamp_min(
+                    torch.finfo(torch.float32).tiny
+                )
+            ).detach()
+        ),
+        "output_max_abs": float(output_delta.abs().amax().detach()),
+        "hidden_gradient_cosine": float(hidden_gradient_cosine.detach()),
+        "gate_up_gradient_norm": float(module.gate_up_master.grad.norm()),
+        "down_gradient_norm": float(module.down_master.grad.norm()),
+        "bias_gradient_norm": float(module.gate_up_bias.grad.norm()),
+    }
+
+
 def main() -> None:
     torch.manual_seed(20260820)
     device = torch.device("cuda:0")
@@ -161,7 +220,7 @@ def main() -> None:
         artifact.main[0],
         token_rank=16,
         maximum_selected_rows=(
-            tokens * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.active_expert_count
+            tokens * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.expert_counts.active
         ),
     )
     hidden = torch.randn(tokens, 5_376, device=device, requires_grad=True)
@@ -207,51 +266,13 @@ def main() -> None:
         * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.hidden_width
         * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.expert_width
     )
-    projection_metrics = tuple(
-        {
-            "forward_relative_mse": float(metric.forward_relative_mse),
-            "transpose_relative_mse": float(metric.transpose_relative_mse),
-            "forward_max_abs": float(metric.forward_max_abs),
-            "transpose_max_abs": float(metric.transpose_max_abs),
-            "four_over_six_forward_four_range_fraction": float(
-                metric.forward_four_range_fraction
-            ),
-            "four_over_six_transpose_four_range_fraction": float(
-                metric.transpose_four_range_fraction
-            ),
-        }
-        for metric in artifact.metrics
-    )
     report = {
         "environment": {
             "device": torch.cuda.get_device_name(device),
             "capability": torch.cuda.get_device_capability(device),
             "torch": torch.__version__,
         },
-        "deployed_architecture": {
-            "deployed_routed_experts": (
-                MINIMAX_H3_SPARSE_FFN_TOPOLOGY.routed_expert_count
-            ),
-            "deployed_shared_expert_equivalents": (
-                MINIMAX_H3_SPARSE_FFN_TOPOLOGY.shared_expert_count
-            ),
-            "deployed_routed_experts_per_token": (
-                MINIMAX_H3_SPARSE_FFN_TOPOLOGY.routed_per_token
-            ),
-            "deployed_active_expert_equivalents_per_token": (
-                MINIMAX_H3_SPARSE_FFN_TOPOLOGY.active_expert_count
-            ),
-            "hidden": MINIMAX_H3_SPARSE_FFN_TOPOLOGY.hidden_width,
-            "expert_width": MINIMAX_H3_SPARSE_FFN_TOPOLOGY.expert_width,
-            "resident_ffn_projection_parameters_50_blocks": (
-                50
-                * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.resident_projection_parameters_per_block
-            ),
-            "active_ffn_projection_parameters_50_blocks": (
-                50
-                * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.active_projection_parameters_per_block
-            ),
-        },
+        "deployed_architecture": _deployed_architecture_metrics(),
         "measurement_fixture": {
             "resident_experts": 16,
             "active_experts_per_token": route_count,
@@ -259,23 +280,14 @@ def main() -> None:
         },
         "packing": {
             "seconds": pack_seconds,
-            "projections": projection_metrics,
+            "projections": _projection_metrics(artifact),
         },
-        "numerics": {
-            "output_relative_mse": float(
-                (
-                    output_delta.square().mean()
-                    / reference.float().square().mean().clamp_min(
-                        torch.finfo(torch.float32).tiny
-                    )
-                ).detach()
-            ),
-            "output_max_abs": float(output_delta.abs().amax().detach()),
-            "hidden_gradient_cosine": float(hidden_gradient_cosine.detach()),
-            "gate_up_gradient_norm": float(module.gate_up_master.grad.norm()),
-            "down_gradient_norm": float(module.down_master.grad.norm()),
-            "bias_gradient_norm": float(module.gate_up_bias.grad.norm()),
-        },
+        "numerics": _numerical_metrics(
+            output_delta,
+            reference,
+            hidden_gradient_cosine,
+            module,
+        ),
         "performance": {
             "latency_ms": latency_ms,
             "active_tflops": active_flops / (latency_ms * 1.0e9),

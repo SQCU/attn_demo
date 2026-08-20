@@ -14,8 +14,9 @@ import torch
 from codec.minimax_h3_teacher import H3AdaLNFamily, H3TeacherFFN
 
 
-def _combined_expert_count(variable_count: int, shared_count: int) -> int:
-    return variable_count + shared_count
+class H3ExpertCounts(NamedTuple):
+    resident: int
+    active: int
 
 
 class H3SparseFFNTopology(NamedTuple):
@@ -29,17 +30,10 @@ class H3SparseFFNTopology(NamedTuple):
     routed_per_token: int
 
     @property
-    def total_expert_count(self) -> int:
-        return _combined_expert_count(
-            self.routed_expert_count,
-            self.shared_expert_count,
-        )
-
-    @property
-    def active_expert_count(self) -> int:
-        return _combined_expert_count(
-            self.routed_per_token,
-            self.shared_expert_count,
+    def expert_counts(self) -> H3ExpertCounts:
+        return H3ExpertCounts(
+            self.routed_expert_count + self.shared_expert_count,
+            self.routed_per_token + self.shared_expert_count,
         )
 
     @property
@@ -48,11 +42,11 @@ class H3SparseFFNTopology(NamedTuple):
 
     @property
     def resident_projection_parameters_per_block(self) -> int:
-        return self.total_expert_count * self.projection_parameters_per_expert
+        return self.expert_counts.resident * self.projection_parameters_per_expert
 
     @property
     def active_projection_parameters_per_block(self) -> int:
-        return self.active_expert_count * self.projection_parameters_per_expert
+        return self.expert_counts.active * self.projection_parameters_per_expert
 
 
 MINIMAX_H3_SPARSE_FFN_TOPOLOGY = H3SparseFFNTopology(
@@ -260,13 +254,13 @@ def partition_of_unity_swiglu_birth(
         gate=torch.cat((routed_gate, shared_gate), dim=0),
         up=torch.cat((routed_up, shared_up), dim=0),
         gate_bias=torch.zeros(
-            topology.total_expert_count,
+            topology.expert_counts.resident,
             topology.expert_width,
             device=ffn.gate_weight.device,
             dtype=ffn.gate_weight.dtype,
         ),
         up_bias=torch.zeros(
-            topology.total_expert_count,
+            topology.expert_counts.resident,
             topology.expert_width,
             device=ffn.up_weight.device,
             dtype=ffn.up_weight.dtype,
@@ -362,7 +356,7 @@ def compile_condition_routes(
     utility = torch.cat((routed_utility, shared_utility), dim=1)
     shared_experts = torch.arange(
         topology.routed_expert_count,
-        topology.total_expert_count,
+        topology.expert_counts.resident,
         device=utility.device,
         dtype=torch.int64,
     )
@@ -545,6 +539,7 @@ __all__ = [
     "H3AtomSignatures",
     "H3CompiledRoutes",
     "H3FFNCompilation",
+    "H3ExpertCounts",
     "H3DownRefit",
     "H3SelectedDesign",
     "H3SparseFFNWeights",
