@@ -82,7 +82,9 @@ struct alignas(8) AvcPredictionProgramRow {
   std::uint8_t height4;
   std::uint8_t list_mask;
   std::int8_t mode;
-  std::uint8_t reserved[7];
+  std::int16_t motion_difference_x0;
+  std::int16_t motion_difference_y0;
+  std::uint8_t reserved[3];
 };
 
 struct alignas(8) AvcTransformProgramRow {
@@ -369,6 +371,8 @@ __device__ inline void publish_avc_prediction(
     std::int64_t motion_y0,
     std::int64_t motion_x1,
     std::int64_t motion_y1,
+    std::int64_t motion_difference_x0,
+    std::int64_t motion_difference_y0,
     std::int64_t mode) {
   const std::int64_t row = avc_program_reserve(writer,1,1);
   if (row < 0) {
@@ -384,7 +388,8 @@ __device__ inline void publish_avc_prediction(
       static_cast<std::uint8_t>(y4),static_cast<std::uint8_t>(width4),
       static_cast<std::uint8_t>(height4),
       static_cast<std::uint8_t>(list_mask),static_cast<std::int8_t>(mode),
-      {0,0,0,0,0,0,0}};
+      static_cast<std::int16_t>(motion_difference_x0),
+      static_cast<std::int16_t>(motion_difference_y0),{0,0,0}};
 }
 
 __device__ inline void publish_avc_pcm_block(

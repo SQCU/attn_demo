@@ -755,7 +755,9 @@ __device__ inline void avc_decode_inter_motion(
         current_motion->values[0][cell][0],
         current_motion->values[0][cell][1],
         current_motion->values[1][cell][0],
-        current_motion->values[1][cell][1],item.mode);
+        current_motion->values[1][cell][1],
+        current->motion_difference[0][cell][0],
+        current->motion_difference[0][cell][1],item.mode);
   }
 }
 
