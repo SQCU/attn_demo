@@ -49,8 +49,8 @@ class RasterSparseHaarSourceOperands(NamedTuple):
     channels: int
 
 
-class RasterSparseHaarTransformOperands(NamedTuple):
-    """Lazy Haar relation plus the tensor operands for counted publication."""
+class MomentSparseHaarTransformOperands(NamedTuple):
+    """Child moments plus tensor operands for counted Haar publication."""
 
     image_sizes: torch.Tensor
     levels: torch.Tensor
@@ -117,8 +117,8 @@ def prepare_raster_sparse_haar_source(
     return haar_coefficient_relation_from_child_moments(moments)
 
 
-def produce_raster_sparse_haar_candidates(
-    operands: RasterSparseHaarTransformOperands,
+def produce_moment_sparse_haar_candidates(
+    operands: MomentSparseHaarTransformOperands,
     workspace: PackedSparseHaarWorkspace,
 ) -> None:
     """Transcode a ragged raster stream to exact sparse Haar candidates."""
@@ -308,8 +308,8 @@ def produce_packed_sparse_haar_candidates(
 __all__ = [
     "PackedSparseHaarTransformOperands",
     "RasterSparseHaarSourceOperands",
-    "RasterSparseHaarTransformOperands",
+    "MomentSparseHaarTransformOperands",
     "prepare_raster_sparse_haar_source",
     "produce_packed_sparse_haar_candidates",
-    "produce_raster_sparse_haar_candidates",
+    "produce_moment_sparse_haar_candidates",
 ]

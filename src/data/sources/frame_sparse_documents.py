@@ -29,9 +29,9 @@ from src.data.sparse_coefficient_rejection import (
 )
 from src.data.sparse_frame_transcoder import (
     RasterSparseHaarSourceOperands,
-    RasterSparseHaarTransformOperands,
+    MomentSparseHaarTransformOperands,
     prepare_raster_sparse_haar_source,
-    produce_raster_sparse_haar_candidates,
+    produce_moment_sparse_haar_candidates,
 )
 from src.data.sparse_haar_retention import (
     allocate_retained_sparse_haar_coefficients,
@@ -582,8 +582,8 @@ def _raster_transform_operands(
     staged: StagedFrameSparseBatch,
     slot: _FrameSlot,
     coefficient_relation: HaarCoefficientMomentRelation,
-) -> RasterSparseHaarTransformOperands:
-    return RasterSparseHaarTransformOperands(
+) -> MomentSparseHaarTransformOperands:
+    return MomentSparseHaarTransformOperands(
         image_sizes=slot.image_sizes,
         levels=slot.levels,
         document_count=slot.active_document_count,
@@ -683,7 +683,7 @@ def _bind_and_launch(
         )
         input_stream = SparseHaarZTCInputStream(
             transform=CompiledSparseHaarTransform(
-                function=produce_raster_sparse_haar_candidates,
+                function=produce_moment_sparse_haar_candidates,
                 operands=_raster_transform_operands(
                     source, staged, slot, coefficient_relation
                 ),
