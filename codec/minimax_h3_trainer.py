@@ -46,8 +46,10 @@ from codec.minimax_h3_humansand import (
 )
 from codec.minimax_h3_humansand_attention import (
     H3HumanSandAttentionArtifact,
+    H3HumanSandOutputArtifact,
     construct_h3_humansand_attention_modules,
 )
+from codec.minimax_h3_humansand_linear import ArtifactHumanSandH3Linear
 from codec.minimax_h3_sparse_compiler import (
     H3FFNCompilation,
     MINIMAX_H3_SPARSE_FFN_TOPOLOGY,
@@ -542,6 +544,8 @@ def construct_h3_sparse_denoiser(
     sparse_ffns: tuple[CompiledH3SparseSwiGLU, ...],
     sparse_attention_modules: tuple[torch.nn.Module, ...],
     sparse_text_refiner: SparseH3TokenRefiner,
+    video_output: torch.nn.Module,
+    audio_output: torch.nn.Module,
     timestep_carrier_scale: float,
 ) -> AdaLNFreeSparseH3Denoiser:
     """Build the single-purpose AdaLN-free student from one compilation result."""
@@ -594,14 +598,8 @@ def construct_h3_sparse_denoiser(
             block.routes.amplitudes for block in artifact.ffn_blocks
         ),
         output_norm=output_norm,
-        video_output=_linear_from_refit(
-            artifact.output_refit.video_weight,
-            artifact.output_refit.video_bias,
-        ),
-        audio_output=_linear_from_refit(
-            artifact.output_refit.audio_weight,
-            artifact.output_refit.audio_bias,
-        ),
+        video_output=video_output,
+        audio_output=audio_output,
     )
 
 
@@ -647,6 +645,14 @@ def construct_h3_sparse_student(
         main_ffns,
         main_attention,
         text_refiner,
+        _linear_from_refit(
+            analysis.output_refit.video_weight,
+            analysis.output_refit.video_bias,
+        ),
+        _linear_from_refit(
+            analysis.output_refit.audio_weight,
+            analysis.output_refit.audio_bias,
+        ),
         timestep_carrier_scale,
     )
 
@@ -656,6 +662,7 @@ def construct_h3_humansand_sparse_student(
     artifact: H3CompilationArtifact,
     human_sand: H3HumanSandFFNArtifact,
     human_sand_attention: H3HumanSandAttentionArtifact,
+    human_sand_output: H3HumanSandOutputArtifact,
     backends: H3HumanSandStudentBackends,
     token_rank: int,
     maximum_selected_rows: int,
@@ -701,6 +708,8 @@ def construct_h3_humansand_sparse_student(
         main_ffns,
         main_attention,
         text_refiner,
+        ArtifactHumanSandH3Linear(human_sand_output.video, maximum_attention_rows),
+        ArtifactHumanSandH3Linear(human_sand_output.audio, maximum_attention_rows),
         timestep_carrier_scale,
     )
 
