@@ -204,7 +204,7 @@ __device__ void avc_decode_macroblock_residuals(
       if ((luma_pattern & (1 << block)) != 0) {
         avc_decode_and_publish_residual(
             decoder,contexts,writer,scratch,current,neighbor,identity,
-            0,block,3,qp,6,false,intra);
+            0,block,3,qp,6,true,intra);
       }
     }
   } else {
