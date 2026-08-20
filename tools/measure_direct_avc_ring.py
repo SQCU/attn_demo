@@ -437,7 +437,7 @@ def main() -> None:
             packed_tasks = tuple(
                 allocate_avc_packed_wave_task_relation(
                     workspace.relation,
-                    packet_capacity=slot_properties[ordinal].packet_capacity,
+                    packet_capacity=packet_capacity,
                     maximum_packet_depth=int(
                         (
                             demand.demand_access_unit_offsets[1:]
@@ -447,9 +447,7 @@ def main() -> None:
                     maximum_macroblock_height=maximum_height,
                     maximum_macroblock_width=maximum_width,
                 )
-                for ordinal, (demand, workspace) in enumerate(
-                    zip(demands, query_operands[0])
-                )
+                for demand, workspace in zip(demands, query_operands[0])
             )
             if arguments.reconstruct_samples:
                 packed_samples = tuple(
