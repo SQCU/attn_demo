@@ -23,6 +23,8 @@ class AvcMomentQueryRelation(NamedTuple):
     contribution_count: torch.Tensor
     unique_macroblock_keys: torch.Tensor
     unique_program_rows: torch.Tensor
+    unique_sample_requirements: torch.Tensor
+    processed_sample_requirements: torch.Tensor
     unique_count: torch.Tensor
     status: torch.Tensor
 
@@ -95,6 +97,12 @@ def allocate_avc_moment_query_workspace(
             unique_program_rows=torch.empty(
                 unique_macroblock_capacity, dtype=torch.int64, device=device
             ),
+            unique_sample_requirements=torch.empty(
+                unique_macroblock_capacity, dtype=torch.int32, device=device
+            ),
+            processed_sample_requirements=torch.empty(
+                unique_macroblock_capacity, dtype=torch.int32, device=device
+            ),
             unique_count=torch.empty((), dtype=torch.int64, device=device),
             status=torch.empty((), dtype=torch.int32, device=device),
         ),
@@ -148,6 +156,8 @@ def compile_avc_moment_demand_out(
         output.contribution_count,
         output.unique_macroblock_keys,
         output.unique_program_rows,
+        output.unique_sample_requirements,
+        output.processed_sample_requirements,
         output.unique_count,
         workspace.identity_hash_keys,
         workspace.identity_hash_rows,

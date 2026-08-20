@@ -15,7 +15,6 @@ from .video_serial_cuda import (
 
 
 class AvcPredictionDependencyState(NamedTuple):
-    wave_begin: torch.Tensor
     initial_unique_count: torch.Tensor
     inserted_count: torch.Tensor
     complete: torch.Tensor
@@ -26,9 +25,6 @@ def allocate_avc_prediction_dependency_state(
     reference: torch.Tensor,
 ) -> AvcPredictionDependencyState:
     return AvcPredictionDependencyState(
-        wave_begin=torch.empty(
-            (), dtype=torch.int64, device=reference.device
-        ),
         initial_unique_count=torch.empty(
             (), dtype=torch.int64, device=reference.device
         ),
@@ -64,8 +60,9 @@ def expand_avc_prediction_dependencies_out(
         queries.identity_hash_rows,
         relation.unique_macroblock_keys,
         relation.unique_program_rows,
+        relation.unique_sample_requirements,
+        relation.processed_sample_requirements,
         relation.unique_count,
-        state.wave_begin,
         state.initial_unique_count,
         state.inserted_count,
         state.complete,

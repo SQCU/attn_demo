@@ -58,6 +58,8 @@ __device__ inline void inverse_compact_rectangular_morton(
 __global__ void initialize_avc_moment_query_kernel(
     std::int64_t* unique_keys,
     std::int64_t* unique_program_rows,
+    std::int32_t* unique_sample_requirements,
+    std::int32_t* processed_sample_requirements,
     std::int64_t unique_capacity,
     std::int64_t* hash_keys,
     std::int64_t* hash_rows,
@@ -79,6 +81,8 @@ __global__ void initialize_avc_moment_query_kernel(
   if (row < unique_capacity) {
     unique_keys[row] = kAvcSparseDemandEmptyKey;
     unique_program_rows[row] = -1;
+    unique_sample_requirements[row] = 0;
+    processed_sample_requirements[row] = 0;
   }
   if (row < hash_capacity) {
     hash_keys[row] = kAvcSparseDemandEmptyKey;
@@ -116,6 +120,7 @@ __global__ void compile_avc_moment_queries_kernel(
     std::int64_t contribution_capacity,
     std::int64_t* contribution_count,
     std::int64_t* unique_keys,
+    std::int32_t* unique_sample_requirements,
     std::int64_t unique_capacity,
     std::int64_t* unique_count,
     std::int64_t* hash_keys,
@@ -232,6 +237,7 @@ __global__ void compile_avc_moment_queries_kernel(
     const std::int64_t unique = avc_sparse_demand_insert(
         key,hash_keys,hash_rows,hash_capacity,
         unique_keys,nullptr,unique_count,unique_capacity,nullptr,status);
+    if (unique >= 0) atomicOr(unique_sample_requirements + unique,3);
     const std::int64_t target = contribution_begin + local;
     if (target < contribution_capacity) {
       contribution_unique_rows[target] = unique;
@@ -273,6 +279,8 @@ void compile_avc_moment_demand_cuda_out(
     const at::Tensor& contribution_count,
     const at::Tensor& unique_keys,
     const at::Tensor& unique_program_rows,
+    const at::Tensor& unique_sample_requirements,
+    const at::Tensor& processed_sample_requirements,
     const at::Tensor& unique_count,
     const at::Tensor& hash_keys,
     const at::Tensor& hash_rows,
@@ -295,8 +303,12 @@ void compile_avc_moment_demand_cuda_out(
               "AVC moment query metadata carriers are invalid");
   TORCH_CHECK(contribution_unique_rows.scalar_type() == at::kLong &&
                   unique_keys.scalar_type() == at::kLong &&
-                  unique_program_rows.scalar_type() == at::kLong,
-              "AVC moment sparse identity carriers must be int64");
+                  unique_program_rows.scalar_type() == at::kLong &&
+                  unique_sample_requirements.scalar_type() == at::kInt &&
+                  processed_sample_requirements.scalar_type() == at::kInt &&
+                  unique_sample_requirements.numel() == unique_keys.numel() &&
+                  processed_sample_requirements.numel() == unique_keys.numel(),
+              "AVC moment sparse identity/requirement carriers are invalid");
   TORCH_CHECK(hash_keys.scalar_type() == at::kLong &&
                   hash_rows.scalar_type() == at::kLong &&
                   hash_keys.numel() == hash_rows.numel() &&
@@ -313,7 +325,10 @@ void compile_avc_moment_demand_cuda_out(
   initialize_avc_moment_query_kernel<<<
       static_cast<unsigned>((initialize_capacity + 255) / 256),256,0,stream>>>(
       unique_keys.data_ptr<std::int64_t>(),
-      unique_program_rows.data_ptr<std::int64_t>(),unique_keys.numel(),
+      unique_program_rows.data_ptr<std::int64_t>(),
+      unique_sample_requirements.data_ptr<std::int32_t>(),
+      processed_sample_requirements.data_ptr<std::int32_t>(),
+      unique_keys.numel(),
       hash_keys.data_ptr<std::int64_t>(),hash_rows.data_ptr<std::int64_t>(),
       hash_keys.numel(),query_valid.data_ptr<std::uint8_t>(),
       query_contribution_begins.data_ptr<std::int64_t>(),
@@ -338,7 +353,8 @@ void compile_avc_moment_demand_cuda_out(
       query_contribution_lengths.data_ptr<std::int32_t>(),
       contribution_unique_rows.data_ptr<std::int64_t>(),
       contribution_unique_rows.numel(),contribution_count.data_ptr<std::int64_t>(),
-      unique_keys.data_ptr<std::int64_t>(),unique_keys.numel(),
+      unique_keys.data_ptr<std::int64_t>(),
+      unique_sample_requirements.data_ptr<std::int32_t>(),unique_keys.numel(),
       unique_count.data_ptr<std::int64_t>(),hash_keys.data_ptr<std::int64_t>(),
       hash_rows.data_ptr<std::int64_t>(),hash_keys.numel(),
       status.data_ptr<std::int32_t>());
@@ -375,8 +391,9 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(i!) query_contribution_lengths, "
       "Tensor(j!) contribution_unique_rows, Tensor(k!) contribution_count, "
       "Tensor(l!) unique_keys, Tensor(m!) unique_program_rows, "
-      "Tensor(n!) unique_count, Tensor(o!) hash_keys, Tensor(p!) hash_rows, "
-      "Tensor(q!) status) -> ()");
+      "Tensor(n!) unique_sample_requirements, "
+      "Tensor(o!) processed_sample_requirements, Tensor(p!) unique_count, "
+      "Tensor(q!) hash_keys, Tensor(r!) hash_rows, Tensor(s!) status) -> ()");
   library.def(
       "resolve_avc_moment_queries_out(Tensor unique_count, "
       "Tensor unique_program_rows, Tensor(a!) status) -> ()");
