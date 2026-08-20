@@ -113,10 +113,8 @@ __global__ void initialize_avc_entropy_lanes_kernel(
   const std::int64_t* slice =
       slices + slice_ids[lane] * kAvcSliceHeaderWidth;
   if (item < static_cast<std::int64_t>(kAvcCabacContextCount)) {
-    auto* context_base = reinterpret_cast<AvcCabacDeviceContext*>(
-        context_arena);
-    AvcCabacDeviceContextView contexts{
-        context_base + lane,lane_capacity};
+    auto* contexts = reinterpret_cast<AvcCabacDeviceContext*>(
+        context_arena + lane * kCabacContextStride);
     contexts[item] = initialize_avc_cabac_device_context(
         static_cast<int>(item),slice[slice_type],
         slice[slice_cabac_init_idc],slice[slice_qp]);
@@ -143,7 +141,7 @@ __device__ int avc_chroma_qp(int luma_qp, int offset) {
 
 __device__ void avc_publish_intra_predictions(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContextView contexts,
+    AvcCabacDeviceContext* contexts,
     AvcProgramDeviceWriter* writer,
     AvcMacroblockDeviceState* current,
     const AvcNeighborDeviceState& neighbor,
@@ -185,7 +183,7 @@ __device__ void avc_publish_intra_predictions(
 
 __device__ void avc_decode_macroblock_residuals(
     AvcCabacDeviceDecoder* decoder,
-    AvcCabacDeviceContextView contexts,
+    AvcCabacDeviceContext* contexts,
     AvcProgramDeviceWriter* writer,
     AvcResidualDeviceScratch* scratch,
     AvcMacroblockDeviceState* current,
@@ -326,10 +324,8 @@ __global__ void decode_avc_program_kernel(
   auto* scratch = reinterpret_cast<AvcProgramKernelScratch*>(
       scratch_arena + lane * sizeof(AvcProgramKernelScratch));
   const std::int64_t* slice = slices + nal * kAvcSliceHeaderWidth;
-  auto* context_base = reinterpret_cast<AvcCabacDeviceContext*>(
-      context_arena);
-  AvcCabacDeviceContextView contexts{
-      context_base + lane,lane_capacity};
+  auto* contexts = reinterpret_cast<AvcCabacDeviceContext*>(
+      context_arena + lane * kCabacContextStride);
   std::int32_t* status = lane_status + lane;
   const auto* picture = avc_find_parameter_row(
       pictures,picture_count,kAvcPictureParameterWidth,

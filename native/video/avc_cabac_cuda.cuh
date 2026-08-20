@@ -19,20 +19,6 @@ struct AvcCabacDeviceContext {
   std::uint8_t most_probable_symbol;
 };
 
-struct AvcCabacDeviceContextView {
-  AvcCabacDeviceContext* base;
-  std::int64_t stride;
-
-  __device__ AvcCabacDeviceContext& operator[](std::int64_t index) const {
-    return base[index * stride];
-  }
-
-  __device__ AvcCabacDeviceContextView operator+(
-      std::int64_t offset) const {
-    return AvcCabacDeviceContextView{base + offset * stride,stride};
-  }
-};
-
 struct AvcCabacDevicePosition {
   std::uint16_t range;
   std::uint16_t offset;
@@ -101,29 +87,27 @@ struct AvcCabacDeviceDecoder {
     }
   }
 
-  __device__ std::uint8_t decode_bin(AvcCabacDeviceContextView context) {
+  __device__ std::uint8_t decode_bin(AvcCabacDeviceContext* context) {
     if (error != 0) {
       return 0;
     }
-    AvcCabacDeviceContext current = context[0];
     const std::uint32_t range_lps = kAvcCabacRangeLps[
-        current.probability_state][(range >> 6) & 3];
+        context->probability_state][(range >> 6) & 3];
     range -= range_lps;
-    std::uint8_t symbol = current.most_probable_symbol;
+    std::uint8_t symbol = context->most_probable_symbol;
     if (offset >= range) {
       offset -= range;
       range = range_lps;
       symbol ^= 1;
-      if (current.probability_state == 0) {
-        current.most_probable_symbol ^= 1;
+      if (context->probability_state == 0) {
+        context->most_probable_symbol ^= 1;
       }
-      current.probability_state =
-          kAvcCabacTransitionLps[current.probability_state];
+      context->probability_state =
+          kAvcCabacTransitionLps[context->probability_state];
     } else {
-      current.probability_state =
-          kAvcCabacTransitionMps[current.probability_state];
+      context->probability_state =
+          kAvcCabacTransitionMps[context->probability_state];
     }
-    context[0] = current;
     renormalize();
     return symbol;
   }
