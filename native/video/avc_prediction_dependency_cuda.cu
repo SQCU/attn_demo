@@ -7,6 +7,9 @@
 #include <c10/cuda/CUDAStream.h>
 #include <torch/library.h>
 
+#include <cooperative_groups.h>
+#include <cuda_runtime.h>
+
 #include <cstdint>
 
 namespace attn_demo::video {
@@ -25,8 +28,6 @@ struct AvcDependencyClosure {
   std::int64_t* unique_count;
   std::int64_t unique_capacity;
   std::int64_t* inserted_count;
-  std::int64_t* pending_count;
-  std::uint8_t* ready;
   std::int32_t* status;
   std::int64_t topology_macroblock_capacity;
   std::int64_t topology_macroblocks_per_packet;
@@ -60,10 +61,6 @@ __device__ inline void insert_avc_macroblock_dependency(
       closure.unique_capacity,closure.inserted_count,closure.status,&inserted);
   if (!inserted || unique < 0) return;
   closure.unique_program_rows[unique] = topology_row;
-  atomicAdd(
-      reinterpret_cast<unsigned long long*>(closure.pending_count),1ull);
-  __threadfence();
-  closure.ready[unique] = 1;
 }
 
 __device__ inline void insert_avc_intra_dependencies(
@@ -154,26 +151,6 @@ __device__ inline void insert_avc_inter_dependencies(
   }
 }
 
-__global__ void initialize_avc_dependency_closure_kernel(
-    const std::int64_t* unique_count,
-    std::int64_t unique_capacity,
-    std::uint8_t* ready,
-    std::int64_t* work_head,
-    std::int64_t* pending_count,
-    std::int64_t* initial_unique_count,
-    std::int64_t* inserted_count) {
-  const std::int64_t row =
-      static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-  const std::int64_t initial = *unique_count;
-  if (row < unique_capacity) ready[row] = row < initial ? 1 : 0;
-  if (row == 0) {
-    *work_head = 0;
-    *pending_count = initial;
-    *initial_unique_count = initial;
-    *inserted_count = 0;
-  }
-}
-
 __global__ void close_avc_prediction_dependencies_kernel(
     const AvcMacroblockTopologyRow* topology_macroblocks,
     std::int64_t topology_macroblock_capacity,
@@ -185,73 +162,81 @@ __global__ void close_avc_prediction_dependencies_kernel(
     const std::int64_t* packet_image_sizes,
     std::int64_t packet_capacity,
     AvcDependencyClosure closure,
-    std::int64_t* work_head) {
+    std::int64_t* wave_begin,
+    std::int64_t* initial_unique_count,
+    std::uint8_t* complete) {
+  namespace cg = cooperative_groups;
+  const cg::grid_group grid = cg::this_grid();
+  const std::int64_t global_thread =
+      static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  const std::int64_t global_stride =
+      static_cast<std::int64_t>(gridDim.x) * blockDim.x;
+  if (global_thread == 0) {
+    *wave_begin = 0;
+    *initial_unique_count = *closure.unique_count;
+    *closure.inserted_count = 0;
+    *complete = 0;
+  }
+  grid.sync();
   while (true) {
-    std::int64_t unique = -1;
-    while (unique < 0) {
-      const std::int64_t head = *reinterpret_cast<
-          volatile std::int64_t*>(work_head);
-      const std::int64_t terminal = *reinterpret_cast<
-          volatile std::int64_t*>(closure.unique_count);
-      if (head < terminal) {
-        const auto prior = atomicCAS(
-            reinterpret_cast<unsigned long long*>(work_head),
-            static_cast<unsigned long long>(head),
-            static_cast<unsigned long long>(head + 1));
-        if (static_cast<std::int64_t>(prior) == head) unique = head;
-      } else if (*reinterpret_cast<volatile std::int64_t*>(
-                     closure.pending_count) == 0) {
-        return;
-      }
-    }
-    while (*reinterpret_cast<volatile std::uint8_t*>(
-               closure.ready + unique) == 0) {}
-    const std::int64_t key = closure.unique_keys[unique];
-    const std::int64_t packet = key >> 32;
-    const int address = static_cast<int>(key & 0xffffffffll);
-    if (packet >= 0 && packet < packet_capacity) {
-      const std::int64_t topology_row =
-          packet * topology_macroblocks_per_packet + address;
-      if (topology_row >= 0 && topology_row < topology_macroblock_capacity) {
-        const AvcMacroblockTopologyRow macroblock =
-            topology_macroblocks[topology_row];
-        const std::int64_t prediction_begin = topology_row * 16;
-        if (prediction_begin + macroblock.prediction_count <=
-            topology_prediction_capacity) {
-          const int image_height = packet_image_sizes[packet * 2];
-          const int image_width = packet_image_sizes[packet * 2 + 1];
-          const int macroblock_width = (image_width + 15) >> 4;
-          const int macroblock_y = address / macroblock_width;
-          const int macroblock_x = address - macroblock_y * macroblock_width;
-          const auto* predictions = topology_predictions + prediction_begin;
-          if (macroblock.kind <= avc_mb_intra16 ||
-              macroblock.kind == avc_mb_pcm) {
-            insert_avc_intra_dependencies(
-                macroblock,predictions,address,image_height,image_width,
-                packet,closure);
-          } else if (macroblock.nal < nal_capacity) {
-            for (int item = 0; item < macroblock.prediction_count; ++item) {
-              const AvcPredictionTopologyRow prediction = predictions[item];
-              for (int list = 0; list < 2; ++list) {
-                if ((prediction.list_mask & (1 << list)) == 0) continue;
-                const int reference = list == 0
-                    ? prediction.reference0 : prediction.reference1;
-                if (reference < 0 || reference >= 32) continue;
-                const std::int64_t reference_packet = slice_reference_ids[
-                    (static_cast<std::int64_t>(macroblock.nal) * 2 + list) *
-                        32 + reference];
-                insert_avc_inter_dependencies(
-                    prediction,list,reference_packet,macroblock_x,macroblock_y,
-                    image_height,image_width,closure);
+    const std::int64_t begin = *wave_begin;
+    const std::int64_t terminal = *closure.unique_count;
+    for (std::int64_t unique = begin + global_thread;
+         unique < terminal;
+         unique += global_stride) {
+      const std::int64_t key = closure.unique_keys[unique];
+      const std::int64_t packet = key >> 32;
+      const int address = static_cast<int>(key & 0xffffffffll);
+      if (packet >= 0 && packet < packet_capacity) {
+        const std::int64_t topology_row =
+            packet * topology_macroblocks_per_packet + address;
+        if (topology_row >= 0 && topology_row < topology_macroblock_capacity) {
+          const AvcMacroblockTopologyRow macroblock =
+              topology_macroblocks[topology_row];
+          const std::int64_t prediction_begin = topology_row * 16;
+          if (prediction_begin + macroblock.prediction_count <=
+              topology_prediction_capacity) {
+            const int image_height = packet_image_sizes[packet * 2];
+            const int image_width = packet_image_sizes[packet * 2 + 1];
+            const int macroblock_width = (image_width + 15) >> 4;
+            const int macroblock_y = address / macroblock_width;
+            const int macroblock_x = address - macroblock_y * macroblock_width;
+            const auto* predictions = topology_predictions + prediction_begin;
+            if (macroblock.kind <= avc_mb_intra16 ||
+                macroblock.kind == avc_mb_pcm) {
+              insert_avc_intra_dependencies(
+                  macroblock,predictions,address,image_height,image_width,
+                  packet,closure);
+            } else if (macroblock.nal < nal_capacity) {
+              for (int item = 0; item < macroblock.prediction_count; ++item) {
+                const AvcPredictionTopologyRow prediction = predictions[item];
+                for (int list = 0; list < 2; ++list) {
+                  if ((prediction.list_mask & (1 << list)) == 0) continue;
+                  const int reference = list == 0
+                      ? prediction.reference0 : prediction.reference1;
+                  if (reference < 0 || reference >= 32) continue;
+                  const std::int64_t reference_packet = slice_reference_ids[
+                      (static_cast<std::int64_t>(macroblock.nal) * 2 + list) *
+                          32 + reference];
+                  insert_avc_inter_dependencies(
+                      prediction,list,reference_packet,
+                      macroblock_x,macroblock_y,image_height,image_width,
+                      closure);
+                }
               }
             }
           }
         }
       }
     }
-    atomicAdd(
-        reinterpret_cast<unsigned long long*>(closure.pending_count),
-        static_cast<unsigned long long>(-1ll));
+    grid.sync();
+    if (global_thread == 0) {
+      const std::int64_t next = *closure.unique_count;
+      *complete = next == terminal ? 1 : 0;
+      *wave_begin = terminal;
+    }
+    grid.sync();
+    if (*complete != 0) return;
   }
 }
 
@@ -266,11 +251,10 @@ void close_avc_prediction_dependencies_cuda_out(
     const at::Tensor& unique_keys,
     const at::Tensor& unique_program_rows,
     const at::Tensor& unique_count,
-    const at::Tensor& ready,
-    const at::Tensor& work_head,
-    const at::Tensor& pending_count,
+    const at::Tensor& wave_begin,
     const at::Tensor& initial_unique_count,
     const at::Tensor& inserted_count,
+    const at::Tensor& complete,
     const at::Tensor& status,
     std::int64_t worker_blocks) {
   TORCH_CHECK(
@@ -300,41 +284,42 @@ void close_avc_prediction_dependencies_cuda_out(
           unique_keys.is_cuda() && unique_keys.scalar_type() == at::kLong &&
           unique_program_rows.is_cuda() &&
           unique_program_rows.scalar_type() == at::kLong &&
-          unique_program_rows.numel() == unique_keys.numel() &&
-          ready.is_cuda() && ready.scalar_type() == at::kByte &&
-          ready.numel() == unique_keys.numel(),
+          unique_program_rows.numel() == unique_keys.numel(),
       "AVC dependency closure requires one counted sparse-key relation");
   const auto guard = c10::cuda::CUDAGuard(topology_macroblocks.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
   const std::int64_t capacity = unique_keys.numel();
-  initialize_avc_dependency_closure_kernel<<<
-      static_cast<unsigned>((capacity + 255) / 256),256,0,stream>>>(
-      unique_count.data_ptr<std::int64_t>(),capacity,
-      ready.data_ptr<std::uint8_t>(),work_head.data_ptr<std::int64_t>(),
-      pending_count.data_ptr<std::int64_t>(),
-      initial_unique_count.data_ptr<std::int64_t>(),
-      inserted_count.data_ptr<std::int64_t>());
-  C10_CUDA_KERNEL_LAUNCH_CHECK();
   AvcDependencyClosure closure{
       hash_keys.data_ptr<std::int64_t>(),hash_rows.data_ptr<std::int64_t>(),
       hash_keys.numel(),unique_keys.data_ptr<std::int64_t>(),
       unique_program_rows.data_ptr<std::int64_t>(),
       unique_count.data_ptr<std::int64_t>(),capacity,
       inserted_count.data_ptr<std::int64_t>(),
-      pending_count.data_ptr<std::int64_t>(),ready.data_ptr<std::uint8_t>(),
       status.data_ptr<std::int32_t>(),topology_macroblocks.size(0),
       topology_macroblocks_per_packet};
-  close_avc_prediction_dependencies_kernel<<<worker_blocks,256,0,stream>>>(
+  const auto* topology_macroblock_rows =
       reinterpret_cast<const AvcMacroblockTopologyRow*>(
-          topology_macroblocks.data_ptr<std::uint8_t>()),
-      topology_macroblocks.size(0),
+          topology_macroblocks.data_ptr<std::uint8_t>());
+  const std::int64_t topology_macroblock_count = topology_macroblocks.size(0);
+  const auto* topology_prediction_rows =
       reinterpret_cast<const AvcPredictionTopologyRow*>(
-          topology_predictions.data_ptr<std::uint8_t>()),
-      topology_predictions.size(0),topology_macroblocks_per_packet,
-      slice_reference_ids.data_ptr<std::int64_t>(),
-      slice_reference_ids.size(0),packet_image_sizes.data_ptr<std::int64_t>(),
-      packet_image_sizes.size(0),closure,work_head.data_ptr<std::int64_t>());
-  C10_CUDA_KERNEL_LAUNCH_CHECK();
+          topology_predictions.data_ptr<std::uint8_t>());
+  const std::int64_t topology_prediction_count = topology_predictions.size(0);
+  const auto* reference_ids = slice_reference_ids.data_ptr<std::int64_t>();
+  const std::int64_t nal_capacity = slice_reference_ids.size(0);
+  const auto* image_sizes = packet_image_sizes.data_ptr<std::int64_t>();
+  const std::int64_t packet_capacity = packet_image_sizes.size(0);
+  auto* wave = wave_begin.data_ptr<std::int64_t>();
+  auto* initial = initial_unique_count.data_ptr<std::int64_t>();
+  auto* complete_flag = complete.data_ptr<std::uint8_t>();
+  void* arguments[] = {
+      &topology_macroblock_rows,&topology_macroblock_count,
+      &topology_prediction_rows,&topology_prediction_count,
+      &topology_macroblocks_per_packet,&reference_ids,&nal_capacity,
+      &image_sizes,&packet_capacity,&closure,&wave,&initial,&complete_flag};
+  C10_CUDA_CHECK(cudaLaunchCooperativeKernel(
+      reinterpret_cast<const void*>(close_avc_prediction_dependencies_kernel),
+      dim3(static_cast<unsigned>(worker_blocks)),dim3(256),arguments,0,stream));
 }
 
 }  // namespace
@@ -347,9 +332,9 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor slice_reference_ids, Tensor packet_image_sizes, "
       "Tensor(a!) hash_keys, Tensor(b!) hash_rows, Tensor(c!) unique_keys, "
       "Tensor(d!) unique_program_rows, Tensor(e!) unique_count, "
-      "Tensor(f!) ready, Tensor(g!) work_head, Tensor(h!) pending_count, "
-      "Tensor(i!) initial_unique_count, Tensor(j!) inserted_count, "
-      "Tensor(k!) status, int worker_blocks) -> ()");
+      "Tensor(f!) wave_begin, Tensor(g!) initial_unique_count, "
+      "Tensor(h!) inserted_count, Tensor(i!) complete, Tensor(j!) status, "
+      "int worker_blocks) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

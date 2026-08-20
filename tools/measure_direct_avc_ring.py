@@ -292,9 +292,8 @@ def main() -> None:
             dependency_states = tuple(
                 allocate_avc_prediction_dependency_state(
                     reference,
-                    workspace.relation.unique_macroblock_keys.shape[0],
                 )
-                for workspace in query_operands[0]
+                for _ in query_operands[0]
             )
 
     def compile_query_demand(ordinal: int) -> None:
