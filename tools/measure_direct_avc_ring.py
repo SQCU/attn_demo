@@ -429,6 +429,10 @@ def main() -> None:
         print("milliseconds_median", median)
         print("milliseconds_min", min(elapsed))
         print("milliseconds_max", max(elapsed))
+        print(
+            "milliseconds_coefficient_of_variation",
+            statistics.pstdev(elapsed) / statistics.mean(elapsed),
+        )
         print("access_units_per_second", frame_count * 1_000.0 / median)
         print("program_counts", tuple(
             item.program.decoded.blocks.logical_counts.tolist()

@@ -712,7 +712,38 @@ The latter two rows use the keyframe-rooted four-slot schedule over the first
 device functionals: the former returns one counted spatial block per coded
 transform, and the latter joins those blocks through the macroblock's direct
 transform span into the queried macroblock relation.  Their combined measured
-increment is about 1% of the syntax/reference path.  These rows do not yet
-claim completed image decoding: reference-sample prediction, dependency
-closure, deblocking, RGB child-moment accumulation, and shared Haar
-publication remain subsequent functionals.
+increment is about 1% of the syntax/reference path.
+
+Prediction closure is now one further composed functional.  The entropy pass
+publishes compact direct-address topology while transform/value rows remain
+conditioned by the caller's sparse macroblock hash.  The closure consumes that
+topology, resolved slice-reference lists, and the same counted query relation.
+It appends intra-neighbor and motion-filter dependencies to that relation by
+device-side rejection/hash insertion.  One cooperative grid processes every
+row of a dependency wave in parallel; only the graph depth separates waves.
+There is no Python depth loop, entropy replay, host count read, or row-capacity
+validity mask.
+
+Two rejected physical organizations explain the current one.  Reusing the
+selected-program page allocator for all topology rows caused global page
+allocation contention and overflow.  A persistent work-stealing kernel then
+made every row contend on one global head and spent about 1.27 seconds closing
+only tens of thousands of nodes.  Direct-address topology plus cooperative
+wave scatter reduced that closure to the small remainder of the ordinary
+syntax pass.
+
+The full 13,763-access-unit, four-slot path now closes 194,304--246,400 root
+queries to 261,309--402,828 macroblocks per slot.  Twenty identical-work
+repetitions measured a 1,286.97 ms median and 10,694.12 access units/s.  Ring
+storage is compiled per scheduled slot; assigning every slot the largest
+packet horizon instead attempted a fourth 5.51 GiB topology allocation and is
+not retained.
+
+This row still does not claim completed image decoding.  The closure's newly
+admitted macroblocks require value-program availability without a second CABAC
+pass, followed by reference-sample prediction, deblocking, RGB child-moment
+accumulation, and shared Haar publication.  A one-pass full compressed-syntax
+receipt is promising: at 1,024 access units it added only about 3% over sparse
+topology publication.  The retained representation must therefore remain a
+counted codec-syntax relation, not expand into raster frames or dense spatial
+coefficient rows.
