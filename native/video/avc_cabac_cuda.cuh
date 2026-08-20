@@ -19,6 +19,11 @@ struct AvcCabacDeviceContext {
   std::uint8_t most_probable_symbol;
 };
 
+struct AvcCabacDevicePosition {
+  std::uint16_t range;
+  std::uint16_t offset;
+};
+
 struct AvcCabacDeviceDecoder {
   const std::uint8_t* bytes;
   std::int64_t byte_size;
@@ -32,6 +37,12 @@ struct AvcCabacDeviceDecoder {
     if (error == 0) {
       phase = value;
     }
+  }
+
+  __device__ AvcCabacDevicePosition position() const {
+    return AvcCabacDevicePosition{
+        static_cast<std::uint16_t>(range),
+        static_cast<std::uint16_t>(offset)};
   }
 
   __device__ void initialize(

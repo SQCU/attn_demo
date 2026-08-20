@@ -667,7 +667,7 @@ __device__ inline int avc_build_inter_partitions(
   return count;
 }
 
-__device__ inline void avc_decode_inter_motion(
+__device__ inline AvcCabacDevicePosition avc_decode_inter_motion(
     AvcCabacDeviceDecoder* decoder,
     AvcCabacDeviceContext* contexts,
     AvcProgramDeviceWriter* writer,
@@ -723,6 +723,7 @@ __device__ inline void avc_decode_inter_motion(
           current,current_motion,list,group_item,reference,0,0,0,0);
     }
   }
+  const AvcCabacDevicePosition reference_exit = decoder->position();
   for (int list = 0; list < (slice_type == 1 ? 2 : 1); ++list) {
     for (int part = 0; part < part_count; ++part) {
       const auto& item = parts[part];
@@ -759,6 +760,7 @@ __device__ inline void avc_decode_inter_motion(
         current->motion_difference[0][cell][0],
         current->motion_difference[0][cell][1],item.mode);
   }
+  return reference_exit;
 }
 
 }  // namespace attn_demo::video

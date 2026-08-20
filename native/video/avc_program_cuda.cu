@@ -438,8 +438,7 @@ __global__ void decode_avc_program_kernel(
         static_cast<std::uint8_t>(
             contexts[404].probability_state * 2 +
             contexts[404].most_probable_symbol);
-    std::uint16_t inter_motion_exit_range = 256;
-    std::uint16_t inter_motion_exit_offset = 0;
+    AvcCabacDevicePosition inter_reference_exit{256,0};
     const int normalized_slice_type = slice[slice_type];
     const bool p_slice = normalized_slice_type == 0;
     const bool b_slice = normalized_slice_type == 1;
@@ -543,17 +542,13 @@ __global__ void decode_avc_program_kernel(
         const int part_count = avc_build_inter_partitions(
             &decoder,contexts,normalized_slice_type,macroblock_type,
             scratch->partitions,&no_small_subpart);
-        avc_decode_inter_motion(
+        inter_reference_exit = avc_decode_inter_motion(
             &decoder,contexts,&writer,current,&scratch->current_motion,
             neighbor,identity,
             normalized_slice_type,
             normalized_slice_type == 0 && macroblock_type == 4,
             slice[slice_reference_count_l0],
             slice[slice_reference_count_l1],scratch->partitions,part_count);
-        inter_motion_exit_range =
-            static_cast<std::uint16_t>(decoder.range);
-        inter_motion_exit_offset =
-            static_cast<std::uint16_t>(decoder.offset);
         decoder.enter_phase(14);
         current->coded_block_pattern = avc_decode_coded_block_pattern(
             &decoder,contexts,neighbor,true);
@@ -629,7 +624,7 @@ __global__ void decode_avc_program_kernel(
           macroblock_entropy_bit_begin,macroblock_entropy_range_begin,
           macroblock_entropy_offset_begin,
           macroblock_entropy_context_404_begin,
-          inter_motion_exit_range,inter_motion_exit_offset);
+          inter_reference_exit.range,inter_reference_exit.offset);
     }
     decoder.enter_phase(17);
     if (decoder.decode_terminate() != 0) {
