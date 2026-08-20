@@ -1,0 +1,41 @@
+{
+ "sample": "convnext_nano",
+ "gemm_sites": 3,
+ "rungs": {
+  "bf16": 2,
+  "fp8_e4m3": 1
+ },
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:NormMlpClassifierHead.forward@219",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 30"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 49"
+  }
+ ]
+}

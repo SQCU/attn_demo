@@ -1,0 +1,92 @@
+{
+ "sample": "regnetx_004",
+ "gemm_sites": 9,
+ "rungs": {
+  "bf16": 3,
+  "fp8_e4m3": 5,
+  "bf16_unknown": 1
+ },
+ "fused_chains": [
+  {
+   "owner": "Bottleneck",
+   "linear_attr": "conv3",
+   "activation": "relu",
+   "activation_attr": "act3",
+   "rung": "fp8_e4m3",
+   "site": "timm.models.regnet:Bottleneck.forward@369"
+  },
+  {
+   "owner": "Bottleneck",
+   "linear_attr": "downsample",
+   "activation": "relu",
+   "activation_attr": "act3",
+   "rung": "fp8_e4m3",
+   "site": "timm.models.regnet:Bottleneck.forward@373"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 20"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+   "statement": "self.conv(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
+   "statement": "getattr(self, 'aa', None)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
+   "statement": "self.aa(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 37"
+  },
+  {
+   "site": "timm.models.regnet:Bottleneck.forward@366",
+   "statement": "self.conv1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.regnet:Bottleneck.forward@367",
+   "statement": "self.conv2(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.regnet:Bottleneck.forward@369",
+   "statement": "self.conv3(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.regnet:Bottleneck.forward@373",
+   "statement": "self.downsample(shortcut)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.regnet:RegNet.forward_features@818",
+   "statement": "self.stem(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 137"
+  }
+ ]
+}

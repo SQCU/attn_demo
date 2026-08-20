@@ -1,0 +1,12 @@
+paired 69 fragments; 165 py-node attachments
+loops: 1 (Counter({'for': 1}))
+loops with kernel calls: 1
+loops whose iterations are independent (no reassigned local live across the loop): 0
+  CARRY for           timm/models/_manipulate.py:277 depth 1 kernels 6 carried=['l_end', 'p_x'] borrowed=[] compute=['k_op_add_a2', 'k_op_sub_a2', 'k_op_sub_a2', 'k_min_a2', 'k_run_function_a3']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 2
+    2x k_m_conv1_a2 -> k_m_bn1_a2 -> k_m_act1_a2
+    2x f_Bottleneck_forward -> f_Bottleneck_forward -> f_Bottleneck_forward
+python locals: 26; forked (read >1): 23; dropped unread: 0
+type conflicts recorded: 89
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/seresnext101_32x4d/callgraph.paired.json

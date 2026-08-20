@@ -1,0 +1,15 @@
+paired 90 fragments; 255 py-node attachments
+loops: 2 (Counter({'for': 2}))
+loops with kernel calls: 2
+loops whose iterations are independent (no reassigned local live across the loop): 1
+  INDEP for           timm/models/focalnet.py:286 depth 2 kernels 3 carried=[] borrowed=['p_x'] compute=['k_torch_jit_is_scripting_a0', 'k_op_not_a1']
+  CARRY for           timm/models/focalnet.py:96 depth 1 kernels 7 carried=['l_ctx', 'l_ctx_all'] borrowed=[] compute=['k_focal_layer_a1', 'k_op_add_a2', 'k_op_mult_a2', 'k_op_add_a2']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 4
+    2x k_getattr_normalized_shape_a1 -> k_getattr_weight_a1 -> k_getattr_bias_a1
+    2x k_getattr_weight_a1 -> k_getattr_bias_a1 -> k_getattr_eps_a1
+    2x k_op_getitem_a2 -> k_op_mult_a2 -> k_op_add_a2
+    2x f_LayerScale2d_forward -> f_DropPath_forward -> k_op_add_a2
+python locals: 56; forked (read >1): 41; dropped unread: 4
+type conflicts recorded: 88
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/focalnet_small_lrf/callgraph.paired.json
