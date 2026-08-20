@@ -158,10 +158,10 @@ def _deployed_architecture_metrics() -> dict:
         "hidden": topology.hidden_width,
         "expert_width": topology.expert_width,
         "resident_ffn_projection_parameters_50_blocks": (
-            50 * topology.resident_projection_parameters_per_block
+            50 * topology.projection_parameter_counts.resident_per_block
         ),
         "active_ffn_projection_parameters_50_blocks": (
-            50 * topology.active_projection_parameters_per_block
+            50 * topology.projection_parameter_counts.active_per_block
         ),
     }
 

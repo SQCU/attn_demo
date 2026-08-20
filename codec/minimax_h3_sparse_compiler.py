@@ -19,6 +19,11 @@ class H3ExpertCounts(NamedTuple):
     active: int
 
 
+class H3ProjectionParameterCounts(NamedTuple):
+    resident_per_block: int
+    active_per_block: int
+
+
 class H3SparseFFNTopology(NamedTuple):
     """The one admitted H3 fine-grained MoE geometry."""
 
@@ -41,12 +46,12 @@ class H3SparseFFNTopology(NamedTuple):
         return 3 * self.hidden_width * self.expert_width
 
     @property
-    def resident_projection_parameters_per_block(self) -> int:
-        return self.expert_counts.resident * self.projection_parameters_per_expert
-
-    @property
-    def active_projection_parameters_per_block(self) -> int:
-        return self.expert_counts.active * self.projection_parameters_per_expert
+    def projection_parameter_counts(self) -> H3ProjectionParameterCounts:
+        per_expert = self.projection_parameters_per_expert
+        return H3ProjectionParameterCounts(
+            self.expert_counts.resident * per_expert,
+            self.expert_counts.active * per_expert,
+        )
 
 
 MINIMAX_H3_SPARSE_FFN_TOPOLOGY = H3SparseFFNTopology(
@@ -540,6 +545,7 @@ __all__ = [
     "H3CompiledRoutes",
     "H3FFNCompilation",
     "H3ExpertCounts",
+    "H3ProjectionParameterCounts",
     "H3DownRefit",
     "H3SelectedDesign",
     "H3SparseFFNWeights",
