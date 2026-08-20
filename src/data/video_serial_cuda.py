@@ -47,6 +47,14 @@ class AvcSliceDeviceRelation(NamedTuple):
     status: torch.Tensor
 
 
+class AvcPredictionMetadataDeviceRelation(NamedTuple):
+    reference_modifications: torch.Tensor
+    prediction_weights: torch.Tensor
+    reference_markings: torch.Tensor
+    logical_counts: torch.Tensor
+    overflow_status: torch.Tensor
+
+
 class AvcProgramDeviceRelation(NamedTuple):
     macroblocks: torch.Tensor
     predictions: torch.Tensor
@@ -86,6 +94,7 @@ class AvcSerialDecodeWorkspace(NamedTuple):
     nal: AvcNALDeviceRelation
     rbsp: AvcRBSPDeviceRelation
     slices: AvcSliceDeviceRelation
+    prediction_metadata: AvcPredictionMetadataDeviceRelation
     entropy: AvcEntropyDeviceWorkspace
 
 
@@ -149,6 +158,7 @@ def allocate_avc_serial_decode_workspace(
         raise ValueError("AVC length prefix must contain one through four bytes")
     device = packet_bytes.device
     page_rows = 64
+    prediction_metadata_capacity = entropy_lane_capacity * 64
 
     def physical_page_capacity(logical_capacity: int) -> int:
         # Every independent entropy lane owns at most one partially filled
@@ -202,10 +212,32 @@ def allocate_avc_serial_decode_workspace(
         ),
         slices=AvcSliceDeviceRelation(
             values=torch.empty(
-                nal_capacity, 28, dtype=torch.int64, device=device
+                nal_capacity, 30, dtype=torch.int64, device=device
             ),
             valid=torch.empty(nal_capacity, dtype=torch.uint8, device=device),
             status=torch.empty(nal_capacity, dtype=torch.int32, device=device),
+        ),
+        prediction_metadata=AvcPredictionMetadataDeviceRelation(
+            reference_modifications=torch.empty(
+                prediction_metadata_capacity,
+                16,
+                dtype=torch.uint8,
+                device=device,
+            ),
+            prediction_weights=torch.empty(
+                prediction_metadata_capacity,
+                32,
+                dtype=torch.uint8,
+                device=device,
+            ),
+            reference_markings=torch.empty(
+                prediction_metadata_capacity,
+                32,
+                dtype=torch.uint8,
+                device=device,
+            ),
+            logical_counts=torch.empty(3, dtype=torch.int64, device=device),
+            overflow_status=torch.empty((), dtype=torch.int32, device=device),
         ),
         entropy=AvcEntropyDeviceWorkspace(
             slice_ids=torch.empty(
@@ -323,6 +355,11 @@ def lower_avc_serial_program_out(
         workspace.nal.packet_ids,
         sequence_values,
         picture_values,
+        workspace.prediction_metadata.reference_modifications,
+        workspace.prediction_metadata.prediction_weights,
+        workspace.prediction_metadata.reference_markings,
+        workspace.prediction_metadata.logical_counts,
+        workspace.prediction_metadata.overflow_status.reshape(1),
         workspace.slices.values,
         workspace.slices.valid,
         workspace.slices.status,
@@ -375,6 +412,7 @@ __all__ = [
     "AvcRBSPDeviceRelation",
     "AvcSerialDecodeWorkspace",
     "AvcSliceDeviceRelation",
+    "AvcPredictionMetadataDeviceRelation",
     "allocate_avc_serial_decode_workspace",
     "allocate_dense_avc_publication_operand",
     "load_video_decode_cuda_artifact",
