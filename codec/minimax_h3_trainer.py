@@ -33,6 +33,8 @@ from codec.minimax_h3_teacher import (
     H3AdaLNFamily,
     evaluate_h3_adaln_family,
     extract_diffusers_h3_block,
+    extract_diffusers_h3_ffn,
+    identity_h3_adaln_family,
 )
 from codec.minimax_h3_warmup import (
     H3FactorizedRoleState,
@@ -49,6 +51,7 @@ from src.dnn.modules import (
     CompiledH3BidirectionalSparseAttention,
     H3ConditionExpertRouter,
     H3FourierTimestepCarrier,
+    SparseH3TokenRefiner,
 )
 
 
@@ -72,6 +75,8 @@ class H3CompilationArtifact(NamedTuple):
     adaln_families: tuple[H3AdaLNFamily, ...]
     ffn_blocks: tuple[H3FFNCompilation, ...]
     attention_refits: tuple[H3AttentionProjectionRefit, ...]
+    refiner_ffn_blocks: tuple[H3FFNCompilation, ...]
+    refiner_attention_refits: tuple[H3AttentionProjectionRefit, ...]
     output_refit: H3OutputProjectionRefit
 
 
@@ -218,6 +223,7 @@ def compile_diffusers_h3_student_birth(
     task: H3TaskProgram,
     time_embeddings: torch.Tensor,
     block_operands: tuple[H3CompilerBlockOperands, ...],
+    refiner_operands: tuple[H3CompilerBlockOperands, ...],
     output_operands: H3OutputCompilerOperands,
     condition_coordinate: torch.Tensor,
     expert_count: int,
@@ -280,6 +286,58 @@ def compile_diffusers_h3_student_birth(
             strict=True,
         )
     )
+    refiner_ffns = tuple(
+        extract_diffusers_h3_ffn(block)
+        for block in model.token_refiner.refiner_blocks
+    )
+    refiner_families = tuple(
+        identity_h3_adaln_family(ffn) for ffn in refiner_ffns
+    )
+    refiner_compiled = tuple(
+        compile_h3_sparse_ffn(
+            operands.normalized_probes,
+            operands.jvp_directions,
+            family,
+            ffn,
+            operands.output_projection,
+            torch.zeros(
+                1,
+                device=ffn.gate_weight.device,
+                dtype=ffn.gate_weight.dtype,
+            ),
+            expert_count,
+            expert_width,
+            shared_count,
+            routed_count,
+            retained_modes,
+            value_weight,
+            jvp_weight,
+            variant_locality_weight,
+        )
+        for ffn, family, operands in zip(
+            refiner_ffns,
+            refiner_families,
+            refiner_operands,
+            strict=True,
+        )
+    )
+    refiner_attention_refits = tuple(
+        refit_adaln_free_attention_projections(
+            operands.attention_student_inputs,
+            operands.attention_teacher_inputs,
+            operands.attention_student_features,
+            operands.attention_teacher_features,
+            operands.attention_condition_indices,
+            family,
+            block.attn,
+        )
+        for block, family, operands in zip(
+            model.token_refiner.refiner_blocks,
+            refiner_families,
+            refiner_operands,
+            strict=True,
+        )
+    )
     output_refit = refit_adaln_free_output_heads(
         output_operands.student_normalized_inputs,
         output_operands.teacher_hidden,
@@ -292,6 +350,8 @@ def compile_diffusers_h3_student_birth(
         families,
         compiled,
         attention_refits,
+        refiner_compiled,
+        refiner_attention_refits,
         output_refit,
     )
 
@@ -303,6 +363,32 @@ def construct_h3_sparse_ffn_modules(
 ) -> tuple[CompiledH3SparseSwiGLU, ...]:
     """Consume the immutable compilation result for one single-purpose model."""
 
+    return _construct_sparse_ffn_modules(
+        artifact.ffn_blocks,
+        token_rank,
+        expert_operation,
+    )
+
+
+def construct_h3_sparse_refiner_ffn_modules(
+    artifact: H3CompilationArtifact,
+    token_rank: int,
+    expert_operation: Callable[..., torch.Tensor],
+) -> tuple[CompiledH3SparseSwiGLU, ...]:
+    """Construct the two plain-refiner sparse FFNs from identity charts."""
+
+    return _construct_sparse_ffn_modules(
+        artifact.refiner_ffn_blocks,
+        token_rank,
+        expert_operation,
+    )
+
+
+def _construct_sparse_ffn_modules(
+    blocks: tuple[H3FFNCompilation, ...],
+    token_rank: int,
+    expert_operation: Callable[..., torch.Tensor],
+) -> tuple[CompiledH3SparseSwiGLU, ...]:
     return tuple(
         CompiledH3SparseSwiGLU(
             block.weights.gate.clone(),
@@ -320,7 +406,7 @@ def construct_h3_sparse_ffn_modules(
             ),
             expert_operation,
         )
-        for block in artifact.ffn_blocks
+        for block in blocks
     )
 
 
@@ -353,6 +439,75 @@ def construct_h3_sparse_attention_modules(
     )
 
 
+def construct_h3_sparse_refiner_attention_modules(
+    teacher,
+    artifact: H3CompilationArtifact,
+    bindings: tuple[H3AttentionOperationBinding, ...],
+) -> tuple[CompiledH3BidirectionalSparseAttention, ...]:
+    """Bind sparse attention to the two unconditioned text-refiner blocks."""
+
+    return tuple(
+        CompiledH3BidirectionalSparseAttention(
+            query=_linear_from_refit(refit.query_weight, refit.query_bias),
+            key=_linear_from_refit(refit.key_weight, refit.key_bias),
+            value=_linear_from_refit(refit.value_weight, refit.value_bias),
+            query_norm=copy.deepcopy(block.attn.norm_q),
+            key_norm=copy.deepcopy(block.attn.norm_k),
+            output=_linear_from_refit(refit.output_weight, refit.output_bias),
+            heads=int(block.attn.heads),
+            indexer_operation=binding.indexer,
+            rotary_operation=binding.rotary,
+            selected_attention_operation=binding.selected_attention,
+        )
+        for block, refit, binding in zip(
+            teacher.token_refiner.refiner_blocks,
+            artifact.refiner_attention_refits,
+            bindings,
+            strict=True,
+        )
+    )
+
+
+def construct_h3_sparse_text_refiner(
+    teacher,
+    artifact: H3CompilationArtifact,
+    sparse_ffns: tuple[CompiledH3SparseSwiGLU, ...],
+    sparse_attention_modules: tuple[torch.nn.Module, ...],
+) -> SparseH3TokenRefiner:
+    """Construct the identity-chart sparse replacement for the text refiner."""
+
+    hidden_width = artifact.refiner_ffn_blocks[0].weights.gate.shape[2]
+    blocks = tuple(
+        AdaLNFreeH3SparseBlock(
+            hidden_width,
+            float(teacher_block.norm1.eps),
+            attention,
+            ffn,
+        )
+        for teacher_block, attention, ffn in zip(
+            teacher.token_refiner.refiner_blocks,
+            sparse_attention_modules,
+            sparse_ffns,
+            strict=True,
+        )
+    )
+    for student_block, teacher_block in zip(
+        blocks,
+        teacher.token_refiner.refiner_blocks,
+        strict=True,
+    ):
+        with torch.no_grad():
+            student_block.norm_attention.weight.copy_(teacher_block.norm1.weight)
+            student_block.norm_ffn.weight.copy_(teacher_block.norm2.weight)
+    final_norm = copy.deepcopy(teacher.token_refiner.final_norm)
+    return SparseH3TokenRefiner(
+        blocks,
+        tuple(block.routes.utility for block in artifact.refiner_ffn_blocks),
+        tuple(block.routes.amplitudes for block in artifact.refiner_ffn_blocks),
+        final_norm,
+    )
+
+
 def _linear_from_refit(
     weight: torch.Tensor,
     bias: torch.Tensor,
@@ -377,6 +532,7 @@ def construct_h3_sparse_denoiser(
     artifact: H3CompilationArtifact,
     sparse_ffns: tuple[CompiledH3SparseSwiGLU, ...],
     sparse_attention_modules: tuple[torch.nn.Module, ...],
+    sparse_text_refiner: SparseH3TokenRefiner,
     timestep_carrier_scale: float,
 ) -> AdaLNFreeSparseH3Denoiser:
     """Build the single-purpose AdaLN-free student from one compilation result."""
@@ -415,7 +571,7 @@ def construct_h3_sparse_denoiser(
         video_input=copy.deepcopy(teacher.proj_in),
         audio_input=copy.deepcopy(teacher.audio_proj_in),
         text_input=copy.deepcopy(teacher.context_embedder),
-        text_refiner=copy.deepcopy(teacher.token_refiner),
+        text_refiner=sparse_text_refiner,
         timestep_carrier=H3FourierTimestepCarrier(
             artifact.task.timestep_features.shape[1],
             hidden_width,
@@ -593,8 +749,11 @@ __all__ = [
     "H3WarmupStep",
     "compile_diffusers_h3_student_birth",
     "construct_h3_sparse_ffn_modules",
+    "construct_h3_sparse_refiner_ffn_modules",
     "construct_h3_sparse_denoiser",
     "construct_h3_sparse_attention_modules",
+    "construct_h3_sparse_refiner_attention_modules",
+    "construct_h3_sparse_text_refiner",
     "run_h3_btrm_step",
     "run_h3_trainer_program",
     "run_h3_warmup_step",

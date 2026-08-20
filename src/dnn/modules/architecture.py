@@ -62,6 +62,8 @@ APPROVED_RUNTIME_EXPORTS = frozenset(
         "H3SparseAttentionOperands",
         "AdaLNFreeSparseH3Denoiser",
         "SparseH3DenoiserOutput",
+        "SparseH3TokenRefiner",
+        "SparseH3TokenRefinerOutput",
         "LearnedRoutedSparseAttention",
         "LearnedSparseExpertFFN",
         "LearnedTopKRouter",

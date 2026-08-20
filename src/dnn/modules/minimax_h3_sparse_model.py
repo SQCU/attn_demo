@@ -17,7 +17,56 @@ class SparseH3DenoiserOutput(NamedTuple):
 
     sample: torch.Tensor
     audio_sample: torch.Tensor
+    text_refiner_routes: tuple[object, ...]
     block_routes: tuple[object, ...]
+
+
+class SparseH3TokenRefinerOutput(NamedTuple):
+    hidden: torch.Tensor
+    routes: tuple[object, ...]
+
+
+class SparseH3TokenRefiner(torch.nn.Module):
+    """Plain text refiner expressed through the same sparse block ABI."""
+
+    def __init__(
+        self,
+        blocks: tuple[AdaLNFreeH3SparseBlock, ...],
+        condition_logits: tuple[torch.Tensor, ...],
+        condition_amplitudes: tuple[torch.Tensor, ...],
+        final_norm: torch.nn.Module,
+    ) -> None:
+        super().__init__()
+        self.blocks = torch.nn.ModuleList(blocks)
+        self.condition_logits = torch.nn.ParameterList(
+            tuple(torch.nn.Parameter(value.float()) for value in condition_logits)
+        )
+        self.condition_amplitudes = torch.nn.ParameterList(
+            tuple(torch.nn.Parameter(value.float()) for value in condition_amplitudes)
+        )
+        self.final_norm = final_norm
+
+    def forward(
+        self,
+        hidden: torch.Tensor,
+        attention_operands: tuple[object, ...],
+    ) -> SparseH3TokenRefinerOutput:
+        routes = []
+        for block, logits, amplitudes, operands in zip(
+            self.blocks,
+            self.condition_logits,
+            self.condition_amplitudes,
+            attention_operands,
+            strict=True,
+        ):
+            row_logits = logits[0][None, None, :].expand(
+                hidden.shape[0], hidden.shape[1], -1
+            )
+            row_amplitudes = amplitudes[0][None, None, :].expand_as(row_logits)
+            result = block(hidden, operands, row_logits, row_amplitudes)
+            hidden = result.hidden
+            routes.append(result.ffn.routing)
+        return SparseH3TokenRefinerOutput(self.final_norm(hidden), tuple(routes))
 
 
 class AdaLNFreeSparseH3Denoiser(torch.nn.Module):
@@ -28,7 +77,7 @@ class AdaLNFreeSparseH3Denoiser(torch.nn.Module):
         video_input: torch.nn.Module,
         audio_input: torch.nn.Module,
         text_input: torch.nn.Module,
-        text_refiner: torch.nn.Module,
+        text_refiner: SparseH3TokenRefiner,
         timestep_carrier: H3FourierTimestepCarrier,
         blocks: tuple[AdaLNFreeH3SparseBlock, ...],
         condition_logits: tuple[torch.Tensor, ...],
@@ -65,11 +114,16 @@ class AdaLNFreeSparseH3Denoiser(torch.nn.Module):
         video_indices: torch.Tensor,
         audio_indices: torch.Tensor,
         text_indices: torch.Tensor,
+        text_attention_operands: tuple[object, ...],
         attention_operands: tuple[object, ...],
     ) -> SparseH3DenoiserOutput:
         video = self.video_input(video_hidden)
         audio = self.audio_input(audio_hidden)
-        text = self.text_refiner(self.text_input(text_hidden))
+        text_refiner = self.text_refiner(
+            self.text_input(text_hidden),
+            text_attention_operands,
+        )
+        text = text_refiner.hidden
         sequence_rows = condition_indices.shape[0]
         hidden = torch.zeros(
             video.shape[0],
@@ -116,11 +170,14 @@ class AdaLNFreeSparseH3Denoiser(torch.nn.Module):
         return SparseH3DenoiserOutput(
             video_prediction,
             audio_prediction,
+            text_refiner.routes,
             tuple(route_records),
         )
 
 
 __all__ = [
     "AdaLNFreeSparseH3Denoiser",
+    "SparseH3TokenRefiner",
+    "SparseH3TokenRefinerOutput",
     "SparseH3DenoiserOutput",
 ]

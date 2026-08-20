@@ -49,21 +49,40 @@ def extract_diffusers_h3_block(block) -> H3TeacherBlock:
     output projection in ``ff.net[2]``.  H3 uses bias-free FFN projections.
     """
 
-    fused = block.ff.net[0].proj.weight.detach()
-    up_weight, gate_weight = fused.chunk(2, dim=0)
-    norm_weight = block.norm2.weight.detach()
+    ffn = extract_diffusers_h3_ffn(block)
     return H3TeacherBlock(
-        ffn=H3TeacherFFN(
-            gate_weight=gate_weight,
-            up_weight=up_weight,
-            down_weight=block.ff.net[2].weight.detach(),
-            norm_weight=norm_weight,
-            norm_eps=float(block.norm2.eps),
-        ),
+        ffn=ffn,
         adaln_weight=block.adaln_proj.linear.weight.detach(),
         adaln_bias=block.adaln_proj.linear.bias.detach(),
         attention=block.attn,
     )
+
+
+def extract_diffusers_h3_ffn(block) -> H3TeacherFFN:
+    """Extract the shared FFN layout from a main or text-refiner block."""
+
+    fused = block.ff.net[0].proj.weight.detach()
+    up_weight, gate_weight = fused.chunk(2, dim=0)
+    return H3TeacherFFN(
+        gate_weight=gate_weight,
+        up_weight=up_weight,
+        down_weight=block.ff.net[2].weight.detach(),
+        norm_weight=block.norm2.weight.detach(),
+        norm_eps=float(block.norm2.eps),
+    )
+
+
+def identity_h3_adaln_family(ffn: H3TeacherFFN) -> H3AdaLNFamily:
+    """Represent a plain pre-norm block as one identity conditioning chart."""
+
+    zeros = torch.zeros(
+        1,
+        ffn.gate_weight.shape[1],
+        device=ffn.gate_weight.device,
+        dtype=ffn.gate_weight.dtype,
+    )
+    ones = torch.ones_like(zeros)
+    return H3AdaLNFamily(zeros, zeros, ones, zeros, zeros, ones)
 
 
 def evaluate_h3_adaln_family(
@@ -131,7 +150,9 @@ __all__ = [
     "H3TeacherFFN",
     "evaluate_h3_adaln_family",
     "extract_diffusers_h3_block",
+    "extract_diffusers_h3_ffn",
     "h3_conditioned_ffn",
     "h3_conditioned_ffn_from_residual",
     "h3_rms_norm",
+    "identity_h3_adaln_family",
 ]

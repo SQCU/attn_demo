@@ -101,6 +101,8 @@ _MODULE_EXPORTS = {
     "minimax_h3_sparse_model": (
         "AdaLNFreeSparseH3Denoiser",
         "SparseH3DenoiserOutput",
+        "SparseH3TokenRefiner",
+        "SparseH3TokenRefinerOutput",
     ),
     "normalization": (
         "CausalSourceRelativeRMSGate",
