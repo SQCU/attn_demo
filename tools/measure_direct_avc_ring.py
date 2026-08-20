@@ -46,6 +46,10 @@ from src.data.video_macroblock_residual import (
     allocate_avc_macroblock_residual_relation,
     assemble_avc_macroblock_residuals_out,
 )
+from src.data.video_prediction_dependency import (
+    allocate_avc_prediction_dependency_state,
+    expand_avc_prediction_dependencies_out,
+)
 from src.terminal_host import terminal_host_tensor
 
 
@@ -135,6 +139,7 @@ def main() -> None:
     parser.add_argument("--resolve-reference-program", action="store_true")
     parser.add_argument("--inverse-transform-program", action="store_true")
     parser.add_argument("--assemble-residual-program", action="store_true")
+    parser.add_argument("--expand-prediction-dependencies", action="store_true")
     parser.add_argument("--report-unresolved-queries", action="store_true")
     arguments = parser.parse_args()
 
@@ -143,7 +148,10 @@ def main() -> None:
     index = index_matroska_video(arguments.path)
     parameters = parse_avc_parameter_sets(index.codec_private)
     frame_count = min(arguments.frames, index.packet_sizes.shape[0])
-    if arguments.resolve_reference_program:
+    if (
+        arguments.resolve_reference_program or
+        arguments.expand_prediction_dependencies
+    ):
         demands = _keyframe_rooted_demands(
             index.packet_flags, frame_count, arguments.slots
         )
@@ -199,6 +207,7 @@ def main() -> None:
     ) else ()
     query_operands = None
     macroblock_residuals = ()
+    dependency_states = ()
     publications = tuple(
         allocate_dense_avc_publication_operand(reference) for _ in demands
     )
@@ -219,7 +228,9 @@ def main() -> None:
                     document_capacity=packet_capacity,
                     cells_per_brick=cells_per_brick,
                     contribution_capacity=query_capacity,
-                    unique_macroblock_capacity=query_capacity,
+                    unique_macroblock_capacity=query_capacity * (
+                        8 if arguments.expand_prediction_dependencies else 1
+                    ),
                 )
                 for _ in demands
             ),
@@ -258,6 +269,11 @@ def main() -> None:
                 allocate_avc_macroblock_residual_relation(workspace.relation)
                 for workspace in query_operands[0]
             )
+        if arguments.expand_prediction_dependencies:
+            dependency_states = tuple(
+                allocate_avc_prediction_dependency_state(reference)
+                for _ in demands
+            )
 
     def compile_query_prefix(staged, ordinal: int) -> None:
         if query_operands is None:
@@ -288,12 +304,23 @@ def main() -> None:
         reference_programs = tuple(
             allocate_avc_reference_program(item.program)
             for item in warm_staged
-        ) if arguments.resolve_reference_program else ()
+        ) if (
+            arguments.resolve_reference_program or
+            arguments.expand_prediction_dependencies
+        ) else ()
         for ordinal, item in enumerate(warm_staged):
             compile_query_prefix(item, ordinal)
             if reference_programs:
                 resolve_avc_reference_program_out(
                     item.program, reference_programs[ordinal]
+                )
+            if dependency_states:
+                expand_avc_prediction_dependencies_out(
+                    item.program.decoded.blocks,
+                    query_operands[0][ordinal],
+                    reference_programs[ordinal],
+                    query_operands[1],
+                    dependency_states[ordinal],
                 )
             if spatial_transforms:
                 inverse_avc_transform_program_out(
@@ -327,6 +354,14 @@ def main() -> None:
                 if reference_programs:
                     resolve_avc_reference_program_out(
                         item.program, reference_programs[ordinal]
+                    )
+                if dependency_states:
+                    expand_avc_prediction_dependencies_out(
+                        item.program.decoded.blocks,
+                        query_operands[0][ordinal],
+                        reference_programs[ordinal],
+                        query_operands[1],
+                        dependency_states[ordinal],
                     )
                 if spatial_transforms:
                     inverse_avc_transform_program_out(
@@ -493,6 +528,15 @@ def main() -> None:
             print("reference_status", tuple(
                 terminal_host_tensor(output.demand_status)
                 for output in reference_programs
+            ))
+        if dependency_states:
+            print("prediction_dependency_counts", tuple(
+                (
+                    int(state.initial_unique_count),
+                    int(state.inserted_count),
+                    int(query_operands[0][ordinal].relation.unique_count),
+                )
+                for ordinal,state in enumerate(dependency_states)
             ))
     finally:
         close_video_packet_descriptors(descriptors)
