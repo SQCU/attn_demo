@@ -669,15 +669,6 @@ the execution model: future sample identities determine keyframe-rooted byte
 spans, live packet transport reads those spans, and the block program is
 consumed before its bounded staging slot is retired.
 
-The first serial receipt was taken on ws-1 from the 1912-by-802 AVC stream in
-the third *Animatrix* segment.  One 1,016-byte IDR access unit lowered to the
-exact coded 120-by-51 macroblock domain, four nonzero transform blocks, and
-seven signed quantized coefficients.  The reference C++ syntax decoder
-sustained 3,185 such access units per second after warm-up.  This is a syntax
-correctness receipt, not the final throughput result: the accepted
-accelerator implementation batches the independent slice lanes from the
-preplanned sampling horizon and publishes into counted caller-owned arenas.
-
 The receipt also exposed why a codec block program must preserve codec-level
 sparsity rather than expand a video into macroblock-shaped frame storage.  A
 fully inherited inter frame is one frame reference plus no exception blocks;
@@ -690,12 +681,13 @@ procedural geometry, and ordinary image sources.
 
 The direct CUDA tranche subsequently measured the complete packed-slice
 front end through CABAC I/P/B macroblock syntax, prediction partitions, and
-signed transform-coefficient publication on one RTX 5090.  Its program rows
-are aligned 32-byte native relations with 64-bit stable identities; four
-counted 64-row page families replace globally contended per-row allocation.
-Per-CTA residual and macroblock scratch is on chip (80 bytes of local stack
-and 904 bytes of shared storage reported by ptxas), and no raster frame or
-dense coefficient plane is produced.
+signed transform-coefficient publication on one RTX 5090.  Its 64-byte
+macroblock rows point directly to contiguous 32-byte prediction and transform
+row spans; four counted 64-row page families replace globally contended
+per-row allocation.  Resolved motion state is stored component-major across
+independent entropy lanes, while only the literal left and top-left causal
+state is carried within a lane.  No raster frame or dense coefficient plane is
+produced.
 
 The same AOT kernel and media horizon measured:
 
@@ -704,11 +696,23 @@ The same AOT kernel and media horizon measured:
 | 1,000 | 248.56 ms | 4,023.16 |
 | 4,000 | 473.66 ms | 8,444.93 |
 | 6,000 | 503.71 ms | 11,911.50 |
+| 13,763, resolved references and queried transform inversion | 1,339.64 ms | 10,273.64 |
+| 13,763, plus queried macroblock residual assembly | 1,391.18 ms | 9,893.05 |
 
-All three runs used one device lowering call and returned the same counted
+All runs used one device lowering call and returned the same counted
 program schema without publication overflow.  The scaling curve is the
 operational reason the presentation-order sampler compiles a future decode
 horizon: independent serial entropy machines must be numerous enough to fill
 resident warp capacity.  It is not permission to size intermediate storage by
 the entire horizon.  The program is consumed through a bounded page ring; the
 future byte schedule and resident program capacity remain independent.
+
+The latter two rows use the keyframe-rooted four-slot schedule over the first
+*Animatrix* stream.  Transform inversion and residual assembly are distinct
+device functionals: the former returns one counted spatial block per coded
+transform, and the latter joins those blocks through the macroblock's direct
+transform span into the queried macroblock relation.  Their combined measured
+increment is about 1% of the syntax/reference path.  These rows do not yet
+claim completed image decoding: reference-sample prediction, dependency
+closure, deblocking, RGB child-moment accumulation, and shared Haar
+publication remain subsequent functionals.
