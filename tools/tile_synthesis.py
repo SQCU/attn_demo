@@ -41,14 +41,19 @@ def _find_probe_dump() -> Path | None:
     """
 
     module_dir = Path(__file__).resolve().parent
-    for candidate in (
-        PROBE_DUMP,
-        module_dir / "tile_intrinsic_probe.json",
-        module_dir / "figures" / "vine_lowering" / "tile_intrinsic_probe.json",
-    ):
-        if candidate.exists():
-            return candidate
-    return None
+    candidates = [
+        candidate for candidate in (
+            PROBE_DUMP,
+            module_dir / "tile_intrinsic_probe.json",
+            module_dir / "figures" / "vine_lowering" / "tile_intrinsic_probe.json",
+        ) if candidate.exists()
+    ]
+    if not candidates:
+        return None
+    # NEWEST evidence wins, not first-listed: a fixed candidate order let a
+    # stale sibling copy shadow a fresh probe run (round 213619550: the
+    # vendor rung silently resolved empty on the measure host).
+    return max(candidates, key=lambda candidate: candidate.stat().st_mtime)
 
 # Intrinsics proven by committed, device-measured kernels before any probe.
 PROVEN_BASELINE = {"tanh", "exp"}

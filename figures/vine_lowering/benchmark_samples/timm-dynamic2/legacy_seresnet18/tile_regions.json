@@ -1,0 +1,223 @@
+{
+ "sample": "legacy_seresnet18",
+ "regions": [
+  {
+   "site": "timm.models.senet:SEModule.forward@51",
+   "owner": "SEModule",
+   "ops": [
+    "relu"
+   ],
+   "act_line": 52,
+   "rung": "fp8_e4m3",
+   "obligations": [
+    "tile_divisible(in%TK==0, out%TN==0)",
+    "sole_consumer_chain"
+   ],
+   "neighbors": {
+    "downstream": [
+     {
+      "text": "self.fc2(x)",
+      "line": 53,
+      "tir": [
+       "T_Any",
+       "T_SEModule"
+      ],
+      "fanout": 1
+     },
+     {
+      "text": "x = self.fc2(x)",
+      "line": 53,
+      "tir": [
+       "()",
+       "T_Any"
+      ],
+      "fanout": 1
+     },
+     {
+      "text": "self.sigmoid(x)",
+      "line": 54,
+      "tir": [
+       "T_Any",
+       "T_SEModule"
+      ],
+      "fanout": 1
+     }
+    ],
+    "terminal_found": true
+   },
+   "vocabulary_version": 2,
+   "kernel_bias_true": {
+    "sig": "02809210f5",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_02809210f5.py",
+    "error": null
+   },
+   "kernel_bias_false": {
+    "sig": "f57f71cfbf",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_f57f71cfbf.py",
+    "error": null
+   },
+   "status": "synthesized"
+  },
+  {
+   "site": "timm.models.senet:SEModule.forward@53",
+   "owner": "SEModule",
+   "ops": [
+    "sigmoid"
+   ],
+   "act_line": 54,
+   "rung": "fp8_e4m3",
+   "obligations": [
+    "tile_divisible(in%TK==0, out%TN==0)",
+    "sole_consumer_chain"
+   ],
+   "neighbors": {
+    "downstream": [
+     {
+      "text": "module_input * x",
+      "line": 55,
+      "tir": [
+       "T_Any"
+      ],
+      "fanout": 1
+     },
+     {
+      "text": "return module_input * x",
+      "line": 55,
+      "tir": [
+       "T_Any"
+      ],
+      "fanout": 0
+     }
+    ],
+    "terminal_found": true
+   },
+   "vocabulary_version": 2,
+   "kernel_bias_true": {
+    "sig": "e72d025d40",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_e72d025d40.py",
+    "error": null
+   },
+   "kernel_bias_false": {
+    "sig": "ce4ba2027b",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_ce4ba2027b.py",
+    "error": null
+   },
+   "status": "synthesized"
+  },
+  {
+   "site": "timm.models.senet:SEResNetBlock.forward@220",
+   "owner": "SEResNetBlock",
+   "ops": [
+    "relu"
+   ],
+   "act_line": 222,
+   "rung": "fp8_e4m3",
+   "obligations": [
+    "tile_divisible(in%TK==0, out%TN==0)",
+    "sole_consumer_chain"
+   ],
+   "neighbors": {
+    "downstream": [
+     {
+      "text": "self.conv2(out)",
+      "line": 224,
+      "tir": [
+       "T_Any",
+       "T_SEResNetBlock"
+      ],
+      "fanout": 1
+     },
+     {
+      "text": "out = self.conv2(out)",
+      "line": 224,
+      "tir": [
+       "()",
+       "T_Any"
+      ],
+      "fanout": 1
+     },
+     {
+      "text": "self.bn2(out)",
+      "line": 225,
+      "tir": [
+       "T_Any",
+       "T_SEResNetBlock"
+      ],
+      "fanout": 1
+     }
+    ],
+    "terminal_found": true
+   },
+   "vocabulary_version": 2,
+   "kernel_bias_true": {
+    "sig": "02809210f5",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_02809210f5.py",
+    "error": null
+   },
+   "kernel_bias_false": {
+    "sig": "f57f71cfbf",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_f57f71cfbf.py",
+    "error": null
+   },
+   "status": "synthesized"
+  },
+  {
+   "site": "timm.models.senet:SEResNetBlock.forward@224",
+   "owner": "SEResNetBlock",
+   "ops": [
+    "relu"
+   ],
+   "act_line": 226,
+   "rung": "fp8_e4m3",
+   "obligations": [
+    "tile_divisible(in%TK==0, out%TN==0)",
+    "sole_consumer_chain"
+   ],
+   "neighbors": {
+    "downstream": [
+     {
+      "text": "self.se_module(out)",
+      "line": 231,
+      "tir": [
+       "T_Any",
+       "T_SEModule"
+      ],
+      "fanout": 1
+     },
+     {
+      "text": "self.se_module(out) + shortcut",
+      "line": 231,
+      "tir": [
+       "T_Any"
+      ],
+      "fanout": 1
+     },
+     {
+      "text": "out = self.se_module(out) + shortcut",
+      "line": 231,
+      "tir": [
+       "()",
+       "T_Any"
+      ],
+      "fanout": 1
+     }
+    ],
+    "terminal_found": true
+   },
+   "vocabulary_version": 2,
+   "kernel_bias_true": {
+    "sig": "02809210f5",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_02809210f5.py",
+    "error": null
+   },
+   "kernel_bias_false": {
+    "sig": "f57f71cfbf",
+    "file": "/Users/mdot/attn_demo/figures/vine_lowering/tile_kernels/k_f57f71cfbf.py",
+    "error": null
+   },
+   "status": "synthesized"
+  }
+ ],
+ "rejected": [],
+ "vocabulary_version": 2
+}
