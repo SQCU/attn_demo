@@ -397,7 +397,7 @@ __device__ inline void publish_avc_pcm_block(
   writer->output->transforms[transform_row] = AvcTransformProgramRow{
       macroblock_identity,coefficient_begin,static_cast<std::int16_t>(block),
       0,static_cast<std::uint8_t>(plane),2,11,count,count,
-      {0,0,0,0,0,0,0}};
+      {0,0,0},0,0};
 }
 
 }  // namespace attn_demo::video
