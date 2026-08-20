@@ -37,6 +37,11 @@ struct AvcMotionVectorDeviceState {
   std::int16_t values[2][16][2];
 };
 
+struct AvcMotionVectorDeviceView {
+  const std::int16_t* values;
+  std::int64_t component_stride;
+};
+
 struct alignas(8) AvcMacroblockProgramRow {
   std::int64_t identity;
   std::int64_t packet;

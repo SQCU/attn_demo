@@ -426,6 +426,7 @@ __device__ inline AvcMotionCandidate avc_motion_candidate(
     int y) {
   const AvcMacroblockDeviceState* state = nullptr;
   const AvcMotionVectorDeviceState* motion = nullptr;
+  AvcMotionVectorDeviceView motion_view{nullptr,0};
   int cell_x = x;
   int cell_y = y;
   if (x >= 0 && x < 4 && y >= 0 && y < 4) {
@@ -437,11 +438,11 @@ __device__ inline AvcMotionCandidate avc_motion_candidate(
     cell_x = 3;
   } else if (y < 0 && x >= 0 && x < 4) {
     state = neighbor.top;
-    motion = neighbor.top_motion;
+    motion_view = neighbor.top_motion;
     cell_y = 3;
   } else if (y < 0 && x >= 4) {
     state = neighbor.top_right;
-    motion = neighbor.top_right_motion;
+    motion_view = neighbor.top_right_motion;
     cell_x = x - 4;
     cell_y = 3;
   } else if (x < 0 && y < 0) {
@@ -450,16 +451,25 @@ __device__ inline AvcMotionCandidate avc_motion_candidate(
     cell_x = 3;
     cell_y = 3;
   }
-  if (state == nullptr || motion == nullptr || state->decoded == 0 ||
+  if (state == nullptr ||
+      (motion == nullptr && motion_view.values == nullptr) ||
+      state->decoded == 0 ||
       cell_x < 0 || cell_x >= 4 || cell_y < 0 || cell_y >= 4) {
     return AvcMotionCandidate{-1,0,0,false};
   }
   const int cell = cell_y * 4 + cell_x;
   const int reference = state->reference_index[list][cell];
   if (reference < 0) return AvcMotionCandidate{-1,0,0,false};
-  return AvcMotionCandidate{
-      reference,motion->values[list][cell][0],
-      motion->values[list][cell][1],true};
+  const int component = (list * 16 + cell) * 2;
+  return motion != nullptr
+      ? AvcMotionCandidate{
+          reference,motion->values[list][cell][0],
+          motion->values[list][cell][1],true}
+      : AvcMotionCandidate{
+          reference,
+          motion_view.values[component * motion_view.component_stride],
+          motion_view.values[(component + 1) * motion_view.component_stride],
+          true};
 }
 
 __device__ inline int avc_motion_median(int a, int b, int c) {

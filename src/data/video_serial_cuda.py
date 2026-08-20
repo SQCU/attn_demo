@@ -198,9 +198,6 @@ def allocate_avc_serial_decode_workspace(
     state_bytes = int(
         torch.ops.attn_demo_video_cuda.avc_macroblock_state_bytes()
     )
-    motion_bytes = int(
-        torch.ops.attn_demo_video_cuda.avc_motion_state_bytes()
-    )
     context_bytes = int(
         torch.ops.attn_demo_video_cuda.avc_cabac_context_bytes()
     )
@@ -314,10 +311,12 @@ def allocate_avc_serial_decode_workspace(
                 device=device,
             ),
             motion_arena=torch.empty(
+                2,
+                16,
+                2,
                 maximum_macroblock_width,
                 entropy_lane_capacity,
-                motion_bytes,
-                dtype=torch.uint8,
+                dtype=torch.int16,
                 device=device,
             ),
             scratch_arena=torch.empty(
