@@ -48,26 +48,17 @@ __device__ inline void avc_reconstruction_demand_barrier(
 }
 
 __device__ inline void avc_reconstruct_sample_wave(
-    std::int64_t demand,
     std::int64_t replica,
     std::int64_t replica_count,
-    std::int64_t packet_depth,
-    std::int64_t wave,
-    const std::int64_t* demand_offsets,
-    const std::int64_t* wave_offsets,
+    std::int64_t begin,
+    std::int64_t terminal,
     const std::int64_t* wave_rows,
-    std::int64_t wave_count,
     const AvcSparseSampleStorage& storage,
     AvcSamplePredictionMetadata metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
     const std::int32_t* residuals,
     AvcReconstructionShared* shared) {
-  const std::int64_t packet = demand_offsets[demand] + packet_depth;
-  if (packet >= demand_offsets[demand + 1]) return;
-  const std::int64_t bucket = packet * wave_count + wave;
-  const std::int64_t begin = wave_offsets[bucket];
-  const std::int64_t terminal = wave_offsets[bucket + 1];
   const int warp = threadIdx.x >> 5;
   for (std::int64_t item = begin + replica;
        item < terminal;
@@ -81,26 +72,17 @@ __device__ inline void avc_reconstruct_sample_wave(
 }
 
 __device__ inline void avc_deblock_sample_wave(
-    std::int64_t demand,
     std::int64_t replica,
     std::int64_t replica_count,
-    std::int64_t packet_depth,
-    std::int64_t wave,
-    const std::int64_t* demand_offsets,
-    const std::int64_t* wave_offsets,
+    std::int64_t begin,
+    std::int64_t terminal,
     const std::int64_t* wave_rows,
-    std::int64_t wave_count,
     const AvcSparseSampleStorage& storage,
     AvcSamplePredictionMetadata metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
     const AvcTransformProgramRow* transforms,
     std::int64_t transform_capacity) {
-  const std::int64_t packet = demand_offsets[demand] + packet_depth;
-  if (packet >= demand_offsets[demand + 1]) return;
-  const std::int64_t bucket = packet * wave_count + wave;
-  const std::int64_t begin = wave_offsets[bucket];
-  const std::int64_t terminal = wave_offsets[bucket + 1];
   const int warp = threadIdx.x >> 5;
   for (std::int64_t item =
            begin + replica * kAvcReconstructionWarps + warp;
@@ -142,19 +124,27 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
   for (std::int64_t packet_depth = 0;
        packet_depth < packet_depth_count;
        ++packet_depth) {
+    const std::int64_t packet = demand_offsets[demand] + packet_depth;
+    const std::int64_t packet_wave_begin = packet * wave_count;
     for (std::int64_t wave = 0; wave < wave_count; ++wave) {
+      const std::int64_t bucket = packet_wave_begin + wave;
+      const std::int64_t begin = wave_offsets[bucket];
+      const std::int64_t terminal = wave_offsets[bucket + 1];
+      if (begin == terminal) continue;
       avc_reconstruct_sample_wave(
-          demand,replica,blocks_per_demand,packet_depth,wave,
-          demand_offsets,wave_offsets,wave_rows,wave_count,
+          replica,blocks_per_demand,begin,terminal,wave_rows,
           demand_storage,metadata,predictions,prediction_capacity,
           residuals,&shared);
       avc_reconstruction_demand_barrier(
           barrier_counts,barrier_epochs,demand,blocks_per_demand);
     }
     for (std::int64_t wave = 0; wave < wave_count; ++wave) {
+      const std::int64_t bucket = packet_wave_begin + wave;
+      const std::int64_t begin = wave_offsets[bucket];
+      const std::int64_t terminal = wave_offsets[bucket + 1];
+      if (begin == terminal) continue;
       avc_deblock_sample_wave(
-          demand,replica,blocks_per_demand,packet_depth,wave,
-          demand_offsets,wave_offsets,wave_rows,wave_count,
+          replica,blocks_per_demand,begin,terminal,wave_rows,
           demand_storage,metadata,predictions,prediction_capacity,
           transforms,transform_capacity);
       avc_reconstruction_demand_barrier(
