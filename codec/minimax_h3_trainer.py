@@ -24,6 +24,9 @@ from codec.minimax_h3_btrm import (
     online_newton_btrm_head_step,
     run_masked_h3_trajectory,
 )
+from codec.minimax_h3_checkpoint import (
+    H3DeployedTeacherProjectionMap,
+)
 from codec.minimax_h3_output_compiler import (
     H3OutputProjectionRefit,
     refit_adaln_free_output_heads,
@@ -73,8 +76,8 @@ class H3CompilerBlockOperands(NamedTuple):
     attention_condition_indices: torch.Tensor
 
 
-class H3CompilationArtifact(NamedTuple):
-    """The immutable teacher-analysis result consumed by student construction."""
+class H3AnalyticalCompilation(NamedTuple):
+    """Teacher-analysis result from which the executable artifact is packed."""
 
     task: H3TaskProgram
     adaln_families: tuple[H3AdaLNFamily, ...]
@@ -83,6 +86,81 @@ class H3CompilationArtifact(NamedTuple):
     refiner_ffn_blocks: tuple[H3FFNCompilation, ...]
     refiner_attention_refits: tuple[H3AttentionProjectionRefit, ...]
     output_refit: H3OutputProjectionRefit
+
+
+class H3AcceptedCoordinateMap(NamedTuple):
+    """One accepted exact gauge/frame map and the roles whose chart it changes."""
+
+    kind: str
+    role_indices: torch.Tensor
+    operands: tuple[torch.Tensor, ...]
+
+
+class H3StudentProjectionRole(NamedTuple):
+    """Semantic identity and post-chart dimensions of one student GEMM."""
+
+    name: str
+    stack: str
+    block_index: int
+    operation: str
+    output_width: int
+    input_width: int
+
+
+class H3StudentProjectionMaster(NamedTuple):
+    """One semantic projection role and its sole FP32 update authority."""
+
+    role: H3StudentProjectionRole
+    master: torch.Tensor
+
+
+class H3PackedStudentProjection(NamedTuple):
+    """One FP32 master with independently packed forward and transpose operands."""
+
+    role: H3StudentProjectionRole
+    master: torch.Tensor
+    forward: tuple[torch.Tensor, ...]
+    transpose: tuple[torch.Tensor, ...]
+
+
+class H3ProjectionPackingProgram(NamedTuple):
+    """Construction-owned packers for every substantial student GEMM role."""
+
+    forward_packers: tuple[torch.nn.Module, ...]
+    transpose_packers: tuple[torch.nn.Module, ...]
+
+
+class H3SparseExecutionSchedule(NamedTuple):
+    """An immutable router or attention-index schedule tied to projection roles."""
+
+    name: str
+    role_indices: torch.Tensor
+    indices: torch.Tensor
+    weights: torch.Tensor
+
+
+class H3CompilationObjectiveTrace(NamedTuple):
+    """Fit/holdout acceptance evidence in the exact packed execution chart."""
+
+    candidate_ids: torch.Tensor
+    fit_objective: torch.Tensor
+    holdout_objective: torch.Tensor
+    forward_error: torch.Tensor
+    transpose_error: torch.Tensor
+    cell_margin: torch.Tensor
+    accepted: torch.Tensor
+
+
+class H3CompilationArtifact(NamedTuple):
+    """Sole immutable owner of the complete executable student birth."""
+
+    analysis: H3AnalyticalCompilation
+    teacher: H3DeployedTeacherProjectionMap
+    coordinate_maps: tuple[H3AcceptedCoordinateMap, ...]
+    projections: tuple[H3PackedStudentProjection, ...]
+    route_schedules: tuple[H3SparseExecutionSchedule, ...]
+    index_schedules: tuple[H3SparseExecutionSchedule, ...]
+    objective_trace: H3CompilationObjectiveTrace
 
 
 class H3OutputCompilerOperands(NamedTuple):
@@ -242,7 +320,7 @@ def compile_diffusers_h3_student_birth(
     block_operands: tuple[H3CompilerBlockOperands, ...],
     refiner_operands: tuple[H3CompilerBlockOperands, ...],
     output_operands: H3OutputCompilerOperands,
-) -> H3CompilationArtifact:
+) -> H3AnalyticalCompilation:
     """Compile all official Diffusers H3 denoiser blocks in declared order."""
 
     extracted = tuple(
@@ -353,7 +431,7 @@ def compile_diffusers_h3_student_birth(
         output_operands.timestep_indices,
         model,
     )
-    return H3CompilationArtifact(
+    return H3AnalyticalCompilation(
         plan.task,
         families,
         compiled,
@@ -361,6 +439,45 @@ def compile_diffusers_h3_student_birth(
         refiner_compiled,
         refiner_attention_refits,
         output_refit,
+    )
+
+
+def construct_h3_compilation_artifact(
+    analysis: H3AnalyticalCompilation,
+    teacher: H3DeployedTeacherProjectionMap,
+    coordinate_maps: tuple[H3AcceptedCoordinateMap, ...],
+    masters: tuple[H3StudentProjectionMaster, ...],
+    packing: H3ProjectionPackingProgram,
+    route_schedules: tuple[H3SparseExecutionSchedule, ...],
+    index_schedules: tuple[H3SparseExecutionSchedule, ...],
+    objective_trace: H3CompilationObjectiveTrace,
+) -> H3CompilationArtifact:
+    """Pack every student role in both directions and publish one artifact."""
+
+    projections = []
+    for master, forward_packer, transpose_packer in zip(
+            masters,
+            packing.forward_packers,
+            packing.transpose_packers,
+            strict=True,
+    ):
+        fp32_master = master.master.float()
+        projections.append(
+            H3PackedStudentProjection(
+                master.role,
+                fp32_master,
+                forward_packer(fp32_master),
+                transpose_packer(fp32_master.transpose(0, 1).contiguous()),
+            )
+        )
+    return H3CompilationArtifact(
+        analysis,
+        teacher,
+        coordinate_maps,
+        tuple(projections),
+        route_schedules,
+        index_schedules,
+        objective_trace,
     )
 
 
@@ -394,7 +511,7 @@ def construct_h3_sparse_ffn_modules(
 
 def construct_h3_sparse_attention_modules(
     teacher,
-    artifact: H3CompilationArtifact,
+    artifact: H3AnalyticalCompilation,
     backends: tuple[H3SparseAttentionBackend, ...],
 ) -> tuple[CompiledH3BidirectionalSparseAttention, ...]:
     """Bind analytical projection refits to DCA selected-attention programs."""
@@ -421,7 +538,7 @@ def construct_h3_sparse_attention_modules(
 
 def construct_h3_sparse_refiner_attention_modules(
     teacher,
-    artifact: H3CompilationArtifact,
+    artifact: H3AnalyticalCompilation,
     backends: tuple[H3SparseAttentionBackend, ...],
 ) -> tuple[CompiledH3BidirectionalSparseAttention, ...]:
     """Bind sparse attention to the two unconditioned text-refiner blocks."""
@@ -448,7 +565,7 @@ def construct_h3_sparse_refiner_attention_modules(
 
 def construct_h3_sparse_text_refiner(
     teacher,
-    artifact: H3CompilationArtifact,
+    artifact: H3AnalyticalCompilation,
     sparse_ffns: tuple[CompiledH3SparseSwiGLU, ...],
     sparse_attention_modules: tuple[torch.nn.Module, ...],
 ) -> SparseH3TokenRefiner:
@@ -507,7 +624,7 @@ def _linear_from_refit(
 
 def construct_h3_sparse_denoiser(
     teacher,
-    artifact: H3CompilationArtifact,
+    artifact: H3AnalyticalCompilation,
     sparse_ffns: tuple[CompiledH3SparseSwiGLU, ...],
     sparse_attention_modules: tuple[torch.nn.Module, ...],
     sparse_text_refiner: SparseH3TokenRefiner,
@@ -583,35 +700,36 @@ def construct_h3_sparse_student(
 ) -> AdaLNFreeSparseH3Denoiser:
     """Construct the entire student from one artifact and one backend product."""
 
+    analysis = artifact.analysis
     main_ffns = construct_h3_sparse_ffn_modules(
-        artifact.ffn_blocks,
+        analysis.ffn_blocks,
         token_rank,
         backends.main_experts,
     )
     refiner_ffns = construct_h3_sparse_ffn_modules(
-        artifact.refiner_ffn_blocks,
+        analysis.refiner_ffn_blocks,
         token_rank,
         backends.refiner_experts,
     )
     main_attention = construct_h3_sparse_attention_modules(
         teacher,
-        artifact,
+        analysis,
         backends.main_attention,
     )
     refiner_attention = construct_h3_sparse_refiner_attention_modules(
         teacher,
-        artifact,
+        analysis,
         backends.refiner_attention,
     )
     text_refiner = construct_h3_sparse_text_refiner(
         teacher,
-        artifact,
+        analysis,
         refiner_ffns,
         refiner_attention,
     )
     return construct_h3_sparse_denoiser(
         teacher,
-        artifact,
+        analysis,
         main_ffns,
         main_attention,
         text_refiner,
@@ -737,14 +855,22 @@ def run_h3_btrm_step(
 
 
 __all__ = [
+    "H3AcceptedCoordinateMap",
+    "H3AnalyticalCompilation",
     "H3BTRMProgram",
     "H3BTRMRuntime",
     "H3BTRMStep",
     "H3CompilationArtifact",
+    "H3CompilationObjectiveTrace",
     "H3CompilerBlockOperands",
     "H3OutputCompilerOperands",
+    "H3PackedStudentProjection",
+    "H3ProjectionPackingProgram",
+    "H3SparseExecutionSchedule",
     "H3StudentBirthPlan",
     "H3StudentBackends",
+    "H3StudentProjectionMaster",
+    "H3StudentProjectionRole",
     "H3WarmupObservation",
     "H3WarmupProgram",
     "H3WarmupRoleBatch",
@@ -753,6 +879,7 @@ __all__ = [
     "H3WarmupRuntime",
     "H3WarmupStep",
     "compile_diffusers_h3_student_birth",
+    "construct_h3_compilation_artifact",
     "construct_h3_btrm_program",
     "construct_h3_warmup_program",
     "construct_h3_sparse_ffn_modules",
