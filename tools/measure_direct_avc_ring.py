@@ -38,6 +38,10 @@ from src.data.video_reference_program import (
     allocate_avc_reference_program,
     resolve_avc_reference_program_out,
 )
+from src.data.video_inverse_transform import (
+    allocate_avc_spatial_transform_relation,
+    inverse_avc_transform_program_out,
+)
 from src.terminal_host import terminal_host_tensor
 
 
@@ -125,6 +129,7 @@ def main() -> None:
     parser.add_argument("--coefficient-capacity", type=int, required=True)
     parser.add_argument("--compile-moment-prefix", action="store_true")
     parser.add_argument("--resolve-reference-program", action="store_true")
+    parser.add_argument("--inverse-transform-program", action="store_true")
     parser.add_argument("--report-unresolved-queries", action="store_true")
     arguments = parser.parse_args()
 
@@ -181,6 +186,10 @@ def main() -> None:
     )
     media = compile_serial_media_relation((index,))
     descriptors = open_video_packet_descriptors((record,))
+    spatial_transforms = tuple(
+        allocate_avc_spatial_transform_relation(slot.workspace.entropy.program)
+        for slot in ring.slots[: len(demands)]
+    ) if arguments.inverse_transform_program else ()
     query_operands = None
     publications = tuple(
         allocate_dense_avc_publication_operand(reference) for _ in demands
@@ -273,6 +282,10 @@ def main() -> None:
                 resolve_avc_reference_program_out(
                     item.program, reference_programs[ordinal]
                 )
+            if spatial_transforms:
+                inverse_avc_transform_program_out(
+                    item.program.decoded.blocks,spatial_transforms[ordinal]
+                )
             release_avc_serial_program(
                 ring, item, torch.cuda.current_stream()
             )
@@ -295,6 +308,10 @@ def main() -> None:
                 if reference_programs:
                     resolve_avc_reference_program_out(
                         item.program, reference_programs[ordinal]
+                    )
+                if spatial_transforms:
+                    inverse_avc_transform_program_out(
+                        item.program.decoded.blocks,spatial_transforms[ordinal]
                     )
             for item in staged:
                 release_avc_serial_program(
