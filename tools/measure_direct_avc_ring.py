@@ -47,13 +47,17 @@ from src.data.video_prediction_dependency import (
     allocate_avc_prediction_dependency_state,
     expand_avc_prediction_dependencies_out,
 )
-from src.data.video_sample_schedule import (
-    allocate_avc_sample_schedule_relation,
-    compile_avc_sample_schedule_out,
+from src.data.video_packed_wave_tasks import (
+    allocate_avc_packed_wave_task_relation,
+    compile_avc_packed_wave_tasks_out,
 )
-from src.data.video_sample_reconstruction import (
-    allocate_avc_macroblock_sample_relation,
-    reconstruct_avc_macroblock_samples_out,
+from src.data.video_packed_reconstruction import (
+    allocate_avc_packed_macroblock_samples,
+    reconstruct_avc_packed_samples_out,
+)
+from src.data.video_query_child_moments import (
+    allocate_avc_query_child_moment_workspace,
+    avc_query_child_moments_out,
 )
 from src.terminal_host import terminal_host_tensor
 
@@ -331,8 +335,11 @@ def main() -> None:
     query_operands = None
     macroblock_residuals = ()
     dependency_states = ()
-    sample_schedules = ()
-    sample_relations = ()
+    packed_tasks = ()
+    packed_samples = ()
+    moment_workspaces = ()
+    device_demand_offsets = ()
+    color_transform = None
     publications = tuple(
         allocate_dense_avc_publication_operand(reference) for _ in demands
     )
@@ -395,28 +402,57 @@ def main() -> None:
             )
             for ordinal in range(len(demands))
         )
+        device_demand_offsets = tuple(
+            demand.demand_access_unit_offsets.to(
+                device="cuda", non_blocking=True
+            )
+            for demand in demands
+        )
+        limited_range_bt709 = torch.tensor(
+            (
+                (1.164 / 255.0, 0.0, 1.793 / 255.0,
+                 -(1.164 * 16.0 + 1.793 * 128.0) / 255.0),
+                (1.164 / 255.0, -0.213 / 255.0, -0.533 / 255.0,
+                 -(1.164 * 16.0 - 0.213 * 128.0 - 0.533 * 128.0) / 255.0),
+                (1.164 / 255.0, 2.112 / 255.0, 0.0,
+                 -(1.164 * 16.0 + 2.112 * 128.0) / 255.0),
+            ),
+            dtype=torch.float32,
+            device="cuda",
+        )
+        color_transform = limited_range_bt709[None].expand(
+            packet_capacity, -1, -1
+        ).contiguous()
         if arguments.assemble_residual_program:
             macroblock_residuals = tuple(
                 allocate_avc_macroblock_residual_relation(workspace.relation)
                 for workspace in query_operands[0]
             )
-            sample_schedules = tuple(
-                allocate_avc_sample_schedule_relation(
+            packed_tasks = tuple(
+                allocate_avc_packed_wave_task_relation(
                     workspace.relation,
                     packet_capacity=slot_properties[ordinal].packet_capacity,
-                    macroblocks_per_packet=maximum_macroblocks_per_packet,
+                    maximum_packet_depth=int(
+                        (
+                            demand.demand_access_unit_offsets[1:]
+                            - demand.demand_access_unit_offsets[:-1]
+                        ).max()
+                    ),
                     maximum_macroblock_height=maximum_height,
                     maximum_macroblock_width=maximum_width,
                 )
-                for ordinal, workspace in enumerate(query_operands[0])
+                for ordinal, (demand, workspace) in enumerate(
+                    zip(demands, query_operands[0])
+                )
             )
             if arguments.reconstruct_samples:
-                sample_relations = tuple(
-                    allocate_avc_macroblock_sample_relation(
-                        workspace,
-                        demands[ordinal].demand_access_unit_offsets,
-                    )
-                    for ordinal, workspace in enumerate(query_operands[0])
+                packed_samples = tuple(
+                    allocate_avc_packed_macroblock_samples(workspace)
+                    for workspace in query_operands[0]
+                )
+                moment_workspaces = tuple(
+                    allocate_avc_query_child_moment_workspace(workspace)
+                    for workspace in query_operands[0]
                 )
         if arguments.expand_prediction_dependencies:
             dependency_states = tuple(
@@ -491,26 +527,37 @@ def main() -> None:
                 )
             resolve_query_program(ordinal)
             if macroblock_residuals:
-                compile_avc_sample_schedule_out(
+                compile_avc_packed_wave_tasks_out(
+                    device_demand_offsets[ordinal],
                     query_operands[0][ordinal].relation,
                     query_operands[1],
-                    sample_schedules[ordinal],
+                    packed_tasks[ordinal],
+                    macroblocks_per_packet=maximum_macroblocks_per_packet,
                 )
                 assemble_avc_macroblock_residuals_out(
                     item.program.decoded.topology,
                     item.program.decoded.blocks,
                     macroblock_residuals[ordinal],
                 )
-                if sample_relations:
-                    reconstruct_avc_macroblock_samples_out(
+                if packed_samples:
+                    reconstruct_avc_packed_samples_out(
                         item.program,
                         query_operands[0][ordinal],
-                        sample_schedules[ordinal],
+                        packed_tasks[ordinal],
                         reference_programs[ordinal],
                         macroblock_residuals[ordinal],
                         query_operands[1],
                         ring.picture_values,
-                        sample_relations[ordinal],
+                        packed_samples[ordinal],
+                    )
+                    avc_query_child_moments_out(
+                        query_operands[0][ordinal],
+                        packed_samples[ordinal],
+                        query_operands[1],
+                        query_operands[6],
+                        query_operands[5],
+                        color_transform,
+                        moment_workspaces[ordinal],
                     )
             release_avc_serial_program(
                 ring, item, torch.cuda.current_stream()
@@ -548,26 +595,37 @@ def main() -> None:
                     )
                 resolve_query_program(ordinal)
                 if macroblock_residuals:
-                    compile_avc_sample_schedule_out(
+                    compile_avc_packed_wave_tasks_out(
+                        device_demand_offsets[ordinal],
                         query_operands[0][ordinal].relation,
                         query_operands[1],
-                        sample_schedules[ordinal],
+                        packed_tasks[ordinal],
+                        macroblocks_per_packet=maximum_macroblocks_per_packet,
                     )
                     assemble_avc_macroblock_residuals_out(
                         item.program.decoded.topology,
                         item.program.decoded.blocks,
                         macroblock_residuals[ordinal],
                     )
-                    if sample_relations:
-                        reconstruct_avc_macroblock_samples_out(
+                    if packed_samples:
+                        reconstruct_avc_packed_samples_out(
                             item.program,
                             query_operands[0][ordinal],
-                            sample_schedules[ordinal],
+                            packed_tasks[ordinal],
                             reference_programs[ordinal],
                             macroblock_residuals[ordinal],
                             query_operands[1],
                             ring.picture_values,
-                            sample_relations[ordinal],
+                            packed_samples[ordinal],
+                        )
+                        avc_query_child_moments_out(
+                            query_operands[0][ordinal],
+                            packed_samples[ordinal],
+                            query_operands[1],
+                            query_operands[6],
+                            query_operands[5],
+                            color_transform,
+                            moment_workspaces[ordinal],
                         )
             for item in staged:
                 release_avc_serial_program(
@@ -622,10 +680,10 @@ def main() -> None:
                     address=arguments.report_program_address,
                 )
         if query_operands is not None:
-            if sample_relations:
+            if packed_samples:
                 print("sample_reconstruction_status", tuple(
-                    terminal_host_tensor(relation.demand_status)
-                    for relation in sample_relations
+                    terminal_host_tensor(relation.status)
+                    for relation in packed_samples
                 ))
             print("query_counts", tuple(
                 (
@@ -756,13 +814,13 @@ def main() -> None:
                 )
                 for ordinal,state in enumerate(dependency_states)
             ))
-        if sample_schedules:
+        if packed_tasks:
             print("sample_schedule_status", tuple(
                 (
-                    int(schedule.wave_offsets[-1]),
+                    int(schedule.maximum_level_width),
                     int(schedule.status),
                 )
-                for schedule in sample_schedules
+                for schedule in packed_tasks
             ))
     finally:
         close_video_packet_descriptors(descriptors)
