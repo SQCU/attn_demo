@@ -383,7 +383,7 @@ def main() -> None:
                         ),
                     )
                     if failed_nals.numel() != 0:
-                        trace_identity = (failed_nals[0] << 32) | 56
+                        trace_identity = (failed_nals[0] << 32) | 43
                         transform_bytes = staged[ordinal].program.transforms
                         transform_rows = torch.arange(
                             transform_bytes.shape[0], device=transform_bytes.device
@@ -428,17 +428,17 @@ def main() -> None:
                             0,
                         )
                         print(
-                            "failed_packet_address_56_transforms",
+                            "failed_packet_address_43_transforms",
                             ordinal,
                             terminal_host_tensor(trace_transforms.to(torch.int64)),
                         )
                         print(
-                            "failed_packet_address_56_positions",
+                            "failed_packet_address_43_positions",
                             ordinal,
                             terminal_host_tensor(trace_positions),
                         )
                         print(
-                            "failed_packet_address_56_values",
+                            "failed_packet_address_43_values",
                             ordinal,
                             terminal_host_tensor(trace_values),
                         )
