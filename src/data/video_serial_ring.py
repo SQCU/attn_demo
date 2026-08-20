@@ -14,6 +14,7 @@ from typing import NamedTuple
 import torch
 
 from .video_serial_cuda import (
+    AvcMacroblockPublicationOperand,
     AvcProgramDeviceRelation,
     AvcSerialDecodeWorkspace,
     allocate_avc_serial_decode_workspace,
@@ -185,6 +186,7 @@ def stage_avc_serial_program(
     *,
     packet_count: int,
     byte_count: int,
+    publication: AvcMacroblockPublicationOperand,
 ) -> StagedAvcSerialProgram:
     """Enqueue H2D and serial syntax lowering without a host wait."""
 
@@ -210,6 +212,7 @@ def stage_avc_serial_program(
             device_offsets,
             ring.sequence_values,
             ring.picture_values,
+            publication,
             slot.workspace,
             length_size=ring.length_size,
         )

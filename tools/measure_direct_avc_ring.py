@@ -14,13 +14,17 @@ from src.data.video_bitstream_aot import (
 from src.data.video_manifest import VideoMediaRecord
 from src.data.video_moment_query import (
     allocate_avc_moment_query_workspace,
-    compile_avc_moment_queries_out,
+    compile_avc_moment_demand_out,
+    resolve_avc_moment_queries_out,
 )
 from src.data.video_packet_transport import (
     close_video_packet_descriptors,
     open_video_packet_descriptors,
 )
-from src.data.video_serial_cuda import load_video_decode_cuda_artifact
+from src.data.video_serial_cuda import (
+    allocate_dense_avc_publication_operand,
+    load_video_decode_cuda_artifact,
+)
 from src.data.video_serial_pipeline import stage_access_unit_demand
 from src.data.video_serial_ring import (
     allocate_avc_serial_program_ring,
@@ -113,6 +117,9 @@ def main() -> None:
     media = compile_serial_media_relation((index,))
     descriptors = open_video_packet_descriptors((record,))
     query_operands = None
+    publications = tuple(
+        allocate_dense_avc_publication_operand(reference) for _ in demands
+    )
     if arguments.compile_moment_prefix:
         work_capacity = packet_capacity
         cells_per_brick = 16
@@ -138,7 +145,14 @@ def main() -> None:
             torch.full(
                 (packet_capacity,), levels, dtype=torch.int64, device="cuda"
             ),
-            documents,
+            tuple(
+                torch.as_tensor(
+                    demand.access_unit_packet_ids,
+                    dtype=torch.int64,
+                    device="cuda",
+                )
+                for demand in demands
+            ),
             tuple(
                 torch.tensor(
                     demand.access_unit_packet_ids.shape[0],
@@ -150,6 +164,19 @@ def main() -> None:
             torch.tensor(2, dtype=torch.int64, device="cuda"),
             documents + packet_capacity,
             torch.zeros(packet_capacity, dtype=torch.int64, device="cuda"),
+        )
+        publications = tuple(
+            compile_avc_moment_demand_out(
+                query_operands[0][ordinal],
+                image_sizes=query_operands[1],
+                levels=query_operands[2],
+                document_packet_ids=query_operands[3][ordinal],
+                active_document_count=query_operands[4][ordinal],
+                active_scale_count=query_operands[5],
+                work_group_ids=query_operands[6],
+                work_local_units=query_operands[7],
+            )
+            for ordinal in range(len(demands))
         )
 
     def compile_query_prefix(staged, ordinal: int) -> None:
@@ -165,23 +192,14 @@ def main() -> None:
             work_group_ids,
             work_local_units,
         ) = query_operands
-        compile_avc_moment_queries_out(
-            staged.program,
-            staged.index,
-            workspaces[ordinal],
-            image_sizes=image_sizes,
-            levels=levels,
-            document_packet_ids=document_packet_ids,
-            active_document_count=active_document_counts[ordinal],
-            active_scale_count=active_scale_count,
-            work_group_ids=work_group_ids,
-            work_local_units=work_local_units,
+        resolve_avc_moment_queries_out(
+            staged.program,staged.index,workspaces[ordinal]
         )
 
     try:
         for ordinal, demand in enumerate(demands):
             staged = stage_access_unit_demand(
-                ring, descriptors, media, demand, ordinal
+                ring, descriptors, media, demand, publications[ordinal], ordinal
             )
             torch.cuda.current_stream().wait_event(staged.ready)
             compile_query_prefix(staged, ordinal)
@@ -196,7 +214,7 @@ def main() -> None:
             start.record()
             staged = tuple(
                 stage_access_unit_demand(
-                    ring, descriptors, media, demand, ordinal
+                    ring, descriptors, media, demand, publications[ordinal], ordinal
                 )
                 for ordinal, demand in enumerate(demands)
             )

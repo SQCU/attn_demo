@@ -14,6 +14,7 @@ from src.data.video_bitstream_aot import (
     read_packet_bytes_out,
 )
 from src.data.video_serial_cuda import (
+    allocate_dense_avc_publication_operand,
     allocate_avc_serial_decode_workspace,
     load_video_decode_cuda_artifact,
     lower_avc_serial_program_out,
@@ -71,11 +72,13 @@ def main() -> None:
         coefficient_capacity=maximum_macroblocks * 32,
     )
 
+    publication = allocate_dense_avc_publication_operand(device_bytes)
     lower_avc_serial_program_out(
         device_bytes,
         device_offsets,
         sequences,
         pictures,
+        publication,
         workspace,
         length_size=index.nal_length_size,
     )
@@ -114,6 +117,7 @@ def main() -> None:
             device_offsets,
             sequences,
             pictures,
+            publication,
             workspace,
             length_size=index.nal_length_size,
         )

@@ -19,6 +19,7 @@ from .video_serial_schedule import (
     VideoAccessUnitDemand,
     VideoSerialMediaRelation,
 )
+from .video_serial_cuda import AvcMacroblockPublicationOperand
 
 
 def stage_access_unit_demand(
@@ -26,6 +27,7 @@ def stage_access_unit_demand(
     descriptors: torch.Tensor,
     media: VideoSerialMediaRelation,
     demand: VideoAccessUnitDemand,
+    publication: AvcMacroblockPublicationOperand,
     slot_ordinal: int,
 ) -> StagedAvcSerialProgram:
     """Fill one pinned slot and enqueue its device lowering without waiting."""
@@ -43,6 +45,7 @@ def stage_access_unit_demand(
         slot_ordinal,
         packet_count=packet_count,
         byte_count=byte_count,
+        publication=publication,
     )
 
 

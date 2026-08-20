@@ -8,6 +8,7 @@ import torch
 
 from .video_program_index import AvcProgramIndex
 from .video_serial_cuda import AvcProgramDeviceRelation
+from .video_serial_cuda import AvcMacroblockPublicationOperand
 
 
 class AvcMomentQueryRelation(NamedTuple):
@@ -32,6 +33,7 @@ class AvcMomentQueryWorkspace(NamedTuple):
     relation: AvcMomentQueryRelation
     identity_hash_keys: torch.Tensor
     identity_hash_rows: torch.Tensor
+    publish_all: torch.Tensor
     document_capacity: int
     cells_per_brick: int
 
@@ -104,14 +106,13 @@ def allocate_avc_moment_query_workspace(
         identity_hash_rows=torch.empty(
             hash_capacity, dtype=torch.int64, device=device
         ),
+        publish_all=torch.zeros((), dtype=torch.uint8, device=device),
         document_capacity=document_capacity,
         cells_per_brick=cells_per_brick,
     )
 
 
-def compile_avc_moment_queries_out(
-    program: AvcProgramDeviceRelation,
-    index: AvcProgramIndex,
+def compile_avc_moment_demand_out(
     workspace: AvcMomentQueryWorkspace,
     *,
     image_sizes: torch.Tensor,
@@ -121,11 +122,11 @@ def compile_avc_moment_queries_out(
     active_scale_count: torch.Tensor,
     work_group_ids: torch.Tensor,
     work_local_units: torch.Tensor,
-) -> AvcMomentQueryRelation:
-    """Compile queried Haar quadrants to a deduplicated macroblock carrier."""
+) -> AvcMacroblockPublicationOperand:
+    """Compile queried Haar quadrants before entropy publication."""
 
     output = workspace.relation
-    torch.ops.attn_demo_video_cuda.compile_avc_moment_queries_out(
+    torch.ops.attn_demo_video_cuda.compile_avc_moment_demand_out(
         image_sizes,
         levels,
         document_packet_ids,
@@ -152,6 +153,26 @@ def compile_avc_moment_queries_out(
         workspace.identity_hash_keys,
         workspace.identity_hash_rows,
         output.status,
+    )
+    return AvcMacroblockPublicationOperand(
+        hash_keys=workspace.identity_hash_keys,
+        publish_all=workspace.publish_all,
+    )
+
+
+def resolve_avc_moment_queries_out(
+    program: AvcProgramDeviceRelation,
+    index: AvcProgramIndex,
+    workspace: AvcMomentQueryWorkspace,
+) -> AvcMomentQueryRelation:
+    """Join an already-compiled sparse demand to its published rows."""
+
+    output = workspace.relation
+    torch.ops.attn_demo_video_cuda.resolve_avc_moment_queries_out(
+        output.unique_macroblock_keys,
+        output.unique_count,
+        output.unique_program_rows,
+        output.status,
         index.macroblock_keys,
         index.macroblock_rows,
         program.macroblocks,
@@ -162,6 +183,8 @@ def compile_avc_moment_queries_out(
 __all__ = [
     "AvcMomentQueryRelation",
     "AvcMomentQueryWorkspace",
+    "AvcMacroblockPublicationOperand",
     "allocate_avc_moment_query_workspace",
-    "compile_avc_moment_queries_out",
+    "compile_avc_moment_demand_out",
+    "resolve_avc_moment_queries_out",
 ]

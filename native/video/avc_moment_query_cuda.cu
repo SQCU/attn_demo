@@ -1,4 +1,5 @@
 #include "avc_program_cuda.cuh"
+#include "avc_sparse_demand_cuda.cuh"
 
 #include <ATen/ATen.h>
 #include <c10/cuda/CUDAGuard.h>
@@ -13,15 +14,6 @@ namespace attn_demo::video {
 namespace {
 
 constexpr int kQueryThreads = 128;
-constexpr std::int64_t kEmptyKey = -1;
-
-__device__ inline std::uint64_t avc_query_hash(std::uint64_t value) {
-  value ^= value >> 30;
-  value *= 0xbf58476d1ce4e5b9ull;
-  value ^= value >> 27;
-  value *= 0x94d049bb133111ebull;
-  return value ^ (value >> 31);
-}
 
 __device__ inline void inverse_compact_rectangular_morton(
     std::int64_t rank,
@@ -86,11 +78,11 @@ __global__ void initialize_avc_moment_query_kernel(
     *status = 0;
   }
   if (row < unique_capacity) {
-    unique_keys[row] = kEmptyKey;
+    unique_keys[row] = kAvcSparseDemandEmptyKey;
     unique_program_rows[row] = -1;
   }
   if (row < hash_capacity) {
-    hash_keys[row] = kEmptyKey;
+    hash_keys[row] = kAvcSparseDemandEmptyKey;
     hash_rows[row] = -1;
   }
   if (row < query_capacity) {
@@ -110,14 +102,15 @@ __device__ inline std::int64_t insert_avc_query_key(
     std::int64_t unique_capacity,
     std::int32_t* status) {
   const std::uint64_t mask = static_cast<std::uint64_t>(hash_capacity - 1);
-  std::uint64_t slot = avc_query_hash(static_cast<std::uint64_t>(key)) & mask;
+  std::uint64_t slot =
+      avc_sparse_demand_hash(static_cast<std::uint64_t>(key)) & mask;
   for (std::int64_t probe = 0; probe < hash_capacity; ++probe) {
     const auto prior = atomicCAS(
         reinterpret_cast<unsigned long long*>(hash_keys + slot),
-        static_cast<unsigned long long>(kEmptyKey),
+        static_cast<unsigned long long>(kAvcSparseDemandEmptyKey),
         static_cast<unsigned long long>(key));
     const std::int64_t prior_key = static_cast<std::int64_t>(prior);
-    if (prior_key == kEmptyKey) {
+    if (prior_key == kAvcSparseDemandEmptyKey) {
       const std::int64_t row = atomicAdd(
           reinterpret_cast<unsigned long long*>(unique_count),1ull);
       if (row >= unique_capacity) {
@@ -333,7 +326,7 @@ __global__ void resolve_avc_query_program_rows_kernel(
   unique_program_rows[unique] = program_row;
 }
 
-void compile_avc_moment_queries_cuda_out(
+void compile_avc_moment_demand_cuda_out(
     const at::Tensor& image_sizes,
     const at::Tensor& levels,
     const at::Tensor& document_packet_ids,
@@ -359,10 +352,7 @@ void compile_avc_moment_queries_cuda_out(
     const at::Tensor& unique_count,
     const at::Tensor& hash_keys,
     const at::Tensor& hash_rows,
-    const at::Tensor& status,
-    const at::Tensor& macroblock_keys,
-    const at::Tensor& macroblock_rows,
-    const at::Tensor& macroblocks) {
+    const at::Tensor& status) {
   TORCH_CHECK(image_sizes.is_cuda() && image_sizes.scalar_type() == at::kLong &&
                   image_sizes.dim() == 2 && image_sizes.size(1) == 2,
               "AVC moment image sizes must be CUDA int64 pairs");
@@ -388,11 +378,6 @@ void compile_avc_moment_queries_cuda_out(
                   hash_keys.numel() == hash_rows.numel() &&
                   (hash_keys.numel() & (hash_keys.numel() - 1)) == 0,
               "AVC moment query hash must have power-of-two capacity");
-  TORCH_CHECK(macroblocks.scalar_type() == at::kByte &&
-                  macroblocks.size(1) == sizeof(AvcMacroblockProgramRow) &&
-                  macroblock_keys.scalar_type() == at::kLong &&
-                  macroblock_rows.scalar_type() == at::kLong,
-              "AVC moment query program index is invalid");
   const std::int64_t query_capacity = query_valid.numel();
   TORCH_CHECK(query_capacity ==
                   work_group_ids.numel() * cells_per_brick * 4,
@@ -434,6 +419,23 @@ void compile_avc_moment_queries_cuda_out(
       hash_rows.data_ptr<std::int64_t>(),hash_keys.numel(),
       status.data_ptr<std::int32_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
+void resolve_avc_moment_queries_cuda_out(
+    const at::Tensor& unique_keys,
+    const at::Tensor& unique_count,
+    const at::Tensor& unique_program_rows,
+    const at::Tensor& status,
+    const at::Tensor& macroblock_keys,
+    const at::Tensor& macroblock_rows,
+    const at::Tensor& macroblocks) {
+  TORCH_CHECK(macroblocks.scalar_type() == at::kByte &&
+                  macroblocks.size(1) == sizeof(AvcMacroblockProgramRow) &&
+                  macroblock_keys.scalar_type() == at::kLong &&
+                  macroblock_rows.scalar_type() == at::kLong,
+              "AVC moment query program index is invalid");
+  const auto guard = c10::cuda::CUDAGuard(macroblocks.device());
+  const auto stream = c10::cuda::getCurrentCUDAStream();
   resolve_avc_query_program_rows_kernel<<<
       static_cast<unsigned>((unique_keys.numel() + 255) / 256),256,0,stream>>>(
       unique_keys.data_ptr<std::int64_t>(),unique_count.data_ptr<std::int64_t>(),
@@ -451,7 +453,7 @@ void compile_avc_moment_queries_cuda_out(
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
-      "compile_avc_moment_queries_out(Tensor image_sizes, Tensor levels, "
+      "compile_avc_moment_demand_out(Tensor image_sizes, Tensor levels, "
       "Tensor document_packet_ids, Tensor active_document_count, "
       "Tensor active_scale_count, Tensor work_group_ids, "
       "Tensor work_local_units, int document_capacity, int cells_per_brick, "
@@ -463,12 +465,19 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(j!) contribution_unique_rows, Tensor(k!) contribution_count, "
       "Tensor(l!) unique_keys, Tensor(m!) unique_program_rows, "
       "Tensor(n!) unique_count, Tensor(o!) hash_keys, Tensor(p!) hash_rows, "
-      "Tensor(q!) status, Tensor macroblock_keys, Tensor macroblock_rows, "
+      "Tensor(q!) status) -> ()");
+  library.def(
+      "resolve_avc_moment_queries_out(Tensor unique_keys, "
+      "Tensor unique_count, Tensor(a!) unique_program_rows, "
+      "Tensor(b!) status, Tensor macroblock_keys, Tensor macroblock_rows, "
       "Tensor macroblocks) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
   library.impl(
-      "compile_avc_moment_queries_out",
-      &attn_demo::video::compile_avc_moment_queries_cuda_out);
+      "compile_avc_moment_demand_out",
+      &attn_demo::video::compile_avc_moment_demand_cuda_out);
+  library.impl(
+      "resolve_avc_moment_queries_out",
+      &attn_demo::video::resolve_avc_moment_queries_cuda_out);
 }

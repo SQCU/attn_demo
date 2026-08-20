@@ -1,4 +1,5 @@
 #include "avc_syntax_cuda.cuh"
+#include "avc_sparse_demand_cuda.cuh"
 
 #include <ATen/ATen.h>
 #include <c10/cuda/CUDAGuard.h>
@@ -273,6 +274,9 @@ __global__ void decode_avc_program_kernel(
     std::int64_t sequence_count,
     const std::int64_t* pictures,
     std::int64_t picture_count,
+    const std::int64_t* publication_hash_keys,
+    std::int64_t publication_hash_capacity,
+    const std::uint8_t* publish_all,
     std::uint8_t* state_arena,
     std::int64_t maximum_macroblock_width,
     AvcProgramDeviceOutput output,
@@ -366,6 +370,10 @@ __global__ void decode_avc_program_kernel(
     AvcMacroblockDeviceState* current = &scratch->current;
     initialize_avc_macroblock_state(current);
     const std::int64_t identity = avc_macroblock_identity(nal,address);
+    const std::int64_t publication_key =
+        (nal_packet_ids[nal] << 32) | (address & 0xffffffffll);
+    writer.enabled = *publish_all != 0 || avc_sparse_demand_contains(
+        publication_key,publication_hash_keys,publication_hash_capacity);
     const int normalized_slice_type = slice[slice_type];
     const bool p_slice = normalized_slice_type == 0;
     const bool b_slice = normalized_slice_type == 1;
@@ -477,7 +485,7 @@ __global__ void decode_avc_program_kernel(
     *top_slot = *current;
     scratch->left = *current;
     left_valid = true;
-    if (current->skipped != 0) {
+    if (current->skipped != 0 && writer.enabled) {
       if (skipped_run_length == 0) {
         skipped_run_address = address;
         skipped_run_x = x;
@@ -495,15 +503,20 @@ __global__ void decode_avc_program_kernel(
       }
     } else {
       if (skipped_run_length != 0) {
+        const bool current_enabled = writer.enabled;
+        writer.enabled = true;
         publish_avc_macroblock(
             &writer,nal_packet_ids[nal],nal,skipped_run_address,
             skipped_run_x,skipped_run_y,slice[slice_type],
             skipped_run_state,skipped_run_qp,skipped_run_length);
+        writer.enabled = current_enabled;
         skipped_run_length = 0;
       }
-      publish_avc_macroblock(
-          &writer,nal_packet_ids[nal],nal,address,x,y,
-          slice[slice_type],*current,current_qp);
+      if (current->skipped == 0) {
+        publish_avc_macroblock(
+            &writer,nal_packet_ids[nal],nal,address,x,y,
+            slice[slice_type],*current,current_qp);
+      }
     }
     if (decoder.decode_terminate() != 0) {
       reached_end = true;
@@ -511,6 +524,7 @@ __global__ void decode_avc_program_kernel(
     }
   }
   if (skipped_run_length != 0 && *status == 0) {
+    writer.enabled = true;
     publish_avc_macroblock(
         &writer,nal_packet_ids[nal],nal,skipped_run_address,
         skipped_run_x,skipped_run_y,slice[slice_type],
@@ -537,6 +551,8 @@ void decode_avc_program_cuda_out(
     const at::Tensor& slice_valid,
     const at::Tensor& sequences,
     const at::Tensor& pictures,
+    const at::Tensor& publication_hash_keys,
+    const at::Tensor& publish_all,
     const at::Tensor& slice_ids,
     const at::Tensor& slice_count,
     const at::Tensor& state_arena,
@@ -563,6 +579,15 @@ void decode_avc_program_cuda_out(
               "AVC slice relation must be CUDA int64");
   TORCH_CHECK(slice_valid.is_cuda() && slice_valid.scalar_type() == at::kByte,
               "AVC slice validity must be CUDA uint8");
+  TORCH_CHECK(
+      publication_hash_keys.is_cuda() &&
+          publication_hash_keys.scalar_type() == at::kLong &&
+          publication_hash_keys.numel() > 0 &&
+          (publication_hash_keys.numel() &
+              (publication_hash_keys.numel() - 1)) == 0 &&
+          publish_all.is_cuda() && publish_all.scalar_type() == at::kByte &&
+          publish_all.numel() == 1,
+      "AVC publication operand must be a device hash and scalar predicate");
   TORCH_CHECK(state_arena.is_cuda() && state_arena.scalar_type() == at::kByte,
               "AVC entropy state arena must be CUDA uint8");
   TORCH_CHECK(macroblocks.is_cuda() && macroblocks.scalar_type() == at::kByte &&
@@ -675,6 +700,8 @@ void decode_avc_program_cuda_out(
       slice_count.data_ptr<std::int64_t>(),lane_capacity,
       sequences.data_ptr<std::int64_t>(),sequences.size(0),
       pictures.data_ptr<std::int64_t>(),pictures.size(0),
+      publication_hash_keys.data_ptr<std::int64_t>(),
+      publication_hash_keys.numel(),publish_all.data_ptr<std::uint8_t>(),
       state_arena.data_ptr<std::uint8_t>(),maximum_macroblock_width,
       output,lane_status.data_ptr<std::int32_t>(),
       lane_error_addresses.data_ptr<std::int64_t>(),
@@ -695,6 +722,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "decode_avc_program_out(Tensor rbsp, Tensor nal_offsets, "
       "Tensor rbsp_sizes, Tensor nal_packet_ids, Tensor slices, "
       "Tensor slice_valid, Tensor sequences, Tensor pictures, "
+      "Tensor publication_hash_keys, Tensor publish_all, "
       "Tensor slice_ids, Tensor slice_count, Tensor state_arena, "
       "int maximum_macroblock_width, Tensor macroblocks, "
       "Tensor predictions, Tensor transforms, Tensor coefficient_positions, "

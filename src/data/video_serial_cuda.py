@@ -61,6 +61,11 @@ class AvcProgramDeviceRelation(NamedTuple):
     coefficient_page_lengths: torch.Tensor
 
 
+class AvcMacroblockPublicationOperand(NamedTuple):
+    hash_keys: torch.Tensor
+    publish_all: torch.Tensor
+
+
 class AvcEntropyDeviceWorkspace(NamedTuple):
     slice_ids: torch.Tensor
     slice_count: torch.Tensor
@@ -78,6 +83,19 @@ class AvcSerialDecodeWorkspace(NamedTuple):
     rbsp: AvcRBSPDeviceRelation
     slices: AvcSliceDeviceRelation
     entropy: AvcEntropyDeviceWorkspace
+
+
+def allocate_dense_avc_publication_operand(
+    reference: torch.Tensor,
+) -> AvcMacroblockPublicationOperand:
+    """Construct the all-address limit of the publication predicate."""
+
+    return AvcMacroblockPublicationOperand(
+        hash_keys=torch.full(
+            (1,), -1, dtype=torch.int64, device=reference.device
+        ),
+        publish_all=torch.ones((), dtype=torch.uint8, device=reference.device),
+    )
 
 
 def artifact_key() -> str:
@@ -244,6 +262,7 @@ def lower_avc_serial_program_out(
     packet_offsets: torch.Tensor,
     sequence_values: torch.Tensor,
     picture_values: torch.Tensor,
+    publication: AvcMacroblockPublicationOperand,
     workspace: AvcSerialDecodeWorkspace,
     *,
     length_size: int,
@@ -291,6 +310,8 @@ def lower_avc_serial_program_out(
         workspace.slices.valid,
         sequence_values,
         picture_values,
+        publication.hash_keys,
+        publication.publish_all.reshape(1),
         entropy.slice_ids,
         entropy.slice_count.reshape(1),
         entropy.state_arena,
@@ -317,11 +338,13 @@ def lower_avc_serial_program_out(
 __all__ = [
     "AvcNALDeviceRelation",
     "AvcEntropyDeviceWorkspace",
+    "AvcMacroblockPublicationOperand",
     "AvcProgramDeviceRelation",
     "AvcRBSPDeviceRelation",
     "AvcSerialDecodeWorkspace",
     "AvcSliceDeviceRelation",
     "allocate_avc_serial_decode_workspace",
+    "allocate_dense_avc_publication_operand",
     "load_video_decode_cuda_artifact",
     "lower_avc_serial_program_out",
 ]
