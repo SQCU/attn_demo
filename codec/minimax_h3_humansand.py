@@ -459,7 +459,7 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
             routed_experts=block.routes.routed_candidates,
             routed_count=block.routes.routed_experts.shape[1],
             token_rank=token_rank,
-        )
+        ).to(device=self.gate_up_master.device)
         self._publish_payload("gate_up_forward", artifact.gate_up.forward)
         self._publish_payload("gate_up_transpose", artifact.gate_up.transpose)
         self._publish_payload("down_forward", artifact.down.forward)
