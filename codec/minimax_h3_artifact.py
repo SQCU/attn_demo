@@ -127,14 +127,36 @@ def construct_h3_compilation_artifact(
                 master.role,
                 fp32_master,
                 forward_packer(fp32_master),
-                transpose_packer(fp32_master.transpose(0, 1).contiguous()),
+                transpose_packer(fp32_master),
             )
         )
-    return H3CompilationArtifact(
+    return construct_h3_compilation_artifact_from_projections(
         analysis,
         teacher,
         coordinate_maps,
         tuple(projections),
+        route_schedules,
+        index_schedules,
+        objective_trace,
+    )
+
+
+def construct_h3_compilation_artifact_from_projections(
+    analysis: H3AnalyticalCompilation,
+    teacher: H3DeployedTeacherProjectionMap,
+    coordinate_maps: tuple[H3AcceptedCoordinateMap, ...],
+    projections: tuple[H3PackedStudentProjection, ...],
+    route_schedules: tuple[H3SparseExecutionSchedule, ...],
+    index_schedules: tuple[H3SparseExecutionSchedule, ...],
+    objective_trace: H3CompilationObjectiveTrace,
+) -> H3CompilationArtifact:
+    """Publish already-packed projections without reconstructing their chart."""
+
+    return H3CompilationArtifact(
+        analysis,
+        teacher,
+        coordinate_maps,
+        projections,
         route_schedules,
         index_schedules,
         objective_trace,
@@ -152,4 +174,5 @@ __all__ = [
     "H3StudentProjectionMaster",
     "H3StudentProjectionRole",
     "construct_h3_compilation_artifact",
+    "construct_h3_compilation_artifact_from_projections",
 ]

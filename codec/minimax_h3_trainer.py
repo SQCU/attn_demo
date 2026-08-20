@@ -36,6 +36,11 @@ from codec.minimax_h3_btrm import (
 from codec.minimax_h3_output_compiler import (
     refit_adaln_free_output_heads,
 )
+from codec.minimax_h3_humansand import (
+    ArtifactHumanSandH3SparseSwiGLU,
+    H3HumanSandFFNArtifact,
+    H3HumanSandFFNBlockArtifact,
+)
 from codec.minimax_h3_sparse_compiler import H3FFNCompilation, compile_h3_sparse_ffn
 from codec.minimax_h3_task import H3TaskProgram
 from codec.minimax_h3_teacher import (
@@ -112,6 +117,13 @@ class H3StudentBackends(NamedTuple):
     main_attention: tuple[H3SparseAttentionBackend, ...]
     refiner_attention: tuple[H3SparseAttentionBackend, ...]
     role_packers: tuple[torch.nn.Module, ...]
+
+
+class H3HumanSandStudentBackends(NamedTuple):
+    """Attention-only backend product for artifact-owned HumanSand FFNs."""
+
+    main_attention: tuple[H3SparseAttentionBackend, ...]
+    refiner_attention: tuple[H3SparseAttentionBackend, ...]
 
 
 class H3WarmupRoleBatch(NamedTuple):
@@ -388,6 +400,25 @@ def construct_h3_sparse_ffn_modules(
     )
 
 
+def construct_h3_humansand_ffn_modules(
+    blocks: tuple[H3FFNCompilation, ...],
+    artifacts: tuple[H3HumanSandFFNBlockArtifact, ...],
+    token_rank: int,
+    maximum_routed_rows: int,
+) -> tuple[ArtifactHumanSandH3SparseSwiGLU, ...]:
+    """Bind sparse FFN semantics to their artifact-owned native operands."""
+
+    return tuple(
+        ArtifactHumanSandH3SparseSwiGLU(
+            block,
+            artifact,
+            token_rank,
+            maximum_routed_rows,
+        )
+        for block, artifact in zip(blocks, artifacts, strict=True)
+    )
+
+
 def construct_h3_sparse_attention_modules(
     teacher,
     artifact: H3AnalyticalCompilation,
@@ -616,6 +647,56 @@ def construct_h3_sparse_student(
     )
 
 
+def construct_h3_humansand_sparse_student(
+    teacher,
+    artifact: H3CompilationArtifact,
+    human_sand: H3HumanSandFFNArtifact,
+    backends: H3HumanSandStudentBackends,
+    token_rank: int,
+    maximum_routed_rows: int,
+    timestep_carrier_scale: float,
+) -> AdaLNFreeSparseH3Denoiser:
+    """Construct H3 with every sparse FFN borrowing its published FP4 payload."""
+
+    analysis = artifact.analysis
+    main_ffns = construct_h3_humansand_ffn_modules(
+        analysis.ffn_blocks,
+        human_sand.main,
+        token_rank,
+        maximum_routed_rows,
+    )
+    refiner_ffns = construct_h3_humansand_ffn_modules(
+        analysis.refiner_ffn_blocks,
+        human_sand.refiner,
+        token_rank,
+        maximum_routed_rows,
+    )
+    main_attention = construct_h3_sparse_attention_modules(
+        teacher,
+        analysis,
+        backends.main_attention,
+    )
+    refiner_attention = construct_h3_sparse_refiner_attention_modules(
+        teacher,
+        analysis,
+        backends.refiner_attention,
+    )
+    text_refiner = construct_h3_sparse_text_refiner(
+        teacher,
+        analysis,
+        refiner_ffns,
+        refiner_attention,
+    )
+    return construct_h3_sparse_denoiser(
+        teacher,
+        analysis,
+        main_ffns,
+        main_attention,
+        text_refiner,
+        timestep_carrier_scale,
+    )
+
+
 def run_h3_warmup_step(
     observation: H3WarmupObservation,
     program: H3WarmupProgram,
@@ -748,6 +829,7 @@ __all__ = [
     "H3SparseExecutionSchedule",
     "H3StudentBirthPlan",
     "H3StudentBackends",
+    "H3HumanSandStudentBackends",
     "H3StudentProjectionMaster",
     "H3StudentProjectionRole",
     "H3WarmupObservation",
@@ -762,6 +844,8 @@ __all__ = [
     "construct_h3_btrm_program",
     "construct_h3_warmup_program",
     "construct_h3_sparse_ffn_modules",
+    "construct_h3_humansand_ffn_modules",
+    "construct_h3_humansand_sparse_student",
     "construct_h3_sparse_denoiser",
     "construct_h3_sparse_attention_modules",
     "construct_h3_sparse_refiner_attention_modules",
