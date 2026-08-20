@@ -24,7 +24,15 @@ class AvcPackedMacroblockSamples(NamedTuple):
 
 def allocate_avc_packed_macroblock_samples(
     queries: AvcMomentQueryWorkspace,
+    *,
+    demand_capacity: int,
+    maximum_macroblock_height: int,
+    maximum_macroblock_width: int,
 ) -> AvcPackedMacroblockSamples:
+    maximum_wave_width = demand_capacity * min(
+        maximum_macroblock_height,
+        (maximum_macroblock_width + 1) // 2,
+    )
     capacity = queries.relation.unique_macroblock_keys.shape[0]
     device = queries.relation.unique_macroblock_keys.device
     reference = queries.relation.unique_macroblock_keys
@@ -34,7 +42,9 @@ def allocate_avc_packed_macroblock_samples(
         status=torch.empty((), dtype=torch.int32, device=device),
         worker_blocks=int(
             torch.ops.attn_demo_video_cuda
-            .avc_packed_reconstruction_worker_blocks(reference)
+            .avc_packed_reconstruction_worker_blocks(
+                reference, maximum_wave_width
+            )
         ),
     )
 

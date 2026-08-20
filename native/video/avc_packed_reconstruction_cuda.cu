@@ -12,6 +12,7 @@
 #include <cooperative_groups.h>
 #include <cuda_runtime.h>
 
+#include <algorithm>
 #include <cstdint>
 
 namespace attn_demo::video {
@@ -72,9 +73,12 @@ __global__ void reconstruct_avc_packed_samples_kernel(
 }
 
 std::int64_t avc_packed_reconstruction_worker_blocks_cuda(
-    const at::Tensor& reference) {
+    const at::Tensor& reference,
+    std::int64_t maximum_wave_width) {
   TORCH_CHECK(reference.is_cuda(),
               "AVC packed reconstruction properties require CUDA storage");
+  TORCH_CHECK(maximum_wave_width > 0,
+              "AVC packed reconstruction wave width must be positive");
   const auto guard = c10::cuda::CUDAGuard(reference.device());
   int device = 0;
   C10_CUDA_CHECK(cudaGetDevice(&device));
@@ -85,7 +89,12 @@ std::int64_t avc_packed_reconstruction_worker_blocks_cuda(
   C10_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(
       &resident_blocks,reconstruct_avc_packed_samples_kernel,
       kPackedReconstructionThreads,0));
-  return static_cast<std::int64_t>(multiprocessors) * resident_blocks;
+  const std::int64_t resident =
+      static_cast<std::int64_t>(multiprocessors) * resident_blocks;
+  const std::int64_t demanded =
+      (maximum_wave_width + kPackedReconstructionWarps - 1) /
+      kPackedReconstructionWarps;
+  return std::min(resident,demanded);
 }
 
 void reconstruct_avc_packed_samples_cuda_out(
@@ -217,7 +226,8 @@ void reconstruct_avc_packed_samples_cuda_out(
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
-      "avc_packed_reconstruction_worker_blocks(Tensor reference) -> int");
+      "avc_packed_reconstruction_worker_blocks(Tensor reference, "
+      "int maximum_wave_width) -> int");
   library.def(
       "reconstruct_avc_packed_samples_out(Tensor active_level_count, "
       "Tensor active_levels, Tensor level_offsets, Tensor task_rows, "

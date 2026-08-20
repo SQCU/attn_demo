@@ -454,8 +454,17 @@ def main() -> None:
             )
             if arguments.reconstruct_samples:
                 packed_samples = tuple(
-                    allocate_avc_packed_macroblock_samples(workspace)
-                    for workspace in query_operands[0]
+                    allocate_avc_packed_macroblock_samples(
+                        workspace,
+                        demand_capacity=(
+                            demand.demand_access_unit_offsets.shape[0] - 1
+                        ),
+                        maximum_macroblock_height=maximum_height,
+                        maximum_macroblock_width=maximum_width,
+                    )
+                    for demand, workspace in zip(
+                        demands, query_operands[0], strict=True
+                    )
                 )
                 moment_workspaces = tuple(
                     allocate_avc_query_child_moment_workspace(workspace)
