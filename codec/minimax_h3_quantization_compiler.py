@@ -115,20 +115,13 @@ def construct_semantic_swiglu_swizzle_candidates(
 ) -> H3SwiGLUSwizzleCandidates:
     """Construct deterministic 16-wide semantic block assignments.
 
-    The schedule contains the identity assignment, a joint-statistic sorted
-    baseline, and one candidate after every bounded balanced-swap round.  Each
-    channel schedule is paired with both identity and statistic-sorted expert
-    coordinates so exact packing can expose any expert-layout interaction.
-    No candidate is selected for execution here.
+    Emit identity, sorted, and bounded balanced-swap channel schedules, each
+    under identity and sorted expert coordinates.  No winner is selected here.
     """
 
     statistics = h3_swiglu_swizzle_statistics(
-        weights,
-        activation_second_moment,
-        input_sensitivity,
-        output_sensitivity,
-        transpose_second_moment,
-        cell_margin,
+        weights, activation_second_moment, input_sensitivity,
+        output_sensitivity, transpose_second_moment, cell_margin,
     )
     joint = statistics.joint
     expert_count, channel_count, _ = joint.shape
@@ -142,19 +135,11 @@ def construct_semantic_swiglu_swizzle_candidates(
         torch.tensor(0.5, device=joint.device, dtype=joint.dtype),
         torch.arange(joint.shape[-1], device=joint.device, dtype=joint.dtype),
     )
-    channel_coordinate = joint @ severity_weights
-    sorted_channels = torch.argsort(channel_coordinate, dim=1, stable=True)
-
-    raw_expert_coordinate = torch.stack(
-        (
-            statistics.activation.log().mean(dim=1),
-            statistics.weight.log().mean(dim=1),
-            statistics.downstream.log().mean(dim=1),
-            statistics.transpose.log().mean(dim=1),
-            statistics.inverse_cell_margin.log().mean(dim=1),
-        ),
-        dim=-1,
-    ) @ severity_weights
+    sorted_channels = torch.argsort(joint @ severity_weights, dim=1, stable=True)
+    positive_statistics = torch.stack(statistics[:-1], dim=-1)
+    raw_expert_coordinate = (
+        positive_statistics.log().mean(dim=1) @ severity_weights
+    )
     sorted_experts = torch.argsort(raw_expert_coordinate, stable=True)
 
     schedule = [
@@ -193,15 +178,10 @@ def _semantic_block_statistics(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Materialize the one semantic 16-wide block relation used by the solver."""
 
-    ordered = joint.gather(
-        1,
-        channel_permutation[:, :, None].expand(-1, -1, joint.shape[-1]),
-    )
+    index = channel_permutation[:, :, None].expand(-1, -1, joint.shape[-1])
+    ordered = joint.gather(1, index)
     blocks = ordered.reshape(
-        ordered.shape[0],
-        -1,
-        _HUMANSAND_SCALE_BLOCK_WIDTH,
-        ordered.shape[-1],
+        ordered.shape[0], -1, _HUMANSAND_SCALE_BLOCK_WIDTH, ordered.shape[-1]
     )
     block_sum = blocks.sum(dim=2)
     block_objective = (
@@ -216,10 +196,7 @@ def _semantic_block_objective(
 ) -> torch.Tensor:
     """Within-block joint log-dispersion for exact 16-channel ownership."""
 
-    _, _, block_objective = _semantic_block_statistics(
-        joint,
-        channel_permutation,
-    )
+    _, _, block_objective = _semantic_block_statistics(joint, channel_permutation)
     return block_objective.sum()
 
 
@@ -229,9 +206,7 @@ def _balanced_adjacent_block_swap(
 ) -> torch.Tensor:
     """Apply one best improving channel exchange per expert, keeping 16-wide blocks."""
 
-    blocks, block_sum, _ = (
-        _semantic_block_statistics(joint, channel_permutation)
-    )
+    blocks, block_sum, _ = _semantic_block_statistics(joint, channel_permutation)
     left_value = blocks[:, :-1, :, None, :]
     right_value = blocks[:, 1:, None, :, :]
     left_sum = block_sum[:, :-1, None, None, :]
@@ -254,23 +229,15 @@ def _balanced_adjacent_block_swap(
     left_channel = within_pair // _HUMANSAND_SCALE_BLOCK_WIDTH
     right_channel = within_pair.remainder(_HUMANSAND_SCALE_BLOCK_WIDTH)
     left_position = block_pair * _HUMANSAND_SCALE_BLOCK_WIDTH + left_channel
-    right_position = (
-        (block_pair + 1) * _HUMANSAND_SCALE_BLOCK_WIDTH + right_channel
-    )
+    right_position = (block_pair + 1) * _HUMANSAND_SCALE_BLOCK_WIDTH + right_channel
     old_left = channel_permutation.gather(1, left_position[:, None]).squeeze(1)
     old_right = channel_permutation.gather(1, right_position[:, None]).squeeze(1)
     improves = best_delta < 0
     next_permutation = channel_permutation.clone()
-    next_permutation.scatter_(
-        1,
-        left_position[:, None],
-        torch.where(improves, old_right, old_left)[:, None],
-    )
-    next_permutation.scatter_(
-        1,
-        right_position[:, None],
-        torch.where(improves, old_left, old_right)[:, None],
-    )
+    next_left = torch.where(improves, old_right, old_left)[:, None]
+    next_right = torch.where(improves, old_left, old_right)[:, None]
+    next_permutation.scatter_(1, left_position[:, None], next_left)
+    next_permutation.scatter_(1, right_position[:, None], next_right)
     return next_permutation
 
 
@@ -282,27 +249,17 @@ def sensitivity_balanced_swiglu_gauge(
     """Initialize the exact up/down scale gauge in task-weighted coordinates."""
 
     up_energy = torch.einsum(
-        "ewh,h,ewh->ew",
-        weights.up,
-        input_sensitivity,
-        weights.up,
+        "ewh,h,ewh->ew", weights.up, input_sensitivity, weights.up
     ).clamp_min(torch.finfo(weights.up.dtype).tiny)
     down_energy = torch.einsum(
-        "ehw,h,ehw->ew",
-        weights.down,
-        output_sensitivity,
-        weights.down,
+        "ehw,h,ehw->ew", weights.down, output_sensitivity, weights.down
     ).clamp_min(torch.finfo(weights.down.dtype).tiny)
     up_scale = (down_energy / up_energy).pow(0.25)
     expert_ids = torch.arange(
-        weights.gate.shape[0],
-        device=weights.gate.device,
-        dtype=torch.int64,
+        weights.gate.shape[0], device=weights.gate.device, dtype=torch.int64
     )
     channel_ids = torch.arange(
-        weights.gate.shape[1],
-        device=weights.gate.device,
-        dtype=torch.int64,
+        weights.gate.shape[1], device=weights.gate.device, dtype=torch.int64
     )[None, :].expand(weights.gate.shape[0], -1)
     return H3SwiGLUGauge(expert_ids, channel_ids, up_scale)
 
