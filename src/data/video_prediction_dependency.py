@@ -17,6 +17,7 @@ from .video_serial_cuda import (
 class AvcPredictionDependencyState(NamedTuple):
     frontier_rows: torch.Tensor
     next_frontier_rows: torch.Tensor
+    frontier_size: torch.Tensor
     initial_unique_count: torch.Tensor
     inserted_count: torch.Tensor
     changed_count: torch.Tensor
@@ -31,6 +32,9 @@ def allocate_avc_prediction_dependency_state(
     return AvcPredictionDependencyState(
         frontier_rows=torch.empty_like(reference),
         next_frontier_rows=torch.empty_like(reference),
+        frontier_size=torch.empty(
+            (), dtype=torch.int64, device=reference.device
+        ),
         initial_unique_count=torch.empty(
             (), dtype=torch.int64, device=reference.device
         ),
@@ -74,6 +78,7 @@ def expand_avc_prediction_dependencies_out(
         relation.unique_count,
         state.frontier_rows,
         state.next_frontier_rows,
+        state.frontier_size,
         state.initial_unique_count,
         state.inserted_count,
         state.changed_count,

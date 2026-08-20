@@ -239,6 +239,7 @@ __global__ void close_avc_prediction_dependencies_kernel(
     AvcDependencyClosure closure,
     std::int64_t* frontier_rows,
     std::int64_t* next_frontier_rows,
+    std::int64_t* frontier_size,
     std::int64_t* initial_unique_count,
     std::uint8_t* complete) {
   namespace cg = cooperative_groups;
@@ -251,6 +252,7 @@ __global__ void close_avc_prediction_dependencies_kernel(
     *initial_unique_count = *closure.unique_count;
     *closure.inserted_count = 0;
     *closure.changed_count = 0;
+    *frontier_size = 0;
     *complete = 0;
   }
   for (std::int64_t unique = global_thread;
@@ -336,14 +338,15 @@ __global__ void close_avc_prediction_dependencies_kernel(
       }
     }
     grid.sync();
-    const std::int64_t next_count = *closure.changed_count;
     if (global_thread == 0) {
+      const std::int64_t next_count = *closure.changed_count;
+      *frontier_size = next_count;
       *complete = next_count == 0 ? 1 : 0;
       *closure.changed_count = 0;
     }
     grid.sync();
     if (*complete != 0) return;
-    frontier_count = next_count;
+    frontier_count = *frontier_size;
     std::int64_t* swap = frontier_rows;
     frontier_rows = next_frontier_rows;
     next_frontier_rows = swap;
@@ -366,6 +369,7 @@ void close_avc_prediction_dependencies_cuda_out(
     const at::Tensor& unique_count,
     const at::Tensor& frontier_rows,
     const at::Tensor& next_frontier_rows,
+    const at::Tensor& frontier_size,
     const at::Tensor& initial_unique_count,
     const at::Tensor& inserted_count,
     const at::Tensor& changed_count,
@@ -447,13 +451,14 @@ void close_avc_prediction_dependencies_cuda_out(
   auto* complete_flag = complete.data_ptr<std::uint8_t>();
   auto* frontier = frontier_rows.data_ptr<std::int64_t>();
   auto* next_frontier = next_frontier_rows.data_ptr<std::int64_t>();
+  auto* frontier_size_pointer = frontier_size.data_ptr<std::int64_t>();
   void* arguments[] = {
       &topology_macroblock_rows,&topology_macroblock_count,
       &program_prediction_rows,&program_prediction_count,
       &slice_rows,&slice_capacity,
       &topology_macroblocks_per_packet,&reference_ids,&nal_capacity,
       &image_sizes,&packet_capacity,&closure,
-      &frontier,&next_frontier,&initial,&complete_flag};
+      &frontier,&next_frontier,&frontier_size_pointer,&initial,&complete_flag};
   C10_CUDA_CHECK(cudaLaunchCooperativeKernel(
       reinterpret_cast<const void*>(close_avc_prediction_dependencies_kernel),
       dim3(static_cast<unsigned>(worker_blocks)),dim3(256),arguments,0,stream));
@@ -473,8 +478,9 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(e!) unique_sample_requirements, "
       "Tensor(f!) processed_sample_requirements, Tensor(g!) unique_count, "
       "Tensor(h!) frontier_rows, Tensor(i!) next_frontier_rows, "
-      "Tensor(j!) initial_unique_count, Tensor(k!) inserted_count, "
-      "Tensor(l!) changed_count, Tensor(m!) complete, Tensor(n!) status, "
+      "Tensor(j!) frontier_size, Tensor(k!) initial_unique_count, "
+      "Tensor(l!) inserted_count, Tensor(m!) changed_count, "
+      "Tensor(n!) complete, Tensor(o!) status, "
       "int worker_blocks) -> ()");
 }
 
