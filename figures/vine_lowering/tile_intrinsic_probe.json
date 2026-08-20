@@ -1,6 +1,6 @@
 {
  "device": "NVIDIA GeForce RTX 5090",
- "unix": 1787261285,
+ "unix": 1787267996,
  "tolerance": 0.03,
  "intrinsics": {
   "tanh": {
@@ -45,7 +45,7 @@
   },
   "erf": {
    "available": false,
-   "error": "TileTypeError: Module 'cuda.tile' has no attribute 'erf'\n  \"/tmp/tile_probe__jl8i884/probe_erf.py\", line 9, col 9-14, in kernel:\n        y = ct.erf(x)\n            ^^^^^^\n",
+   "error": "TileTypeError: Module 'cuda.tile' has no attribute 'erf'\n  \"/tmp/tile_probe_cco845oo/probe_erf.py\", line 9, col 9-14, in kernel:\n        y = ct.erf(x)\n            ^^^^^^\n",
    "expr": "ct.erf(x)"
   }
  },
@@ -225,6 +225,22 @@
     "exp",
     "where_compare"
    ]
+  }
+ },
+ "vendor_epilogues": {
+  "relu": {
+   "max_rel": 0.0,
+   "passed": true,
+   "fused_us": 40.2,
+   "unfused_us": 42.4,
+   "speed_ratio": 1.055
+  },
+  "gelu": {
+   "max_rel": 0.00612,
+   "passed": true,
+   "fused_us": 39.3,
+   "unfused_us": 43.5,
+   "speed_ratio": 1.107
   }
  }
 }
