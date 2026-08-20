@@ -1,4 +1,5 @@
 #include "avc_program_cuda.cuh"
+#include "avc_slice_headers.h"
 #include "avc_sparse_demand_cuda.cuh"
 
 #include <ATen/ATen.h>
@@ -29,6 +30,7 @@ struct AvcDependencyClosure {
   std::int64_t unique_capacity;
   std::int64_t* inserted_count;
   std::int32_t* status;
+  const AvcMacroblockTopologyRow* topology_macroblocks;
   std::int64_t topology_macroblock_capacity;
   std::int64_t topology_macroblocks_per_packet;
 };
@@ -53,6 +55,7 @@ __device__ inline void insert_avc_macroblock_dependency(
     atomicExch(closure.status,5);
     return;
   }
+  if (closure.topology_macroblocks[topology_row].valid == 0) return;
   bool inserted = false;
   const std::int64_t unique = avc_sparse_demand_insert(
       (packet << 32) | (address & 0xffffffffll),
@@ -61,6 +64,44 @@ __device__ inline void insert_avc_macroblock_dependency(
       closure.unique_capacity,closure.inserted_count,closure.status,&inserted);
   if (!inserted || unique < 0) return;
   closure.unique_program_rows[unique] = topology_row;
+}
+
+__device__ inline void insert_avc_deblocking_dependencies(
+    const AvcMacroblockTopologyRow& macroblock,
+    int macroblock_y,
+    int macroblock_x,
+    int macroblock_height,
+    int macroblock_width,
+    int disable_deblocking_filter_idc,
+    std::int64_t packet,
+    AvcDependencyClosure closure) {
+  if (disable_deblocking_filter_idc == 1) return;
+  constexpr int offsets[4][2] = {{0,-1},{0,1},{-1,0},{1,0}};
+  for (int neighbor = 0; neighbor < 4; ++neighbor) {
+    const int row = macroblock_y + offsets[neighbor][0];
+    const int column = macroblock_x + offsets[neighbor][1];
+    if (row < 0 || row >= macroblock_height ||
+        column < 0 || column >= macroblock_width) {
+      continue;
+    }
+    const std::int64_t address =
+        static_cast<std::int64_t>(row) * macroblock_width + column;
+    const std::int64_t topology_row =
+        packet * closure.topology_macroblocks_per_packet + address;
+    if (topology_row < 0 ||
+        topology_row >= closure.topology_macroblock_capacity) {
+      continue;
+    }
+    const AvcMacroblockTopologyRow adjacent =
+        closure.topology_macroblocks[topology_row];
+    if (adjacent.valid == 0 ||
+        (disable_deblocking_filter_idc == 2 &&
+         adjacent.nal != macroblock.nal)) {
+      continue;
+    }
+    insert_avc_macroblock_dependency(
+        packet,row,column,macroblock_height,macroblock_width,closure);
+  }
 }
 
 __device__ inline void insert_avc_intra_dependencies(
@@ -156,6 +197,8 @@ __global__ void close_avc_prediction_dependencies_kernel(
     std::int64_t topology_macroblock_capacity,
     const AvcPredictionProgramRow* program_predictions,
     std::int64_t program_prediction_capacity,
+    const std::int64_t* slices,
+    std::int64_t slice_capacity,
     std::int64_t topology_macroblocks_per_packet,
     const std::int64_t* slice_reference_ids,
     std::int64_t nal_capacity,
@@ -194,14 +237,15 @@ __global__ void close_avc_prediction_dependencies_kernel(
           const AvcMacroblockTopologyRow macroblock =
               topology_macroblocks[topology_row];
           if (macroblock.valid == 0) continue;
+          const int image_height = packet_image_sizes[packet * 2];
+          const int image_width = packet_image_sizes[packet * 2 + 1];
+          const int macroblock_width = (image_width + 15) >> 4;
+          const int macroblock_height = (image_height + 15) >> 4;
+          const int macroblock_y = address / macroblock_width;
+          const int macroblock_x = address - macroblock_y * macroblock_width;
           const std::int64_t prediction_begin = macroblock.prediction_begin;
           if (prediction_begin + macroblock.prediction_count <=
               program_prediction_capacity) {
-            const int image_height = packet_image_sizes[packet * 2];
-            const int image_width = packet_image_sizes[packet * 2 + 1];
-            const int macroblock_width = (image_width + 15) >> 4;
-            const int macroblock_y = address / macroblock_width;
-            const int macroblock_x = address - macroblock_y * macroblock_width;
             const auto* predictions = program_predictions + prediction_begin;
             if (macroblock.kind <= avc_mb_intra16 ||
                 macroblock.kind == avc_mb_pcm) {
@@ -227,6 +271,15 @@ __global__ void close_avc_prediction_dependencies_kernel(
               }
             }
           }
+          if (macroblock.nal < slice_capacity) {
+            insert_avc_deblocking_dependencies(
+                macroblock,macroblock_y,macroblock_x,
+                macroblock_height,macroblock_width,
+                static_cast<int>(
+                    slices[macroblock.nal * kAvcSliceHeaderWidth +
+                           slice_disable_deblocking_filter_idc]),
+                packet,closure);
+          }
         }
       }
     }
@@ -244,6 +297,7 @@ __global__ void close_avc_prediction_dependencies_kernel(
 void close_avc_prediction_dependencies_cuda_out(
     const at::Tensor& topology_macroblocks,
     const at::Tensor& program_predictions,
+    const at::Tensor& slices,
     std::int64_t topology_macroblocks_per_packet,
     const at::Tensor& slice_reference_ids,
     const at::Tensor& packet_image_sizes,
@@ -264,7 +318,9 @@ void close_avc_prediction_dependencies_cuda_out(
           topology_macroblocks.size(1) == sizeof(AvcMacroblockTopologyRow) &&
           program_predictions.is_cuda() &&
           program_predictions.scalar_type() == at::kByte &&
-          program_predictions.size(1) == sizeof(AvcPredictionProgramRow),
+          program_predictions.size(1) == sizeof(AvcPredictionProgramRow) &&
+          slices.is_cuda() && slices.scalar_type() == at::kLong &&
+          slices.dim() == 2 && slices.size(1) == kAvcSliceHeaderWidth,
       "AVC dependency closure requires compact direct-address topology");
   TORCH_CHECK(
       slice_reference_ids.is_cuda() &&
@@ -289,22 +345,25 @@ void close_avc_prediction_dependencies_cuda_out(
   const auto guard = c10::cuda::CUDAGuard(topology_macroblocks.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
   const std::int64_t capacity = unique_keys.numel();
+  const auto* topology_macroblock_rows =
+      reinterpret_cast<const AvcMacroblockTopologyRow*>(
+          topology_macroblocks.data_ptr<std::uint8_t>());
   AvcDependencyClosure closure{
       hash_keys.data_ptr<std::int64_t>(),hash_rows.data_ptr<std::int64_t>(),
       hash_keys.numel(),unique_keys.data_ptr<std::int64_t>(),
       unique_program_rows.data_ptr<std::int64_t>(),
       unique_count.data_ptr<std::int64_t>(),capacity,
       inserted_count.data_ptr<std::int64_t>(),
-      status.data_ptr<std::int32_t>(),topology_macroblocks.size(0),
+      status.data_ptr<std::int32_t>(),topology_macroblock_rows,
+      topology_macroblocks.size(0),
       topology_macroblocks_per_packet};
-  const auto* topology_macroblock_rows =
-      reinterpret_cast<const AvcMacroblockTopologyRow*>(
-          topology_macroblocks.data_ptr<std::uint8_t>());
   std::int64_t topology_macroblock_count = topology_macroblocks.size(0);
   const auto* program_prediction_rows =
       reinterpret_cast<const AvcPredictionProgramRow*>(
           program_predictions.data_ptr<std::uint8_t>());
   std::int64_t program_prediction_count = program_predictions.size(0);
+  const auto* slice_rows = slices.data_ptr<std::int64_t>();
+  std::int64_t slice_capacity = slices.size(0);
   const auto* reference_ids = slice_reference_ids.data_ptr<std::int64_t>();
   std::int64_t nal_capacity = slice_reference_ids.size(0);
   const auto* image_sizes = packet_image_sizes.data_ptr<std::int64_t>();
@@ -315,6 +374,7 @@ void close_avc_prediction_dependencies_cuda_out(
   void* arguments[] = {
       &topology_macroblock_rows,&topology_macroblock_count,
       &program_prediction_rows,&program_prediction_count,
+      &slice_rows,&slice_capacity,
       &topology_macroblocks_per_packet,&reference_ids,&nal_capacity,
       &image_sizes,&packet_capacity,&closure,&wave,&initial,&complete_flag};
   C10_CUDA_CHECK(cudaLaunchCooperativeKernel(
@@ -328,7 +388,8 @@ void close_avc_prediction_dependencies_cuda_out(
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
       "close_avc_prediction_dependencies_out(Tensor topology_macroblocks, "
-      "Tensor program_predictions, int topology_macroblocks_per_packet, "
+      "Tensor program_predictions, Tensor slices, "
+      "int topology_macroblocks_per_packet, "
       "Tensor slice_reference_ids, Tensor packet_image_sizes, "
       "Tensor(a!) hash_keys, Tensor(b!) hash_rows, Tensor(c!) unique_keys, "
       "Tensor(d!) unique_program_rows, Tensor(e!) unique_count, "

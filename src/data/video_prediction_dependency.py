@@ -46,6 +46,7 @@ def allocate_avc_prediction_dependency_state(
 def expand_avc_prediction_dependencies_out(
     topology: AvcPredictionTopologyRelation,
     program: AvcProgramDeviceRelation,
+    slices: torch.Tensor,
     queries: AvcMomentQueryWorkspace,
     references: AvcReferenceProgramRelation,
     packet_image_sizes: torch.Tensor,
@@ -55,6 +56,7 @@ def expand_avc_prediction_dependencies_out(
     torch.ops.attn_demo_video_cuda.close_avc_prediction_dependencies_out(
         topology.macroblocks,
         program.predictions,
+        slices,
         topology.macroblocks_per_packet,
         references.slice_reference_ids,
         packet_image_sizes,

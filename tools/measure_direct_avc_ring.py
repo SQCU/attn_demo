@@ -348,6 +348,7 @@ def main() -> None:
                 expand_avc_prediction_dependencies_out(
                     item.program.decoded.topology,
                     item.program.decoded.blocks,
+                    item.program.decoded.slices.values,
                     query_operands[0][ordinal],
                     reference_programs[ordinal],
                     query_operands[1],
@@ -388,6 +389,7 @@ def main() -> None:
                     expand_avc_prediction_dependencies_out(
                         item.program.decoded.topology,
                         item.program.decoded.blocks,
+                        item.program.decoded.slices.values,
                         query_operands[0][ordinal],
                         reference_programs[ordinal],
                         query_operands[1],
