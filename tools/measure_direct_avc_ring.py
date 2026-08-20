@@ -382,6 +382,66 @@ def main() -> None:
                             )[:64]
                         ),
                     )
+                    if failed_nals.numel() != 0:
+                        trace_identity = (failed_nals[0] << 32) | 56
+                        transform_bytes = staged[ordinal].program.transforms
+                        transform_rows = torch.arange(
+                            transform_bytes.shape[0], device=transform_bytes.device
+                        )
+                        transform_pages = transform_rows // 64
+                        live_transforms = (
+                            transform_pages < staged[ordinal].program.page_counts[2]
+                        ) & (
+                            (transform_rows % 64)
+                            < staged[ordinal].program.transform_page_lengths[
+                                transform_pages
+                            ]
+                        )
+                        transform_words = transform_bytes.view(torch.int64).reshape(
+                            -1, 4
+                        )
+                        trace_transform_rows = torch.nonzero(
+                            live_transforms
+                            & (transform_words[:, 0] == trace_identity),
+                            as_tuple=False,
+                        ).flatten()
+                        trace_transforms = transform_bytes[trace_transform_rows]
+                        trace_begins = transform_words[trace_transform_rows, 1]
+                        trace_counts = trace_transforms[:, 23].to(torch.int64)
+                        trace_offsets = torch.arange(
+                            64, device=transform_bytes.device
+                        )[None, :]
+                        trace_live_coefficients = trace_offsets < trace_counts[:, None]
+                        trace_coefficient_rows = trace_begins[:, None] + trace_offsets
+                        trace_positions = torch.where(
+                            trace_live_coefficients,
+                            staged[ordinal].program.coefficient_positions[
+                                trace_coefficient_rows
+                            ].to(torch.int64),
+                            -1,
+                        )
+                        trace_values = torch.where(
+                            trace_live_coefficients,
+                            staged[ordinal].program.coefficient_values[
+                                trace_coefficient_rows
+                            ].to(torch.int64),
+                            0,
+                        )
+                        print(
+                            "failed_packet_address_56_transforms",
+                            ordinal,
+                            terminal_host_tensor(trace_transforms.to(torch.int64)),
+                        )
+                        print(
+                            "failed_packet_address_56_positions",
+                            ordinal,
+                            terminal_host_tensor(trace_positions),
+                        )
+                        print(
+                            "failed_packet_address_56_values",
+                            ordinal,
+                            terminal_host_tensor(trace_values),
+                        )
     finally:
         close_video_packet_descriptors(descriptors)
 
