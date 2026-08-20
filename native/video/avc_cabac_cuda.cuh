@@ -21,6 +21,7 @@ struct AvcCabacDeviceDecoder {
   std::uint32_t range;
   std::uint32_t offset;
   std::int32_t error;
+  std::int32_t phase;
 
   __device__ void initialize(
       const std::uint8_t* input,
@@ -30,6 +31,7 @@ struct AvcCabacDeviceDecoder {
     byte_size = size;
     bit = bit_offset;
     range = 510;
+    phase = -1;
     offset = read_bits(9);
   }
 

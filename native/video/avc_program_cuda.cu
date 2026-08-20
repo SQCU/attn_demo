@@ -49,6 +49,7 @@ __global__ void initialize_avc_program_kernel(
     std::int32_t* lane_status,
     std::int64_t* lane_error_addresses,
     std::int64_t* lane_error_bits,
+    std::int32_t* lane_error_phases,
     std::int64_t lane_capacity) {
   const std::int64_t row =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -64,6 +65,7 @@ __global__ void initialize_avc_program_kernel(
     lane_status[row] = 0;
     lane_error_addresses[row] = -1;
     lane_error_bits[row] = -1;
+    lane_error_phases[row] = -1;
   }
 }
 
@@ -311,7 +313,8 @@ __global__ void decode_avc_program_kernel(
     AvcProgramDeviceOutput output,
     std::int32_t* lane_status,
     std::int64_t* lane_error_addresses,
-    std::int64_t* lane_error_bits) {
+    std::int64_t* lane_error_bits,
+    std::int32_t* lane_error_phases) {
   const std::int64_t lane =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (lane >= lane_capacity || lane >= *slice_count) {
@@ -428,6 +431,7 @@ __global__ void decode_avc_program_kernel(
     const int normalized_slice_type = slice[slice_type];
     const bool p_slice = normalized_slice_type == 0;
     const bool b_slice = normalized_slice_type == 1;
+    decoder.phase = 10;
     if ((p_slice || b_slice) && avc_decode_skip_flag(
             &decoder,contexts,neighbor,b_slice) != 0) {
       current->kind = b_slice ? avc_mb_direct : avc_mb_skip;
@@ -470,6 +474,7 @@ __global__ void decode_avc_program_kernel(
       previous_delta_qp = 0;
     } else {
       int macroblock_type = 0;
+      decoder.phase = 11;
       if (p_slice) {
         macroblock_type = avc_decode_p_macroblock_type(&decoder,contexts);
       } else if (b_slice) {
@@ -501,12 +506,15 @@ __global__ void decode_avc_program_kernel(
           current->kind = avc_mb_intra16;
         }
         if (!pcm) {
+          decoder.phase = 12;
           avc_publish_intra_predictions(
               &decoder,contexts,&writer,current,neighbor,
               identity,raw_type,current->transform_8x8);
+          decoder.phase = 13;
           current->chroma_prediction_mode = avc_decode_chroma_mode(
               &decoder,contexts,neighbor);
           if (raw_type == 0) {
+            decoder.phase = 14;
             current->coded_block_pattern = avc_decode_coded_block_pattern(
                 &decoder,contexts,neighbor,true);
           } else {
@@ -530,10 +538,12 @@ __global__ void decode_avc_program_kernel(
             normalized_slice_type == 0 && macroblock_type == 4,
             slice[slice_reference_count_l0],
             slice[slice_reference_count_l1],scratch->partitions,part_count);
+        decoder.phase = 14;
         current->coded_block_pattern = avc_decode_coded_block_pattern(
             &decoder,contexts,neighbor,true);
         if ((current->coded_block_pattern & 15) != 0 &&
             picture[pps_transform_8x8_mode] != 0 && no_small_subpart) {
+          decoder.phase = 15;
           current->transform_8x8 = avc_decode_transform_8x8(
               &decoder,contexts,neighbor);
         }
@@ -542,6 +552,7 @@ __global__ void decode_avc_program_kernel(
         previous_delta_qp = 0;
       } else if (current->coded_block_pattern != 0 ||
           current->kind == avc_mb_intra16) {
+        decoder.phase = 16;
         previous_delta_qp = avc_decode_delta_qp(
             &decoder,contexts,previous_delta_qp);
         current_qp = (current_qp + previous_delta_qp + 52) % 52;
@@ -600,6 +611,7 @@ __global__ void decode_avc_program_kernel(
           prediction_begin,writer.count[1] - prediction_count_begin,
           transform_begin,writer.count[2] - transform_count_begin);
     }
+    decoder.phase = 17;
     if (decoder.decode_terminate() != 0) {
       reached_end = true;
       break;
@@ -609,10 +621,12 @@ __global__ void decode_avc_program_kernel(
     *status = decoder.error;
     lane_error_addresses[lane] = last_address;
     lane_error_bits[lane] = decoder.bit;
+    lane_error_phases[lane] = decoder.phase;
   } else if (!reached_end && *status == 0) {
     *status = -31;
     lane_error_addresses[lane] = last_address;
     lane_error_bits[lane] = decoder.bit;
+    lane_error_phases[lane] = decoder.phase;
   }
   finalize_avc_program_writer(&writer);
 }
@@ -654,6 +668,7 @@ void decode_avc_program_cuda_out(
     const at::Tensor& lane_status,
     const at::Tensor& lane_error_addresses,
     const at::Tensor& lane_error_bits,
+    const at::Tensor& lane_error_phases,
     const at::Tensor& overflow_status) {
   TORCH_CHECK(rbsp.is_cuda() && rbsp.scalar_type() == at::kByte,
               "AVC RBSP must be CUDA uint8");
@@ -760,6 +775,8 @@ void decode_avc_program_cuda_out(
                   lane_error_addresses.scalar_type() == at::kLong &&
                   lane_error_bits.is_cuda() &&
                   lane_error_bits.scalar_type() == at::kLong &&
+                  lane_error_phases.is_cuda() &&
+                  lane_error_phases.scalar_type() == at::kInt &&
                   overflow_status.is_cuda() &&
                   overflow_status.scalar_type() == at::kInt,
               "AVC program status must be CUDA int32");
@@ -778,7 +795,8 @@ void decode_avc_program_cuda_out(
       overflow_status.data_ptr<std::int32_t>(),
       lane_status.data_ptr<std::int32_t>(),
       lane_error_addresses.data_ptr<std::int64_t>(),
-      lane_error_bits.data_ptr<std::int64_t>(),lane_capacity);
+      lane_error_bits.data_ptr<std::int64_t>(),
+      lane_error_phases.data_ptr<std::int32_t>(),lane_capacity);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   const std::int64_t nal_capacity = slice_valid.numel();
   const int compact_blocks = static_cast<int>((nal_capacity + 255) / 256);
@@ -845,7 +863,8 @@ void decode_avc_program_cuda_out(
       scratch_arena.data_ptr<std::uint8_t>(),maximum_macroblock_width,
       output,lane_status.data_ptr<std::int32_t>(),
       lane_error_addresses.data_ptr<std::int64_t>(),
-      lane_error_bits.data_ptr<std::int64_t>());
+      lane_error_bits.data_ptr<std::int64_t>(),
+      lane_error_phases.data_ptr<std::int32_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -884,7 +903,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor macroblock_page_lengths, Tensor prediction_page_lengths, "
       "Tensor transform_page_lengths, Tensor coefficient_page_lengths, "
       "Tensor lane_status, Tensor lane_error_addresses, "
-      "Tensor lane_error_bits, "
+      "Tensor lane_error_bits, Tensor lane_error_phases, "
       "Tensor overflow_status) -> ()");
 }
 

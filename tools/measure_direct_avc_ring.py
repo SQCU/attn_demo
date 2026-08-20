@@ -534,6 +534,9 @@ def main() -> None:
                     failed_error_bits = slot.workspace.entropy.lane_error_bits[
                         failed_lanes
                     ]
+                    failed_error_phases = (
+                        slot.workspace.entropy.lane_error_phases[failed_lanes]
+                    )
                     print(
                         "failed_entropy_lanes",
                         ordinal,
@@ -550,6 +553,7 @@ def main() -> None:
                                         failed_lanes
                                     ],
                                     failed_error_bits,
+                                    failed_error_phases.to(torch.int64),
                                     failed_rbsp_bits,
                                     failed_error_bits - failed_rbsp_bits,
                                 ),

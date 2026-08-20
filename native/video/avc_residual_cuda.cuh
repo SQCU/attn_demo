@@ -237,6 +237,7 @@ __device__ inline void avc_decode_and_publish_residual(
     int category,
     bool implicit_coded,
     bool current_intra) {
+  decoder->phase = 100 + category;
   const bool dc = category == 1 || category == 7 || category == 8;
   const bool left = dc
       ? avc_neighbor_dc_nonzero(neighbor, plane, false, current_intra)

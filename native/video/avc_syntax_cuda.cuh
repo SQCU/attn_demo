@@ -303,6 +303,7 @@ __device__ inline int avc_decode_reference_index(
     int y,
     int active_reference_count,
     bool b_slice) {
+  decoder->phase = 21;
   if (active_reference_count <= 1) {
     return 0;
   }
@@ -350,6 +351,7 @@ __device__ inline int avc_decode_mvd(
     int x,
     int y,
     int component) {
+  decoder->phase = 22 + component;
   int sum = 0;
   if (x != 0) {
     const int cell = y * 4 + x - 1;
@@ -576,6 +578,7 @@ __device__ inline int avc_build_inter_partitions(
     int macroblock_type,
     AvcInterPartitionDevice* parts,
     bool* no_small_subpart) {
+  decoder->phase = 20;
   *no_small_subpart = true;
   if (slice_type == 0 && macroblock_type < 3) {
     if (macroblock_type == 0) {
