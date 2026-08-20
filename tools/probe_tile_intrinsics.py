@@ -180,12 +180,57 @@ def main() -> None:
         print(json.dumps({"op": op, "passed": row["passed"],
                           "max_rel": row.get("max_rel"), "error": row.get("error")}), flush=True)
 
+    # Phase 3: VENDOR epilogues — the intersection choice. Inductor's
+    # decomposition is extern cuBLAS GEMM + separate pointwise kernel (the
+    # open seam); ours was fused-but-naive GEMM. cuBLASLt's native GEMM
+    # epilogues (torch._addmm_activation) are vendor GEMM AND closed seam.
+    # Proven here with numerics AND a micro speed ratio vs the unfused
+    # pair, so the lowering ladder prefers vendor only on evidence.
+    vendor = {}
+    for op_name, use_gelu, reference_fn in (
+        ("relu", False, lambda z: torch.nn.functional.relu(z)),
+        ("gelu", True, lambda z: torch.nn.functional.gelu(z)),
+    ):
+        def vendor_probe():
+            m, k, n = 1568, 768, 3072
+            torch.manual_seed(0)
+            x = torch.randn(m, k, device="cuda", dtype=torch.bfloat16)
+            w = torch.randn(n, k, device="cuda", dtype=torch.bfloat16) * 0.02
+            b = torch.randn(n, device="cuda", dtype=torch.bfloat16)
+            wt = w.t().contiguous()
+            fused = torch._addmm_activation(b, x, wt, use_gelu=use_gelu)
+            reference = reference_fn(torch.nn.functional.linear(x, w, b).float())
+            max_rel = ((fused.float() - reference).abs().max() / (reference.abs().max() + 1e-8)).item()
+
+            def timed(fn):
+                for _ in range(5):
+                    fn()
+                torch.cuda.synchronize()
+                start = time.perf_counter()
+                for _ in range(50):
+                    fn()
+                torch.cuda.synchronize()
+                return (time.perf_counter() - start) / 50
+
+            fused_s = timed(lambda: torch._addmm_activation(b, x, wt, use_gelu=use_gelu))
+            unfused_s = timed(lambda: reference_fn(torch.nn.functional.linear(x, w, b)))
+            return {"max_rel": round(max_rel, 5), "passed": max_rel < TOLERANCE,
+                    "fused_us": round(fused_s * 1e6, 1), "unfused_us": round(unfused_s * 1e6, 1),
+                    "speed_ratio": round(unfused_s / fused_s, 3)}
+
+        row, error = attempt(vendor_probe)
+        if error is not None:
+            row = {"passed": False, "error": error}
+        vendor[op_name] = row
+        print(json.dumps({"vendor_epilogue": op_name, **{k: v for k, v in row.items() if k != "raw"}}), flush=True)
+
     dump = {
         "device": torch.cuda.get_device_name(0),
         "unix": int(time.time()),
         "tolerance": TOLERANCE,
         "intrinsics": intrinsics,
         "ops": ops,
+        "vendor_epilogues": vendor,
     }
     write_json_atomic(arguments.out, dump)
     proven_ops = sorted(k for k, r in ops.items() if r.get("passed"))

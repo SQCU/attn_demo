@@ -149,6 +149,20 @@ def resolve_vocabulary(proven: set | None = None, probe: dict | None = None) -> 
     return resolved
 
 
+def vendor_epilogues() -> dict:
+    """Vendor-fused (cuBLASLt) epilogue ops proven by the device probe.
+
+    op -> probe row (numerics + fused/unfused speed ratio). The lowering
+    ladder prefers a proven vendor epilogue over cuTile synthesis: vendor
+    GEMM quality AND a closed seam — the intersection choice. Absent or
+    refuted rows keep the op on the synthesis rung.
+    """
+
+    found = _find_probe_dump()
+    probe = json.loads(found.read_text()) if found else {}
+    return {op: row for op, row in probe.get("vendor_epilogues", {}).items() if row.get("passed")}
+
+
 def missing_intrinsics(op: str, proven: set | None = None) -> list:
     proven_set = proven if proven is not None else proven_intrinsics()
     best = None

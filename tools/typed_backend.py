@@ -45,7 +45,7 @@ from cutile_kernels import (  # single authority for tile/format numerics
     tile_eligible,
 )
 from inductor_counterfactual import FILE_LINE, ai_pays, site_location
-from tile_synthesis import classify_op, load_kernel, write_kernel
+from tile_synthesis import classify_op, load_kernel, vendor_epilogues, write_kernel
 
 # AOT dump target for FX-time synthesized kernels (content-addressed; the
 # region former pre-populates the same directory from static regions).
@@ -119,6 +119,29 @@ def _ensure_ops() -> None:
     @tile_epilogue.register_fake
     def _(x, weight_t, bias2d, kernel_index):
         return x.new_empty(*x.shape[:-1], weight_t.shape[1])
+
+    @torch.library.custom_op("typed_lowering::vendor_linear_act", mutates_args=())
+    def vendor_linear_act(x: torch.Tensor, weight_t: torch.Tensor, bias: torch.Tensor, use_gelu: bool) -> torch.Tensor:
+        # The intersection choice: cuBLASLt's native GEMM epilogue
+        # (vendor-grade mainloop AND closed seam) via torch._addmm_activation.
+        flat = x.reshape(-1, x.shape[-1])
+        out = torch._addmm_activation(bias, flat, weight_t, use_gelu=use_gelu)
+        return out.reshape(*x.shape[:-1], weight_t.shape[1])
+
+    @vendor_linear_act.register_fake
+    def _(x, weight_t, bias, use_gelu):
+        return x.new_empty(*x.shape[:-1], weight_t.shape[1])
+
+    @torch.library.custom_op("typed_lowering::vendor_conv1x1_act", mutates_args=())
+    def vendor_conv1x1_act(x: torch.Tensor, weight_t: torch.Tensor, bias: torch.Tensor, use_gelu: bool) -> torch.Tensor:
+        n, c, h, w_ = x.shape
+        flat = x.permute(0, 2, 3, 1).reshape(-1, c)
+        out = torch._addmm_activation(bias, flat, weight_t, use_gelu=use_gelu)
+        return out.reshape(n, h, w_, weight_t.shape[1]).permute(0, 3, 1, 2).contiguous()
+
+    @vendor_conv1x1_act.register_fake
+    def _(x, weight_t, bias, use_gelu):
+        return x.new_empty(x.shape[0], weight_t.shape[1], x.shape[2], x.shape[3])
 
     @torch.library.custom_op("typed_lowering::fp8_conv1x1", mutates_args=())
     def fp8_conv1x1(x: torch.Tensor, w8: torch.Tensor, wscale: torch.Tensor, bias: torch.Tensor | None) -> torch.Tensor:
@@ -217,7 +240,7 @@ def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cuti
     """
 
     fp8_sites, chain_sites = _site_index(plan)
-    report = {"fp8_linear": 0, "fp8_matmul": 0, "fp8_conv1x1": 0, "tile_epilogue": 0, "skipped": 0, "skip_reasons": []}
+    report = {"fp8_linear": 0, "fp8_matmul": 0, "fp8_conv1x1": 0, "tile_epilogue": 0, "vendor_epilogue": 0, "skipped": 0, "skip_reasons": []}
 
     def skip(reason: str) -> None:
         report["skipped"] += 1
@@ -265,6 +288,27 @@ def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cuti
             chain_nodes.append(cursor)
         return chain_ops, chain_nodes
 
+    VENDOR_USE_GELU = {"relu": False, "gelu": True, "gelu_tanh": True}
+
+    def vendor_rung(chain_ops, bias) -> bool | None:
+        """use_gelu flag when the vendor epilogue rung applies, else None.
+
+        The ladder: a single-op chain whose epilogue cuBLASLt fuses
+        natively (probe-proven) with a bias present lowers to the vendor
+        path — vendor GEMM AND closed seam, any dims (no tile
+        divisibility obligation). Everything else falls to synthesis.
+        """
+
+        if len(chain_ops) != 1 or bias is None:
+            return None
+        key = chain_ops[0]
+        if key not in VENDOR_USE_GELU:
+            return None
+        vendor_key = "gelu" if VENDOR_USE_GELU[key] else "relu"
+        if vendor_key not in vendor_epilogues():
+            return None
+        return VENDOR_USE_GELU[key]
+
     def synthesize_chain_kernel(chain_ops, has_bias) -> tuple:
         """(kernel_index, error): content-addressed synth + load + register."""
 
@@ -297,6 +341,25 @@ def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cuti
             # kernel. Rejections are named in skip_reasons — the FX-time
             # half of the region dump's reject-and-log contract.
             chain_ops, chain_nodes = walk_pointwise_chain(node)
+            if use_cutile and chain_certified and chain_ops:
+                use_gelu = vendor_rung(chain_ops, bias)
+                if use_gelu is not None:
+                    wt = add_constant(weight.detach().t().contiguous().to(torch.bfloat16).cuda())
+                    bv = add_constant(bias.detach().contiguous().to(torch.bfloat16).cuda())
+                    with graph.inserting_before(node):
+                        wt_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (wt,))
+                        bv_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (bv,))
+                        fused = graph.call_function(
+                            torch.ops.typed_lowering.vendor_linear_act.default,
+                            (node.args[0], wt_node, bv_node, use_gelu),
+                        )
+                    terminal = chain_nodes[-1]
+                    terminal.replace_all_uses_with(fused)
+                    for dead in reversed(chain_nodes):
+                        graph.erase_node(dead)
+                    graph.erase_node(node)
+                    report["vendor_epilogue"] += 1
+                    continue
             if use_cutile and chain_certified:
                 eligible = tile_eligible(int(weight.shape[1]), int(weight.shape[0]))
                 if chain_ops and eligible:
@@ -402,6 +465,25 @@ def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cuti
             out_channels, in_channels = int(weight.shape[0]), int(weight.shape[1])
             w2d = weight.detach().reshape(out_channels, in_channels)
             chain_ops, chain_nodes = walk_pointwise_chain(node)
+            if use_cutile and chain_certified and chain_ops:
+                use_gelu = vendor_rung(chain_ops, bias)
+                if use_gelu is not None:
+                    wt = add_constant(w2d.t().contiguous().to(torch.bfloat16).cuda())
+                    bv = add_constant(bias.detach().contiguous().to(torch.bfloat16).cuda())
+                    with graph.inserting_before(node):
+                        wt_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (wt,))
+                        bv_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (bv,))
+                        fused = graph.call_function(
+                            torch.ops.typed_lowering.vendor_conv1x1_act.default,
+                            (node.args[0], wt_node, bv_node, use_gelu),
+                        )
+                    terminal = chain_nodes[-1]
+                    terminal.replace_all_uses_with(fused)
+                    for dead in reversed(chain_nodes):
+                        graph.erase_node(dead)
+                    graph.erase_node(node)
+                    report["vendor_epilogue"] += 1
+                    continue
             if use_cutile and chain_certified and chain_ops and tile_eligible(in_channels, out_channels):
                 kernel_index, load_error = synthesize_chain_kernel(chain_ops, bias is not None)
                 if kernel_index is not None:
@@ -493,7 +575,7 @@ def merged_report(reports: list[dict]) -> dict:
     """Sum rewrite/skip counts and concatenate skip reasons across a
     model's compiled graphs."""
 
-    merged = {"fp8_linear": 0, "fp8_matmul": 0, "fp8_conv1x1": 0, "tile_epilogue": 0, "skipped": 0, "skip_reasons": []}
+    merged = {"fp8_linear": 0, "fp8_matmul": 0, "fp8_conv1x1": 0, "tile_epilogue": 0, "vendor_epilogue": 0, "skipped": 0, "skip_reasons": []}
     for report in reports:
         for key, count in report.items():
             merged[key] = merged.get(key, 0) + count
