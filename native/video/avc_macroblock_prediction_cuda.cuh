@@ -121,7 +121,8 @@ __device__ inline void avc_collect_intra_references(
         ? avc_intra_current_fetch(
               storage,current,packet,address,plane,x - 1,y - 1)
         : 128;
-    for (int item = 0; item < 2 * size; ++item) {
+    const int top_count = size == 16 ? 16 : 2 * size;
+    for (int item = 0; item < top_count; ++item) {
       const bool available = avc_intra_sample_available(
           storage,packet,plane,x + item,y - 1,address,nal,constrained_intra);
       reference->top[item] = available

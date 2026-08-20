@@ -160,7 +160,7 @@ __device__ inline int avc_macroblock_qp(
     const AvcMacroblockTopologyRow& macroblock,
     const AvcSamplePredictionMetadata& metadata,
     int plane) {
-  if (macroblock.kind == avc_mb_pcm) return 0;
+  if (macroblock.kind == avc_mb_pcm && plane == 0) return 0;
   if (plane == 0 || macroblock.nal >= metadata.slice_capacity) {
     return macroblock.qp;
   }
@@ -170,7 +170,8 @@ __device__ inline int avc_macroblock_qp(
       metadata,slice[slice_picture_parameter_id]);
   if (picture == nullptr) return macroblock.qp;
   return avc_chroma_quantization_parameter(
-      macroblock.qp,static_cast<int>(picture[
+      macroblock.kind == avc_mb_pcm ? 0 : macroblock.qp,
+      static_cast<int>(picture[
           plane == 1 ? pps_chroma_qp_offset : pps_second_chroma_qp_offset]));
 }
 
