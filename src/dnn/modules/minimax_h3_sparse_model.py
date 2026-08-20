@@ -40,9 +40,7 @@ def construct_h3_packed_execution_layout(
 ) -> H3PackedExecutionLayout:
     """Derive all condition rows once from timestep and modality ownership."""
 
-    condition_indices = timestep_indices.to(torch.int64) * 3 + modality_ids.to(
-        torch.int64
-    )
+    condition_indices = timestep_indices.to(torch.int64) * 3 + modality_ids.to(torch.int64)
     return H3PackedExecutionLayout(
         timestep_features, timestep_indices, modality_ids, condition_indices,
         video_indices, audio_indices, text_indices, text_attention, attention,

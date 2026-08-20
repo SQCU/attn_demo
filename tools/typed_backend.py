@@ -202,104 +202,103 @@ def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cuti
 
     fp8_sites, chain_sites = _site_index(plan)
     report = {"fp8_linear": 0, "fp8_matmul": 0, "linear_gelu": 0, "skipped": 0}
-    if True:
-        graph = gm.graph
-        placeholders = [n for n in graph.nodes if n.op == "placeholder"]
-        placeholder_values = {
-            n.name: v for n, v in zip(placeholders, example_inputs)
-            if isinstance(v, torch.Tensor)
-        }
-        def add_constant(tensor: torch.Tensor) -> int:
-            CONSTANTS.append(tensor)
-            return len(CONSTANTS) - 1
+    graph = gm.graph
+    placeholders = [n for n in graph.nodes if n.op == "placeholder"]
+    placeholder_values = {
+        n.name: v for n, v in zip(placeholders, example_inputs)
+        if isinstance(v, torch.Tensor)
+    }
+    def add_constant(tensor: torch.Tensor) -> int:
+        CONSTANTS.append(tensor)
+        return len(CONSTANTS) - 1
 
-        for node in list(graph.nodes):
-            if node.op != "call_function":
+    for node in list(graph.nodes):
+        if node.op != "call_function":
+            continue
+        name = _target_name(node)
+        if name == "linear":
+            weight = _resolve_tensor(gm, node.args[1] if len(node.args) > 1 else node.kwargs.get("weight"), placeholder_values)
+            bias_node = node.args[2] if len(node.args) > 2 else node.kwargs.get("bias")
+            bias = _resolve_tensor(gm, bias_node, placeholder_values) if bias_node is not None else None
+            if weight is None:
+                if _matches(node, fp8_sites) or _matches(node, chain_sites):
+                    report["skipped"] += 1
                 continue
-            name = _target_name(node)
-            if name == "linear":
-                weight = _resolve_tensor(gm, node.args[1] if len(node.args) > 1 else node.kwargs.get("weight"), placeholder_values)
-                bias_node = node.args[2] if len(node.args) > 2 else node.kwargs.get("bias")
-                bias = _resolve_tensor(gm, bias_node, placeholder_values) if bias_node is not None else None
-                if weight is None:
-                    if _matches(node, fp8_sites) or _matches(node, chain_sites):
-                        report["skipped"] += 1
-                    continue
-                users = list(node.users)
-                chain_hit = (
-                    use_cutile
-                    and _matches(node, chain_sites)
-                    and len(users) == 1
-                    and users[0].op == "call_function"
-                    and _target_name(users[0]) == "gelu"
-                    and weight.shape[1] % TK == 0
-                    and weight.shape[0] % TN == 0
-                    and bias is not None
-                )
-                if chain_hit:
-                    gelu_node = users[0]
-                    wt = add_constant(weight.detach().t().contiguous().to(torch.bfloat16).cuda())
-                    b2 = add_constant(bias.detach().reshape(1, -1).contiguous().to(torch.bfloat16).cuda())
-                    with graph.inserting_before(node):
-                        wt_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (wt,))
-                        b2_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (b2,))
-                        fused = graph.call_function(
-                            torch.ops.typed_lowering.linear_gelu.default,
-                            (node.args[0], wt_node, b2_node),
-                        )
-                    gelu_node.replace_all_uses_with(fused)
-                    graph.erase_node(gelu_node)
-                    graph.erase_node(node)
-                    report["linear_gelu"] += 1
-                    continue
-                def _ai_gate() -> bool:
-                    # Shape-based arithmetic-intensity gate: fp8 halves
-                    # compute; it can only pay where the GEMM is
-                    # compute-bound with margin (AI > 2x bf16 ridge).
-                    meta = node.args[0].meta.get("example_value", None) if hasattr(node.args[0], "meta") else None
-                    if meta is None or not hasattr(meta, "shape"):
-                        return False
-                    m = 1
-                    for d in meta.shape[:-1]:
-                        m *= int(d)
-                    k = int(weight.shape[1])
-                    n = int(weight.shape[0])
-                    intensity = (m * k * n) / max(m * k + k * n + m * n, 1)
-                    return intensity > 2 * BF16_RIDGE_FLOPS_PER_BYTE
-
-                fp8_site_hit = _matches(node, fp8_sites) and weight.shape[1] % 16 == 0 and weight.shape[0] % 16 == 0
-                if fp8_site_hit and not _ai_gate():
-                    report["skipped"] += 1  # authorized site vetoed by shape gate: recorded, not silent
-                if fp8_site_hit and _ai_gate():
-                    amax = weight.detach().abs().amax(dim=1, keepdim=True).clamp(min=1e-8).float()
-                    scale = amax / FP8_MAX
-                    w8 = add_constant((weight.detach() / scale).to(torch.float8_e4m3fn).cuda())
-                    ws = add_constant(scale.cuda())
-                    with graph.inserting_before(node):
-                        w8_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (w8,))
-                        ws_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (ws,))
-                        replaced = graph.call_function(
-                            torch.ops.typed_lowering.fp8_linear.default,
-                            (node.args[0], w8_node, ws_node, bias_node),
-                        )
-                    node.replace_all_uses_with(replaced)
-                    graph.erase_node(node)
-                    report["fp8_linear"] += 1
-                    continue
-            elif name == "matmul" and _matches(node, fp8_sites):
+            users = list(node.users)
+            chain_hit = (
+                use_cutile
+                and _matches(node, chain_sites)
+                and len(users) == 1
+                and users[0].op == "call_function"
+                and _target_name(users[0]) == "gelu"
+                and weight.shape[1] % TK == 0
+                and weight.shape[0] % TN == 0
+                and bias is not None
+            )
+            if chain_hit:
+                gelu_node = users[0]
+                wt = add_constant(weight.detach().t().contiguous().to(torch.bfloat16).cuda())
+                b2 = add_constant(bias.detach().reshape(1, -1).contiguous().to(torch.bfloat16).cuda())
                 with graph.inserting_before(node):
+                    wt_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (wt,))
+                    b2_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (b2,))
+                    fused = graph.call_function(
+                        torch.ops.typed_lowering.linear_gelu.default,
+                        (node.args[0], wt_node, b2_node),
+                    )
+                gelu_node.replace_all_uses_with(fused)
+                graph.erase_node(gelu_node)
+                graph.erase_node(node)
+                report["linear_gelu"] += 1
+                continue
+            def _ai_gate() -> bool:
+                # Shape-based arithmetic-intensity gate: fp8 halves
+                # compute; it can only pay where the GEMM is
+                # compute-bound with margin (AI > 2x bf16 ridge).
+                meta = node.args[0].meta.get("example_value", None) if hasattr(node.args[0], "meta") else None
+                if meta is None or not hasattr(meta, "shape"):
+                    return False
+                m = 1
+                for d in meta.shape[:-1]:
+                    m *= int(d)
+                k = int(weight.shape[1])
+                n = int(weight.shape[0])
+                intensity = (m * k * n) / max(m * k + k * n + m * n, 1)
+                return intensity > 2 * BF16_RIDGE_FLOPS_PER_BYTE
+
+            fp8_site_hit = _matches(node, fp8_sites) and weight.shape[1] % 16 == 0 and weight.shape[0] % 16 == 0
+            if fp8_site_hit and not _ai_gate():
+                report["skipped"] += 1  # authorized site vetoed by shape gate: recorded, not silent
+            if fp8_site_hit and _ai_gate():
+                amax = weight.detach().abs().amax(dim=1, keepdim=True).clamp(min=1e-8).float()
+                scale = amax / FP8_MAX
+                w8 = add_constant((weight.detach() / scale).to(torch.float8_e4m3fn).cuda())
+                ws = add_constant(scale.cuda())
+                with graph.inserting_before(node):
+                    w8_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (w8,))
+                    ws_node = graph.call_function(torch.ops.typed_lowering.fetch_const.default, (ws,))
                     replaced = graph.call_function(
-                        torch.ops.typed_lowering.fp8_matmul.default,
-                        (node.args[0], node.args[1]),
+                        torch.ops.typed_lowering.fp8_linear.default,
+                        (node.args[0], w8_node, ws_node, bias_node),
                     )
                 node.replace_all_uses_with(replaced)
                 graph.erase_node(node)
-                report["fp8_matmul"] += 1
-        graph.lint()
-        gm.recompile()
-        from torch._inductor.compile_fx import compile_fx
+                report["fp8_linear"] += 1
+                continue
+        elif name == "matmul" and _matches(node, fp8_sites):
+            with graph.inserting_before(node):
+                replaced = graph.call_function(
+                    torch.ops.typed_lowering.fp8_matmul.default,
+                    (node.args[0], node.args[1]),
+                )
+            node.replace_all_uses_with(replaced)
+            graph.erase_node(node)
+            report["fp8_matmul"] += 1
+    graph.lint()
+    gm.recompile()
+    from torch._inductor.compile_fx import compile_fx
 
-        return compile_fx(gm, example_inputs), report
+    return compile_fx(gm, example_inputs), report
 
 
 def make_typed_backend(plan: dict, use_cutile: bool = True):

@@ -16,7 +16,8 @@ import torch
 import timm
 
 sys.path.insert(0, ".")
-from typed_backend import typed_backend, reset_constants  # noqa: E402
+from typed_backend import make_typed_backend, merged_report, reset_constants  # noqa: E402
+from direct_style import attempt, error_string  # noqa: E402
 import inductor_counterfactual  # noqa: E402
 
 from harness_numerics import apply_numeric_config  # noqa: E402
@@ -91,7 +92,7 @@ def measure(name: str, plan: dict) -> dict:
         return record
 
     torch._dynamo.reset()
-    backend = typed_backend(plan)
+    backend, typed_reports = make_typed_backend(plan)
     typed = torch.compile(call, backend=backend)
     with torch.inference_mode():
         start = time.perf_counter()
@@ -102,7 +103,7 @@ def measure(name: str, plan: dict) -> dict:
             typed(batch)
         record["typed_ms"] = median_ms(typed, batch)
         outputs = typed(batch).float()
-    record["rewrites"] = dict(backend.report)
+    record["rewrites"] = merged_report(typed_reports)
     record["typed_vs_inductor"] = round(record["inductor_ms"] / record["typed_ms"], 3)
     record["parity_max_rel"] = round(
         ((outputs - reference).abs().max() / (reference.abs().max() + 1e-8)).item(), 5
@@ -121,7 +122,7 @@ def measure(name: str, plan: dict) -> dict:
                 if e.get("rung") not in ("fp8_e4m3", "nvfp4") or e["site"] in half
             ]
             torch._dynamo.reset()
-            half_backend = typed_backend(reduced)
+            half_backend, half_reports = make_typed_backend(reduced)
             half_typed = torch.compile(call, backend=half_backend)
             try:
                 with torch.inference_mode():
@@ -136,11 +137,11 @@ def measure(name: str, plan: dict) -> dict:
                     record["typed_ms"] = half_ms
                     record["typed_vs_inductor"] = round(record["inductor_ms"] / half_ms, 3)
                     record["parity_max_rel"] = round(half_parity, 5)
-                    record["rewrites"] = dict(half_backend.report)
+                    record["rewrites"] = merged_report(half_reports)
                     record.pop("typed_rolled_back", None)
                     record["typed_salvaged"] = f"half set ({len(half)} sites)"
             except Exception as error:
-                record["half_error"] = f"{type(error).__name__}: {error}"[:160]
+                record["half_error"] = error_string(error)
     return record
 
 
@@ -173,7 +174,7 @@ def measure_portfolio(name: str, plan: dict, allow_reduce_overhead: bool) -> dic
                 record["ro_ms"] = median_ms(ro, batch)
             candidates["reduce-overhead"] = record["ro_ms"]
         except Exception as error:
-            record["ro_error"] = f"{type(error).__name__}: {error}"[:200]
+            record["ro_error"] = error_string(error)
         finally:
             del model
             torch._dynamo.reset()
@@ -199,7 +200,7 @@ def main() -> None:
         try:
             record = measure_portfolio(name, plan, allow_ro)
         except Exception as error:
-            record = {"model": name, "error": f"{type(error).__name__}: {error}"[:300]}
+            record = {"model": name, "error": error_string(error)}
         finally:
             torch._dynamo.reset()
             reset_constants()  # baked fetch_const tensors die with the compiled graphs
