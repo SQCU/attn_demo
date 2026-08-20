@@ -49,7 +49,7 @@ def compile_video_decode_schedule(
     media: VideoSerialMediaRelation,
     coefficient_budgets: torch.Tensor,
     *,
-    maximum_access_units_per_slot: int,
+    samples_per_slot: int,
     maximum_wave_population: int,
     resident_reconstruction_blocks: int,
     coefficient_row_bytes: int,
@@ -63,28 +63,23 @@ def compile_video_decode_schedule(
     if coefficient_budgets.numel() != schedule.sample_ids.numel():
         raise ValueError("every scheduled sample requires one coefficient budget")
     if (
-        maximum_access_units_per_slot < 1
+        samples_per_slot < 1
         or maximum_wave_population < 1
         or resident_reconstruction_blocks < 1
         or coefficient_row_bytes < 1
     ):
         raise ValueError("compiled video bounds must be positive")
 
-    demand = compile_access_unit_demand(schedule, media)
-    demand_lengths = torch.diff(demand.demand_access_unit_offsets)
-    maximum_demand_length = int(torch.max(demand_lengths))
-    if maximum_demand_length > maximum_access_units_per_slot:
-        raise ValueError(
-            "one causal video demand exceeds the access-unit slot capacity"
-        )
-    demands_per_slot = max(
-        1, maximum_access_units_per_slot // maximum_demand_length
-    )
-    demand_slot_ids = torch.div(
-        torch.arange(demand_lengths.shape[0], dtype=torch.int64),
-        demands_per_slot,
+    sample_group_ids = torch.div(
+        torch.arange(schedule.sample_ids.shape[0], dtype=torch.int64),
+        samples_per_slot,
         rounding_mode="floor",
     )
+    demand = compile_access_unit_demand(
+        schedule, media, sample_group_ids
+    )
+    demand_lengths = torch.diff(demand.demand_access_unit_offsets)
+    demand_slot_ids = demand.demand_group_ids
     slot_count = int(demand_slot_ids[-1]) + 1
     slot_demand_counts = torch.bincount(
         demand_slot_ids, minlength=slot_count
@@ -164,6 +159,9 @@ def select_video_decode_slot(
         sampled_demand_ids=(
             demand.sampled_demand_ids[sampled_rows] - demand_begin
         ),
+        demand_group_ids=demand.demand_group_ids[
+            demand_begin:demand_terminal
+        ],
         demand_media_ids=demand.demand_media_ids[
             demand_begin:demand_terminal
         ],

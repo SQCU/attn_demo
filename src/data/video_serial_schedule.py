@@ -31,6 +31,7 @@ class VideoAccessUnitDemand(NamedTuple):
     sampled_media_ids: torch.Tensor
     sampled_packet_ids: torch.Tensor
     sampled_demand_ids: torch.Tensor
+    demand_group_ids: torch.Tensor
     demand_media_ids: torch.Tensor
     demand_keyframe_packets: torch.Tensor
     demand_terminal_packets: torch.Tensor
@@ -99,8 +100,17 @@ def compile_serial_media_relation(
 def compile_access_unit_demand(
     schedule: VideoSamplingSchedule,
     media: VideoSerialMediaRelation,
+    sample_group_ids: torch.Tensor | None = None,
 ) -> VideoAccessUnitDemand:
     sampled_media_ids = schedule.media_indices
+    if sample_group_ids is None:
+        sample_group_ids = torch.zeros_like(sampled_media_ids)
+    if (
+        sample_group_ids.device.type != "cpu"
+        or sample_group_ids.dtype != torch.int64
+        or sample_group_ids.shape != sampled_media_ids.shape
+    ):
+        raise TypeError("video sample groups must match the sampled CPU relation")
     presentation_rows = (
         media.presentation_media_offsets[sampled_media_ids]
         + schedule.frame_indices
@@ -110,16 +120,21 @@ def compile_access_unit_demand(
         media.packet_media_offsets[sampled_media_ids] + sampled_packet_ids
     )
     sampled_roots = media.packet_keyframe_root_rows[sampled_packet_rows]
-    span_keys = torch.bitwise_xor(
-        sampled_media_ids << 48,
-        sampled_roots,
-    )
     order = torch.argsort(sampled_packet_ids, stable=True)
-    order = order[torch.argsort(span_keys[order], stable=True)]
-    ordered_keys = span_keys[order]
+    order = order[torch.argsort(sampled_roots[order], stable=True)]
+    order = order[torch.argsort(sampled_media_ids[order], stable=True)]
+    order = order[torch.argsort(sample_group_ids[order], stable=True)]
+    new_demand = torch.ones(order.shape[0], dtype=torch.bool)
+    new_demand[1:] = torch.logical_or(
+        sample_group_ids[order[1:]] != sample_group_ids[order[:-1]],
+        torch.logical_or(
+            sampled_media_ids[order[1:]] != sampled_media_ids[order[:-1]],
+            sampled_roots[order[1:]] != sampled_roots[order[:-1]],
+        ),
+    )
     starts = torch.cat((
         torch.zeros(1, dtype=torch.int64),
-        torch.nonzero(ordered_keys[1:] != ordered_keys[:-1]).flatten() + 1,
+        torch.nonzero(new_demand[1:]).flatten() + 1,
     ))
     terminals = torch.cat((
         starts[1:],
@@ -140,7 +155,9 @@ def compile_access_unit_demand(
         dim=0,
         out=demand_access_unit_offsets[1:],
     )
-    demand_ids = torch.searchsorted(ordered_keys[starts], span_keys)
+    ordered_demand_ids = torch.cumsum(new_demand.to(torch.int64), dim=0) - 1
+    demand_ids = torch.empty_like(ordered_demand_ids)
+    demand_ids[order] = ordered_demand_ids
     access_unit_count = int(demand_access_unit_offsets[-1])
     access_unit_ids = torch.arange(access_unit_count, dtype=torch.int64)
     access_unit_demand_ids = torch.searchsorted(
@@ -155,6 +172,7 @@ def compile_access_unit_demand(
         sampled_media_ids=sampled_media_ids,
         sampled_packet_ids=sampled_packet_ids,
         sampled_demand_ids=demand_ids,
+        demand_group_ids=sample_group_ids[order[starts]],
         demand_media_ids=demand_media_ids,
         demand_keyframe_packets=demand_keyframe_packets,
         demand_terminal_packets=demand_terminal_packets,
