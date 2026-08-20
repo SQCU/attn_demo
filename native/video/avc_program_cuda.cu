@@ -156,7 +156,7 @@ __device__ void avc_publish_intra_predictions(
     }
     publish_avc_prediction(
         writer,identity,avc_mb_intra16,
-        0,0,4,4,0,-1,-1,0,0,0,0,0,0,mode);
+        0,0,4,4,0,-1,-1,0,0,0,0,0,mode);
     return;
   }
   const int mode_count = transform_8x8 ? 4 : 16;
@@ -177,7 +177,7 @@ __device__ void avc_publish_intra_predictions(
         writer,identity,
         transform_8x8 ? avc_mb_intra8 : avc_mb_intra4,
         x,y,transform_8x8 ? 2 : 1,transform_8x8 ? 2 : 1,
-        0,-1,-1,0,0,0,0,0,0,mode);
+        0,-1,-1,0,0,0,0,0,mode);
   }
 }
 
@@ -438,7 +438,7 @@ __global__ void decode_avc_program_kernel(
         static_cast<std::uint8_t>(
             contexts[404].probability_state * 2 +
             contexts[404].most_probable_symbol);
-    AvcCabacDevicePosition inter_reference_exit{256,0};
+    AvcCabacDevicePosition first_motion_x_exit{256,0};
     const int normalized_slice_type = slice[slice_type];
     const bool p_slice = normalized_slice_type == 0;
     const bool b_slice = normalized_slice_type == 1;
@@ -458,7 +458,7 @@ __global__ void decode_avc_program_kernel(
             current,&scratch->current_motion,1,skipped,0,0,0,0,0);
         publish_avc_prediction(
             &writer,identity,avc_mb_direct,0,0,4,4,0,
-            0,0,0,0,0,0,0,0,0);
+            0,0,0,0,0,0,0,0);
       } else {
         const AvcMotionCandidate left = avc_motion_candidate(
             *current,scratch->current_motion,neighbor,0,-1,0);
@@ -480,7 +480,7 @@ __global__ void decode_avc_program_kernel(
             0,skipped,0,0,0,motion_x,motion_y);
         publish_avc_prediction(
             &writer,identity,avc_mb_skip,0,0,4,4,1,
-            0,-1,motion_x,motion_y,0,0,0,0,0);
+            0,-1,motion_x,motion_y,0,0,0,0);
       }
       previous_delta_qp = 0;
     } else {
@@ -542,7 +542,7 @@ __global__ void decode_avc_program_kernel(
         const int part_count = avc_build_inter_partitions(
             &decoder,contexts,normalized_slice_type,macroblock_type,
             scratch->partitions,&no_small_subpart);
-        inter_reference_exit = avc_decode_inter_motion(
+        first_motion_x_exit = avc_decode_inter_motion(
             &decoder,contexts,&writer,current,&scratch->current_motion,
             neighbor,identity,
             normalized_slice_type,
@@ -624,7 +624,7 @@ __global__ void decode_avc_program_kernel(
           macroblock_entropy_bit_begin,macroblock_entropy_range_begin,
           macroblock_entropy_offset_begin,
           macroblock_entropy_context_404_begin,
-          inter_reference_exit.range,inter_reference_exit.offset);
+          first_motion_x_exit.range,first_motion_x_exit.offset);
     }
     decoder.enter_phase(17);
     if (decoder.decode_terminate() != 0) {

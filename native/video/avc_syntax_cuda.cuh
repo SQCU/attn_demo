@@ -17,6 +17,8 @@ struct AvcInterPartitionDevice {
   std::int8_t list_mask;
   std::int8_t direct;
   std::int8_t mode;
+  std::uint8_t motion_y_contexts[5];
+  std::int16_t motion_difference_y0;
 };
 
 __device__ inline void initialize_avc_macroblock_state(
@@ -723,17 +725,31 @@ __device__ inline AvcCabacDevicePosition avc_decode_inter_motion(
           current,current_motion,list,group_item,reference,0,0,0,0);
     }
   }
-  const AvcCabacDevicePosition reference_exit = decoder->position();
+  AvcCabacDevicePosition first_motion_x_exit{256,0};
   for (int list = 0; list < (slice_type == 1 ? 2 : 1); ++list) {
     for (int part = 0; part < part_count; ++part) {
-      const auto& item = parts[part];
+      auto& item = parts[part];
       if ((item.list_mask & (1 << list)) == 0 || item.direct) {
         continue;
       }
       const int mvd_x = avc_decode_mvd(
           decoder, contexts, *current, neighbor, list, item.x, item.y, 0);
+      if (list == 0 && part == 0) {
+        first_motion_x_exit = decoder->position();
+      }
+      if (list == 0) {
+        constexpr int motion_y_context_indices[5] = {47,50,51,52,53};
+        for (int index = 0; index < 5; ++index) {
+          const auto& context = contexts[motion_y_context_indices[index]];
+          item.motion_y_contexts[index] =
+              context.probability_state * 2 + context.most_probable_symbol;
+        }
+      }
       const int mvd_y = avc_decode_mvd(
           decoder, contexts, *current, neighbor, list, item.x, item.y, 1);
+      if (list == 0) {
+        item.motion_difference_y0 = static_cast<std::int16_t>(mvd_y);
+      }
       int prediction_x = 0;
       int prediction_y = 0;
       avc_motion_vector_prediction(
@@ -748,7 +764,7 @@ __device__ inline AvcCabacDevicePosition avc_decode_inter_motion(
   for (int part = 0; part < part_count; ++part) {
     const auto& item = parts[part];
     const int cell = item.y * 4 + item.x;
-    publish_avc_prediction(
+    const std::int64_t prediction_row = publish_avc_prediction(
         writer,macroblock_identity,
         item.direct ? avc_mb_direct : avc_mb_inter,
         item.x,item.y,item.width,item.height,item.list_mask,
@@ -757,10 +773,19 @@ __device__ inline AvcCabacDevicePosition avc_decode_inter_motion(
         current_motion->values[0][cell][1],
         current_motion->values[1][cell][0],
         current_motion->values[1][cell][1],
-        current->motion_difference[0][cell][0],
         current->motion_difference[0][cell][1],item.mode);
+    if (prediction_row >= 0) {
+      auto& prediction = writer->output->predictions[prediction_row];
+      for (int index = 0; index < 5; ++index) {
+        prediction.motion_y_contexts[index] = item.motion_y_contexts[index];
+      }
+      prediction.motion_difference_y0[0] =
+          static_cast<std::uint8_t>(item.motion_difference_y0);
+      prediction.motion_difference_y0[1] =
+          static_cast<std::uint8_t>(item.motion_difference_y0 >> 8);
+    }
   }
-  return reference_exit;
+  return first_motion_x_exit;
 }
 
 }  // namespace attn_demo::video

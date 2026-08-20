@@ -63,8 +63,8 @@ struct alignas(8) AvcMacroblockProgramRow {
   std::uint16_t entropy_range_begin;
   std::uint16_t entropy_offset_begin;
   std::uint8_t entropy_context_404_begin;
-  std::uint8_t inter_reference_exit_range_minus_256;
-  std::uint16_t inter_reference_exit_offset;
+  std::uint8_t first_motion_x_exit_range_minus_256;
+  std::uint16_t first_motion_x_exit_offset;
 };
 
 struct alignas(8) AvcPredictionProgramRow {
@@ -82,9 +82,8 @@ struct alignas(8) AvcPredictionProgramRow {
   std::uint8_t height4;
   std::uint8_t list_mask;
   std::int8_t mode;
-  std::uint8_t motion_difference_x0[2];
+  std::uint8_t motion_y_contexts[5];
   std::uint8_t motion_difference_y0[2];
-  std::uint8_t reserved[3];
 };
 
 struct alignas(8) AvcTransformProgramRow {
@@ -307,8 +306,8 @@ __device__ inline void publish_avc_macroblock(
     std::uint16_t entropy_range_begin,
     std::uint16_t entropy_offset_begin,
     std::uint8_t entropy_context_404_begin,
-    std::uint16_t inter_reference_exit_range,
-    std::uint16_t inter_reference_exit_offset,
+    std::uint16_t first_motion_x_exit_range,
+    std::uint16_t first_motion_x_exit_offset,
     std::int64_t run_length = 1) {
   if (writer->topology_enabled && writer->topology_macroblock_row >= 0 &&
       writer->topology_macroblock_row <
@@ -348,15 +347,15 @@ __device__ inline void publish_avc_macroblock(
       static_cast<std::uint16_t>(transform_count),
       entropy_bit_begin,entropy_range_begin,entropy_offset_begin,
       entropy_context_404_begin,
-      static_cast<std::uint8_t>(inter_reference_exit_range - 256),
-      inter_reference_exit_offset};
+      static_cast<std::uint8_t>(first_motion_x_exit_range - 256),
+      first_motion_x_exit_offset};
   if (writer->publication_unique >= 0 &&
       writer->publication_program_rows != nullptr) {
     writer->publication_program_rows[writer->publication_unique] = row;
   }
 }
 
-__device__ inline void publish_avc_prediction(
+__device__ inline std::int64_t publish_avc_prediction(
     AvcProgramDeviceWriter* writer,
     std::int64_t macroblock_identity,
     std::int64_t kind,
@@ -371,12 +370,11 @@ __device__ inline void publish_avc_prediction(
     std::int64_t motion_y0,
     std::int64_t motion_x1,
     std::int64_t motion_y1,
-    std::int64_t motion_difference_x0,
     std::int64_t motion_difference_y0,
     std::int64_t mode) {
   const std::int64_t row = avc_program_reserve(writer,1,1);
   if (row < 0) {
-    return;
+    return -1;
   }
   writer->output->predictions[row] = AvcPredictionProgramRow{
       macroblock_identity,
@@ -388,13 +386,10 @@ __device__ inline void publish_avc_prediction(
       static_cast<std::uint8_t>(y4),static_cast<std::uint8_t>(width4),
       static_cast<std::uint8_t>(height4),
       static_cast<std::uint8_t>(list_mask),static_cast<std::int8_t>(mode),
-      {
-          static_cast<std::uint8_t>(motion_difference_x0),
-          static_cast<std::uint8_t>(motion_difference_x0 >> 8)},
-      {
-          static_cast<std::uint8_t>(motion_difference_y0),
-          static_cast<std::uint8_t>(motion_difference_y0 >> 8)},
-      {0,0,0}};
+      {0,0,0,0,0},
+      {static_cast<std::uint8_t>(motion_difference_y0),
+       static_cast<std::uint8_t>(motion_difference_y0 >> 8)}};
+  return row;
 }
 
 __device__ inline void publish_avc_pcm_block(
