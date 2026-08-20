@@ -30,6 +30,7 @@ struct AvcMacroblockDeviceState {
   std::uint8_t ac_nonzero[24];
   std::int8_t reference_index[2][16];
   std::int16_t motion_difference[2][16][2];
+  std::int16_t motion_vector[2][16][2];
   std::uint8_t direct_cell[16];
 };
 
@@ -50,10 +51,10 @@ struct alignas(8) AvcMacroblockProgramRow {
 
 struct alignas(8) AvcPredictionProgramRow {
   std::int64_t macroblock_identity;
-  std::int16_t mvd_x0;
-  std::int16_t mvd_y0;
-  std::int16_t mvd_x1;
-  std::int16_t mvd_y1;
+  std::int16_t motion_x0;
+  std::int16_t motion_y0;
+  std::int16_t motion_x1;
+  std::int16_t motion_y1;
   std::int8_t reference0;
   std::int8_t reference1;
   std::uint8_t kind;
@@ -240,10 +241,10 @@ __device__ inline void publish_avc_prediction(
     std::int64_t list_mask,
     std::int64_t reference0,
     std::int64_t reference1,
-    std::int64_t mvd_x0,
-    std::int64_t mvd_y0,
-    std::int64_t mvd_x1,
-    std::int64_t mvd_y1,
+    std::int64_t motion_x0,
+    std::int64_t motion_y0,
+    std::int64_t motion_x1,
+    std::int64_t motion_y1,
     std::int64_t mode) {
   const std::int64_t row = avc_program_reserve(writer,1,1);
   if (row < 0) {
@@ -251,8 +252,8 @@ __device__ inline void publish_avc_prediction(
   }
   writer->output->predictions[row] = AvcPredictionProgramRow{
       macroblock_identity,
-      static_cast<std::int16_t>(mvd_x0),static_cast<std::int16_t>(mvd_y0),
-      static_cast<std::int16_t>(mvd_x1),static_cast<std::int16_t>(mvd_y1),
+      static_cast<std::int16_t>(motion_x0),static_cast<std::int16_t>(motion_y0),
+      static_cast<std::int16_t>(motion_x1),static_cast<std::int16_t>(motion_y1),
       static_cast<std::int8_t>(reference0),
       static_cast<std::int8_t>(reference1),
       static_cast<std::uint8_t>(kind),static_cast<std::uint8_t>(x4),

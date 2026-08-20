@@ -20,6 +20,7 @@ static_assert(sizeof(AvcMacroblockDeviceState) <= kMacroblockStateStride);
 struct AvcProgramKernelScratch {
   AvcMacroblockDeviceState current;
   AvcMacroblockDeviceState left;
+  AvcMacroblockDeviceState top_left;
   AvcInterPartitionDevice partitions[16];
   AvcResidualDeviceScratch residual;
 };
@@ -357,7 +358,9 @@ __global__ void decode_avc_program_kernel(
   int current_qp = slice[slice_qp];
   int previous_delta_qp = 0;
   initialize_avc_macroblock_state(&scratch->left);
+  initialize_avc_macroblock_state(&scratch->top_left);
   bool left_valid = false;
+  bool top_left_valid = false;
   bool reached_end = false;
   std::int64_t skipped_run_address = -1;
   std::int64_t skipped_run_x = 0;
@@ -377,13 +380,20 @@ __global__ void decode_avc_program_kernel(
     const std::int64_t y = address / width;
     if (x == 0) {
       left_valid = false;
+      top_left_valid = false;
     }
     auto* top_slot = reinterpret_cast<AvcMacroblockDeviceState*>(
         reinterpret_cast<std::uint8_t*>(top_states) +
         x * kMacroblockStateStride);
     const AvcNeighborDeviceState neighbor{
         left_valid ? &scratch->left : nullptr,
-        y != 0 && top_slot->decoded ? top_slot : nullptr};
+        y != 0 && top_slot->decoded ? top_slot : nullptr,
+        y != 0 && x + 1 < width
+            ? reinterpret_cast<AvcMacroblockDeviceState*>(
+                reinterpret_cast<std::uint8_t*>(top_states) +
+                (x + 1) * kMacroblockStateStride)
+            : nullptr,
+        top_left_valid ? &scratch->top_left : nullptr};
     AvcMacroblockDeviceState* current = &scratch->current;
     initialize_avc_macroblock_state(current);
     const std::int64_t identity = avc_macroblock_identity(nal,address);
@@ -405,10 +415,31 @@ __global__ void decode_avc_program_kernel(
           0,0,4,4,0,static_cast<std::int8_t>(b_slice ? 0 : 1),
           static_cast<std::int8_t>(b_slice),0};
       if (b_slice) {
-        avc_fill_partition_state(current,0,skipped,0,0,0);
-        avc_fill_partition_state(current,1,skipped,0,0,0);
+        avc_fill_partition_state(current,0,skipped,0,0,0,0,0);
+        avc_fill_partition_state(current,1,skipped,0,0,0,0,0);
+        publish_avc_prediction(
+            &writer,identity,avc_mb_direct,0,0,4,4,0,
+            0,0,0,0,0,0,0);
       } else {
-        avc_fill_partition_state(current,0,skipped,0,0,0);
+        const AvcMotionCandidate left = avc_motion_candidate(
+            *current,neighbor,0,-1,0);
+        const AvcMotionCandidate top = avc_motion_candidate(
+            *current,neighbor,0,0,-1);
+        int motion_x = 0;
+        int motion_y = 0;
+        const bool zero_left = !left.available ||
+            (left.reference == 0 && left.x == 0 && left.y == 0);
+        const bool zero_top = !top.available ||
+            (top.reference == 0 && top.x == 0 && top.y == 0);
+        if (!zero_left && !zero_top) {
+          avc_motion_vector_prediction(
+              *current,neighbor,0,skipped,0,&motion_x,&motion_y);
+        }
+        avc_fill_partition_state(
+            current,0,skipped,0,0,0,motion_x,motion_y);
+        publish_avc_prediction(
+            &writer,identity,avc_mb_skip,0,0,4,4,1,
+            0,-1,motion_x,motion_y,0,0,0);
       }
       previous_delta_qp = 0;
     } else {
@@ -501,6 +532,8 @@ __global__ void decode_avc_program_kernel(
       }
     }
     current->decoded = 1;
+    scratch->top_left = *top_slot;
+    top_left_valid = y != 0 && top_slot->decoded;
     *top_slot = *current;
     scratch->left = *current;
     left_valid = true;

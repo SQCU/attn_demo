@@ -410,19 +410,130 @@ __device__ inline int avc_decode_mvd(
   return value;
 }
 
+struct AvcMotionCandidate {
+  int reference;
+  int x;
+  int y;
+  bool available;
+};
+
+__device__ inline AvcMotionCandidate avc_motion_candidate(
+    const AvcMacroblockDeviceState& current,
+    const AvcNeighborDeviceState& neighbor,
+    int list,
+    int x,
+    int y) {
+  const AvcMacroblockDeviceState* state = nullptr;
+  int cell_x = x;
+  int cell_y = y;
+  if (x >= 0 && x < 4 && y >= 0 && y < 4) {
+    state = &current;
+  } else if (x < 0 && y >= 0 && y < 4) {
+    state = neighbor.left;
+    cell_x = 3;
+  } else if (y < 0 && x >= 0 && x < 4) {
+    state = neighbor.top;
+    cell_y = 3;
+  } else if (y < 0 && x >= 4) {
+    state = neighbor.top_right;
+    cell_x = x - 4;
+    cell_y = 3;
+  } else if (x < 0 && y < 0) {
+    state = neighbor.top_left;
+    cell_x = 3;
+    cell_y = 3;
+  }
+  if (state == nullptr || state->decoded == 0 ||
+      cell_x < 0 || cell_x >= 4 || cell_y < 0 || cell_y >= 4) {
+    return AvcMotionCandidate{-1,0,0,false};
+  }
+  const int cell = cell_y * 4 + cell_x;
+  const int reference = state->reference_index[list][cell];
+  if (reference < 0) return AvcMotionCandidate{-1,0,0,false};
+  return AvcMotionCandidate{
+      reference,state->motion_vector[list][cell][0],
+      state->motion_vector[list][cell][1],true};
+}
+
+__device__ inline int avc_motion_median(int a, int b, int c) {
+  const int minimum = a < b ? (a < c ? a : c) : (b < c ? b : c);
+  const int maximum = a > b ? (a > c ? a : c) : (b > c ? b : c);
+  return a + b + c - minimum - maximum;
+}
+
+__device__ inline void avc_motion_vector_prediction(
+    const AvcMacroblockDeviceState& current,
+    const AvcNeighborDeviceState& neighbor,
+    int list,
+    const AvcInterPartitionDevice& part,
+    int reference,
+    int* prediction_x,
+    int* prediction_y) {
+  AvcMotionCandidate a = avc_motion_candidate(
+      current,neighbor,list,part.x - 1,part.y);
+  AvcMotionCandidate b = avc_motion_candidate(
+      current,neighbor,list,part.x,part.y - 1);
+  AvcMotionCandidate c = avc_motion_candidate(
+      current,neighbor,list,part.x + part.width,part.y - 1);
+  if (!c.available) {
+    c = avc_motion_candidate(
+        current,neighbor,list,part.x - 1,part.y - 1);
+  }
+  if (!b.available && !c.available && a.available) {
+    b = a;
+    c = a;
+  }
+  const bool horizontal_half = part.width == 4 && part.height == 2;
+  const bool vertical_half = part.width == 2 && part.height == 4;
+  if (horizontal_half) {
+    const AvcMotionCandidate selected = part.y == 0 ? b : a;
+    if (selected.available && selected.reference == reference) {
+      *prediction_x = selected.x;
+      *prediction_y = selected.y;
+      return;
+    }
+  }
+  if (vertical_half) {
+    const AvcMotionCandidate selected = part.x == 0 ? a : c;
+    if (selected.available && selected.reference == reference) {
+      *prediction_x = selected.x;
+      *prediction_y = selected.y;
+      return;
+    }
+  }
+  const int matches =
+      static_cast<int>(a.available && a.reference == reference) +
+      static_cast<int>(b.available && b.reference == reference) +
+      static_cast<int>(c.available && c.reference == reference);
+  if (matches == 1) {
+    const AvcMotionCandidate selected =
+        a.available && a.reference == reference ? a :
+        (b.available && b.reference == reference ? b : c);
+    *prediction_x = selected.x;
+    *prediction_y = selected.y;
+    return;
+  }
+  *prediction_x = avc_motion_median(a.x,b.x,c.x);
+  *prediction_y = avc_motion_median(a.y,b.y,c.y);
+}
+
 __device__ inline void avc_fill_partition_state(
     AvcMacroblockDeviceState* state,
     int list,
     const AvcInterPartitionDevice& part,
     int reference,
     int mvd_x,
-    int mvd_y) {
+    int mvd_y,
+    int motion_x,
+    int motion_y) {
   for (int y = part.y; y < part.y + part.height; ++y) {
     for (int x = part.x; x < part.x + part.width; ++x) {
       const int cell = y * 4 + x;
       state->reference_index[list][cell] = reference;
       state->motion_difference[list][cell][0] = mvd_x;
       state->motion_difference[list][cell][1] = mvd_y;
+      state->motion_vector[list][cell][0] = motion_x;
+      state->motion_vector[list][cell][1] = motion_y;
       state->direct_cell[cell] = part.direct;
     }
   }
@@ -583,7 +694,8 @@ __device__ inline void avc_decode_inter_motion(
           group_item.width = x1 - x0; group_item.height = y1 - y0;
         }
       }
-      avc_fill_partition_state(current, list, group_item, reference, 0, 0);
+      avc_fill_partition_state(
+          current,list,group_item,reference,0,0,0,0);
     }
   }
   for (int list = 0; list < (slice_type == 1 ? 2 : 1); ++list) {
@@ -596,8 +708,14 @@ __device__ inline void avc_decode_inter_motion(
           decoder, contexts, *current, neighbor, list, item.x, item.y, 0);
       const int mvd_y = avc_decode_mvd(
           decoder, contexts, *current, neighbor, list, item.x, item.y, 1);
+      int prediction_x = 0;
+      int prediction_y = 0;
+      avc_motion_vector_prediction(
+          *current,neighbor,list,item,
+          group_reference[list][item.group],&prediction_x,&prediction_y);
       avc_fill_partition_state(
-          current, list, item, group_reference[list][item.group], mvd_x, mvd_y);
+          current,list,item,group_reference[list][item.group],mvd_x,mvd_y,
+          prediction_x + mvd_x,prediction_y + mvd_y);
     }
   }
   for (int part = 0; part < part_count; ++part) {
@@ -608,10 +726,10 @@ __device__ inline void avc_decode_inter_motion(
         item.direct ? avc_mb_direct : avc_mb_inter,
         item.x,item.y,item.width,item.height,item.list_mask,
         current->reference_index[0][cell],current->reference_index[1][cell],
-        current->motion_difference[0][cell][0],
-        current->motion_difference[0][cell][1],
-        current->motion_difference[1][cell][0],
-        current->motion_difference[1][cell][1],item.mode);
+        current->motion_vector[0][cell][0],
+        current->motion_vector[0][cell][1],
+        current->motion_vector[1][cell][0],
+        current->motion_vector[1][cell][1],item.mode);
   }
 }
 

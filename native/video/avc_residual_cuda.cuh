@@ -10,6 +10,8 @@ namespace attn_demo::video {
 struct AvcNeighborDeviceState {
   const AvcMacroblockDeviceState* left;
   const AvcMacroblockDeviceState* top;
+  const AvcMacroblockDeviceState* top_right;
+  const AvcMacroblockDeviceState* top_left;
 };
 
 struct AvcResidualDeviceScratch {
