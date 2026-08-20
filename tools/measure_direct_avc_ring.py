@@ -34,6 +34,10 @@ from src.data.video_serial_schedule import (
     VideoAccessUnitDemand,
     compile_serial_media_relation,
 )
+from src.data.video_reference_program import (
+    allocate_avc_reference_program,
+    resolve_avc_reference_program_out,
+)
 from src.terminal_host import terminal_host_tensor
 
 
@@ -65,6 +69,7 @@ def main() -> None:
     parser.add_argument("--transform-capacity", type=int, required=True)
     parser.add_argument("--coefficient-capacity", type=int, required=True)
     parser.add_argument("--compile-moment-prefix", action="store_true")
+    parser.add_argument("--resolve-reference-program", action="store_true")
     parser.add_argument("--report-unresolved-queries", action="store_true")
     arguments = parser.parse_args()
 
@@ -190,14 +195,26 @@ def main() -> None:
         )
 
     try:
-        for ordinal, demand in enumerate(demands):
-            staged = stage_access_unit_demand(
+        warm_staged = tuple(
+            stage_access_unit_demand(
                 ring, descriptors, media, demand, publications[ordinal], ordinal
             )
-            torch.cuda.current_stream().wait_event(staged.ready)
-            compile_query_prefix(staged, ordinal)
+            for ordinal, demand in enumerate(demands)
+        )
+        for item in warm_staged:
+            torch.cuda.current_stream().wait_event(item.ready)
+        reference_programs = tuple(
+            allocate_avc_reference_program(item.program)
+            for item in warm_staged
+        ) if arguments.resolve_reference_program else ()
+        for ordinal, item in enumerate(warm_staged):
+            compile_query_prefix(item, ordinal)
+            if reference_programs:
+                resolve_avc_reference_program_out(
+                    item.program, reference_programs[ordinal]
+                )
             release_avc_serial_program(
-                ring, staged, torch.cuda.current_stream()
+                ring, item, torch.cuda.current_stream()
             )
         torch.cuda.synchronize()
         start = torch.cuda.Event(enable_timing=True)
@@ -215,6 +232,10 @@ def main() -> None:
                 torch.cuda.current_stream().wait_event(item.ready)
             for ordinal, item in enumerate(staged):
                 compile_query_prefix(item, ordinal)
+                if reference_programs:
+                    resolve_avc_reference_program_out(
+                        item.program, reference_programs[ordinal]
+                    )
             for item in staged:
                 release_avc_serial_program(
                     ring, item, torch.cuda.current_stream()
@@ -366,6 +387,11 @@ def main() -> None:
                             )[:64]
                         ),
                     )
+        if reference_programs:
+            print("reference_status", tuple(
+                terminal_host_tensor(output.demand_status)
+                for output in reference_programs
+            ))
     finally:
         close_video_packet_descriptors(descriptors)
 
