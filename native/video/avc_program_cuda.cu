@@ -362,15 +362,8 @@ __global__ void decode_avc_program_kernel(
   bool left_valid = false;
   bool top_left_valid = false;
   bool reached_end = false;
-  std::int64_t skipped_run_address = -1;
-  std::int64_t skipped_run_x = 0;
-  std::int64_t skipped_run_y = 0;
-  std::int64_t skipped_run_length = 0;
-  std::int64_t skipped_run_qp = 0;
-  AvcMacroblockDeviceState skipped_run_state{};
   const std::int64_t first = slice[slice_first_macroblock];
   const std::int64_t macroblock_limit = width * height;
-  const bool dense_publication = *publish_all != 0;
   std::int64_t last_address = first - 1;
   for (std::int64_t address = first;
        address < macroblock_limit && decoder.error == 0 && *status == 0;
@@ -403,6 +396,12 @@ __global__ void decode_avc_program_kernel(
         publication_key,publication_hash_keys,publication_hash_rows,
         publication_hash_capacity);
     writer.enabled = *publish_all != 0 || writer.publication_unique >= 0;
+    const std::int64_t prediction_begin =
+        avc_program_begin_contiguous(&writer,1,16);
+    const std::int64_t transform_begin =
+        avc_program_begin_contiguous(&writer,2,32);
+    const std::int64_t prediction_count_begin = writer.count[1];
+    const std::int64_t transform_count_begin = writer.count[2];
     const int normalized_slice_type = slice[slice_type];
     const bool p_slice = normalized_slice_type == 0;
     const bool b_slice = normalized_slice_type == 1;
@@ -537,54 +536,17 @@ __global__ void decode_avc_program_kernel(
     *top_slot = *current;
     scratch->left = *current;
     left_valid = true;
-    if (!dense_publication) {
+    if (writer.enabled) {
       publish_avc_macroblock(
           &writer,nal_packet_ids[nal],nal,address,x,y,
-          slice[slice_type],*current,current_qp);
-    } else if (current->skipped != 0 && writer.enabled) {
-      if (skipped_run_length == 0) {
-        skipped_run_address = address;
-        skipped_run_x = x;
-        skipped_run_y = y;
-        skipped_run_qp = current_qp;
-        skipped_run_state = *current;
-      }
-      ++skipped_run_length;
-      if (skipped_run_length == 65535) {
-        publish_avc_macroblock(
-            &writer,nal_packet_ids[nal],nal,skipped_run_address,
-            skipped_run_x,skipped_run_y,slice[slice_type],
-            skipped_run_state,skipped_run_qp,skipped_run_length);
-        skipped_run_length = 0;
-      }
-    } else {
-      if (skipped_run_length != 0) {
-        const bool current_enabled = writer.enabled;
-        writer.enabled = true;
-        publish_avc_macroblock(
-            &writer,nal_packet_ids[nal],nal,skipped_run_address,
-            skipped_run_x,skipped_run_y,slice[slice_type],
-            skipped_run_state,skipped_run_qp,skipped_run_length);
-        writer.enabled = current_enabled;
-        skipped_run_length = 0;
-      }
-      if (current->skipped == 0) {
-        publish_avc_macroblock(
-            &writer,nal_packet_ids[nal],nal,address,x,y,
-            slice[slice_type],*current,current_qp);
-      }
+          slice[slice_type],*current,current_qp,
+          prediction_begin,writer.count[1] - prediction_count_begin,
+          transform_begin,writer.count[2] - transform_count_begin);
     }
     if (decoder.decode_terminate() != 0) {
       reached_end = true;
       break;
     }
-  }
-  if (dense_publication && skipped_run_length != 0 && *status == 0) {
-    writer.enabled = true;
-    publish_avc_macroblock(
-        &writer,nal_packet_ids[nal],nal,skipped_run_address,
-        skipped_run_x,skipped_run_y,slice[slice_type],
-        skipped_run_state,skipped_run_qp,skipped_run_length);
   }
   if (decoder.error != 0) {
     *status = decoder.error;

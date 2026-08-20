@@ -327,7 +327,7 @@ def allocate_avc_serial_decode_workspace(
             overflow_status=torch.empty((), dtype=torch.int32, device=device),
             program=AvcProgramDeviceRelation(
                 macroblocks=torch.empty(
-                    macroblock_capacity, 32, dtype=torch.uint8, device=device
+                    macroblock_capacity, 64, dtype=torch.uint8, device=device
                 ),
                 predictions=torch.empty(
                     prediction_capacity, 32, dtype=torch.uint8, device=device

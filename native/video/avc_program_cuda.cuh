@@ -37,6 +37,8 @@ struct AvcMacroblockDeviceState {
 struct alignas(8) AvcMacroblockProgramRow {
   std::int64_t identity;
   std::int64_t packet;
+  std::int64_t prediction_begin;
+  std::int64_t transform_begin;
   std::uint16_t x;
   std::uint16_t y;
   std::int16_t qp;
@@ -45,8 +47,11 @@ struct alignas(8) AvcMacroblockProgramRow {
   std::uint8_t syntax_type;
   std::uint8_t coded_block_pattern;
   std::uint8_t transform_8x8;
+  std::uint8_t chroma_prediction_mode;
   std::uint16_t run_length;
-  std::uint8_t reserved;
+  std::uint16_t prediction_count;
+  std::uint16_t transform_count;
+  std::uint8_t reserved[13];
 };
 
 struct alignas(8) AvcPredictionProgramRow {
@@ -80,7 +85,7 @@ struct alignas(8) AvcTransformProgramRow {
   std::uint8_t reserved[7];
 };
 
-static_assert(sizeof(AvcMacroblockProgramRow) == 32);
+static_assert(sizeof(AvcMacroblockProgramRow) == 64);
 static_assert(sizeof(AvcPredictionProgramRow) == 32);
 static_assert(sizeof(AvcTransformProgramRow) == 32);
 
@@ -181,6 +186,36 @@ __device__ inline std::int64_t avc_program_reserve(
   return row;
 }
 
+__device__ inline std::int64_t avc_program_begin_contiguous(
+    AvcProgramDeviceWriter* writer,
+    int kind,
+    int maximum_count) {
+  if (!writer->enabled) return -1;
+  if (maximum_count > kAvcProgramPageRows) {
+    *writer->status = -21;
+    return -1;
+  }
+  if (writer->page[kind] < 0 ||
+      writer->used[kind] + maximum_count > kAvcProgramPageRows) {
+    if (writer->page[kind] >= 0) {
+      avc_program_page_lengths(*writer->output,kind)[writer->page[kind]] =
+          writer->used[kind];
+    }
+    const std::int64_t page = atomicAdd(
+        reinterpret_cast<unsigned long long*>(
+            writer->output->page_counts + kind),1ull);
+    const std::int64_t page_capacity =
+        avc_program_capacity(*writer->output,kind) / kAvcProgramPageRows;
+    if (page >= page_capacity) {
+      *writer->status = -20;
+      return -1;
+    }
+    writer->page[kind] = page;
+    writer->used[kind] = 0;
+  }
+  return writer->page[kind] * kAvcProgramPageRows + writer->used[kind];
+}
+
 __device__ inline void finalize_avc_program_writer(
     AvcProgramDeviceWriter* writer) {
   for (int kind = 0; kind < 4; ++kind) {
@@ -213,6 +248,10 @@ __device__ inline void publish_avc_macroblock(
     std::int64_t slice_type,
     const AvcMacroblockDeviceState& state,
     std::int64_t qp,
+    std::int64_t prediction_begin,
+    std::int64_t prediction_count,
+    std::int64_t transform_begin,
+    std::int64_t transform_count,
     std::int64_t run_length = 1) {
   const std::int64_t row = avc_program_reserve(writer,0,1);
   if (row < 0) {
@@ -220,10 +259,15 @@ __device__ inline void publish_avc_macroblock(
   }
   writer->output->macroblocks[row] = AvcMacroblockProgramRow{
       avc_macroblock_identity(nal,address),packet,
+      prediction_begin,transform_begin,
       static_cast<std::uint16_t>(x),static_cast<std::uint16_t>(y),
       static_cast<std::int16_t>(qp),static_cast<std::uint8_t>(slice_type),
       state.kind,state.syntax_type,state.coded_block_pattern,
-      state.transform_8x8,static_cast<std::uint16_t>(run_length),0};
+      state.transform_8x8,state.chroma_prediction_mode,
+      static_cast<std::uint16_t>(run_length),
+      static_cast<std::uint16_t>(prediction_count),
+      static_cast<std::uint16_t>(transform_count),
+      {0,0,0,0,0,0,0,0,0,0,0,0,0}};
   if (writer->publication_unique >= 0 &&
       writer->publication_program_rows != nullptr) {
     writer->publication_program_rows[writer->publication_unique] = row;
