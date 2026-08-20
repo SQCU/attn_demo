@@ -15,6 +15,8 @@ argv[1] = JSON list of timm model names; argv[2] = output JSON.
 from __future__ import annotations
 
 import json
+
+from direct_style import error_string
 import os
 import sys
 import time
@@ -125,7 +127,7 @@ def measure(name: str) -> dict:
             if mode == "default":
                 record["compiled_decomposition"] = kernel_decomposition(compiled, batch)
         except Exception as error:
-            row["error"] = f"{type(error).__name__}: {error}"[:240]
+            row["error"] = error_string(error)
         record[mode] = row
     return record
 
@@ -137,7 +139,7 @@ def main() -> None:
         try:
             record = measure(name)
         except Exception as error:
-            record = {"model": name, "error": f"{type(error).__name__}: {error}"[:300]}
+            record = {"model": name, "error": error_string(error)}
         finally:
             torch._dynamo.reset()
             torch.cuda.empty_cache()

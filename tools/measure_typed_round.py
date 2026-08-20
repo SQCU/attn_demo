@@ -13,6 +13,8 @@ Per model (one JIT per (model, config) key, rows immutable):
 from __future__ import annotations
 
 import json
+
+from direct_style import error_string
 import sys
 import time
 
@@ -137,7 +139,7 @@ def main() -> None:
         try:
             record = measure(name, plan)
         except Exception as error:
-            record = {"model": name, "error": f"{type(error).__name__}: {error}"[:300]}
+            record = {"model": name, "error": error_string(error)}
         finally:
             torch._dynamo.reset()
             torch.cuda.empty_cache()

@@ -28,6 +28,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT / "tools"))
 
 from sample_benchmark_callgraphs import OUT_ROOT, LEDGER, ledger_append, pipeline  # noqa: E402
+from direct_style import staged  # noqa: E402
 import infer_numeric_refinements  # noqa: E402
 
 
@@ -67,6 +68,56 @@ def instance_entries(name: str) -> tuple[str, list[str], dict[str, list[str]]]:
     return main, classes, hints
 
 
+def stage_instances(record: dict) -> dict:
+    """Instantiate the model class tree; ground entry, classes, hints."""
+
+    main_entry, classes, hints = instance_entries(record["model"])
+    hints_path = Path("/tmp") / f"hints_{record['model']}.json"
+    hints_path.write_text(json.dumps(hints, indent=1))
+    return {"entry": main_entry, "instance_classes": classes, "hints_path": str(hints_path)}
+
+
+def stage_static(record: dict) -> dict:
+    """Emit + lower + pair the callgraph into the sample directory."""
+
+    static = pipeline(
+        record["entry"], "timm-dynamic2", OUT_ROOT,
+        extra_entries=record["instance_classes"],
+        dispatch_hints=Path(record["hints_path"]), slug=record["model"],
+    )
+    return {"static": {k: v for k, v in static.items() if k != "dir"}, "dir": static["dir"]}
+
+
+def stage_plan(record: dict) -> dict:
+    """Infer the precision plan, filtered to this instance's owners."""
+
+    sample_dir = Path(record["dir"])
+    plan = infer_numeric_refinements.analyze(sample_dir)
+    if not plan:
+        return {"plan_rungs": None, "gemm_sites": 0}
+    owners = {c.split(":")[-1].rsplit(".", 1)[0] for c in record["instance_classes"]}
+    plan["plan"] = [
+        e for e in plan["plan"]
+        if e["site"].split(":")[-1].split(".")[0] in owners
+    ]
+    plan["fused_chains"] = [
+        c for c in plan.get("fused_chains", []) if c["owner"] in owners
+    ]
+    plan["rungs"] = {}
+    for e in plan["plan"]:
+        plan["rungs"][e["rung"]] = plan["rungs"].get(e["rung"], 0) + 1
+    plan["gemm_sites"] = len(plan["plan"])
+    (sample_dir / "precision_plan.json").write_text(json.dumps(plan, indent=1))
+    return {"plan_rungs": plan["rungs"], "gemm_sites": plan["gemm_sites"]}
+
+
+DYNAMIC_SAMPLE_STAGES = (
+    ("instances", stage_instances),
+    ("static", stage_static),
+    ("plan", stage_plan),
+)
+
+
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--count", type=int, default=6)
@@ -90,26 +141,7 @@ def main() -> None:
 
     results = []
     for name in chosen:
-        record: dict[str, object] = {"model": name}
-        try:
-            main_entry, classes, hints = instance_entries(name)
-            record["entry"] = main_entry
-            record["instance_classes"] = classes
-            hints_path = Path("/tmp") / f"hints_{name}.json"
-            hints_path.write_text(json.dumps(hints, indent=1))
-            static = pipeline(
-                main_entry, "timm-dynamic2", OUT_ROOT,
-                extra_entries=classes, dispatch_hints=hints_path, slug=name,
-            )
-            record["static"] = {k: v for k, v in static.items() if k != "dir"}
-            sample_dir = Path(static["dir"])
-            plan = infer_numeric_refinements.analyze(sample_dir)
-            record["plan_rungs"] = plan["rungs"] if plan else None
-            record["gemm_sites"] = plan["gemm_sites"] if plan else 0
-            if plan:
-                (sample_dir / "precision_plan.json").write_text(json.dumps(plan, indent=1))
-        except Exception as error:
-            record["error"] = f"{type(error).__name__}: {error}"[:300]
+        record = staged({"model": name}, *DYNAMIC_SAMPLE_STAGES)
         results.append(record)
         print(json.dumps({k: record.get(k) for k in ("model", "gemm_sites", "plan_rungs", "error")}), flush=True)
 

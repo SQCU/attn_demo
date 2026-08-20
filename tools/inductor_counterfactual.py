@@ -30,6 +30,7 @@ from __future__ import annotations
 import contextlib
 import re
 from collections import defaultdict
+from direct_style import error_string
 
 SNAPSHOTS: list[dict] = []
 
@@ -96,7 +97,7 @@ def capture():
                 "kernels": [_node_record(n) for n in self.nodes],
             })
         except Exception as error:
-            SNAPSHOTS.append({"error": f"{type(error).__name__}: {error}"[:200]})
+            SNAPSHOTS.append({"error": error_string(error)})
 
     Scheduler.__init__ = wrapped
     try:

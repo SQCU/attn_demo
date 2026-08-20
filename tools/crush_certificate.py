@@ -25,6 +25,8 @@ from __future__ import annotations
 
 from argparse import ArgumentParser
 import json
+
+from direct_style import error_string
 from pathlib import Path
 
 import torch
@@ -93,7 +95,7 @@ def main() -> None:
             try:
                 profile = activation_profile(model)
             except Exception as error:
-                profile = {"error": f"{type(error).__name__}: {error}"[:160]}
+                profile = {"error": error_string(error)}
             working_set = profile.get("weight_bytes", 0) + profile.get("max_boundary_live_bytes", 0)
             report = {
                 "model": model,

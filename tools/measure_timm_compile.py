@@ -13,6 +13,8 @@ executing the compiled program on the device.
 from __future__ import annotations
 
 import json
+
+from direct_style import error_string
 import sys
 import time
 
@@ -80,7 +82,7 @@ def main() -> None:
         try:
             record = measure(name)
         except Exception as error:  # a model that fails to compile is a data point
-            record = {"model": name, "error": f"{type(error).__name__}: {error}"[:300]}
+            record = {"model": name, "error": error_string(error)}
         finally:
             torch._dynamo.reset()
             torch.cuda.empty_cache()
