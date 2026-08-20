@@ -284,7 +284,7 @@ def main() -> None:
                         ordinal,
                         terminal_host_tensor(packet_summary[:16]),
                     )
-                    slice_rows = slot.workspace.slice.values
+                    slice_rows = slot.workspace.slices.values
                     slice_packets = slice_rows[:, 0]
                     unresolved_slices = torch.isin(slice_packets, missing_packets)
                     print(
