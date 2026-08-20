@@ -458,7 +458,7 @@ __global__ void decode_avc_program_kernel(
             normalized_slice_type,
             normalized_slice_type == 0 && macroblock_type == 4,
             slice[slice_reference_count_l0],
-            slice[slice_reference_count_l1],scratch.partitions,part_count);
+            slice[slice_reference_count_l1],scratch->partitions,part_count);
         current->coded_block_pattern = avc_decode_coded_block_pattern(
             &decoder,contexts,neighbor,true);
         if ((current->coded_block_pattern & 15) != 0 &&
