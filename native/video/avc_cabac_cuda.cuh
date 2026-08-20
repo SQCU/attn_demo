@@ -23,6 +23,12 @@ struct AvcCabacDeviceDecoder {
   std::int32_t error;
   std::int32_t phase;
 
+  __device__ void enter_phase(std::int32_t value) {
+    if (error == 0) {
+      phase = value;
+    }
+  }
+
   __device__ void initialize(
       const std::uint8_t* input,
       std::int64_t size,
@@ -66,6 +72,9 @@ struct AvcCabacDeviceDecoder {
   }
 
   __device__ std::uint8_t decode_bin(AvcCabacDeviceContext* context) {
+    if (error != 0) {
+      return 0;
+    }
     const std::uint32_t range_lps = kAvcCabacRangeLps[
         context->probability_state][(range >> 6) & 3];
     range -= range_lps;
@@ -88,6 +97,9 @@ struct AvcCabacDeviceDecoder {
   }
 
   __device__ std::uint8_t decode_bypass() {
+    if (error != 0) {
+      return 0;
+    }
     offset = (offset << 1) | read_bit();
     if (offset < range) {
       return 0;
@@ -97,6 +109,9 @@ struct AvcCabacDeviceDecoder {
   }
 
   __device__ std::uint8_t decode_terminate() {
+    if (error != 0) {
+      return 0;
+    }
     range -= 2;
     if (offset >= range) {
       return 1;

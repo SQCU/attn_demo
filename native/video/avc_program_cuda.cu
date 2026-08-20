@@ -431,7 +431,7 @@ __global__ void decode_avc_program_kernel(
     const int normalized_slice_type = slice[slice_type];
     const bool p_slice = normalized_slice_type == 0;
     const bool b_slice = normalized_slice_type == 1;
-    decoder.phase = 10;
+    decoder.enter_phase(10);
     if ((p_slice || b_slice) && avc_decode_skip_flag(
             &decoder,contexts,neighbor,b_slice) != 0) {
       current->kind = b_slice ? avc_mb_direct : avc_mb_skip;
@@ -474,7 +474,7 @@ __global__ void decode_avc_program_kernel(
       previous_delta_qp = 0;
     } else {
       int macroblock_type = 0;
-      decoder.phase = 11;
+      decoder.enter_phase(11);
       if (p_slice) {
         macroblock_type = avc_decode_p_macroblock_type(&decoder,contexts);
       } else if (b_slice) {
@@ -506,15 +506,15 @@ __global__ void decode_avc_program_kernel(
           current->kind = avc_mb_intra16;
         }
         if (!pcm) {
-          decoder.phase = 12;
+          decoder.enter_phase(12);
           avc_publish_intra_predictions(
               &decoder,contexts,&writer,current,neighbor,
               identity,raw_type,current->transform_8x8);
-          decoder.phase = 13;
+          decoder.enter_phase(13);
           current->chroma_prediction_mode = avc_decode_chroma_mode(
               &decoder,contexts,neighbor);
           if (raw_type == 0) {
-            decoder.phase = 14;
+            decoder.enter_phase(14);
             current->coded_block_pattern = avc_decode_coded_block_pattern(
                 &decoder,contexts,neighbor,true);
           } else {
@@ -538,12 +538,12 @@ __global__ void decode_avc_program_kernel(
             normalized_slice_type == 0 && macroblock_type == 4,
             slice[slice_reference_count_l0],
             slice[slice_reference_count_l1],scratch->partitions,part_count);
-        decoder.phase = 14;
+        decoder.enter_phase(14);
         current->coded_block_pattern = avc_decode_coded_block_pattern(
             &decoder,contexts,neighbor,true);
         if ((current->coded_block_pattern & 15) != 0 &&
             picture[pps_transform_8x8_mode] != 0 && no_small_subpart) {
-          decoder.phase = 15;
+          decoder.enter_phase(15);
           current->transform_8x8 = avc_decode_transform_8x8(
               &decoder,contexts,neighbor);
         }
@@ -552,7 +552,7 @@ __global__ void decode_avc_program_kernel(
         previous_delta_qp = 0;
       } else if (current->coded_block_pattern != 0 ||
           current->kind == avc_mb_intra16) {
-        decoder.phase = 16;
+        decoder.enter_phase(16);
         previous_delta_qp = avc_decode_delta_qp(
             &decoder,contexts,previous_delta_qp);
         current_qp = (current_qp + previous_delta_qp + 52) % 52;
@@ -611,7 +611,7 @@ __global__ void decode_avc_program_kernel(
           prediction_begin,writer.count[1] - prediction_count_begin,
           transform_begin,writer.count[2] - transform_count_begin);
     }
-    decoder.phase = 17;
+    decoder.enter_phase(17);
     if (decoder.decode_terminate() != 0) {
       reached_end = true;
       break;
