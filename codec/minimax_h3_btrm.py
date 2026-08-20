@@ -135,10 +135,7 @@ def construct_masked_h3_trajectory_program(
     """Bind schedule edges and the complete mask cube from one window owner."""
 
     return H3MaskedTrajectoryProgram(
-        prefix,
-        window,
-        suffix,
-        construct_btrm_pair_program(len(window), device=device),
+        prefix, window, suffix, construct_btrm_pair_program(len(window), device=device)
     )
 
 

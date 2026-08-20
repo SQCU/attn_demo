@@ -220,18 +220,9 @@ def construct_h3_btrm_program(
     """Bind trajectory-derived features and one resident teacher exactly once."""
 
     return H3BTRMProgram(
-        trajectory,
-        teacher_policy,
-        H3BTRMFeatureMap(
-            state_width,
-            retained_width,
-            trajectory,
-            feature_radius,
-        ),
-        partition_head_weights,
-        student_head_weights,
-        head_ridge,
-        head_learning_rate,
+        trajectory, teacher_policy,
+        H3BTRMFeatureMap(state_width, retained_width, trajectory, feature_radius),
+        partition_head_weights, student_head_weights, head_ridge, head_learning_rate,
     )
 
 

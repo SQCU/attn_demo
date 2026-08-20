@@ -47,11 +47,7 @@ class H3SparseAttentionBackend(torch.nn.Module):
         query, key = self.rotary(query, key, operands.rotary)
         selection = self.indexer(hidden, query, key, operands.indexer)
         return self.selected_attention(
-            query,
-            key,
-            value,
-            selection.indices,
-            operands.local_support,
+            query, key, value, selection.indices, operands.local_support
         )
 
 
@@ -89,13 +85,7 @@ class CompiledH3BidirectionalSparseAttention(torch.nn.Module):
         value = self.value(hidden).unflatten(-1, (self.heads, -1))
         query = self.query_norm(query)
         key = self.key_norm(key)
-        attended = self.backend(
-            hidden,
-            query,
-            key,
-            value,
-            operands,
-        )
+        attended = self.backend(hidden, query, key, value, operands)
         return self.output(attended.flatten(-2, -1))
 
 

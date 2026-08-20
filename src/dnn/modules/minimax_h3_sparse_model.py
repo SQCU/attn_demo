@@ -44,15 +44,8 @@ def construct_h3_packed_execution_layout(
         torch.int64
     )
     return H3PackedExecutionLayout(
-        timestep_features,
-        timestep_indices,
-        modality_ids,
-        condition_indices,
-        video_indices,
-        audio_indices,
-        text_indices,
-        text_attention,
-        attention,
+        timestep_features, timestep_indices, modality_ids, condition_indices,
+        video_indices, audio_indices, text_indices, text_attention, attention,
     )
 
 

@@ -192,12 +192,17 @@ def _resolve_tensor(gm, node, placeholder_values):
     return None
 
 
-def typed_backend(plan: dict, use_cutile: bool = True):
-    _ensure_ops()
+def rewrite_graph(gm: torch.fx.GraphModule, example_inputs, plan: dict, use_cutile: bool = True):
+    """Plan-driven FX rewrite: pure function of its arguments.
+
+    Returns ``(compiled_callable, report)`` — the report is part of the
+    return value (direct style), not a side effect. ``_ensure_ops()``
+    must have run; ``make_typed_backend`` handles that.
+    """
+
     fp8_sites, chain_sites = _site_index(plan)
     report = {"fp8_linear": 0, "fp8_matmul": 0, "linear_gelu": 0, "skipped": 0}
-
-    def backend(gm: torch.fx.GraphModule, example_inputs):
+    if True:
         graph = gm.graph
         placeholders = [n for n in graph.nodes if n.op == "placeholder"]
         placeholder_values = {
@@ -294,7 +299,35 @@ def typed_backend(plan: dict, use_cutile: bool = True):
         gm.recompile()
         from torch._inductor.compile_fx import compile_fx
 
-        return compile_fx(gm, example_inputs)
+        return compile_fx(gm, example_inputs), report
 
-    backend.report = report
-    return backend
+
+def make_typed_backend(plan: dict, use_cutile: bool = True):
+    """Adapt ``rewrite_graph`` to torch.compile's imposed backend boundary.
+
+    torch.compile demands a callback ``(gm, example_inputs) -> callable``;
+    this is the one thin adapter at that boundary. Returns
+    ``(backend_fn, reports)`` — the reports list is the declared channel,
+    one report appended per compiled graph (graph breaks yield several).
+    Nothing is attached to the function object.
+    """
+
+    _ensure_ops()
+    reports: list[dict] = []
+
+    def backend(gm: torch.fx.GraphModule, example_inputs):
+        compiled, report = rewrite_graph(gm, example_inputs, plan, use_cutile)
+        reports.append(report)
+        return compiled
+
+    return backend, reports
+
+
+def merged_report(reports: list[dict]) -> dict:
+    """Sum rewrite counts across a model's compiled graphs."""
+
+    merged = {"fp8_linear": 0, "fp8_matmul": 0, "linear_gelu": 0, "skipped": 0}
+    for report in reports:
+        for key, count in report.items():
+            merged[key] = merged.get(key, 0) + count
+    return merged

@@ -91,14 +91,8 @@ class ReferenceSelectedH3SwiGLU(torch.nn.Module):
         down_weight: torch.Tensor,
     ) -> torch.Tensor:
         return reference_selected_h3_swiglu(
-            hidden,
-            selected_experts,
-            amplitudes,
-            gate_weight,
-            up_weight,
-            gate_bias,
-            up_bias,
-            down_weight,
+            hidden, selected_experts, amplitudes, gate_weight, up_weight,
+            gate_bias, up_bias, down_weight,
         )
 
 
