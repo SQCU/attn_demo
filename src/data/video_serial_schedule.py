@@ -114,7 +114,8 @@ def compile_access_unit_demand(
         sampled_media_ids << 48,
         sampled_roots,
     )
-    order = torch.argsort(span_keys, stable=True)
+    order = torch.argsort(sampled_packet_ids, stable=True)
+    order = order[torch.argsort(span_keys[order], stable=True)]
     ordered_keys = span_keys[order]
     starts = torch.cat((
         torch.zeros(1, dtype=torch.int64),
@@ -126,11 +127,9 @@ def compile_access_unit_demand(
     ))
     demand_media_ids = sampled_media_ids[order[starts]]
     demand_keyframe_packets = sampled_roots[order[starts]]
-    demand_terminal_packets = torch.segment_reduce(
-        sampled_packet_ids[order],
-        "max",
-        lengths=terminals - starts,
-    ) + 1
+    demand_terminal_packets = sampled_packet_ids[
+        order[terminals - 1]
+    ] + 1
     demand_lengths = demand_terminal_packets - demand_keyframe_packets
     demand_access_unit_offsets = torch.empty(
         demand_lengths.shape[0] + 1, dtype=torch.int64

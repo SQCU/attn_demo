@@ -89,25 +89,31 @@ def compile_video_decode_schedule(
     slot_demand_counts = torch.bincount(
         demand_slot_ids, minlength=slot_count
     )
-    slot_access_unit_counts = torch.segment_reduce(
-        demand_lengths,
-        "sum",
-        lengths=slot_demand_counts,
+    slot_access_unit_counts = torch.zeros(
+        slot_count, dtype=torch.int64
     )
-    slot_maximum_causal_depths = torch.segment_reduce(
+    slot_access_unit_counts.scatter_add_(
+        0, demand_slot_ids, demand_lengths
+    )
+    slot_maximum_causal_depths = torch.zeros(
+        slot_count, dtype=torch.int64
+    )
+    slot_maximum_causal_depths.scatter_reduce_(
+        0,
+        demand_slot_ids,
         demand_lengths,
-        "max",
-        lengths=slot_demand_counts,
+        reduce="amax",
+        include_self=True,
     )
     sample_slot_ids = demand_slot_ids[demand.sampled_demand_ids]
     slot_sample_counts = torch.bincount(
         sample_slot_ids, minlength=slot_count
     )
-    coefficient_order = torch.argsort(sample_slot_ids, stable=True)
-    slot_coefficient_counts = torch.segment_reduce(
-        coefficient_budgets.reshape(-1)[coefficient_order],
-        "sum",
-        lengths=slot_sample_counts,
+    slot_coefficient_counts = torch.zeros(
+        slot_count, dtype=torch.int64
+    )
+    slot_coefficient_counts.scatter_add_(
+        0, sample_slot_ids, coefficient_budgets.reshape(-1)
     )
     parallel_blocks = slot_demand_counts * maximum_wave_population
     resident_blocks = torch.minimum(
