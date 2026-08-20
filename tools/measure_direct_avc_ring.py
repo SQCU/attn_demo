@@ -75,6 +75,51 @@ def _packet_span_demand(first: int, terminal: int) -> VideoAccessUnitDemand:
     )
 
 
+def _report_macroblock_program(
+    program,
+    *,
+    packet: int,
+    address: int,
+) -> None:
+    transforms = program.transforms
+    page_rows = transforms.shape[0] // program.transform_page_lengths.numel()
+    rows = torch.arange(transforms.shape[0], device=transforms.device)
+    valid = rows.remainder(page_rows) < program.transform_page_lengths[
+        rows.div(page_rows, rounding_mode="floor")
+    ]
+    identities = transforms.view(torch.int64)[:, 0]
+    identity = (packet << 32) | address
+    selected = torch.nonzero(
+        torch.logical_and(valid, identities == identity),
+        as_tuple=False,
+    ).flatten()
+    selected_transforms = transforms[selected]
+    begins = selected_transforms.view(torch.int64)[:, 1]
+    counts = selected_transforms[:, 23].to(torch.int64)
+    coefficient_offsets = torch.arange(64, device=transforms.device)
+    coefficient_rows = begins[:, None] + coefficient_offsets
+    coefficient_valid = coefficient_offsets[None, :] < counts[:, None]
+    coefficient_rows = coefficient_rows.clamp_max(
+        program.coefficient_positions.shape[0] - 1
+    )
+    coefficient_relation = torch.stack(
+        (
+            program.coefficient_positions[coefficient_rows].to(torch.int64),
+            program.coefficient_values[coefficient_rows].to(torch.int64),
+            coefficient_valid.to(torch.int64),
+        ),
+        dim=2,
+    )
+    print(
+        "macroblock_transform_rows",
+        terminal_host_tensor(selected_transforms),
+    )
+    print(
+        "macroblock_coefficient_relation",
+        terminal_host_tensor(coefficient_relation),
+    )
+
+
 def _keyframe_rooted_demands(
     packet_flags: torch.Tensor,
     terminal: int,
@@ -146,6 +191,8 @@ def main() -> None:
     parser.add_argument("--reconstruct-samples", action="store_true")
     parser.add_argument("--expand-prediction-dependencies", action="store_true")
     parser.add_argument("--report-unresolved-queries", action="store_true")
+    parser.add_argument("--report-program-packet", type=int)
+    parser.add_argument("--report-program-address", type=int)
     arguments = parser.parse_args()
 
     load_video_bitstream_artifact()
@@ -502,6 +549,16 @@ def main() -> None:
             )
             for index, _ in enumerate(staged)
         ))
+        if (
+            arguments.report_program_packet is not None and
+            arguments.report_program_address is not None
+        ):
+            for item in staged:
+                _report_macroblock_program(
+                    item.program.decoded.blocks,
+                    packet=arguments.report_program_packet,
+                    address=arguments.report_program_address,
+                )
         if query_operands is not None:
             if sample_relations:
                 print("sample_reconstruction_status", tuple(
