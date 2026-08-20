@@ -243,6 +243,31 @@ def main() -> None:
             ))
             if arguments.report_unresolved_queries:
                 for ordinal, workspace in enumerate(query_operands[0]):
+                    slot = ring.slots[ordinal % len(ring.slots)]
+                    packet_nal_counts, packet_nal_frequencies = torch.unique(
+                        slot.workspace.nal.packet_counts[: staged[ordinal].packet_count],
+                        return_counts=True,
+                    )
+                    packet_status, packet_status_counts = torch.unique(
+                        slot.workspace.nal.packet_status[: staged[ordinal].packet_count],
+                        return_counts=True,
+                    )
+                    print(
+                        "packet_nal_counts",
+                        ordinal,
+                        terminal_host_tensor(
+                            torch.stack(
+                                (packet_nal_counts, packet_nal_frequencies), dim=1
+                            )
+                        ),
+                    )
+                    print(
+                        "packet_status",
+                        ordinal,
+                        terminal_host_tensor(
+                            torch.stack((packet_status, packet_status_counts), dim=1)
+                        ),
+                    )
                     relation = workspace.relation
                     unique_count = int(relation.unique_count)
                     keys = relation.unique_macroblock_keys[:unique_count]
