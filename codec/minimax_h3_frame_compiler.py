@@ -236,10 +236,9 @@ def lift_h3_residual_producer(
 ) -> H3FramedAffine:
     """Push an affine projection's residual-valued output through ``A``."""
 
-    return H3FramedAffine(
-        frame.synthesis @ weight,
-        frame.synthesis @ bias,
-    )
+    framed_weight = frame.synthesis @ weight
+    framed_bias = frame.synthesis @ bias
+    return H3FramedAffine(framed_weight, framed_bias)
 
 
 def lift_h3_residual_consumer(
