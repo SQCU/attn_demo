@@ -238,6 +238,12 @@ __device__ inline void avc_decode_and_publish_residual(
     bool implicit_coded,
     bool current_intra) {
   decoder->enter_phase(100 + category);
+  const std::uint32_t entropy_bit_begin =
+      static_cast<std::uint32_t>(decoder->bit);
+  const std::uint16_t entropy_range_begin =
+      static_cast<std::uint16_t>(decoder->range);
+  const std::uint16_t entropy_offset_begin =
+      static_cast<std::uint16_t>(decoder->offset);
   const bool dc = category == 1 || category == 7 || category == 8;
   const bool left = dc
       ? avc_neighbor_dc_nonzero(neighbor, plane, false, current_intra)
@@ -280,7 +286,12 @@ __device__ inline void avc_decode_and_publish_residual(
       static_cast<std::uint8_t>(transform_log2),
       static_cast<std::uint8_t>(category),static_cast<std::uint8_t>(count),
       static_cast<std::uint8_t>(kAvcMaximumScanPositionDevice[category] + 1),
-      {0,0,0,0,0,0,0}};
+      {
+          static_cast<std::uint8_t>(entropy_bit_begin),
+          static_cast<std::uint8_t>(entropy_bit_begin >> 8),
+          static_cast<std::uint8_t>(entropy_bit_begin >> 16),
+      },
+      entropy_range_begin,entropy_offset_begin};
 }
 
 }  // namespace attn_demo::video

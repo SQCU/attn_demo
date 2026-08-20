@@ -90,7 +90,9 @@ struct alignas(8) AvcTransformProgramRow {
   std::uint8_t category;
   std::uint8_t coefficient_count;
   std::uint8_t scan_count;
-  std::uint8_t reserved[7];
+  std::uint8_t entropy_bit_begin[3];
+  std::uint16_t entropy_range_begin;
+  std::uint16_t entropy_offset_begin;
 };
 
 struct alignas(4) AvcMacroblockTopologyRow {
