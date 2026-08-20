@@ -284,6 +284,21 @@ def main() -> None:
                         ordinal,
                         terminal_host_tensor(packet_summary[:16]),
                     )
+                    slice_rows = slot.workspace.slice.values
+                    slice_packets = slice_rows[:, 0]
+                    unresolved_slices = torch.isin(slice_packets, missing_packets)
+                    print(
+                        "unresolved_slice_fields",
+                        ordinal,
+                        terminal_host_tensor(
+                            torch.unique(
+                                slice_rows[unresolved_slices][
+                                    :, (2, 3, 4, 5, 16, 17, 18, 19, 23, 24)
+                                ],
+                                dim=0,
+                            )[:64]
+                        ),
+                    )
                     first_missing_packet = missing_packets[0]
                     program_packet_mask = (
                         (staged[ordinal].index.macroblock_keys >> 32)
