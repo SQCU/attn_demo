@@ -287,8 +287,10 @@ void reconstruct_avc_sparse_samples_cuda_out(
   } else {
     cudaLaunchAttribute cluster_attribute{};
     cluster_attribute.id = cudaLaunchAttributeClusterDimension;
-    cluster_attribute.val.clusterDim =
-        dim3(static_cast<unsigned>(blocks_per_demand),1,1);
+    cluster_attribute.val.clusterDim.x =
+        static_cast<unsigned>(blocks_per_demand);
+    cluster_attribute.val.clusterDim.y = 1;
+    cluster_attribute.val.clusterDim.z = 1;
     cudaLaunchConfig_t configuration{};
     configuration.gridDim = dim3(static_cast<unsigned>(launch_blocks));
     configuration.blockDim = dim3(kAvcReconstructionThreads);
