@@ -22,8 +22,7 @@ constexpr int kAvcReconstructionWarps = kAvcReconstructionThreads / 32;
 struct AvcReconstructionShared {
   AvcIntraReferenceSamples references[kAvcReconstructionWarps];
   AvcPreparedInterPrediction inter[kAvcReconstructionWarps];
-  std::uint8_t inter_windows[
-      kAvcReconstructionWarps * 2 * kAvcInterReferenceWindowSamples];
+  std::uint8_t inter_windows[2 * kAvcInterReferenceWindowSamples];
 };
 
 __device__ inline void avc_reconstruction_demand_barrier(
