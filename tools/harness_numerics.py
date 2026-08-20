@@ -206,6 +206,12 @@ def graphed_call(function, example):
     from direct_style import error_string
 
     try:
+        # inference_mode throughout: the callable was compiled under
+        # inference inputs; warming it in autograd mode triggers a dynamo
+        # RECOMPILE whose backward pass our custom ops don't provide
+        # (round 725584779: BackendCompilerFailed on every rewritten graph).
+        inference = torch.inference_mode()
+        inference.__enter__()
         static_in = example.clone()
         side = torch.cuda.Stream()
         side.wait_stream(torch.cuda.current_stream())
@@ -225,6 +231,7 @@ def graphed_call(function, example):
 
         replay(example)
         torch.cuda.synchronize()
+        inference.__exit__(None, None, None)
         return replay, None
     except Exception as error:
         return None, error_string(error)

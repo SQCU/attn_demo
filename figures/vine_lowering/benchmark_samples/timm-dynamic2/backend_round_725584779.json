@@ -1,0 +1,35 @@
+[
+ {
+  "model": "mixnet_xl",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "inductor_compile_s": 14.31,
+  "inductor_ms": 4.794,
+  "inductor_kernels": 631,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [],
+   "vetoed": 0,
+   "veto_reasons": []
+  },
+  "typed_row": "skipped: no authorized interventions (correct null behavior)",
+  "ro_compile_s": 7.82,
+  "ro_ms": 3.542,
+  "portfolio": {
+   "candidates": {
+    "inductor": 4.794,
+    "reduce-overhead": 3.542
+   },
+   "choice": "reduce-overhead",
+   "gain_vs_inductor": 1.353,
+   "reduce_overhead_authorized": true
+  }
+ }
+]
