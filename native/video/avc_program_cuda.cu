@@ -142,7 +142,8 @@ __device__ void avc_publish_intra_predictions(
     int raw_type,
     bool transform_8x8) {
   if (raw_type != 0) {
-    const int mode = (raw_type - 1) & 3;
+    constexpr int intra16_mode[4] = {2,1,0,3};
+    const int mode = intra16_mode[(raw_type - 1) & 3];
     for (int block = 0; block < 16; ++block) {
       current->luma_prediction_modes[block] = mode;
     }
@@ -203,7 +204,7 @@ __device__ void avc_decode_macroblock_residuals(
       if ((luma_pattern & (1 << block)) != 0) {
         avc_decode_and_publish_residual(
             decoder,contexts,writer,scratch,current,neighbor,identity,
-            0,block,3,qp,6,true,intra);
+            0,block,3,qp,6,false,intra);
       }
     }
   } else {
