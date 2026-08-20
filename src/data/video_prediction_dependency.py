@@ -17,6 +17,7 @@ class AvcPredictionDependencyState(NamedTuple):
     pending_count: torch.Tensor
     initial_unique_count: torch.Tensor
     inserted_count: torch.Tensor
+    worker_blocks: int
 
 
 def allocate_avc_prediction_dependency_state(
@@ -40,6 +41,11 @@ def allocate_avc_prediction_dependency_state(
         ),
         inserted_count=torch.empty(
             (), dtype=torch.int64, device=reference.device
+        ),
+        worker_blocks=(
+            torch.cuda.get_device_properties(reference.device)
+            .multi_processor_count
+            * 2
         ),
     )
 
@@ -69,6 +75,7 @@ def expand_avc_prediction_dependencies_out(
         state.initial_unique_count,
         state.inserted_count,
         relation.status,
+        state.worker_blocks,
     )
     return queries, state
 

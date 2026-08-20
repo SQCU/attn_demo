@@ -2,7 +2,6 @@
 #include "avc_sparse_demand_cuda.cuh"
 
 #include <ATen/ATen.h>
-#include <ATen/cuda/CUDAContext.h>
 #include <c10/cuda/CUDAGuard.h>
 #include <c10/cuda/CUDAException.h>
 #include <c10/cuda/CUDAStream.h>
@@ -272,7 +271,8 @@ void close_avc_prediction_dependencies_cuda_out(
     const at::Tensor& pending_count,
     const at::Tensor& initial_unique_count,
     const at::Tensor& inserted_count,
-    const at::Tensor& status) {
+    const at::Tensor& status,
+    std::int64_t worker_blocks) {
   TORCH_CHECK(
       topology_macroblocks.is_cuda() &&
           topology_macroblocks.scalar_type() == at::kByte &&
@@ -324,8 +324,7 @@ void close_avc_prediction_dependencies_cuda_out(
       pending_count.data_ptr<std::int64_t>(),ready.data_ptr<std::uint8_t>(),
       status.data_ptr<std::int32_t>(),topology_macroblocks.size(0),
       topology_macroblocks_per_packet};
-  const int blocks = at::cuda::getCurrentDeviceProperties()->multiProcessorCount;
-  close_avc_prediction_dependencies_kernel<<<blocks * 2,256,0,stream>>>(
+  close_avc_prediction_dependencies_kernel<<<worker_blocks,256,0,stream>>>(
       reinterpret_cast<const AvcMacroblockTopologyRow*>(
           topology_macroblocks.data_ptr<std::uint8_t>()),
       topology_macroblocks.size(0),
@@ -350,7 +349,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(d!) unique_program_rows, Tensor(e!) unique_count, "
       "Tensor(f!) ready, Tensor(g!) work_head, Tensor(h!) pending_count, "
       "Tensor(i!) initial_unique_count, Tensor(j!) inserted_count, "
-      "Tensor(k!) status) -> ()");
+      "Tensor(k!) status, int worker_blocks) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
