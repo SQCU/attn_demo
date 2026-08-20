@@ -1488,6 +1488,11 @@ def main() -> None:
             name: origin for name, (_, origin) in sorted(context.structs.items())
         },
         "class_decisions": dict(sorted(context.decisions.items())),
+        "class_attribute_types": {
+            key: dict(sorted(symbol.attribute_types.items()))
+            for key, symbol in sorted(classes.items())
+            if symbol.attribute_types
+        },
         "unmapped_annotations": dict(sorted(context.unmapped.items())),
     }
     manifest_path = arguments.out_dir / f"{name}.manifest.json"

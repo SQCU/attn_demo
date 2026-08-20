@@ -80,6 +80,13 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
 
     def is_absorbing(node_id: int) -> bool:
         node = nodes[node_id]
+        nominal = receiver_nominal(node)
+        if nominal is not None and any(
+            nominal.startswith(n)
+            for n in ("LayerNorm", "RmsNorm", "BatchNorm", "GroupNorm", "RMSNorm",
+                      "GELU", "QuickGELU", "SiLU", "ReLU", "Hardswish", "Sigmoid", "Tanh", "Softmax")
+        ):
+            return True
         if operator_label(node) in ABSORBING_LABELS:
             return True
         if any(t.startswith(ABSORBING_TIR) for t in tir_by_node.get(node_id, ())):
@@ -131,8 +138,34 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
         return True, "all paths absorbed"
 
     LINEAR_TIR = ("T_Linear", "T_Conv1d", "T_Conv2d", "T_Conv3d", "T_NDLinear")
+    LINEAR_NOMINAL = ("Linear", "Conv1d", "Conv2d", "Conv3d", "NDLinear")
+    NORM_NOMINAL = ("LayerNorm", "RmsNorm", "BatchNorm", "GroupNorm", "RMSNorm")
+    ACT_NOMINAL = ("GELU", "QuickGELU", "SiLU", "ReLU", "Hardswish", "Sigmoid", "Tanh")
+
+    # Class-attribute nominal types straight from the manifest: the type
+    # evidence for method-call receivers ("self.fc1(x)") without relying
+    # on TIR attachment to any particular twin.
+    attribute_nominals: dict[tuple[str, str], str] = {}
+    for class_key, attributes in graph.manifest.get("class_attribute_types", {}).items():
+        owner = class_key.split(":")[-1]
+        for attr, nominal in attributes.items():
+            attribute_nominals[(owner, attr)] = nominal.split(":")[-1]
+
+    def receiver_nominal(node) -> str | None:
+        text = (node.get("text") or "")
+        match = re.match(r"self\.([A-Za-z_][A-Za-z_0-9]*)\(", text)
+        if not match:
+            return None
+        owner = (node.get("function") or "").split(":")[-1].split(".")[0]
+        return attribute_nominals.get((owner, match.group(1)))
 
     def is_gemm_site(node_id: int, node) -> bool:
+        nominal = receiver_nominal(node)
+        if nominal is not None:
+            if any(nominal.startswith(n) for n in NORM_NOMINAL + ACT_NOMINAL):
+                return False
+            if any(nominal.startswith(n) for n in LINEAR_NOMINAL):
+                return True
         kind = classify(node, tir_by_node.get(node_id, []))
         if kind == "norm" or is_absorbing(node_id):
             return False
@@ -175,6 +208,9 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
     ACTIVATION_LABELS = {"F.gelu", "F.silu", "F.relu", "torch.sigmoid", "F.sigmoid"}
 
     def activation_name(node_id: int) -> str | None:
+        nominal = receiver_nominal(nodes[node_id])
+        if nominal is not None and any(nominal.startswith(a) for a in ACT_NOMINAL):
+            return nominal.lower()
         label = operator_label(nodes[node_id])
         if label in ACTIVATION_LABELS:
             return label.split(".")[-1]
@@ -194,9 +230,9 @@ def analyze(sample_dir: Path, absorb_horizon: int = 24) -> dict | None:
         if not match:
             continue
         current = site_node[index]
-        for _hop in range(4):
+        for _hop in range(5):
             consumers = succs.get(current, ())
-            if len(consumers) != 1:
+            if not consumers or len(consumers) > 2:
                 break
             current = consumers[0]
             act = activation_name(current)

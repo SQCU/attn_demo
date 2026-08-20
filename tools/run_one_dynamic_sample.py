@@ -35,6 +35,22 @@ def main() -> None:
         sample_dir = Path(static["dir"])
         plan = infer_numeric_refinements.analyze(sample_dir)
         if plan:
+            # Instance filtering: keep only sites whose owner class exists in
+            # this instance's module tree (class-level plans cover code paths
+            # some configurations never execute).
+            owners = {c.split(":")[-1].rsplit(".", 1)[0] for c in classes}
+            plan["plan"] = [
+                e for e in plan["plan"]
+                if e["site"].split(":")[-1].split(".")[0] in owners
+            ]
+            plan["fused_chains"] = [
+                c for c in plan.get("fused_chains", []) if c["owner"] in owners
+            ]
+            plan["rungs"] = {}
+            for e in plan["plan"]:
+                plan["rungs"][e["rung"]] = plan["rungs"].get(e["rung"], 0) + 1
+            plan["gemm_sites"] = len(plan["plan"])
+        if plan:
             (sample_dir / "precision_plan.json").write_text(json.dumps(plan, indent=1))
             record["plan_rungs"] = plan["rungs"]
             record["gemm_sites"] = plan["gemm_sites"]
