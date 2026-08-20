@@ -249,13 +249,13 @@ __device__ inline int avc_decode_coded_block_pattern(
   const int left = neighbor.left == nullptr ? 0 : neighbor.left->coded_block_pattern;
   int bits[4];
   int increment =
-      static_cast<int>((left & 2) == 0) +
-      2 * static_cast<int>((top & 4) == 0);
+      static_cast<int>(neighbor.left != nullptr && (left & 2) == 0) +
+      2 * static_cast<int>(neighbor.top != nullptr && (top & 4) == 0);
   bits[0] = decoder->decode_bin(contexts + 73 + increment);
   increment = static_cast<int>(bits[0] == 0) +
-      2 * static_cast<int>((top & 8) == 0);
+      2 * static_cast<int>(neighbor.top != nullptr && (top & 8) == 0);
   bits[1] = decoder->decode_bin(contexts + 73 + increment);
-  increment = static_cast<int>((left & 8) == 0) +
+  increment = static_cast<int>(neighbor.left != nullptr && (left & 8) == 0) +
       2 * static_cast<int>(bits[0] == 0);
   bits[2] = decoder->decode_bin(contexts + 73 + increment);
   increment = static_cast<int>(bits[2] == 0) +
