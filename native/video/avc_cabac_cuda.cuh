@@ -7,6 +7,8 @@
 
 namespace attn_demo::video {
 
+inline constexpr std::int64_t kAvcCabacZeroPaddingBits = 64 * 8;
+
 struct AvcCabacDeviceContext {
   std::uint8_t probability_state;
   std::uint8_t most_probable_symbol;
@@ -33,7 +35,7 @@ struct AvcCabacDeviceDecoder {
 
   __device__ std::uint8_t read_bit() {
     if (bit >= byte_size * 8) {
-      if (bit < byte_size * 8 + 16) {
+      if (bit < byte_size * 8 + kAvcCabacZeroPaddingBits) {
         ++bit;
         return 0;
       }
