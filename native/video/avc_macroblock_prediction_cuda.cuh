@@ -68,14 +68,17 @@ struct AvcInterSampleFetch {
     const int local_column = block_x - reference->column_begin;
     if (local_row < 0 || local_row >= reference->row_count ||
         local_column < 0 || local_column >= reference->column_count) {
-      atomicCAS(storage->status,0,2);
+      atomicCAS(storage->status,0,12);
       return 0;
     }
     const std::int64_t row = reference->rows[
         local_row * reference->column_count + local_column];
-    if (row < 0 || row >= storage->unique_capacity ||
-        storage->states[row] < 2) {
-      atomicCAS(storage->status,0,2);
+    if (row < 0 || row >= storage->unique_capacity) {
+      atomicCAS(storage->status,0,13);
+      return 0;
+    }
+    if (storage->states[row] < 2) {
+      atomicCAS(storage->status,0,14);
       return 0;
     }
     const int local_x = x - block_x * plane_block;
