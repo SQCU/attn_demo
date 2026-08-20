@@ -129,6 +129,7 @@ __device__ inline void avc_publish_frontier(
     std::int64_t* task_demands,
     std::uint8_t* task_phases,
     unsigned long long* task_ready,
+    unsigned long long* task_consumed,
     std::int64_t task_capacity,
     unsigned long long* task_tail,
     std::int64_t* task_remaining,
@@ -143,6 +144,13 @@ __device__ inline void avc_publish_frontier(
   for (std::int64_t item = threadIdx.x; item < count; item += blockDim.x) {
     const std::int64_t task = shared->publication_base + item;
     const std::int64_t slot = task % task_capacity;
+    if (task >= task_capacity) {
+      const unsigned long long prior = static_cast<unsigned long long>(
+          task - task_capacity + 1);
+      while (atomicAdd(task_consumed + slot,0ull) != prior) {
+        __nanosleep(64);
+      }
+    }
     task_rows[slot] = wave_rows[begin + item];
     task_buckets[slot] = bucket;
     task_demands[slot] = demand;
@@ -190,6 +198,7 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
     std::int64_t* task_demands,
     std::uint8_t* task_phases,
     unsigned long long* task_ready,
+    unsigned long long* task_consumed,
     std::int64_t task_capacity,
     unsigned long long* task_head,
     unsigned long long* task_tail,
@@ -208,6 +217,7 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
        slot < task_capacity;
        slot += static_cast<std::int64_t>(gridDim.x) * blockDim.x) {
     task_ready[slot] = 0;
+    task_consumed[slot] = 0;
   }
   grid.sync();
   if (blockIdx.x < demand_count) {
@@ -223,7 +233,7 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
           wave_rows,demand,shared.task_bucket,shared.publication_phase,
           shared.publication_begin,shared.publication_terminal,
           task_rows,task_buckets,task_demands,task_phases,task_ready,
-          task_capacity,task_tail,task_remaining,&shared);
+          task_consumed,task_capacity,task_tail,task_remaining,&shared);
     } else if (threadIdx.x == 0) {
       atomicAdd(
           reinterpret_cast<unsigned long long*>(completed_demands),1ull);
@@ -244,6 +254,10 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
         shared.task_bucket = task_buckets[slot];
         shared.task_demand = task_demands[slot];
         shared.task_phase = task_phases[slot];
+        __threadfence();
+        atomicExch(
+            task_consumed + slot,
+            static_cast<unsigned long long>(shared.task_index + 1));
       }
     }
     __syncthreads();
@@ -281,8 +295,8 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
           wave_rows,shared.task_demand,shared.task_bucket,
           shared.publication_phase,shared.publication_begin,
           shared.publication_terminal,task_rows,task_buckets,task_demands,
-          task_phases,task_ready,task_capacity,task_tail,task_remaining,
-          &shared);
+          task_phases,task_ready,task_consumed,task_capacity,task_tail,
+          task_remaining,&shared);
     }
   }
 }
@@ -320,6 +334,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& task_demands,
     const at::Tensor& task_phases,
     const at::Tensor& task_ready,
+    const at::Tensor& task_consumed,
     const at::Tensor& task_head,
     const at::Tensor& task_tail,
     const at::Tensor& task_remaining,
@@ -377,7 +392,11 @@ void reconstruct_avc_sparse_samples_cuda_out(
           task_phases.is_cuda() && task_phases.scalar_type() == at::kByte &&
           task_phases.numel() == task_rows.numel() &&
           task_ready.is_cuda() && task_ready.scalar_type() == at::kLong &&
-          task_ready.numel() == task_rows.numel() && task_rows.numel() > 0,
+          task_ready.numel() == task_rows.numel() &&
+          task_consumed.is_cuda() &&
+          task_consumed.scalar_type() == at::kLong &&
+          task_consumed.numel() == task_rows.numel() &&
+          task_rows.numel() > 0,
       "AVC sparse reconstruction task storage must share one capacity");
   TORCH_CHECK(
       task_head.is_cuda() && task_head.scalar_type() == at::kLong &&
@@ -444,6 +463,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
   auto* task_phase_pointer = task_phases.data_ptr<std::uint8_t>();
   auto* task_ready_pointer = reinterpret_cast<unsigned long long*>(
       task_ready.data_ptr<std::int64_t>());
+  auto* task_consumed_pointer = reinterpret_cast<unsigned long long*>(
+      task_consumed.data_ptr<std::int64_t>());
   std::int64_t task_capacity = task_rows.numel();
   auto* task_head_pointer = reinterpret_cast<unsigned long long*>(
       task_head.data_ptr<std::int64_t>());
@@ -457,7 +478,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
       &prediction_rows,&prediction_capacity,
       &transform_rows,&transform_capacity,&residual_rows,&demand_status_rows,
       &task_row_pointer,&task_bucket_pointer,&task_demand_pointer,
-      &task_phase_pointer,&task_ready_pointer,&task_capacity,
+      &task_phase_pointer,&task_ready_pointer,&task_consumed_pointer,
+      &task_capacity,
       &task_head_pointer,&task_tail_pointer,&task_remaining_pointer,
       &completed_demand_pointer};
   C10_CUDA_CHECK(cudaLaunchCooperativeKernel(
@@ -502,9 +524,10 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor residuals, Tensor(a!) sample_values, Tensor(b!) sample_states, "
       "Tensor(c!) demand_status, Tensor(d!) task_rows, "
       "Tensor(e!) task_buckets, Tensor(f!) task_demands, "
-      "Tensor(g!) task_phases, Tensor(h!) task_ready, Tensor(i!) task_head, "
-      "Tensor(j!) task_tail, Tensor(k!) task_remaining, "
-      "Tensor(l!) completed_demands, int resident_worker_blocks) -> ()");
+      "Tensor(g!) task_phases, Tensor(h!) task_ready, "
+      "Tensor(i!) task_consumed, Tensor(j!) task_head, "
+      "Tensor(k!) task_tail, Tensor(l!) task_remaining, "
+      "Tensor(m!) completed_demands, int resident_worker_blocks) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

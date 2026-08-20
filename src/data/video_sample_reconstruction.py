@@ -22,6 +22,7 @@ class AvcMacroblockSampleRelation(NamedTuple):
     task_demands: torch.Tensor
     task_phases: torch.Tensor
     task_ready: torch.Tensor
+    task_consumed: torch.Tensor
     task_head: torch.Tensor
     task_tail: torch.Tensor
     task_remaining: torch.Tensor
@@ -59,6 +60,9 @@ def allocate_avc_macroblock_sample_relation(
             task_capacity, dtype=torch.uint8, device=device
         ),
         task_ready=torch.empty(
+            task_capacity, dtype=torch.int64, device=device
+        ),
+        task_consumed=torch.empty(
             task_capacity, dtype=torch.int64, device=device
         ),
         task_head=torch.empty((), dtype=torch.int64, device=device),
@@ -120,6 +124,7 @@ def reconstruct_avc_macroblock_samples_out(
         output.task_demands,
         output.task_phases,
         output.task_ready,
+        output.task_consumed,
         output.task_head,
         output.task_tail,
         output.task_remaining,
