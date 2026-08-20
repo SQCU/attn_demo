@@ -3,71 +3,43 @@
   "sample": "cait_xs24_384",
   "audit_unclassified_tensor": [
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[0]"
+    "function": "ClassAttn.forward",
+    "text": "C // self.num_heads"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[0]"
+    "function": "ClassAttn.forward",
+    "text": "C // self.num_heads"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[1]"
+    "function": "ClassAttn.forward",
+    "text": "torch.nn.functional.scaled_dot_product_attention(q, k, v, dr"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
+    "function": "ClassAttn.forward",
+    "text": "q * self.scale"
    }
   ],
-  "audit_count": 27,
-  "seams": 97,
+  "audit_count": 4,
+  "seams": 111,
   "classes": {
-   "identity": 24,
+   "identity": 35,
    "alloc": 2,
    "inset_call_passthrough": 19,
    "bijection": 14,
-   "low_rank": 6,
-   "unclassified": 27,
-   "bounded_shift": 1,
-   "contraction": 4
+   "bounded_shift": 4,
+   "low_rank": 9,
+   "contraction": 24,
+   "unclassified": 4
   },
-  "locality_recoverable_fraction": 0.485,
-  "macro_segments_ge4": 3,
-  "longest_segment": 14,
+  "locality_recoverable_fraction": 0.577,
+  "macro_segments_ge4": 5,
+  "longest_segment": 35,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
  {
   "sample": "convnext_atto_ols",
   "audit_unclassified_tensor": [
-   {
-    "function": "SelectAdaptivePool2d.forward",
-    "text": "self.pool(x)"
-   },
    {
     "function": "get_autocast_dtype",
     "text": "torch.get_autocast_dtype(device)"
@@ -87,29 +59,22 @@
    {
     "function": "fast_layer_norm",
     "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
-   },
-   {
-    "function": "Mlp.forward",
-    "text": "self.fc1(x)"
-   },
-   {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
    }
   ],
-  "audit_count": 8,
-  "seams": 70,
+  "audit_count": 5,
+  "seams": 76,
   "classes": {
-   "identity": 21,
-   "unclassified": 8,
-   "bijection": 7,
-   "inset_call_passthrough": 14,
-   "low_rank": 10,
+   "identity": 29,
+   "inset_call_passthrough": 24,
+   "low_rank": 7,
+   "contraction": 1,
    "alloc": 2,
-   "bounded_shift": 8
+   "unclassified": 5,
+   "bounded_shift": 4,
+   "bijection": 4
   },
-  "locality_recoverable_fraction": 0.686,
-  "macro_segments_ge4": 5,
+  "locality_recoverable_fraction": 0.605,
+  "macro_segments_ge4": 4,
   "longest_segment": 13,
   "scan_certificates": [
    {
@@ -125,10 +90,6 @@
   "sample": "convnext_large",
   "audit_unclassified_tensor": [
    {
-    "function": "SelectAdaptivePool2d.forward",
-    "text": "self.pool(x)"
-   },
-   {
     "function": "get_autocast_dtype",
     "text": "torch.get_autocast_dtype(device)"
    },
@@ -147,30 +108,23 @@
    {
     "function": "fast_layer_norm",
     "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
-   },
-   {
-    "function": "Mlp.forward",
-    "text": "self.fc1(x)"
-   },
-   {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
    }
   ],
-  "audit_count": 8,
-  "seams": 73,
+  "audit_count": 5,
+  "seams": 79,
   "classes": {
-   "identity": 22,
-   "unclassified": 8,
-   "bijection": 7,
-   "inset_call_passthrough": 14,
-   "low_rank": 12,
+   "identity": 30,
+   "inset_call_passthrough": 24,
+   "low_rank": 9,
+   "contraction": 1,
    "alloc": 2,
-   "bounded_shift": 8
+   "unclassified": 5,
+   "bounded_shift": 4,
+   "bijection": 4
   },
-  "locality_recoverable_fraction": 0.699,
-  "macro_segments_ge4": 5,
-  "longest_segment": 13,
+  "locality_recoverable_fraction": 0.62,
+  "macro_segments_ge4": 4,
+  "longest_segment": 14,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -184,10 +138,6 @@
  {
   "sample": "convnextv2_atto",
   "audit_unclassified_tensor": [
-   {
-    "function": "SelectAdaptivePool2d.forward",
-    "text": "self.pool(x)"
-   },
    {
     "function": "get_autocast_dtype",
     "text": "torch.get_autocast_dtype(device)"
@@ -215,28 +165,21 @@
    {
     "function": "GlobalResponseNorm.forward",
     "text": "torch.addcmul(self.bias.view(self.wb_shape), self.weight.vie"
-   },
-   {
-    "function": "GlobalResponseNormMlp.forward",
-    "text": "self.fc1(x)"
-   },
-   {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
    }
   ],
-  "audit_count": 10,
-  "seams": 79,
+  "audit_count": 7,
+  "seams": 85,
   "classes": {
-   "identity": 23,
-   "unclassified": 10,
-   "bijection": 9,
-   "inset_call_passthrough": 15,
-   "low_rank": 12,
+   "identity": 30,
+   "inset_call_passthrough": 27,
+   "low_rank": 10,
+   "contraction": 3,
    "alloc": 2,
-   "bounded_shift": 8
+   "unclassified": 7,
+   "bijection": 4,
+   "bounded_shift": 2
   },
-  "locality_recoverable_fraction": 0.684,
+  "locality_recoverable_fraction": 0.565,
   "macro_segments_ge4": 6,
   "longest_segment": 13,
   "scan_certificates": [
@@ -253,10 +196,6 @@
   "sample": "convnextv2_femto",
   "audit_unclassified_tensor": [
    {
-    "function": "SelectAdaptivePool2d.forward",
-    "text": "self.pool(x)"
-   },
-   {
     "function": "get_autocast_dtype",
     "text": "torch.get_autocast_dtype(device)"
    },
@@ -283,28 +222,21 @@
    {
     "function": "GlobalResponseNorm.forward",
     "text": "torch.addcmul(self.bias.view(self.wb_shape), self.weight.vie"
-   },
-   {
-    "function": "GlobalResponseNormMlp.forward",
-    "text": "self.fc1(x)"
-   },
-   {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
    }
   ],
-  "audit_count": 10,
-  "seams": 79,
+  "audit_count": 7,
+  "seams": 85,
   "classes": {
-   "identity": 23,
-   "unclassified": 10,
-   "bijection": 9,
-   "inset_call_passthrough": 15,
-   "low_rank": 12,
+   "identity": 30,
+   "inset_call_passthrough": 27,
+   "low_rank": 10,
+   "contraction": 3,
    "alloc": 2,
-   "bounded_shift": 8
+   "unclassified": 7,
+   "bijection": 4,
+   "bounded_shift": 2
   },
-  "locality_recoverable_fraction": 0.684,
+  "locality_recoverable_fraction": 0.565,
   "macro_segments_ge4": 6,
   "longest_segment": 13,
   "scan_certificates": [
@@ -321,18 +253,18 @@
   "sample": "cspresnet50w",
   "audit_unclassified_tensor": [],
   "audit_count": 0,
-  "seams": 38,
+  "seams": 45,
   "classes": {
-   "bijection": 3,
-   "inset_call_passthrough": 9,
-   "bounded_shift": 11,
-   "low_rank": 4,
-   "identity": 9,
-   "alloc": 2
+   "inset_call_passthrough": 16,
+   "identity": 15,
+   "contraction": 1,
+   "bounded_shift": 10,
+   "alloc": 2,
+   "low_rank": 1
   },
-  "locality_recoverable_fraction": 0.763,
-  "macro_segments_ge4": 1,
-  "longest_segment": 29,
+  "locality_recoverable_fraction": 0.622,
+  "macro_segments_ge4": 3,
+  "longest_segment": 12,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -348,53 +280,53 @@
     "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
    },
    {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
-   },
-   {
-    "function": "Stem.forward",
-    "text": "self.stride[1]"
-   },
-   {
-    "function": "Stem.forward",
-    "text": "self.stride[1]"
-   },
-   {
-    "function": "Stem.forward",
-    "text": "self.stride[0]"
-   },
-   {
-    "function": "Stem.forward",
-    "text": "self.stride[0]"
-   },
-   {
-    "function": "Stem.forward",
-    "text": "self.conv(x)"
-   },
-   {
-    "function": "Downsample.forward",
-    "text": "self.conv(x)"
-   },
-   {
     "function": "ChannelAttention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_h"
+    "text": "k * self.scale"
+   },
+   {
+    "function": "ChannelBlock.forward",
+    "text": "x + self.drop_path1(cur)"
+   },
+   {
+    "function": "ChannelBlock.forward",
+    "text": "x + self.drop_path2(self.mlp(self.norm2(x)))"
+   },
+   {
+    "function": "WindowAttention.forward",
+    "text": "C // self.num_heads"
+   },
+   {
+    "function": "WindowAttention.forward",
+    "text": "q * self.scale"
+   },
+   {
+    "function": "SpatialBlock.forward",
+    "text": "x[:, :H, :W, :]"
+   },
+   {
+    "function": "SpatialBlock.forward",
+    "text": "shortcut + self.drop_path1(x)"
+   },
+   {
+    "function": "SpatialBlock.forward",
+    "text": "x + self.drop_path2(self.mlp(self.norm2(x)))"
    }
   ],
-  "audit_count": 41,
-  "seams": 184,
+  "audit_count": 10,
+  "seams": 177,
   "classes": {
-   "bijection": 41,
-   "inset_call_passthrough": 25,
-   "low_rank": 18,
-   "identity": 42,
+   "inset_call_passthrough": 29,
+   "low_rank": 14,
+   "identity": 54,
+   "contraction": 12,
    "alloc": 2,
-   "unclassified": 41,
-   "bounded_shift": 12,
-   "contraction": 3
+   "unclassified": 10,
+   "bounded_shift": 17,
+   "bijection": 39
   },
-  "locality_recoverable_fraction": 0.625,
-  "macro_segments_ge4": 12,
-  "longest_segment": 13,
+  "locality_recoverable_fraction": 0.712,
+  "macro_segments_ge4": 10,
+  "longest_segment": 26,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -413,28 +345,8 @@
     "text": "math.ceil(x / stride) - 1"
    },
    {
-    "function": "SEModule.forward",
-    "text": "self.act(self.bn(x_se))"
-   },
-   {
-    "function": "SEModule.forward",
-    "text": "self.bn(x_se)"
-   },
-   {
     "function": "ScaledStdConv2dSame.forward",
     "text": "F.conv2d(x, weight, self.bias, self.stride, self.padding, se"
-   },
-   {
-    "function": "GammaAct.forward",
-    "text": "self.act_fn(x, inplace=self.inplace).mul_(self.gamma)"
-   },
-   {
-    "function": "GammaAct.forward",
-    "text": "self.act_fn(x, inplace=self.inplace)"
-   },
-   {
-    "function": "DownsampleAvg.forward",
-    "text": "self.pool(x)"
    },
    {
     "function": "NormFreeBlock.forward",
@@ -449,20 +361,21 @@
     "text": "out * self.alpha"
    }
   ],
-  "audit_count": 11,
-  "seams": 94,
+  "audit_count": 5,
+  "seams": 100,
   "classes": {
-   "identity": 41,
-   "bijection": 4,
-   "inset_call_passthrough": 29,
+   "identity": 43,
+   "inset_call_passthrough": 39,
+   "contraction": 1,
    "alloc": 2,
-   "unclassified": 11,
-   "bounded_shift": 1,
-   "low_rank": 6
+   "unclassified": 5,
+   "bounded_shift": 3,
+   "low_rank": 6,
+   "bijection": 1
   },
-  "locality_recoverable_fraction": 0.574,
+  "locality_recoverable_fraction": 0.55,
   "macro_segments_ge4": 3,
-  "longest_segment": 25,
+  "longest_segment": 21,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -475,26 +388,21 @@
    },
    {
     "function": "DualPathBlock.forward",
-    "text": "x_s[:, :self.num_1x1_c, :, :]"
-   },
-   {
-    "function": "DualPathBlock.forward",
     "text": "torch.cat([x_s2, out2], dim=1)"
    }
   ],
-  "audit_count": 3,
-  "seams": 28,
+  "audit_count": 2,
+  "seams": 30,
   "classes": {
-   "bijection": 3,
-   "bounded_shift": 3,
-   "low_rank": 7,
-   "identity": 4,
-   "unclassified": 3,
-   "inset_call_passthrough": 8
+   "inset_call_passthrough": 19,
+   "bounded_shift": 1,
+   "identity": 5,
+   "low_rank": 3,
+   "unclassified": 2
   },
-  "locality_recoverable_fraction": 0.607,
-  "macro_segments_ge4": 2,
-  "longest_segment": 12,
+  "locality_recoverable_fraction": 0.3,
+  "macro_segments_ge4": 1,
+  "longest_segment": 4,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -504,10 +412,6 @@
    {
     "function": "Attention2d.get_attention_biases",
     "text": "torch.jit.is_tracing()"
-   },
-   {
-    "function": "Attention2d.forward",
-    "text": "self.q(x).reshape(B, self.num_heads, -1, self.N).permute(0, "
    },
    {
     "function": "Attention2d.forward",
@@ -522,10 +426,6 @@
     "text": "self.resolution[1]"
    },
    {
-    "function": "LocalGlobalQuery.forward",
-    "text": "self.local(x)"
-   },
-   {
     "function": "Attention2dDownsample.get_attention_bias",
     "text": "torch.jit.is_tracing()"
    },
@@ -534,21 +434,21 @@
     "text": "attn + self.get_attention_biases(x.device)"
    }
   ],
-  "audit_count": 8,
-  "seams": 105,
+  "audit_count": 6,
+  "seams": 118,
   "classes": {
-   "identity": 27,
-   "bounded_shift": 27,
-   "low_rank": 7,
+   "identity": 32,
+   "bounded_shift": 26,
+   "inset_call_passthrough": 30,
    "alloc": 2,
-   "inset_call_passthrough": 19,
-   "bijection": 9,
-   "unclassified": 8,
-   "contraction": 6
+   "low_rank": 6,
+   "unclassified": 6,
+   "bijection": 8,
+   "contraction": 8
   },
-  "locality_recoverable_fraction": 0.686,
-  "macro_segments_ge4": 7,
-  "longest_segment": 23,
+  "locality_recoverable_fraction": 0.627,
+  "macro_segments_ge4": 8,
+  "longest_segment": 11,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -572,45 +472,33 @@
     "text": "F.conv2d(x, weight, bias, stride=self.stride, padding=self.p"
    },
    {
-    "function": "CondConv2d.forward",
-    "text": "out.shape[-2]"
-   },
-   {
-    "function": "CondConv2d.forward",
-    "text": "out.shape[-1]"
-   },
-   {
-    "function": "conv2d_same",
-    "text": "weight.shape[-2:]"
-   },
-   {
     "function": "conv2d_same",
     "text": "F.conv2d(x, weight, bias, stride, (0, 0), dilation, groups)"
    },
    {
-    "function": "pad_same",
-    "text": "stride[0]"
+    "function": "checkpoint_seq",
+    "text": "not isinstance(functions, (tuple, list))"
    },
    {
-    "function": "DepthwiseSeparableConv.forward",
-    "text": "self.aa(x)"
+    "function": "EfficientNet.forward_head",
+    "text": "self.classifier(x)"
    }
   ],
-  "audit_count": 18,
-  "seams": 108,
+  "audit_count": 7,
+  "seams": 118,
   "classes": {
-   "bijection": 6,
-   "contraction": 2,
-   "identity": 44,
-   "unclassified": 18,
-   "inset_call_passthrough": 21,
+   "inset_call_passthrough": 36,
+   "contraction": 3,
+   "identity": 51,
+   "unclassified": 7,
+   "bijection": 5,
    "alloc": 2,
-   "low_rank": 14,
-   "bounded_shift": 1
+   "low_rank": 11,
+   "bounded_shift": 3
   },
-  "locality_recoverable_fraction": 0.62,
-  "macro_segments_ge4": 3,
-  "longest_segment": 31,
+  "locality_recoverable_fraction": 0.61,
+  "macro_segments_ge4": 4,
+  "longest_segment": 25,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -618,18 +506,6 @@
   "sample": "eva02_tiny_patch14_224",
   "audit_unclassified_tensor": [
    {
-    "function": "AttentionPoolLatent.forward",
-    "text": "self.q(q_latent).reshape(B, self.latent_len, self.num_heads,"
-   },
-   {
-    "function": "AttentionPoolLatent.forward",
-    "text": "self.q(q_latent).reshape(B, self.latent_len, self.num_heads,"
-   },
-   {
-    "function": "AttentionPoolLatent.forward",
-    "text": "self.q(q_latent)"
-   },
-   {
     "function": "fast_layer_norm",
     "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
    },
@@ -642,38 +518,50 @@
     "text": "x1 * self.act(x2)"
    },
    {
-    "function": "GluMlp.forward",
-    "text": "self.act(x2)"
-   },
-   {
-    "function": "GluMlp.forward",
-    "text": "self.act(x1) * x2"
-   },
-   {
-    "function": "GluMlp.forward",
-    "text": "self.act(x1)"
+    "function": "patch_dropout_forward",
+    "text": "torch.argsort(torch.randn(B, L, device=x.device), dim=-1)[:,"
    },
    {
     "function": "patch_dropout_forward",
-    "text": "x[:, :num_prefix_tokens]"
+    "text": "torch.argsort(torch.randn(B, L, device=x.device), dim=-1)"
+   },
+   {
+    "function": "patch_dropout_forward",
+    "text": "torch.randn(B, L, device=x.device)"
+   },
+   {
+    "function": "patch_dropout_forward",
+    "text": "torch.cat((prefix_tokens, x), dim=1)"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "build_fourier_pos_embed",
+    "text": "torch.linspace(-1.0, 1.0, steps=s, device=device, dtype=torc"
    }
   ],
-  "audit_count": 70,
-  "seams": 255,
+  "audit_count": 26,
+  "seams": 260,
   "classes": {
-   "identity": 59,
+   "identity": 86,
    "alloc": 5,
-   "contraction": 12,
-   "bijection": 41,
-   "unclassified": 70,
-   "inset_call_passthrough": 37,
-   "low_rank": 27,
-   "sparse_gather": 2,
-   "bounded_shift": 2
+   "bijection": 39,
+   "inset_call_passthrough": 44,
+   "contraction": 33,
+   "low_rank": 20,
+   "unclassified": 26,
+   "bounded_shift": 5,
+   "sparse_gather": 2
   },
-  "locality_recoverable_fraction": 0.525,
-  "macro_segments_ge4": 17,
-  "longest_segment": 20,
+  "locality_recoverable_fraction": 0.596,
+  "macro_segments_ge4": 14,
+  "longest_segment": 21,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -681,18 +569,6 @@
   "sample": "eva02_tiny_patch14_336",
   "audit_unclassified_tensor": [
    {
-    "function": "AttentionPoolLatent.forward",
-    "text": "self.q(q_latent).reshape(B, self.latent_len, self.num_heads,"
-   },
-   {
-    "function": "AttentionPoolLatent.forward",
-    "text": "self.q(q_latent).reshape(B, self.latent_len, self.num_heads,"
-   },
-   {
-    "function": "AttentionPoolLatent.forward",
-    "text": "self.q(q_latent)"
-   },
-   {
     "function": "fast_layer_norm",
     "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
    },
@@ -705,38 +581,50 @@
     "text": "x1 * self.act(x2)"
    },
    {
-    "function": "GluMlp.forward",
-    "text": "self.act(x2)"
-   },
-   {
-    "function": "GluMlp.forward",
-    "text": "self.act(x1) * x2"
-   },
-   {
-    "function": "GluMlp.forward",
-    "text": "self.act(x1)"
+    "function": "patch_dropout_forward",
+    "text": "torch.argsort(torch.randn(B, L, device=x.device), dim=-1)[:,"
    },
    {
     "function": "patch_dropout_forward",
-    "text": "x[:, :num_prefix_tokens]"
+    "text": "torch.argsort(torch.randn(B, L, device=x.device), dim=-1)"
+   },
+   {
+    "function": "patch_dropout_forward",
+    "text": "torch.randn(B, L, device=x.device)"
+   },
+   {
+    "function": "patch_dropout_forward",
+    "text": "torch.cat((prefix_tokens, x), dim=1)"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "build_fourier_pos_embed",
+    "text": "torch.linspace(-1.0, 1.0, steps=s, device=device, dtype=torc"
    }
   ],
-  "audit_count": 70,
-  "seams": 255,
+  "audit_count": 26,
+  "seams": 260,
   "classes": {
-   "identity": 59,
+   "identity": 86,
    "alloc": 5,
-   "contraction": 12,
-   "bijection": 41,
-   "unclassified": 70,
-   "inset_call_passthrough": 37,
-   "low_rank": 27,
-   "sparse_gather": 2,
-   "bounded_shift": 2
+   "bijection": 39,
+   "inset_call_passthrough": 44,
+   "contraction": 33,
+   "low_rank": 20,
+   "unclassified": 26,
+   "bounded_shift": 5,
+   "sparse_gather": 2
   },
-  "locality_recoverable_fraction": 0.525,
-  "macro_segments_ge4": 17,
-  "longest_segment": 20,
+  "locality_recoverable_fraction": 0.596,
+  "macro_segments_ge4": 14,
+  "longest_segment": 21,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -744,61 +632,61 @@
   "sample": "eva_large_patch14_336",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "AttentionPoolPrr.forward",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "_logger.info(f'Resized position embedding: {old_size} to {ne"
+   },
+   {
+    "function": "Block.forward",
+    "text": "x + self.drop_path2(self.ls2(self.mlp(self.norm2(x))))"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "VisionTransformer._pos_embed",
+    "text": "to_cat.append(self.reg_token.expand(x.shape[0], -1, -1))"
    }
   ],
-  "audit_count": 49,
-  "seams": 185,
+  "audit_count": 13,
+  "seams": 165,
   "classes": {
-   "identity": 44,
+   "identity": 54,
    "alloc": 5,
-   "unclassified": 49,
+   "contraction": 17,
    "bijection": 24,
-   "contraction": 18,
-   "inset_call_passthrough": 23,
-   "low_rank": 20,
-   "bounded_shift": 2
+   "low_rank": 19,
+   "unclassified": 13,
+   "inset_call_passthrough": 28,
+   "bounded_shift": 5
   },
-  "locality_recoverable_fraction": 0.514,
-  "macro_segments_ge4": 10,
-  "longest_segment": 12,
+  "locality_recoverable_fraction": 0.648,
+  "macro_segments_ge4": 7,
+  "longest_segment": 42,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -813,60 +701,37 @@
   "sample": "gmlp_s16_224",
   "audit_unclassified_tensor": [
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[0]"
+    "function": "checkpoint_seq",
+    "text": "functions.children()"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[0]"
+    "function": "SpatialGatingBlock.forward",
+    "text": "x + self.drop_path(self.mlp_channels(self.norm(x)))"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[1]"
+    "function": "MlpMixer.forward_features",
+    "text": "not torch.jit.is_scripting()"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
+    "function": "MlpMixer.forward_features",
+    "text": "torch.jit.is_scripting()"
    }
   ],
-  "audit_count": 22,
-  "seams": 79,
+  "audit_count": 4,
+  "seams": 71,
   "classes": {
-   "identity": 24,
+   "identity": 29,
    "alloc": 2,
-   "inset_call_passthrough": 14,
+   "inset_call_passthrough": 15,
    "bijection": 10,
-   "low_rank": 6,
-   "unclassified": 22,
-   "bounded_shift": 1
+   "contraction": 4,
+   "bounded_shift": 2,
+   "low_rank": 5,
+   "unclassified": 4
   },
-  "locality_recoverable_fraction": 0.544,
+  "locality_recoverable_fraction": 0.676,
   "macro_segments_ge4": 3,
-  "longest_segment": 15,
+  "longest_segment": 37,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -874,60 +739,37 @@
   "sample": "gmlp_ti16_224",
   "audit_unclassified_tensor": [
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[0]"
+    "function": "checkpoint_seq",
+    "text": "functions.children()"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[0]"
+    "function": "SpatialGatingBlock.forward",
+    "text": "x + self.drop_path(self.mlp_channels(self.norm(x)))"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[1]"
+    "function": "MlpMixer.forward_features",
+    "text": "not torch.jit.is_scripting()"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
+    "function": "MlpMixer.forward_features",
+    "text": "torch.jit.is_scripting()"
    }
   ],
-  "audit_count": 22,
-  "seams": 79,
+  "audit_count": 4,
+  "seams": 71,
   "classes": {
-   "identity": 24,
+   "identity": 29,
    "alloc": 2,
-   "inset_call_passthrough": 14,
+   "inset_call_passthrough": 15,
    "bijection": 10,
-   "low_rank": 6,
-   "unclassified": 22,
-   "bounded_shift": 1
+   "contraction": 4,
+   "bounded_shift": 2,
+   "low_rank": 5,
+   "unclassified": 4
   },
-  "locality_recoverable_fraction": 0.544,
+  "locality_recoverable_fraction": 0.676,
   "macro_segments_ge4": 3,
-  "longest_segment": 15,
+  "longest_segment": 37,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -947,22 +789,6 @@
     "text": "x * self.gamma"
    },
    {
-    "function": "get_resized_mask",
-    "text": "mask.shape[2:]"
-   },
-   {
-    "function": "get_resized_mask",
-    "text": "mask.shape[2:]"
-   },
-   {
-    "function": "undo_windowing",
-    "text": "x.shape[0]"
-   },
-   {
-    "function": "undo_windowing",
-    "text": "x.shape[-1]"
-   },
-   {
     "function": "Unroll.forward",
     "text": "B *= math.prod(strides)"
    },
@@ -973,69 +799,59 @@
    {
     "function": "Unroll.forward",
     "text": "math.prod(self.size)"
+   },
+   {
+    "function": "Reroll.forward",
+    "text": "N // math.prod(strides)"
+   },
+   {
+    "function": "Reroll.forward",
+    "text": "math.prod(strides)"
+   },
+   {
+    "function": "MaskUnitAttention.forward",
+    "text": "q * self.scale"
+   },
+   {
+    "function": "HieraBlock.forward",
+    "text": "torch.cat([x.view(x.shape[0], self.attn.q_stride, -1, x.shap"
    }
   ],
-  "audit_count": 55,
-  "seams": 197,
+  "audit_count": 22,
+  "seams": 185,
   "classes": {
-   "low_rank": 15,
-   "identity": 58,
-   "inset_call_passthrough": 23,
+   "low_rank": 13,
+   "identity": 66,
+   "inset_call_passthrough": 25,
+   "contraction": 11,
    "alloc": 3,
-   "unclassified": 55,
-   "bounded_shift": 2,
+   "unclassified": 22,
+   "bounded_shift": 6,
    "bijection": 38,
-   "contraction": 2,
    "sparse_gather": 1
   },
-  "locality_recoverable_fraction": 0.589,
-  "macro_segments_ge4": 7,
-  "longest_segment": 26,
+  "locality_recoverable_fraction": 0.681,
+  "macro_segments_ge4": 10,
+  "longest_segment": 32,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
  {
   "sample": "lcnet_035",
-  "audit_unclassified_tensor": [
-   {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
-   },
-   {
-    "function": "MobileNetV3.forward_features",
-    "text": "self.conv_stem(x)"
-   },
-   {
-    "function": "MobileNetV3.forward_features",
-    "text": "self.blocks(x)"
-   },
-   {
-    "function": "MobileNetV3.forward_head",
-    "text": "self.conv_head(x)"
-   },
-   {
-    "function": "MobileNetV3.forward_head",
-    "text": "self.norm_head(x)"
-   },
-   {
-    "function": "MobileNetV3.forward_head",
-    "text": "self.act2(x)"
-   }
-  ],
-  "audit_count": 6,
-  "seams": 48,
+  "audit_unclassified_tensor": [],
+  "audit_count": 0,
+  "seams": 58,
   "classes": {
-   "bijection": 2,
-   "identity": 17,
+   "inset_call_passthrough": 25,
+   "identity": 21,
    "alloc": 2,
-   "inset_call_passthrough": 11,
    "contraction": 3,
-   "low_rank": 7,
-   "unclassified": 6
+   "low_rank": 5,
+   "bounded_shift": 2
   },
-  "locality_recoverable_fraction": 0.583,
+  "locality_recoverable_fraction": 0.517,
   "macro_segments_ge4": 1,
-  "longest_segment": 22,
+  "longest_segment": 17,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -1048,46 +864,20 @@
  },
  {
   "sample": "lcnet_100",
-  "audit_unclassified_tensor": [
-   {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
-   },
-   {
-    "function": "MobileNetV3.forward_features",
-    "text": "self.conv_stem(x)"
-   },
-   {
-    "function": "MobileNetV3.forward_features",
-    "text": "self.blocks(x)"
-   },
-   {
-    "function": "MobileNetV3.forward_head",
-    "text": "self.conv_head(x)"
-   },
-   {
-    "function": "MobileNetV3.forward_head",
-    "text": "self.norm_head(x)"
-   },
-   {
-    "function": "MobileNetV3.forward_head",
-    "text": "self.act2(x)"
-   }
-  ],
-  "audit_count": 6,
-  "seams": 48,
+  "audit_unclassified_tensor": [],
+  "audit_count": 0,
+  "seams": 58,
   "classes": {
-   "bijection": 2,
-   "identity": 17,
+   "inset_call_passthrough": 25,
+   "identity": 21,
    "alloc": 2,
-   "inset_call_passthrough": 11,
    "contraction": 3,
-   "low_rank": 7,
-   "unclassified": 6
+   "low_rank": 5,
+   "bounded_shift": 2
   },
-  "locality_recoverable_fraction": 0.583,
+  "locality_recoverable_fraction": 0.517,
   "macro_segments_ge4": 1,
-  "longest_segment": 22,
+  "longest_segment": 17,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -1102,26 +892,22 @@
   "sample": "legacy_seresnet34",
   "audit_unclassified_tensor": [],
   "audit_count": 0,
-  "seams": 17,
+  "seams": 27,
   "classes": {
-   "bijection": 1,
-   "low_rank": 1,
-   "identity": 7,
-   "inset_call_passthrough": 8
+   "inset_call_passthrough": 13,
+   "low_rank": 3,
+   "bounded_shift": 4,
+   "identity": 7
   },
-  "locality_recoverable_fraction": 0.529,
+  "locality_recoverable_fraction": 0.519,
   "macro_segments_ge4": 1,
-  "longest_segment": 9,
+  "longest_segment": 12,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
  {
   "sample": "maxvit_rmlp_small_rw_224",
   "audit_unclassified_tensor": [
-   {
-    "function": "SelectAdaptivePool2d.forward",
-    "text": "self.pool(x)"
-   },
    {
     "function": "get_autocast_dtype",
     "text": "torch.get_autocast_dtype(device)"
@@ -1147,33 +933,25 @@
     "text": "x * self.gamma"
    },
    {
-    "function": "Mlp.forward",
-    "text": "self.fc1(x)"
-   },
-   {
-    "function": "RelPosMlp.get_bias",
-    "text": "self.bias_act(relative_position_bias)"
-   },
-   {
     "function": "RelPosMlp.forward",
     "text": "attn + self.get_bias()"
    }
   ],
-  "audit_count": 51,
-  "seams": 197,
+  "audit_count": 7,
+  "seams": 187,
   "classes": {
-   "identity": 51,
-   "unclassified": 51,
-   "bijection": 33,
-   "inset_call_passthrough": 34,
+   "identity": 65,
+   "inset_call_passthrough": 47,
+   "contraction": 11,
    "alloc": 2,
-   "low_rank": 24,
-   "bounded_shift": 1,
-   "contraction": 1
+   "unclassified": 7,
+   "low_rank": 19,
+   "bounded_shift": 6,
+   "bijection": 30
   },
-  "locality_recoverable_fraction": 0.563,
-  "macro_segments_ge4": 10,
-  "longest_segment": 19,
+  "locality_recoverable_fraction": 0.652,
+  "macro_segments_ge4": 8,
+  "longest_segment": 32,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -1200,35 +978,23 @@
     "text": "x_split[i]"
    },
    {
-    "function": "EfficientNet.forward_features",
-    "text": "self.conv_stem(x)"
-   },
-   {
-    "function": "EfficientNet.forward_features",
-    "text": "self.blocks(x)"
-   },
-   {
-    "function": "EfficientNet.forward_features",
-    "text": "self.conv_head(x)"
-   },
-   {
     "function": "EfficientNet.forward_head",
     "text": "self.classifier(x)"
    }
   ],
-  "audit_count": 7,
-  "seams": 50,
+  "audit_count": 4,
+  "seams": 65,
   "classes": {
-   "bijection": 1,
-   "identity": 14,
+   "inset_call_passthrough": 28,
+   "identity": 21,
    "alloc": 2,
-   "inset_call_passthrough": 15,
-   "unclassified": 7,
-   "low_rank": 11
+   "unclassified": 4,
+   "low_rank": 8,
+   "bounded_shift": 2
   },
-  "locality_recoverable_fraction": 0.56,
+  "locality_recoverable_fraction": 0.508,
   "macro_segments_ge4": 2,
-  "longest_segment": 11,
+  "longest_segment": 8,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -1248,35 +1014,23 @@
     "text": "x_split[i]"
    },
    {
-    "function": "EfficientNet.forward_features",
-    "text": "self.conv_stem(x)"
-   },
-   {
-    "function": "EfficientNet.forward_features",
-    "text": "self.blocks(x)"
-   },
-   {
-    "function": "EfficientNet.forward_features",
-    "text": "self.conv_head(x)"
-   },
-   {
     "function": "EfficientNet.forward_head",
     "text": "self.classifier(x)"
    }
   ],
-  "audit_count": 7,
-  "seams": 50,
+  "audit_count": 4,
+  "seams": 65,
   "classes": {
-   "bijection": 1,
-   "identity": 14,
+   "inset_call_passthrough": 28,
+   "identity": 21,
    "alloc": 2,
-   "inset_call_passthrough": 15,
-   "unclassified": 7,
-   "low_rank": 11
+   "unclassified": 4,
+   "low_rank": 8,
+   "bounded_shift": 2
   },
-  "locality_recoverable_fraction": 0.56,
+  "locality_recoverable_fraction": 0.508,
   "macro_segments_ge4": 2,
-  "longest_segment": 11,
+  "longest_segment": 8,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -1284,35 +1038,22 @@
   "sample": "mnasnet_050",
   "audit_unclassified_tensor": [
    {
-    "function": "EfficientNet.forward_features",
-    "text": "self.conv_stem(x)"
-   },
-   {
-    "function": "EfficientNet.forward_features",
-    "text": "self.blocks(x)"
-   },
-   {
-    "function": "EfficientNet.forward_features",
-    "text": "self.conv_head(x)"
-   },
-   {
     "function": "EfficientNet.forward_head",
     "text": "self.classifier(x)"
    }
   ],
-  "audit_count": 4,
-  "seams": 42,
+  "audit_count": 1,
+  "seams": 57,
   "classes": {
-   "bijection": 1,
-   "identity": 14,
+   "inset_call_passthrough": 26,
+   "identity": 21,
    "alloc": 2,
-   "inset_call_passthrough": 11,
-   "low_rank": 10,
-   "unclassified": 4
+   "low_rank": 7,
+   "unclassified": 1
   },
-  "locality_recoverable_fraction": 0.643,
+  "locality_recoverable_fraction": 0.526,
   "macro_segments_ge4": 1,
-  "longest_segment": 19,
+  "longest_segment": 12,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -1320,62 +1061,62 @@
   "sample": "naflexvit_base_patch16_parfac_gap",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "patch_dropout_forward",
+    "text": "torch.argsort(torch.randn(B, L, device=x.device), dim=-1)[:,"
+   },
+   {
+    "function": "patch_dropout_forward",
+    "text": "torch.argsort(torch.randn(B, L, device=x.device), dim=-1)"
+   },
+   {
+    "function": "patch_dropout_forward",
+    "text": "torch.randn(B, L, device=x.device)"
+   },
+   {
+    "function": "patch_dropout_forward",
+    "text": "keep_indices.sort(dim=-1)[0]"
+   },
+   {
+    "function": "patch_dropout_forward",
+    "text": "keep_indices.sort(dim=-1)"
+   },
+   {
+    "function": "patch_dropout_forward",
+    "text": "torch.cat((prefix_tokens, x), dim=1)"
+   },
+   {
+    "function": "resample_patch_embed",
+    "text": "torch.linalg.pinv(resize_mat)"
    }
   ],
-  "audit_count": 120,
-  "seams": 420,
+  "audit_count": 71,
+  "seams": 395,
   "classes": {
-   "identity": 91,
+   "identity": 109,
    "alloc": 10,
-   "unclassified": 120,
-   "bijection": 68,
-   "contraction": 32,
-   "inset_call_passthrough": 41,
-   "low_rank": 39,
-   "bounded_shift": 14,
+   "contraction": 34,
+   "bijection": 58,
+   "low_rank": 34,
+   "unclassified": 71,
+   "inset_call_passthrough": 58,
+   "bounded_shift": 16,
    "sparse_gather": 5
   },
-  "locality_recoverable_fraction": 0.529,
-  "macro_segments_ge4": 22,
-  "longest_segment": 24,
+  "locality_recoverable_fraction": 0.575,
+  "macro_segments_ge4": 24,
+  "longest_segment": 22,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -1383,20 +1124,8 @@
   "sample": "nf_regnet_b5",
   "audit_unclassified_tensor": [
    {
-    "function": "SEModule.forward",
-    "text": "self.act(self.bn(x_se))"
-   },
-   {
-    "function": "SEModule.forward",
-    "text": "self.bn(x_se)"
-   },
-   {
     "function": "ScaledStdConv2d.forward",
     "text": "F.conv2d(x, weight, self.bias, self.stride, self.padding, se"
-   },
-   {
-    "function": "DownsampleAvg.forward",
-    "text": "self.pool(x)"
    },
    {
     "function": "NormFreeBlock.forward",
@@ -1420,22 +1149,24 @@
    },
    {
     "function": "NormFreeNet.forward_features",
-    "text": "self.stages(x)"
+    "text": "self.final_act(x)"
    }
   ],
-  "audit_count": 11,
-  "seams": 61,
+  "audit_count": 7,
+  "seams": 68,
   "classes": {
-   "identity": 18,
-   "bijection": 4,
-   "inset_call_passthrough": 20,
+   "identity": 20,
+   "inset_call_passthrough": 29,
+   "contraction": 1,
    "alloc": 2,
    "low_rank": 6,
-   "unclassified": 11
+   "bounded_shift": 2,
+   "bijection": 1,
+   "unclassified": 7
   },
-  "locality_recoverable_fraction": 0.492,
+  "locality_recoverable_fraction": 0.456,
   "macro_segments_ge4": 2,
-  "longest_segment": 17,
+  "longest_segment": 14,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -1445,26 +1176,22 @@
    {
     "function": "ByobNet.forward_features",
     "text": "self.stages(x)"
-   },
-   {
-    "function": "ByobNet.forward_features",
-    "text": "self.final_conv(x)"
    }
   ],
-  "audit_count": 2,
-  "seams": 46,
+  "audit_count": 1,
+  "seams": 53,
   "classes": {
-   "bijection": 3,
-   "inset_call_passthrough": 13,
+   "inset_call_passthrough": 22,
+   "identity": 17,
+   "contraction": 1,
    "bounded_shift": 8,
-   "low_rank": 5,
-   "identity": 13,
    "alloc": 2,
-   "unclassified": 2
+   "low_rank": 2,
+   "unclassified": 1
   },
-  "locality_recoverable_fraction": 0.674,
+  "locality_recoverable_fraction": 0.547,
   "macro_segments_ge4": 2,
-  "longest_segment": 19,
+  "longest_segment": 12,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -1512,17 +1239,17 @@
     "text": "spo.append(sp)"
    }
   ],
-  "audit_count": 20,
-  "seams": 44,
+  "audit_count": 17,
+  "seams": 48,
   "classes": {
-   "bijection": 1,
-   "inset_call_passthrough": 12,
-   "unclassified": 20,
-   "identity": 11
+   "inset_call_passthrough": 19,
+   "unclassified": 17,
+   "identity": 9,
+   "bounded_shift": 3
   },
-  "locality_recoverable_fraction": 0.273,
-  "macro_segments_ge4": 1,
-  "longest_segment": 4,
+  "locality_recoverable_fraction": 0.25,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
   "scan_certificates": [
    {
     "function": "timm.models.res2net:Bottle2neck.forward",
@@ -1549,45 +1276,42 @@
     "text": "not isinstance(functions, (tuple, list))"
    },
    {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
+    "function": "Bottleneck.forward",
+    "text": "x += shortcut"
    },
    {
-    "function": "Bottleneck.forward",
-    "text": "self.conv1(x)"
-   },
-   {
-    "function": "Bottleneck.forward",
+    "function": "ResNet.forward_features",
     "text": "self.bn1(x)"
    },
    {
-    "function": "Bottleneck.forward",
+    "function": "ResNet.forward_features",
     "text": "self.act1(x)"
    },
    {
-    "function": "Bottleneck.forward",
-    "text": "self.conv2(x)"
+    "function": "ResNet.forward_features",
+    "text": "not torch.jit.is_scripting()"
    },
    {
-    "function": "Bottleneck.forward",
-    "text": "self.bn2(x)"
+    "function": "ResNet.forward_features",
+    "text": "torch.jit.is_scripting()"
    },
    {
-    "function": "Bottleneck.forward",
-    "text": "self.drop_block(x)"
+    "function": "ResNet.forward_head",
+    "text": "self.fc(x)"
    }
   ],
-  "audit_count": 26,
-  "seams": 45,
+  "audit_count": 9,
+  "seams": 46,
   "classes": {
-   "bijection": 1,
-   "inset_call_passthrough": 12,
-   "unclassified": 26,
-   "identity": 6
+   "inset_call_passthrough": 21,
+   "unclassified": 9,
+   "identity": 9,
+   "bounded_shift": 4,
+   "low_rank": 3
   },
-  "locality_recoverable_fraction": 0.156,
-  "macro_segments_ge4": 0,
-  "longest_segment": 0,
+  "locality_recoverable_fraction": 0.348,
+  "macro_segments_ge4": 1,
+  "longest_segment": 8,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -1607,55 +1331,52 @@
     "text": "not isinstance(functions, (tuple, list))"
    },
    {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
+    "function": "BasicBlock.forward",
+    "text": "self.downsample(shortcut)"
    },
    {
     "function": "BasicBlock.forward",
-    "text": "self.conv1(x)"
+    "text": "x += shortcut"
    },
    {
-    "function": "BasicBlock.forward",
+    "function": "ResNet.forward_features",
     "text": "self.bn1(x)"
    },
    {
-    "function": "BasicBlock.forward",
-    "text": "self.drop_block(x)"
-   },
-   {
-    "function": "BasicBlock.forward",
+    "function": "ResNet.forward_features",
     "text": "self.act1(x)"
    },
    {
-    "function": "BasicBlock.forward",
-    "text": "self.aa(x)"
+    "function": "ResNet.forward_features",
+    "text": "not torch.jit.is_scripting()"
    },
    {
-    "function": "BasicBlock.forward",
-    "text": "self.conv2(x)"
+    "function": "ResNet.forward_features",
+    "text": "torch.jit.is_scripting()"
+   },
+   {
+    "function": "ResNet.forward_head",
+    "text": "self.fc(x)"
    }
   ],
-  "audit_count": 23,
-  "seams": 42,
+  "audit_count": 10,
+  "seams": 43,
   "classes": {
-   "bijection": 1,
-   "inset_call_passthrough": 12,
-   "unclassified": 23,
-   "identity": 6
+   "inset_call_passthrough": 20,
+   "unclassified": 10,
+   "identity": 8,
+   "bounded_shift": 3,
+   "low_rank": 2
   },
-  "locality_recoverable_fraction": 0.167,
-  "macro_segments_ge4": 0,
-  "longest_segment": 0,
+  "locality_recoverable_fraction": 0.302,
+  "macro_segments_ge4": 1,
+  "longest_segment": 5,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
  {
   "sample": "resnetblur101d",
   "audit_unclassified_tensor": [
-   {
-    "function": "BlurPool2d.forward",
-    "text": "x.shape[1]"
-   },
    {
     "function": "BlurPool2d.forward",
     "text": "self.filt.expand(channels, 1, self.filt_size, self.filt_size"
@@ -1673,38 +1394,42 @@
     "text": "not isinstance(functions, (tuple, list))"
    },
    {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
+    "function": "Bottleneck.forward",
+    "text": "x += shortcut"
    },
    {
-    "function": "Bottleneck.forward",
-    "text": "self.conv1(x)"
-   },
-   {
-    "function": "Bottleneck.forward",
+    "function": "ResNet.forward_features",
     "text": "self.bn1(x)"
    },
    {
-    "function": "Bottleneck.forward",
+    "function": "ResNet.forward_features",
     "text": "self.act1(x)"
    },
    {
-    "function": "Bottleneck.forward",
-    "text": "self.conv2(x)"
+    "function": "ResNet.forward_features",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "ResNet.forward_features",
+    "text": "torch.jit.is_scripting()"
+   },
+   {
+    "function": "ResNet.forward_head",
+    "text": "self.fc(x)"
    }
   ],
-  "audit_count": 26,
+  "audit_count": 10,
   "seams": 50,
   "classes": {
-   "bijection": 1,
-   "bounded_shift": 1,
-   "unclassified": 26,
-   "inset_call_passthrough": 14,
-   "identity": 8
+   "inset_call_passthrough": 21,
+   "bounded_shift": 5,
+   "unclassified": 10,
+   "identity": 11,
+   "low_rank": 3
   },
-  "locality_recoverable_fraction": 0.2,
-  "macro_segments_ge4": 0,
-  "longest_segment": 0,
+  "locality_recoverable_fraction": 0.38,
+  "macro_segments_ge4": 1,
+  "longest_segment": 8,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -1717,29 +1442,19 @@
  },
  {
   "sample": "resnetv2_34d",
-  "audit_unclassified_tensor": [
-   {
-    "function": "DownsampleAvg.forward",
-    "text": "self.conv(self.pool(x))"
-   },
-   {
-    "function": "DownsampleAvg.forward",
-    "text": "self.pool(x)"
-   }
-  ],
-  "audit_count": 2,
-  "seams": 45,
+  "audit_unclassified_tensor": [],
+  "audit_count": 0,
+  "seams": 49,
   "classes": {
-   "bijection": 3,
-   "inset_call_passthrough": 15,
-   "identity": 14,
+   "inset_call_passthrough": 24,
+   "identity": 18,
+   "contraction": 1,
    "alloc": 2,
-   "low_rank": 9,
-   "unclassified": 2
+   "low_rank": 4
   },
-  "locality_recoverable_fraction": 0.622,
+  "locality_recoverable_fraction": 0.49,
   "macro_segments_ge4": 2,
-  "longest_segment": 16,
+  "longest_segment": 12,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -1755,35 +1470,23 @@
     "text": "std.expand(x.shape)"
    },
    {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
-   },
-   {
     "function": "PreActBottleneck.forward",
     "text": "self.conv3(self.norm3(x))"
-   },
-   {
-    "function": "DownsampleAvg.forward",
-    "text": "self.conv(self.pool(x))"
-   },
-   {
-    "function": "DownsampleAvg.forward",
-    "text": "self.pool(x)"
    }
   ],
-  "audit_count": 6,
-  "seams": 61,
+  "audit_count": 3,
+  "seams": 64,
   "classes": {
-   "bijection": 13,
-   "inset_call_passthrough": 20,
-   "identity": 18,
+   "inset_call_passthrough": 33,
+   "identity": 21,
+   "contraction": 1,
    "alloc": 2,
-   "unclassified": 6,
-   "low_rank": 2
+   "bijection": 4,
+   "unclassified": 3
   },
-  "locality_recoverable_fraction": 0.574,
+  "locality_recoverable_fraction": 0.422,
   "macro_segments_ge4": 2,
-  "longest_segment": 15,
+  "longest_segment": 12,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -1798,28 +1501,23 @@
   "sample": "rexnet_130",
   "audit_unclassified_tensor": [
    {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
-   },
-   {
     "function": "LinearBottleneck.forward",
     "text": "torch.cat([x[:, 0:self.in_channels] + shortcut, x[:, self.in"
    }
   ],
-  "audit_count": 2,
-  "seams": 47,
+  "audit_count": 1,
+  "seams": 54,
   "classes": {
    "identity": 12,
-   "bijection": 3,
-   "inset_call_passthrough": 11,
+   "inset_call_passthrough": 25,
+   "contraction": 4,
    "bounded_shift": 7,
-   "low_rank": 8,
-   "unclassified": 2,
-   "contraction": 4
+   "low_rank": 5,
+   "unclassified": 1
   },
-  "locality_recoverable_fraction": 0.638,
+  "locality_recoverable_fraction": 0.444,
   "macro_segments_ge4": 3,
-  "longest_segment": 19,
+  "longest_segment": 6,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -1827,28 +1525,23 @@
   "sample": "rexnet_150",
   "audit_unclassified_tensor": [
    {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
-   },
-   {
     "function": "LinearBottleneck.forward",
     "text": "torch.cat([x[:, 0:self.in_channels] + shortcut, x[:, self.in"
    }
   ],
-  "audit_count": 2,
-  "seams": 47,
+  "audit_count": 1,
+  "seams": 54,
   "classes": {
    "identity": 12,
-   "bijection": 3,
-   "inset_call_passthrough": 11,
+   "inset_call_passthrough": 25,
+   "contraction": 4,
    "bounded_shift": 7,
-   "low_rank": 8,
-   "unclassified": 2,
-   "contraction": 4
+   "low_rank": 5,
+   "unclassified": 1
   },
-  "locality_recoverable_fraction": 0.638,
+  "locality_recoverable_fraction": 0.444,
   "macro_segments_ge4": 3,
-  "longest_segment": 19,
+  "longest_segment": 6,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -1856,35 +1549,23 @@
   "sample": "semnasnet_140",
   "audit_unclassified_tensor": [
    {
-    "function": "EfficientNet.forward_features",
-    "text": "self.conv_stem(x)"
-   },
-   {
-    "function": "EfficientNet.forward_features",
-    "text": "self.blocks(x)"
-   },
-   {
-    "function": "EfficientNet.forward_features",
-    "text": "self.conv_head(x)"
-   },
-   {
     "function": "EfficientNet.forward_head",
     "text": "self.classifier(x)"
    }
   ],
-  "audit_count": 4,
-  "seams": 44,
+  "audit_count": 1,
+  "seams": 62,
   "classes": {
-   "bijection": 1,
-   "identity": 14,
+   "inset_call_passthrough": 28,
+   "identity": 21,
    "alloc": 2,
-   "inset_call_passthrough": 12,
-   "low_rank": 11,
-   "unclassified": 4
+   "low_rank": 8,
+   "bounded_shift": 2,
+   "unclassified": 1
   },
-  "locality_recoverable_fraction": 0.636,
+  "locality_recoverable_fraction": 0.532,
   "macro_segments_ge4": 1,
-  "longest_segment": 20,
+  "longest_segment": 12,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -1892,58 +1573,42 @@
   "sample": "seresnet18",
   "audit_unclassified_tensor": [
    {
-    "function": "SEModule.forward",
-    "text": "self.act(self.bn(x_se))"
-   },
-   {
-    "function": "SEModule.forward",
-    "text": "self.bn(x_se)"
-   },
-   {
     "function": "checkpoint_seq",
     "text": "chain.from_iterable(functions)"
    },
    {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
+    "function": "BasicBlock.forward",
+    "text": "self.downsample(shortcut)"
    },
    {
     "function": "BasicBlock.forward",
-    "text": "self.conv1(x)"
+    "text": "x += shortcut"
    },
    {
-    "function": "BasicBlock.forward",
+    "function": "ResNet.forward_features",
     "text": "self.bn1(x)"
    },
    {
-    "function": "BasicBlock.forward",
-    "text": "self.drop_block(x)"
-   },
-   {
-    "function": "BasicBlock.forward",
+    "function": "ResNet.forward_features",
     "text": "self.act1(x)"
    },
    {
-    "function": "BasicBlock.forward",
-    "text": "self.aa(x)"
-   },
-   {
-    "function": "BasicBlock.forward",
-    "text": "self.conv2(x)"
+    "function": "ResNet.forward_head",
+    "text": "self.fc(x)"
    }
   ],
-  "audit_count": 20,
-  "seams": 49,
+  "audit_count": 6,
+  "seams": 52,
   "classes": {
-   "identity": 11,
-   "bijection": 1,
-   "low_rank": 4,
-   "unclassified": 20,
-   "inset_call_passthrough": 13
+   "identity": 13,
+   "inset_call_passthrough": 22,
+   "low_rank": 6,
+   "bounded_shift": 5,
+   "unclassified": 6
   },
-  "locality_recoverable_fraction": 0.327,
-  "macro_segments_ge4": 1,
-  "longest_segment": 7,
+  "locality_recoverable_fraction": 0.462,
+  "macro_segments_ge4": 2,
+  "longest_segment": 6,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -1951,58 +1616,42 @@
   "sample": "seresnextaa201d_32x8d",
   "audit_unclassified_tensor": [
    {
-    "function": "SEModule.forward",
-    "text": "self.act(self.bn(x_se))"
-   },
-   {
-    "function": "SEModule.forward",
-    "text": "self.bn(x_se)"
-   },
-   {
     "function": "checkpoint_seq",
     "text": "chain.from_iterable(functions)"
    },
    {
     "function": "Bottleneck.forward",
-    "text": "self.conv1(x)"
+    "text": "x += shortcut"
    },
    {
-    "function": "Bottleneck.forward",
+    "function": "ResNet.forward_features",
     "text": "self.bn1(x)"
    },
    {
-    "function": "Bottleneck.forward",
+    "function": "ResNet.forward_features",
     "text": "self.act1(x)"
    },
    {
-    "function": "Bottleneck.forward",
-    "text": "self.conv2(x)"
+    "function": "ResNet.forward_features",
+    "text": "not torch.jit.is_scripting()"
    },
    {
-    "function": "Bottleneck.forward",
-    "text": "self.bn2(x)"
-   },
-   {
-    "function": "Bottleneck.forward",
-    "text": "self.drop_block(x)"
-   },
-   {
-    "function": "Bottleneck.forward",
-    "text": "self.act2(x)"
+    "function": "ResNet.forward_head",
+    "text": "self.fc(x)"
    }
   ],
-  "audit_count": 23,
-  "seams": 51,
+  "audit_count": 6,
+  "seams": 55,
   "classes": {
-   "identity": 10,
-   "bijection": 1,
-   "low_rank": 4,
-   "unclassified": 23,
-   "inset_call_passthrough": 13
+   "identity": 13,
+   "inset_call_passthrough": 23,
+   "low_rank": 7,
+   "bounded_shift": 6,
+   "unclassified": 6
   },
-  "locality_recoverable_fraction": 0.294,
-  "macro_segments_ge4": 1,
-  "longest_segment": 7,
+  "locality_recoverable_fraction": 0.473,
+  "macro_segments_ge4": 2,
+  "longest_segment": 8,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -2011,10 +1660,6 @@
   "audit_unclassified_tensor": [
    {
     "function": "ResNet.forward_features",
-    "text": "self.conv1(x)"
-   },
-   {
-    "function": "ResNet.forward_features",
     "text": "self.bn1(x)"
    },
    {
@@ -2022,37 +1667,29 @@
     "text": "self.act1(x)"
    },
    {
-    "function": "ResNet.forward_features",
-    "text": "self.maxpool(x)"
-   },
-   {
     "function": "ResNet.forward_head",
     "text": "self.fc(x)"
    }
   ],
-  "audit_count": 5,
-  "seams": 41,
+  "audit_count": 3,
+  "seams": 49,
   "classes": {
-   "bijection": 2,
-   "bounded_shift": 4,
-   "low_rank": 7,
-   "identity": 9,
-   "inset_call_passthrough": 14,
-   "unclassified": 5
+   "inset_call_passthrough": 24,
+   "bounded_shift": 6,
+   "identity": 10,
+   "low_rank": 5,
+   "bijection": 1,
+   "unclassified": 3
   },
-  "locality_recoverable_fraction": 0.537,
-  "macro_segments_ge4": 1,
-  "longest_segment": 15,
+  "locality_recoverable_fraction": 0.449,
+  "macro_segments_ge4": 2,
+  "longest_segment": 8,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
  {
   "sample": "swiftformer_s",
   "audit_unclassified_tensor": [
-   {
-    "function": "drop_path",
-    "text": "x.shape[0]"
-   },
    {
     "function": "checkpoint_seq",
     "text": "functions.children()"
@@ -2066,45 +1703,49 @@
     "text": "not isinstance(functions, (tuple, list))"
    },
    {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
-   },
-   {
     "function": "LayerScale2d.forward",
     "text": "x * self.gamma"
-   },
-   {
-    "function": "Embedding.forward",
-    "text": "self.proj(x)"
    },
    {
     "function": "ConvEncoder.forward",
     "text": "input + self.drop_path(x)"
    },
    {
-    "function": "Mlp.forward",
-    "text": "self.norm1(x)"
+    "function": "EfficientAdditiveAttention.forward",
+    "text": "F.normalize(self.to_query(x), dim=-1)"
    },
    {
-    "function": "Mlp.forward",
-    "text": "self.fc1(x)"
+    "function": "EfficientAdditiveAttention.forward",
+    "text": "F.normalize(self.to_key(x), dim=-1)"
+   },
+   {
+    "function": "EfficientAdditiveAttention.forward",
+    "text": "F.normalize(query @ self.w_g * self.scale_factor, dim=1)"
+   },
+   {
+    "function": "EfficientAdditiveAttention.forward",
+    "text": "query @ self.w_g * self.scale_factor"
+   },
+   {
+    "function": "EfficientAdditiveAttention.forward",
+    "text": "query @ self.w_g"
    }
   ],
-  "audit_count": 39,
-  "seams": 99,
+  "audit_count": 17,
+  "seams": 98,
   "classes": {
-   "identity": 20,
-   "unclassified": 39,
+   "identity": 29,
    "alloc": 2,
-   "inset_call_passthrough": 22,
-   "contraction": 4,
-   "low_rank": 6,
-   "bounded_shift": 4,
+   "inset_call_passthrough": 21,
+   "contraction": 11,
+   "unclassified": 17,
+   "bounded_shift": 9,
+   "low_rank": 7,
    "bijection": 2
   },
-  "locality_recoverable_fraction": 0.343,
-  "macro_segments_ge4": 3,
-  "longest_segment": 11,
+  "locality_recoverable_fraction": 0.5,
+  "macro_segments_ge4": 5,
+  "longest_segment": 13,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -2119,95 +1760,67 @@
   "sample": "swinv2_base_window12to16_192to256",
   "audit_unclassified_tensor": [
    {
-    "function": "Mlp.forward",
-    "text": "self.fc1(x)"
+    "function": "WindowAttention.forward",
+    "text": "torch.cat((self.q_bias, self.k_bias, self.v_bias))"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[0]"
+    "function": "WindowAttention.forward",
+    "text": "F.normalize(q, dim=-1) @ F.normalize(k, dim=-1).transpose(-2"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[0]"
+    "function": "WindowAttention.forward",
+    "text": "F.normalize(q, dim=-1)"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[1]"
+    "function": "WindowAttention.forward",
+    "text": "F.normalize(k, dim=-1).transpose(-2, -1)"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[1]"
+    "function": "WindowAttention.forward",
+    "text": "F.normalize(k, dim=-1)"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
+    "function": "SwinTransformerV2Block.get_attn_mask",
+    "text": "any(self.shift_size)"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
+    "function": "SwinTransformerV2Block.get_attn_mask",
+    "text": "h[0]"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[1]"
+    "function": "SwinTransformerV2Block.get_attn_mask",
+    "text": "h[1]"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[1]"
+    "function": "SwinTransformerV2Block.get_attn_mask",
+    "text": "img_mask[:, h[0]:h[1], w[0]:w[1], :]"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
+    "function": "SwinTransformerV2Block._attn",
+    "text": "torch.nn.functional.pad(shifted_x, (0, 0, 0, pad_w, 0, pad_h"
    }
   ],
-  "audit_count": 60,
-  "seams": 192,
+  "audit_count": 13,
+  "seams": 162,
   "classes": {
-   "identity": 46,
-   "low_rank": 7,
-   "inset_call_passthrough": 24,
-   "bijection": 46,
+   "identity": 55,
+   "low_rank": 8,
+   "inset_call_passthrough": 26,
+   "contraction": 9,
    "alloc": 4,
-   "unclassified": 60,
-   "bounded_shift": 1,
-   "contraction": 4
+   "bijection": 43,
+   "bounded_shift": 4,
+   "unclassified": 13
   },
-  "locality_recoverable_fraction": 0.542,
-  "macro_segments_ge4": 8,
-  "longest_segment": 19,
+  "locality_recoverable_fraction": 0.704,
+  "macro_segments_ge4": 6,
+  "longest_segment": 38,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
  {
   "sample": "swinv2_cr_tiny_224",
   "audit_unclassified_tensor": [
-   {
-    "function": "window_partition",
-    "text": "window_size[0]"
-   },
-   {
-    "function": "window_partition",
-    "text": "window_size[0]"
-   },
-   {
-    "function": "window_partition",
-    "text": "window_size[1]"
-   },
-   {
-    "function": "window_reverse",
-    "text": "windows.shape[-1]"
-   },
-   {
-    "function": "WindowMultiHeadAttention.forward",
-    "text": "self.qkv(x).view(Bw, L, 3, self.num_heads, C // self.num_hea"
-   },
-   {
-    "function": "WindowMultiHeadAttention.forward",
-    "text": "self.qkv(x).view(Bw, L, 3, self.num_heads, C // self.num_hea"
-   },
-   {
-    "function": "WindowMultiHeadAttention.forward",
-    "text": "self.qkv(x)"
-   },
    {
     "function": "WindowMultiHeadAttention.forward",
     "text": "C // self.num_heads"
@@ -2219,32 +1832,57 @@
    {
     "function": "WindowMultiHeadAttention.forward",
     "text": "F.normalize(query, dim=-1)"
+   },
+   {
+    "function": "WindowMultiHeadAttention.forward",
+    "text": "F.normalize(key, dim=-1).transpose(-2, -1)"
+   },
+   {
+    "function": "WindowMultiHeadAttention.forward",
+    "text": "F.normalize(key, dim=-1)"
+   },
+   {
+    "function": "WindowMultiHeadAttention.forward",
+    "text": "torch.clamp(self.logit_scale.reshape(1, self.num_heads, 1, 1"
+   },
+   {
+    "function": "WindowMultiHeadAttention.forward",
+    "text": "torch.clamp(self.logit_scale.reshape(1, self.num_heads, 1, 1"
+   },
+   {
+    "function": "WindowMultiHeadAttention.forward",
+    "text": "math.log(1.0 / 0.01)"
+   },
+   {
+    "function": "WindowMultiHeadAttention.forward",
+    "text": "attn + self._relative_positional_encodings()"
+   },
+   {
+    "function": "SwinTransformerV2CrBlock.get_attn_mask",
+    "text": "h[0]"
    }
   ],
-  "audit_count": 59,
-  "seams": 166,
+  "audit_count": 20,
+  "seams": 146,
   "classes": {
-   "bijection": 38,
-   "inset_call_passthrough": 26,
-   "identity": 31,
+   "inset_call_passthrough": 28,
+   "identity": 41,
+   "contraction": 9,
    "alloc": 4,
-   "low_rank": 5,
-   "unclassified": 59,
-   "contraction": 3
+   "bounded_shift": 3,
+   "bijection": 34,
+   "unclassified": 20,
+   "low_rank": 7
   },
-  "locality_recoverable_fraction": 0.47,
+  "locality_recoverable_fraction": 0.61,
   "macro_segments_ge4": 7,
-  "longest_segment": 12,
+  "longest_segment": 15,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
  {
   "sample": "test_byobnet",
   "audit_unclassified_tensor": [
-   {
-    "function": "DownsampleAvg.forward",
-    "text": "self.pool(x)"
-   },
    {
     "function": "BasicBlock.forward",
     "text": "x + self.shortcut(shortcut)"
@@ -2264,26 +1902,22 @@
    {
     "function": "ByobNet.forward_features",
     "text": "self.stages(x)"
-   },
-   {
-    "function": "ByobNet.forward_features",
-    "text": "self.final_conv(x)"
    }
   ],
-  "audit_count": 7,
-  "seams": 73,
+  "audit_count": 5,
+  "seams": 90,
   "classes": {
-   "identity": 17,
-   "bijection": 3,
-   "inset_call_passthrough": 23,
+   "identity": 36,
+   "inset_call_passthrough": 28,
+   "contraction": 1,
    "bounded_shift": 13,
-   "low_rank": 8,
    "alloc": 2,
-   "unclassified": 7
+   "low_rank": 5,
+   "unclassified": 5
   },
-  "locality_recoverable_fraction": 0.589,
-  "macro_segments_ge4": 2,
-  "longest_segment": 27,
+  "locality_recoverable_fraction": 0.622,
+  "macro_segments_ge4": 6,
+  "longest_segment": 12,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -2292,10 +1926,6 @@
   "audit_unclassified_tensor": [
    {
     "function": "conv2d_same",
-    "text": "weight.shape[-2:]"
-   },
-   {
-    "function": "conv2d_same",
     "text": "F.conv2d(x, weight, bias, stride, (0, 0), dilation, groups)"
    },
    {
@@ -2303,32 +1933,23 @@
     "text": "math.ceil(x / stride) - 1"
    },
    {
-    "function": "EfficientNet.forward_features",
-    "text": "self.blocks(x)"
-   },
-   {
-    "function": "EfficientNet.forward_features",
-    "text": "self.conv_head(x)"
-   },
-   {
     "function": "EfficientNet.forward_head",
     "text": "self.classifier(x)"
    }
   ],
-  "audit_count": 6,
-  "seams": 74,
+  "audit_count": 3,
+  "seams": 85,
   "classes": {
-   "bijection": 1,
-   "inset_call_passthrough": 14,
-   "unclassified": 6,
-   "bounded_shift": 5,
-   "identity": 36,
+   "inset_call_passthrough": 28,
+   "unclassified": 3,
+   "bounded_shift": 2,
+   "identity": 43,
    "alloc": 2,
-   "low_rank": 10
+   "low_rank": 7
   },
-  "locality_recoverable_fraction": 0.73,
+  "locality_recoverable_fraction": 0.635,
   "macro_segments_ge4": 3,
-  "longest_segment": 27,
+  "longest_segment": 13,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -2337,10 +1958,6 @@
   "audit_unclassified_tensor": [
    {
     "function": "conv2d_same",
-    "text": "weight.shape[-2:]"
-   },
-   {
-    "function": "conv2d_same",
     "text": "F.conv2d(x, weight, bias, stride, (0, 0), dilation, groups)"
    },
    {
@@ -2348,32 +1965,23 @@
     "text": "math.ceil(x / stride) - 1"
    },
    {
-    "function": "EfficientNet.forward_features",
-    "text": "self.blocks(x)"
-   },
-   {
-    "function": "EfficientNet.forward_features",
-    "text": "self.conv_head(x)"
-   },
-   {
     "function": "EfficientNet.forward_head",
     "text": "self.classifier(x)"
    }
   ],
-  "audit_count": 6,
-  "seams": 74,
+  "audit_count": 3,
+  "seams": 85,
   "classes": {
-   "bijection": 1,
-   "inset_call_passthrough": 14,
-   "unclassified": 6,
-   "bounded_shift": 5,
-   "identity": 36,
+   "inset_call_passthrough": 28,
+   "unclassified": 3,
+   "bounded_shift": 2,
+   "identity": 43,
    "alloc": 2,
-   "low_rank": 10
+   "low_rank": 7
   },
-  "locality_recoverable_fraction": 0.73,
+  "locality_recoverable_fraction": 0.635,
   "macro_segments_ge4": 3,
-  "longest_segment": 27,
+  "longest_segment": 13,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -2382,10 +1990,6 @@
   "audit_unclassified_tensor": [
    {
     "function": "conv2d_same",
-    "text": "weight.shape[-2:]"
-   },
-   {
-    "function": "conv2d_same",
     "text": "F.conv2d(x, weight, bias, stride, (0, 0), dilation, groups)"
    },
    {
@@ -2393,32 +1997,23 @@
     "text": "math.ceil(x / stride) - 1"
    },
    {
-    "function": "EfficientNet.forward_features",
-    "text": "self.blocks(x)"
-   },
-   {
-    "function": "EfficientNet.forward_features",
-    "text": "self.conv_head(x)"
-   },
-   {
     "function": "EfficientNet.forward_head",
     "text": "self.classifier(x)"
    }
   ],
-  "audit_count": 6,
-  "seams": 80,
+  "audit_count": 3,
+  "seams": 95,
   "classes": {
-   "bijection": 1,
-   "inset_call_passthrough": 16,
-   "unclassified": 6,
-   "bounded_shift": 7,
-   "identity": 36,
+   "inset_call_passthrough": 32,
+   "unclassified": 3,
+   "bounded_shift": 4,
+   "identity": 45,
    "alloc": 2,
-   "low_rank": 12
+   "low_rank": 9
   },
-  "locality_recoverable_fraction": 0.725,
+  "locality_recoverable_fraction": 0.632,
   "macro_segments_ge4": 3,
-  "longest_segment": 27,
+  "longest_segment": 13,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -2432,10 +2027,6 @@
    {
     "function": "fast_layer_norm",
     "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
-   },
-   {
-    "function": "checkpoint_seq",
-    "text": "run_function(start, end, functions)"
    },
    {
     "function": "Attention.get_attention_biases",
@@ -2464,22 +2055,26 @@
    {
     "function": "TinyVitBlock.forward",
     "text": "pH // self.window_size"
+   },
+   {
+    "function": "TinyVitBlock.forward",
+    "text": "self.window_size * self.window_size"
    }
   ],
-  "audit_count": 12,
-  "seams": 102,
+  "audit_count": 11,
+  "seams": 124,
   "classes": {
-   "bijection": 28,
-   "inset_call_passthrough": 24,
+   "inset_call_passthrough": 27,
    "low_rank": 8,
-   "identity": 24,
+   "identity": 33,
+   "contraction": 7,
    "alloc": 2,
-   "unclassified": 12,
-   "contraction": 2,
-   "bounded_shift": 2
+   "unclassified": 11,
+   "bijection": 26,
+   "bounded_shift": 10
   },
-  "locality_recoverable_fraction": 0.627,
-  "macro_segments_ge4": 9,
+  "locality_recoverable_fraction": 0.637,
+  "macro_segments_ge4": 10,
   "longest_segment": 13,
   "scan_certificates": [],
   "carried_nonaffine": 0
@@ -2488,61 +2083,33 @@
   "sample": "visformer_tiny",
   "audit_unclassified_tensor": [
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[0]"
+    "function": "Attention.forward",
+    "text": "torch.nn.functional.scaled_dot_product_attention(q.contiguou"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[0]"
+    "function": "Visformer.forward_features",
+    "text": "not torch.jit.is_scripting()"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
+    "function": "Visformer.forward_features",
+    "text": "torch.jit.is_scripting()"
    }
   ],
-  "audit_count": 19,
-  "seams": 89,
+  "audit_count": 3,
+  "seams": 96,
   "classes": {
-   "bijection": 16,
-   "identity": 23,
+   "inset_call_passthrough": 26,
+   "identity": 33,
    "alloc": 2,
-   "inset_call_passthrough": 22,
-   "unclassified": 19,
-   "bounded_shift": 3,
-   "low_rank": 3,
-   "contraction": 1
+   "bijection": 15,
+   "bounded_shift": 7,
+   "low_rank": 5,
+   "contraction": 5,
+   "unclassified": 3
   },
-  "locality_recoverable_fraction": 0.528,
+  "locality_recoverable_fraction": 0.646,
   "macro_segments_ge4": 3,
-  "longest_segment": 14,
+  "longest_segment": 30,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -2550,61 +2117,61 @@
   "sample": "vit_base_patch14_reg1_tipsv2",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "AttentionPoolPrr.forward",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "_logger.info(f'Resized position embedding: {old_size} to {ne"
+   },
+   {
+    "function": "Block.forward",
+    "text": "x + self.drop_path2(self.ls2(self.mlp(self.norm2(x))))"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "VisionTransformer._pos_embed",
+    "text": "to_cat.append(self.reg_token.expand(x.shape[0], -1, -1))"
    }
   ],
-  "audit_count": 50,
-  "seams": 185,
+  "audit_count": 13,
+  "seams": 165,
   "classes": {
-   "identity": 44,
+   "identity": 54,
    "alloc": 5,
-   "unclassified": 50,
+   "contraction": 17,
    "bijection": 24,
-   "contraction": 18,
-   "inset_call_passthrough": 23,
    "low_rank": 19,
-   "bounded_shift": 2
+   "unclassified": 13,
+   "inset_call_passthrough": 28,
+   "bounded_shift": 5
   },
-  "locality_recoverable_fraction": 0.508,
-  "macro_segments_ge4": 10,
-  "longest_segment": 12,
+  "locality_recoverable_fraction": 0.648,
+  "macro_segments_ge4": 7,
+  "longest_segment": 42,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -2619,61 +2186,61 @@
   "sample": "vit_base_patch16_224",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "AttentionPoolPrr.forward",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "_logger.info(f'Resized position embedding: {old_size} to {ne"
+   },
+   {
+    "function": "Block.forward",
+    "text": "x + self.drop_path2(self.ls2(self.mlp(self.norm2(x))))"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "VisionTransformer._pos_embed",
+    "text": "to_cat.append(self.reg_token.expand(x.shape[0], -1, -1))"
    }
   ],
-  "audit_count": 50,
-  "seams": 185,
+  "audit_count": 13,
+  "seams": 165,
   "classes": {
-   "identity": 44,
+   "identity": 54,
    "alloc": 5,
-   "unclassified": 50,
+   "contraction": 17,
    "bijection": 24,
-   "contraction": 18,
-   "inset_call_passthrough": 23,
    "low_rank": 19,
-   "bounded_shift": 2
+   "unclassified": 13,
+   "inset_call_passthrough": 28,
+   "bounded_shift": 5
   },
-  "locality_recoverable_fraction": 0.508,
-  "macro_segments_ge4": 10,
-  "longest_segment": 12,
+  "locality_recoverable_fraction": 0.648,
+  "macro_segments_ge4": 7,
+  "longest_segment": 42,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -2688,61 +2255,61 @@
   "sample": "vit_base_patch16_clip_384",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "AttentionPoolPrr.forward",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "_logger.info(f'Resized position embedding: {old_size} to {ne"
+   },
+   {
+    "function": "Block.forward",
+    "text": "x + self.drop_path2(self.ls2(self.mlp(self.norm2(x))))"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "VisionTransformer._pos_embed",
+    "text": "to_cat.append(self.reg_token.expand(x.shape[0], -1, -1))"
    }
   ],
-  "audit_count": 49,
-  "seams": 185,
+  "audit_count": 13,
+  "seams": 165,
   "classes": {
-   "identity": 44,
+   "identity": 54,
    "alloc": 5,
-   "unclassified": 49,
+   "contraction": 17,
    "bijection": 24,
-   "contraction": 18,
-   "inset_call_passthrough": 23,
-   "low_rank": 20,
-   "bounded_shift": 2
+   "low_rank": 19,
+   "unclassified": 13,
+   "inset_call_passthrough": 28,
+   "bounded_shift": 5
   },
-  "locality_recoverable_fraction": 0.514,
-  "macro_segments_ge4": 10,
-  "longest_segment": 12,
+  "locality_recoverable_fraction": 0.648,
+  "macro_segments_ge4": 7,
+  "longest_segment": 42,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -2758,61 +2325,61 @@
   "audit_unclassified_tensor": [
    {
     "function": "AttentionRope.forward",
-    "text": "self.gate(x).sigmoid()"
+    "text": "torch.cat([q[:, :, :npt, :], apply_rot_embed_cat(q[:, :, npt"
    },
    {
     "function": "AttentionRope.forward",
-    "text": "self.gate(x)"
+    "text": "torch.cat([q[:, :, :npt, :], apply_rot_embed_cat(q[:, :, npt"
    },
    {
     "function": "AttentionRope.forward",
-    "text": "self.qkv(x)"
+    "text": "q[:, :, :npt, :]"
    },
    {
     "function": "AttentionRope.forward",
-    "text": "self.q_proj(x).reshape(B, N, self.num_heads, self.head_dim)."
+    "text": "q[:, :, npt:, :]"
    },
    {
     "function": "AttentionRope.forward",
-    "text": "self.q_proj(x).reshape(B, N, self.num_heads, self.head_dim)"
+    "text": "torch.cat([k[:, :, :npt, :], apply_rot_embed_cat(k[:, :, npt"
    },
    {
     "function": "AttentionRope.forward",
-    "text": "self.q_proj(x)"
+    "text": "torch.cat([k[:, :, :npt, :], apply_rot_embed_cat(k[:, :, npt"
    },
    {
     "function": "AttentionRope.forward",
-    "text": "self.k_proj(x).reshape(B, N, self.num_heads, self.head_dim)."
+    "text": "k[:, :, :npt, :]"
    },
    {
     "function": "AttentionRope.forward",
-    "text": "self.k_proj(x).reshape(B, N, self.num_heads, self.head_dim)"
+    "text": "k[:, :, npt:, :]"
    },
    {
     "function": "AttentionRope.forward",
-    "text": "self.k_proj(x)"
+    "text": "q * self.scale"
    },
    {
-    "function": "AttentionRope.forward",
-    "text": "self.v_proj(x).reshape(B, N, self.num_heads, self.head_dim)."
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
    }
   ],
-  "audit_count": 83,
-  "seams": 288,
+  "audit_count": 32,
+  "seams": 275,
   "classes": {
-   "identity": 63,
+   "identity": 89,
    "alloc": 5,
-   "contraction": 32,
-   "unclassified": 83,
-   "bijection": 41,
-   "inset_call_passthrough": 35,
-   "low_rank": 25,
-   "sparse_gather": 2,
-   "bounded_shift": 2
+   "contraction": 42,
+   "bijection": 39,
+   "unclassified": 32,
+   "inset_call_passthrough": 42,
+   "low_rank": 19,
+   "bounded_shift": 5,
+   "sparse_gather": 2
   },
-  "locality_recoverable_fraction": 0.472,
-  "macro_segments_ge4": 17,
-  "longest_segment": 14,
+  "locality_recoverable_fraction": 0.571,
+  "macro_segments_ge4": 14,
+  "longest_segment": 25,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -2820,61 +2387,61 @@
   "sample": "vit_base_patch16_siglip_512",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "AttentionPoolLatent.forward",
+    "text": "q * self.scale"
+   },
+   {
+    "function": "AttentionPoolPrr.forward",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "_logger.info(f'Resized position embedding: {old_size} to {ne"
+   },
+   {
+    "function": "Block.forward",
+    "text": "x + self.drop_path2(self.ls2(self.mlp(self.norm2(x))))"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
    }
   ],
-  "audit_count": 51,
-  "seams": 202,
+  "audit_count": 13,
+  "seams": 190,
   "classes": {
-   "identity": 45,
+   "identity": 58,
    "alloc": 5,
-   "unclassified": 51,
-   "bijection": 32,
-   "contraction": 20,
-   "inset_call_passthrough": 24,
-   "low_rank": 23,
-   "bounded_shift": 2
+   "contraction": 25,
+   "bijection": 30,
+   "low_rank": 21,
+   "unclassified": 13,
+   "inset_call_passthrough": 33,
+   "bounded_shift": 5
   },
-  "locality_recoverable_fraction": 0.53,
-  "macro_segments_ge4": 11,
-  "longest_segment": 19,
+  "locality_recoverable_fraction": 0.626,
+  "macro_segments_ge4": 10,
+  "longest_segment": 42,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
@@ -2882,61 +2449,61 @@
   "sample": "vit_base_patch32_224",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "AttentionPoolPrr.forward",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "_logger.info(f'Resized position embedding: {old_size} to {ne"
+   },
+   {
+    "function": "Block.forward",
+    "text": "x + self.drop_path2(self.ls2(self.mlp(self.norm2(x))))"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "VisionTransformer._pos_embed",
+    "text": "to_cat.append(self.reg_token.expand(x.shape[0], -1, -1))"
    }
   ],
-  "audit_count": 50,
-  "seams": 185,
+  "audit_count": 13,
+  "seams": 165,
   "classes": {
-   "identity": 44,
+   "identity": 54,
    "alloc": 5,
-   "unclassified": 50,
+   "contraction": 17,
    "bijection": 24,
-   "contraction": 18,
-   "inset_call_passthrough": 23,
    "low_rank": 19,
-   "bounded_shift": 2
+   "unclassified": 13,
+   "inset_call_passthrough": 28,
+   "bounded_shift": 5
   },
-  "locality_recoverable_fraction": 0.508,
-  "macro_segments_ge4": 10,
-  "longest_segment": 12,
+  "locality_recoverable_fraction": 0.648,
+  "macro_segments_ge4": 7,
+  "longest_segment": 42,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -2951,61 +2518,61 @@
   "sample": "vit_base_patch32_clip_256",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "AttentionPoolPrr.forward",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "_logger.info(f'Resized position embedding: {old_size} to {ne"
+   },
+   {
+    "function": "Block.forward",
+    "text": "x + self.drop_path2(self.ls2(self.mlp(self.norm2(x))))"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "VisionTransformer._pos_embed",
+    "text": "to_cat.append(self.reg_token.expand(x.shape[0], -1, -1))"
    }
   ],
-  "audit_count": 49,
-  "seams": 185,
+  "audit_count": 13,
+  "seams": 165,
   "classes": {
-   "identity": 44,
+   "identity": 54,
    "alloc": 5,
-   "unclassified": 49,
+   "contraction": 17,
    "bijection": 24,
-   "contraction": 18,
-   "inset_call_passthrough": 23,
-   "low_rank": 20,
-   "bounded_shift": 2
+   "low_rank": 19,
+   "unclassified": 13,
+   "inset_call_passthrough": 28,
+   "bounded_shift": 5
   },
-  "locality_recoverable_fraction": 0.514,
-  "macro_segments_ge4": 10,
-  "longest_segment": 12,
+  "locality_recoverable_fraction": 0.648,
+  "macro_segments_ge4": 7,
+  "longest_segment": 42,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -3020,61 +2587,61 @@
   "sample": "vit_giant_patch14_224",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "AttentionPoolPrr.forward",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "_logger.info(f'Resized position embedding: {old_size} to {ne"
+   },
+   {
+    "function": "Block.forward",
+    "text": "x + self.drop_path2(self.ls2(self.mlp(self.norm2(x))))"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "VisionTransformer._pos_embed",
+    "text": "to_cat.append(self.reg_token.expand(x.shape[0], -1, -1))"
    }
   ],
-  "audit_count": 50,
-  "seams": 185,
+  "audit_count": 13,
+  "seams": 165,
   "classes": {
-   "identity": 44,
+   "identity": 54,
    "alloc": 5,
-   "unclassified": 50,
+   "contraction": 17,
    "bijection": 24,
-   "contraction": 18,
-   "inset_call_passthrough": 23,
    "low_rank": 19,
-   "bounded_shift": 2
+   "unclassified": 13,
+   "inset_call_passthrough": 28,
+   "bounded_shift": 5
   },
-  "locality_recoverable_fraction": 0.508,
-  "macro_segments_ge4": 10,
-  "longest_segment": 12,
+  "locality_recoverable_fraction": 0.648,
+  "macro_segments_ge4": 7,
+  "longest_segment": 42,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -3089,61 +2656,61 @@
   "sample": "vit_large_patch32_224",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "AttentionPoolPrr.forward",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "_logger.info(f'Resized position embedding: {old_size} to {ne"
+   },
+   {
+    "function": "Block.forward",
+    "text": "x + self.drop_path2(self.ls2(self.mlp(self.norm2(x))))"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "VisionTransformer._pos_embed",
+    "text": "to_cat.append(self.reg_token.expand(x.shape[0], -1, -1))"
    }
   ],
-  "audit_count": 50,
-  "seams": 185,
+  "audit_count": 13,
+  "seams": 165,
   "classes": {
-   "identity": 44,
+   "identity": 54,
    "alloc": 5,
-   "unclassified": 50,
+   "contraction": 17,
    "bijection": 24,
-   "contraction": 18,
-   "inset_call_passthrough": 23,
    "low_rank": 19,
-   "bounded_shift": 2
+   "unclassified": 13,
+   "inset_call_passthrough": 28,
+   "bounded_shift": 5
   },
-  "locality_recoverable_fraction": 0.508,
-  "macro_segments_ge4": 10,
-  "longest_segment": 12,
+  "locality_recoverable_fraction": 0.648,
+  "macro_segments_ge4": 7,
+  "longest_segment": 42,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -3158,61 +2725,61 @@
   "sample": "vit_little_patch16_reg4_gap_256",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "AttentionPoolPrr.forward",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "_logger.info(f'Resized position embedding: {old_size} to {ne"
+   },
+   {
+    "function": "Block.forward",
+    "text": "x + self.drop_path2(self.ls2(self.mlp(self.norm2(x))))"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "VisionTransformer._pos_embed",
+    "text": "to_cat.append(self.reg_token.expand(x.shape[0], -1, -1))"
    }
   ],
-  "audit_count": 49,
-  "seams": 185,
+  "audit_count": 13,
+  "seams": 165,
   "classes": {
-   "identity": 44,
+   "identity": 54,
    "alloc": 5,
-   "unclassified": 49,
+   "contraction": 17,
    "bijection": 24,
-   "contraction": 18,
-   "inset_call_passthrough": 23,
-   "low_rank": 20,
-   "bounded_shift": 2
+   "low_rank": 19,
+   "unclassified": 13,
+   "inset_call_passthrough": 28,
+   "bounded_shift": 5
   },
-  "locality_recoverable_fraction": 0.514,
-  "macro_segments_ge4": 10,
-  "longest_segment": 12,
+  "locality_recoverable_fraction": 0.648,
+  "macro_segments_ge4": 7,
+  "longest_segment": 42,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -3227,61 +2794,61 @@
   "sample": "vit_medium_patch16_gap_256",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "AttentionPoolPrr.forward",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "_logger.info(f'Resized position embedding: {old_size} to {ne"
+   },
+   {
+    "function": "Block.forward",
+    "text": "x + self.drop_path2(self.ls2(self.mlp(self.norm2(x))))"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "VisionTransformer._pos_embed",
+    "text": "to_cat.append(self.reg_token.expand(x.shape[0], -1, -1))"
    }
   ],
-  "audit_count": 50,
-  "seams": 185,
+  "audit_count": 13,
+  "seams": 165,
   "classes": {
-   "identity": 44,
+   "identity": 54,
    "alloc": 5,
-   "unclassified": 50,
+   "contraction": 17,
    "bijection": 24,
-   "contraction": 18,
-   "inset_call_passthrough": 23,
    "low_rank": 19,
-   "bounded_shift": 2
+   "unclassified": 13,
+   "inset_call_passthrough": 28,
+   "bounded_shift": 5
   },
-  "locality_recoverable_fraction": 0.508,
-  "macro_segments_ge4": 10,
-  "longest_segment": 12,
+  "locality_recoverable_fraction": 0.648,
+  "macro_segments_ge4": 7,
+  "longest_segment": 42,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -3296,61 +2863,61 @@
   "sample": "vit_so400m_patch14_siglip_gap_378",
   "audit_unclassified_tensor": [
    {
-    "function": "resolve_self_attn_mask",
-    "text": "attn_bias.masked_fill_(~attn_mask, float('-inf'))"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x).sigmoid()"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.gate(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)."
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x).reshape(B, N, 3, self.num_heads, self.head_dim)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.qkv(x)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.q_norm(q)"
-   },
-   {
-    "function": "Attention.forward",
-    "text": "self.k_norm(k)"
-   },
-   {
     "function": "Attention.forward",
     "text": "q * self.scale"
    },
    {
-    "function": "Attention.forward",
-    "text": "self.attn_drop(attn)"
+    "function": "AttentionPoolPrr.forward",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "fused_layer_norm_affine(x, weight, bias, normalized_shape, e"
+   },
+   {
+    "function": "fast_layer_norm",
+    "text": "torch.amp.autocast(device_type=x.device.type, enabled=False)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "torch.cat([posemb_prefix, posemb], dim=1)"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "not torch.jit.is_scripting()"
+   },
+   {
+    "function": "resample_abs_pos_embed",
+    "text": "_logger.info(f'Resized position embedding: {old_size} to {ne"
+   },
+   {
+    "function": "Block.forward",
+    "text": "x + self.drop_path2(self.ls2(self.mlp(self.norm2(x))))"
+   },
+   {
+    "function": "global_pool_nlc",
+    "text": "x[:, 0]"
+   },
+   {
+    "function": "VisionTransformer._pos_embed",
+    "text": "to_cat.append(self.reg_token.expand(x.shape[0], -1, -1))"
    }
   ],
-  "audit_count": 50,
-  "seams": 185,
+  "audit_count": 13,
+  "seams": 165,
   "classes": {
-   "identity": 44,
+   "identity": 54,
    "alloc": 5,
-   "unclassified": 50,
+   "contraction": 17,
    "bijection": 24,
-   "contraction": 18,
-   "inset_call_passthrough": 23,
    "low_rank": 19,
-   "bounded_shift": 2
+   "unclassified": 13,
+   "inset_call_passthrough": 28,
+   "bounded_shift": 5
   },
-  "locality_recoverable_fraction": 0.508,
-  "macro_segments_ge4": 10,
-  "longest_segment": 12,
+  "locality_recoverable_fraction": 0.648,
+  "macro_segments_ge4": 7,
+  "longest_segment": 42,
   "scan_certificates": [
    {
     "function": "timm.models._manipulate:checkpoint_seq",
@@ -3365,75 +2932,47 @@
   "sample": "vit_srelpos_medium_patch16_224",
   "audit_unclassified_tensor": [
    {
-    "function": "drop_path",
-    "text": "x.shape[0]"
-   },
-   {
     "function": "LayerScale.forward",
     "text": "x * self.gamma"
    },
    {
-    "function": "Mlp.forward",
-    "text": "self.act(x)"
+    "function": "RelPosMlp.forward",
+    "text": "attn + self.get_bias()"
    },
    {
-    "function": "Mlp.forward",
-    "text": "self.drop2(x)"
+    "function": "RelPosAttention.forward",
+    "text": "self.rel_pos.get_bias()"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[0]"
+    "function": "RelPosAttention.forward",
+    "text": "torch.nn.functional.scaled_dot_product_attention(q, k, v, at"
    },
    {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.img_size[1]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
-   },
-   {
-    "function": "PatchEmbed.forward",
-    "text": "self.patch_size[0]"
+    "function": "VisionTransformerRelPos.forward_features",
+    "text": "torch.cat((self.cls_token.expand(x.shape[0], -1, -1), x), di"
    }
   ],
-  "audit_count": 30,
-  "seams": 100,
+  "audit_count": 5,
+  "seams": 96,
   "classes": {
-   "identity": 27,
-   "unclassified": 30,
+   "identity": 39,
    "alloc": 2,
-   "inset_call_passthrough": 16,
+   "inset_call_passthrough": 15,
    "bijection": 17,
-   "low_rank": 5,
-   "bounded_shift": 2,
-   "contraction": 1
+   "unclassified": 5,
+   "bounded_shift": 5,
+   "low_rank": 7,
+   "contraction": 6
   },
-  "locality_recoverable_fraction": 0.53,
-  "macro_segments_ge4": 3,
-  "longest_segment": 13,
+  "locality_recoverable_fraction": 0.729,
+  "macro_segments_ge4": 6,
+  "longest_segment": 24,
   "scan_certificates": [],
   "carried_nonaffine": 0
  },
  {
   "sample": "volo_d5_512",
   "audit_unclassified_tensor": [
-   {
-    "function": "OutlookAttention.forward",
-    "text": "self.v(x).permute(0, 3, 1, 2)"
-   },
-   {
-    "function": "OutlookAttention.forward",
-    "text": "self.v(x)"
-   },
    {
     "function": "OutlookAttention.forward",
     "text": "math.ceil(H / self.stride)"
@@ -3452,35 +2991,44 @@
    },
    {
     "function": "OutlookAttention.forward",
-    "text": "self.pool(x.permute(0, 3, 1, 2))"
+    "text": "self.kernel_size * self.kernel_size"
    },
    {
     "function": "OutlookAttention.forward",
-    "text": "self.attn(attn).reshape(B, h * w, self.num_heads, self.kerne"
+    "text": "self.kernel_size * self.kernel_size"
    },
    {
     "function": "OutlookAttention.forward",
-    "text": "self.attn(attn).reshape(B, h * w, self.num_heads, self.kerne"
+    "text": "C * self.kernel_size * self.kernel_size"
    },
    {
     "function": "OutlookAttention.forward",
-    "text": "self.attn(attn)"
+    "text": "C * self.kernel_size"
+   },
+   {
+    "function": "OutlookAttention.forward",
+    "text": "F.fold(x, output_size=(H, W), kernel_size=self.kernel_size, "
+   },
+   {
+    "function": "Outlooker.forward",
+    "text": "x + self.drop_path1(self.attn(self.norm1(x)))"
    }
   ],
-  "audit_count": 62,
-  "seams": 127,
+  "audit_count": 26,
+  "seams": 136,
   "classes": {
-   "identity": 11,
+   "identity": 29,
    "alloc": 2,
-   "inset_call_passthrough": 22,
-   "low_rank": 6,
-   "unclassified": 62,
-   "bijection": 16,
-   "contraction": 8
+   "inset_call_passthrough": 24,
+   "bounded_shift": 4,
+   "contraction": 27,
+   "unclassified": 26,
+   "bijection": 13,
+   "low_rank": 11
   },
-  "locality_recoverable_fraction": 0.276,
-  "macro_segments_ge4": 3,
-  "longest_segment": 9,
+  "locality_recoverable_fraction": 0.434,
+  "macro_segments_ge4": 8,
+  "longest_segment": 14,
   "scan_certificates": [],
   "carried_nonaffine": 0
  }

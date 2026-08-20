@@ -47,7 +47,7 @@ IDENTITY_LABELS = {
     "op:add", "op:sub", "op:mul", "op:div", "op:pow", "F.gelu", "F.relu",
     "F.silu", "torch.sigmoid", "F.sigmoid", "torch.tanh", "method:add_",
     "method:mul_", "method:mul", "method:add", "method:clamp", "method:to",
-    "torch.where", "method:masked_fill", "F.dropout", "method:float",
+    "torch.where", "method:masked_fill", "method:masked_fill_", "F.dropout", "method:float",
     "method:div_", "method:sub_", "method:sigmoid", "method:tanh",
     "method:exp", "method:abs", "method:neg", "method:relu", "method:gelu",
     "method:type_as", "method:clone", "method:detach", "method:half",
@@ -66,7 +66,7 @@ HOST_HEADS = {
     "max", "int", "float", "bool", "enumerate", "zip", "range", "tuple",
     "list", "sorted", "callable", "id", "type",
 }
-CONTROL_WRAPPERS = ("checkpoint", "checkpoint_seq", "torch.utils.checkpoint")
+CONTROL_WRAPPERS = ("checkpoint", "checkpoint_seq", "torch.utils.checkpoint", "run_function")
 COMPARISON = re.compile(r"(==|!=|<=|>=|<|>| is | in | and | or | not )")
 LOW_RANK_LABELS = {
     "F.softmax", "method:softmax", "F.layer_norm", "F.batch_norm",
@@ -93,7 +93,15 @@ SPARSE_LABELS = {
 }
 
 
-def classify_node(node, tir_types: list[str], pred_tir: list[str]) -> str:
+NOMINAL_CLASS = (
+    (("Linear", "NDLinear"), "contraction"),
+    (("Conv",), "bounded_shift"),
+    (("LayerNorm", "BatchNorm", "GroupNorm", "RmsNorm", "RMSNorm", "Softmax"), "low_rank"),
+    (("GELU", "QuickGELU", "SiLU", "ReLU", "Sigmoid", "Tanh", "Hardswish", "Identity", "Dropout", "DropPath"), "identity"),
+)
+
+
+def classify_node(node, tir_types: list[str], pred_tir: list[str], attribute_nominals=None) -> str:
     label = operator_label(node)
     text = (node.get("text") or "").strip()
     head = text.split("(")[0]
@@ -112,6 +120,19 @@ def classify_node(node, tir_types: list[str], pred_tir: list[str]) -> str:
         return "inset_call_passthrough"  # control wrapper: seams live in the wrapped body
     if simple_head in ("item", "tolist"):
         return "not_a_seam"  # host sync: the roster's domain, not a tile seam
+    if label == "subscript" and any(w in head for w in ("size", "stride", "shape", "num_", "dim", "padding", "ratio")):
+        return "not_a_seam"  # config-tuple subscript, host metadata
+    # Receiver-nominal typing from the manifest: "self.qkv(x)" classified by
+    # the member's constructor class, exactly as the refinement inference does.
+    if attribute_nominals and text.startswith("self.") and "(" in text:
+        owner = (node.get("function") or "").split(":")[-1].split(".")[0]
+        attribute = head[5:].split(".")[0].split("[")[0]
+        nominal = attribute_nominals.get((owner, attribute))
+        if nominal:
+            for prefixes, cls in NOMINAL_CLASS:
+                if any(nominal.startswith(p) for p in prefixes):
+                    return cls
+            return "inset_call_passthrough"  # module member of an in-set or composite class
     if COMPARISON.search(f" {text} ") and "(" not in text:
         # bare comparison/boolean: tensor-typed -> pointwise mask (identity);
         # otherwise host control flow.
@@ -208,6 +229,11 @@ def analyze(sample_dir: Path) -> dict | None:
     if not (sample_dir / "callgraph.pygraph.json").exists():
         return None
     pair = PairGraph(sample_dir)
+    attribute_nominals = {}
+    for class_key, attributes in pair.manifest.get("class_attribute_types", {}).items():
+        owner = class_key.split(":")[-1]
+        for attribute, nominal in attributes.items():
+            attribute_nominals[(owner, attribute)] = nominal.split(":")[-1]
     counts: Counter = Counter()
     segment = []
     segments = []
@@ -223,7 +249,7 @@ def analyze(sample_dir: Path) -> dict | None:
     for node in ordered:
         tir = pair.merged_tir(node["id"])
         pred = pair.pred_tir(node["id"])
-        cls = classify_node(node, tir, pred)
+        cls = classify_node(node, tir, pred, attribute_nominals)
         if cls == "not_a_seam":
             continue
         if cls == "unclassified":
