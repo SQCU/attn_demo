@@ -357,38 +357,12 @@ def compile_diffusers_h3_student_birth(
 
 
 def construct_h3_sparse_ffn_modules(
-    artifact: H3CompilationArtifact,
-    token_rank: int,
-    expert_operation: Callable[..., torch.Tensor],
-) -> tuple[CompiledH3SparseSwiGLU, ...]:
-    """Consume the immutable compilation result for one single-purpose model."""
-
-    return _construct_sparse_ffn_modules(
-        artifact.ffn_blocks,
-        token_rank,
-        expert_operation,
-    )
-
-
-def construct_h3_sparse_refiner_ffn_modules(
-    artifact: H3CompilationArtifact,
-    token_rank: int,
-    expert_operation: Callable[..., torch.Tensor],
-) -> tuple[CompiledH3SparseSwiGLU, ...]:
-    """Construct the two plain-refiner sparse FFNs from identity charts."""
-
-    return _construct_sparse_ffn_modules(
-        artifact.refiner_ffn_blocks,
-        token_rank,
-        expert_operation,
-    )
-
-
-def _construct_sparse_ffn_modules(
     blocks: tuple[H3FFNCompilation, ...],
     token_rank: int,
     expert_operation: Callable[..., torch.Tensor],
 ) -> tuple[CompiledH3SparseSwiGLU, ...]:
+    """Construct any compiled main-stack or identity-chart refiner FFN tuple."""
+
     return tuple(
         CompiledH3SparseSwiGLU(
             block.weights.gate.clone(),
@@ -749,7 +723,6 @@ __all__ = [
     "H3WarmupStep",
     "compile_diffusers_h3_student_birth",
     "construct_h3_sparse_ffn_modules",
-    "construct_h3_sparse_refiner_ffn_modules",
     "construct_h3_sparse_denoiser",
     "construct_h3_sparse_attention_modules",
     "construct_h3_sparse_refiner_attention_modules",
