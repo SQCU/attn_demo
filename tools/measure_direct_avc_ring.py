@@ -250,6 +250,12 @@ def main() -> None:
                         as_tuple=False,
                     ).flatten()
                     failed_nals = slot.workspace.entropy.slice_ids[failed_lanes]
+                    failed_rbsp_bits = (
+                        slot.workspace.nal.rbsp_sizes[failed_nals] - 1
+                    ) * 8
+                    failed_error_bits = slot.workspace.entropy.lane_error_bits[
+                        failed_lanes
+                    ]
                     print(
                         "failed_entropy_lanes",
                         ordinal,
@@ -265,7 +271,9 @@ def main() -> None:
                                     slot.workspace.entropy.lane_error_addresses[
                                         failed_lanes
                                     ],
-                                    slot.workspace.entropy.lane_error_bits[failed_lanes],
+                                    failed_error_bits,
+                                    failed_rbsp_bits,
+                                    failed_error_bits - failed_rbsp_bits,
                                 ),
                                 dim=1,
                             )
