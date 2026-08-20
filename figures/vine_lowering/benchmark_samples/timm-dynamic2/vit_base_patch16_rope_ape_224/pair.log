@@ -1,0 +1,25 @@
+paired 214 fragments; 1016 py-node attachments
+loops: 6 (Counter({'for': 3, 'comprehension': 3}))
+loops with kernel calls: 6
+loops whose iterations are independent (no reassigned local live across the loop): 5
+  INDEP for           timm/models/eva.py:1046 depth 3 kernels 5 carried=[] borrowed=['p_x'] compute=['k_torch_jit_is_scripting_a0', 'k_op_not_a1']
+  INDEP comprehension timm/layers/pos_embed_sincos.py:160 depth 2 kernels 5 carried=[] borrowed=['l_t'] compute=['k_op_div_a2', 'k_op_mult_a2']
+  INDEP for           timm/models/eva.py:1053 depth 3 kernels 3 carried=[] borrowed=['p_x'] compute=['k_torch_jit_is_scripting_a0', 'k_op_not_a1']
+  INDEP comprehension timm/layers/pos_embed_sincos.py:153 depth 2 kernels 3 carried=[] borrowed=[] compute=['k_torch_arange_a3', 'k_m_to_a2', 'k_op_add_a2']
+  INDEP comprehension timm/layers/pos_embed_sincos.py:148 depth 2 kernels 2 carried=[] borrowed=[] compute=['k_op_usub_a1', 'k_torch_linspace_a5']
+  CARRY for           timm/layers/pos_embed_sincos.py:386 depth 1 kernels 1 carried=['l_num_spatial_dim'] borrowed=[] compute=['k_op_imult_a2']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 54
+    8x k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_unpack_a2
+    6x k_getattr_patch_size_a1 -> k_op_getitem_a2 -> k_op_mod_a2
+    4x k_getattr_shape_a1 -> k_op_unpack_a2 -> k_op_unpack_a2
+    4x k_getattr_num_heads_a1 -> k_getattr_head_dim_a1 -> k_m_reshape_a5
+    4x k_getattr_head_dim_a1 -> k_m_reshape_a5 -> k_m_transpose_a3
+    3x k_op_usub_a1 -> k_op_usub_a1 -> k_m_expand_a4
+    3x k_m_chunk_a3 -> k_op_unpack_a2 -> k_op_unpack_a2
+    3x k_getattr_shape_a1 -> k_op_getitem_a2 -> k_op_usub_a1
+    2x k_getattr_num_heads_a1 -> k_getattr_head_dim_a1 -> k_m_reshape_a6
+    2x k_getattr_head_dim_a1 -> k_m_reshape_a6 -> k_m_permute_a6
+python locals: 208; forked (read >1): 114; dropped unread: 17
+type conflicts recorded: 500
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_base_patch16_rope_ape_224/callgraph.paired.json

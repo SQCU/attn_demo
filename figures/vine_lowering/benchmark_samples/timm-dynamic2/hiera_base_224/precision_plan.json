@@ -1,0 +1,133 @@
+{
+ "sample": "hiera_base_224",
+ "gemm_sites": 16,
+ "rungs": {
+  "bf16": 11,
+  "fp8_e4m3": 1,
+  "bf16_unknown": 4
+ },
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClNormMlpClassifierHead.forward@299",
+   "statement": "self.fc(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 15"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 35"
+  },
+  {
+   "site": "timm.models.hiera:HieraBlock.forward@402",
+   "statement": "self.proj(x_norm)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 124"
+  },
+  {
+   "site": "timm.models.hiera:MaskUnitAttention.forward@306",
+   "statement": "self.qkv(x).reshape(B, -1, num_windows, 3, self.heads, self.head_dim).",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.hiera:MaskUnitAttention.forward@306",
+   "statement": "self.qkv(x).reshape(B, -1, num_windows, 3, self.heads, self.head_dim)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.hiera:MaskUnitAttention.forward@306",
+   "statement": "self.qkv(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.hiera:MaskUnitAttention.forward@317",
+   "statement": "self.qkv(x).reshape(B, N, 3, self.heads, self.head_dim).permute(2, 0, ",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 239"
+  },
+  {
+   "site": "timm.models.hiera:MaskUnitAttention.forward@317",
+   "statement": "self.qkv(x).reshape(B, N, 3, self.heads, self.head_dim)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 239"
+  },
+  {
+   "site": "timm.models.hiera:MaskUnitAttention.forward@317",
+   "statement": "self.qkv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 239"
+  },
+  {
+   "site": "timm.models.hiera:MaskUnitAttention.forward@330",
+   "statement": "F.scaled_dot_product_attention(q, k, v)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.hiera:MaskUnitAttention.forward@334",
+   "statement": "x = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 239"
+  },
+  {
+   "site": "timm.models.hiera:MaskUnitAttention.forward@334",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 239"
+  },
+  {
+   "site": "timm.models.hiera:MaskUnitAttention.forward@342",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 239"
+  },
+  {
+   "site": "timm.models.hiera:PatchEmbed.forward@453",
+   "statement": "self.proj(x * mask.to(torch.bool))",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 268"
+  },
+  {
+   "site": "timm.models.hiera:PatchEmbed.forward@455",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 268"
+  }
+ ]
+}

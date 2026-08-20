@@ -1,0 +1,17 @@
+{
+ "sample": "resnet14t",
+ "gemm_sites": 1,
+ "rungs": {
+  "bf16": 1
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.models.resnet:ResNet.forward_features@745",
+   "statement": "self.conv1(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 69"
+  }
+ ]
+}

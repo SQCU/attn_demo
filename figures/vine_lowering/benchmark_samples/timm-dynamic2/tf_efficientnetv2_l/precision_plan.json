@@ -1,0 +1,53 @@
+{
+ "sample": "tf_efficientnetv2_l",
+ "gemm_sites": 6,
+ "rungs": {
+  "bf16": 3,
+  "fp8_e4m3": 3
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.layers.conv2d_same:Conv2dSame.forward@63",
+   "statement": "conv2d_same(x, self.weight, self.bias, self.stride, self.padding, self",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 8"
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:EdgeResidual.forward@753",
+   "statement": "self.conv_exp(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+   "statement": "self.conv_dw(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:SqueezeExcite.forward@80",
+   "statement": "self.conv_reduce(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 174"
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:SqueezeExcite.forward@82",
+   "statement": "self.conv_expand(x_se)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 174"
+  },
+  {
+   "site": "timm.models.efficientnet:EfficientNet.forward_features@321",
+   "statement": "self.conv_stem(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  }
+ ]
+}

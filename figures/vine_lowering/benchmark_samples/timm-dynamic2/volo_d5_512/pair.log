@@ -1,0 +1,21 @@
+paired 100 fragments; 385 py-node attachments
+loops: 2 (Counter({'for': 2}))
+loops with kernel calls: 2
+loops whose iterations are independent (no reassigned local live across the loop): 2
+  INDEP for           timm/models/volo.py:966 depth 2 kernels 6 carried=[] borrowed=['p_x'] compute=['k_op_eq_a2', 'k_torch_jit_is_scripting_a0', 'k_op_not_a1']
+  INDEP for           timm/models/volo.py:992 depth 2 kernels 3 carried=[] borrowed=['p_x'] compute=['k_torch_jit_is_scripting_a0', 'k_op_not_a1']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 23
+    9x k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_unpack_a2
+    5x k_getattr_shape_a1 -> k_op_unpack_a2 -> k_op_unpack_a2
+    3x k_getattr_scale_a1 -> k_op_mult_a2 -> k_op_usub_a1
+    3x k_op_usub_a1 -> k_m_softmax_a2 -> k_m_attn_drop_a2
+    3x k_m_softmax_a2 -> k_m_attn_drop_a2 -> k_op_matmult_a2
+    3x f_DropPath_forward -> k_op_add_a2 -> k_m_norm2_a2
+    3x k_op_add_a2 -> k_m_norm2_a2 -> f_Mlp_forward
+    3x k_m_norm2_a2 -> f_Mlp_forward -> f_DropPath_forward
+    3x f_Mlp_forward -> f_DropPath_forward -> k_op_add_a2
+    3x k_getattr_kernel_size_a1 -> k_getattr_kernel_size_a1 -> k_op_mult_a2
+python locals: 80; forked (read >1): 54; dropped unread: 7
+type conflicts recorded: 110
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/volo_d5_512/callgraph.paired.json

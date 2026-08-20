@@ -432,3 +432,22 @@ megakernels over whole linear chains), and the *floor* rises because
 legality is proven per seam instead of asserted per pattern, so the
 lowerer never has to decline a fusion merely because the pattern library
 lacks the case.
+
+### Portfolio dominance: first measured round
+
+Round seed 3224465482 (10 fresh draws): the typed backend as a
+*portfolio* — candidates {inductor, typed-rewrites, typed-authorized
+reduce-overhead}, selected by measurement, parity as a hard rollback gate
+— achieved **geomean +6.9% over the inductor backend, min 1.000, max
+1.35**. The dominance floor held exactly (where nothing beat baseline,
+baseline was chosen); the parity gate rolled back one miscertified
+intervention set (volo_d5, 0.090 rel). The widest win channel this draw
+was typed authorization of cudagraph capture (host-sync-free certificate
+from the roster), which stock torch.compile will not self-select.
+
+Next integration stage (operator direction): the cudagraphs machinery
+*itself* is improvable for the same structural reasons as every prior
+stage — capacity/count typing supports fewer graph partitions, stable
+addresses, and whole-program capture beyond what cudagraph-trees
+heuristics attempt — to be built after these first-order edits are fully
+measured and hooked.

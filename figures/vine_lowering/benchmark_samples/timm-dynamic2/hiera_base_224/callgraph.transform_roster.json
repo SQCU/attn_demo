@@ -1,0 +1,106 @@
+{
+ "name": "callgraph",
+ "leaf_surfaces": {
+  "python_plumbing": 117,
+  "torch_functional": 15
+ },
+ "counts": {
+  "inplace_mutation_on_borrowed": 1,
+  "scalar_structure_leak": 2
+ },
+ "annotations": [
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "timm.layers.drop:drop_path",
+   "py": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:172",
+   "statement": "x.new_empty(shape)",
+   "origin": "(x.shape[0],) + (1,) * (x.ndim - 1)",
+   "origin_py": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:171",
+   "evidence_path": [
+    661,
+    660,
+    669,
+    670
+   ],
+   "vine_tir": {
+    "661": [
+     "N32",
+     "(T_Any,)",
+     "T_Any",
+     "Bool"
+    ],
+    "660": [
+     "()",
+     "N32"
+    ],
+    "670": [
+     "T_Tensor",
+     "T_Any",
+     "N32"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "scalar_structure_leak",
+   "consumer": "allocation",
+   "confidence": "path",
+   "function": "timm.models.hiera:Hiera.get_random_mask",
+   "py": ".venv/lib/python3.12/site-packages/timm/models/hiera.py:687",
+   "statement": "torch.zeros([B, num_windows], device=x.device)",
+   "origin": "x.shape[0]",
+   "origin_py": ".venv/lib/python3.12/site-packages/timm/models/hiera.py:675",
+   "evidence_path": [
+    764,
+    763,
+    787
+   ],
+   "vine_tir": {
+    "764": [
+     "T_Any",
+     "N32"
+    ],
+    "763": [
+     "()",
+     "T_Any"
+    ],
+    "787": [
+     "N32",
+     "T_Any"
+    ]
+   },
+   "transforms": [
+    "bind operands to capacity carriers (slab-extent inputs; scalar becomes a constant per capacity epoch)",
+    "move the bound into the kernel as a device-count load (counted-prefix mask)",
+    "constexpr-specialize on the arena capacity, not the observed extent"
+   ]
+  },
+  {
+   "defect": "inplace_mutation_on_borrowed",
+   "consumer": "mul_",
+   "function": "timm.layers.layer_scale:LayerScale.forward",
+   "py": ".venv/lib/python3.12/site-packages/timm/layers/layer_scale.py:27",
+   "statement": "x.mul_(self.gamma)",
+   "evidence_path": [
+    497
+   ],
+   "vine_tir": {
+    "497": [
+     "T_Any",
+     "T_Tensor"
+    ]
+   },
+   "transforms": [
+    "functional twin under torch.compiler.is_compiling (fresh masked output)",
+    "de-aliased slab inputs: pass each storage once, rebuild views in-graph (export/AOTI)",
+    "clone at the publication boundary if the value is also an output"
+   ]
+  }
+ ]
+}

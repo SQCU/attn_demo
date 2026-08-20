@@ -1,0 +1,191 @@
+{
+ "sample": "swiftformer_s",
+ "gemm_sites": 22,
+ "rungs": {
+  "bf16_unknown": 1,
+  "bf16": 15,
+  "fp8_e4m3": 6
+ },
+ "fused_chains": [
+  {
+   "owner": "ConvEncoder",
+   "linear_attr": "pwconv1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.models.swiftformer:ConvEncoder.forward@105"
+  },
+  {
+   "owner": "LocalRepresentation",
+   "linear_attr": "pwconv1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.models.swiftformer:LocalRepresentation.forward@221"
+  },
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.models.swiftformer:Mlp.forward@142"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.linear:Linear.forward@16",
+   "statement": "self.bias.to(dtype=input.dtype)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@17",
+   "statement": "F.linear(input, self.weight.to(dtype=input.dtype), bias=bias)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 11"
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@17",
+   "statement": "self.weight.to(dtype=input.dtype)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 11"
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@19",
+   "statement": "F.linear(input, self.weight, self.bias)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 18"
+  },
+  {
+   "site": "timm.models.swiftformer:ConvEncoder.forward@103",
+   "statement": "self.dwconv(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.swiftformer:ConvEncoder.forward@105",
+   "statement": "self.pwconv1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.swiftformer:ConvEncoder.forward@107",
+   "statement": "self.pwconv2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 59"
+  },
+  {
+   "site": "timm.models.swiftformer:EfficientAdditiveAttention.forward@179",
+   "statement": "self.to_query(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 93 (torch.sum)"
+  },
+  {
+   "site": "timm.models.swiftformer:EfficientAdditiveAttention.forward@180",
+   "statement": "self.to_key(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 108"
+  },
+  {
+   "site": "timm.models.swiftformer:EfficientAdditiveAttention.forward@185",
+   "statement": "self.proj(attn * key) + query",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 108"
+  },
+  {
+   "site": "timm.models.swiftformer:EfficientAdditiveAttention.forward@185",
+   "statement": "self.proj(attn * key)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 108"
+  },
+  {
+   "site": "timm.models.swiftformer:EfficientAdditiveAttention.forward@186",
+   "statement": "self.final(out).permute(0, 2, 1).reshape(B, -1, H, W)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 108"
+  },
+  {
+   "site": "timm.models.swiftformer:EfficientAdditiveAttention.forward@186",
+   "statement": "self.final(out).permute(0, 2, 1)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 108"
+  },
+  {
+   "site": "timm.models.swiftformer:EfficientAdditiveAttention.forward@186",
+   "statement": "self.final(out)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 108"
+  },
+  {
+   "site": "timm.models.swiftformer:Embedding.forward@68",
+   "statement": "self.proj(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.swiftformer:LocalRepresentation.forward@219",
+   "statement": "self.dwconv(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.swiftformer:LocalRepresentation.forward@221",
+   "statement": "self.pwconv1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.swiftformer:LocalRepresentation.forward@223",
+   "statement": "self.pwconv2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 148"
+  },
+  {
+   "site": "timm.models.swiftformer:Mlp.forward@142",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.swiftformer:Mlp.forward@145",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 168"
+  },
+  {
+   "site": "timm.models.swiftformer:SwiftFormer.forward_head@549",
+   "statement": "self.head(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 189"
+  },
+  {
+   "site": "timm.models.swiftformer:SwiftFormer.forward_head@549",
+   "statement": "self.head_dist(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 189"
+  }
+ ]
+}

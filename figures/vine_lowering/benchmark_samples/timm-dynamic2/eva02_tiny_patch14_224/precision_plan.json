@@ -1,0 +1,202 @@
+{
+ "sample": "eva02_tiny_patch14_224",
+ "gemm_sites": 27,
+ "rungs": {
+  "bf16_unknown": 16,
+  "bf16": 8,
+  "fp8_e4m3": 1,
+  "nvfp4": 2
+ },
+ "fused_chains": [],
+ "plan": [
+  {
+   "site": "timm.layers.mlp:GluMlp.forward@102",
+   "statement": "self.fc1(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.mlp:GluMlp.forward@107",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 30"
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "statement": "self.proj(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@218",
+   "statement": "self.gate(x).sigmoid() if self.gate is not None else None",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@218",
+   "statement": "self.gate(x).sigmoid()",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@218",
+   "statement": "self.gate(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@222",
+   "statement": "self.qkv(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@226",
+   "statement": "self.qkv(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@229",
+   "statement": "F.linear(x, weight=self.qkv.weight, bias=qkv_bias)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@233",
+   "statement": "self.q_proj(x).reshape(B, N, self.num_heads, -1).transpose(1, 2)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@233",
+   "statement": "self.q_proj(x).reshape(B, N, self.num_heads, -1)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@233",
+   "statement": "self.q_proj(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@234",
+   "statement": "self.k_proj(x).reshape(B, N, self.num_heads, -1).transpose(1, 2)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@234",
+   "statement": "self.k_proj(x).reshape(B, N, self.num_heads, -1)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@234",
+   "statement": "self.k_proj(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@235",
+   "statement": "self.v_proj(x).reshape(B, N, self.num_heads, -1).transpose(1, 2)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "path reaches sensitive node 304 (method:norm)"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@235",
+   "statement": "self.v_proj(x).reshape(B, N, self.num_heads, -1)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "path reaches sensitive node 304 (method:norm)"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@235",
+   "statement": "self.v_proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 304 (method:norm)"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@246",
+   "statement": "F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@259",
+   "statement": "x = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 304 (method:norm)"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@259",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 304 (method:norm)"
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@265",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 315"
+  },
+  {
+   "site": "timm.models.eva:EvaBlock.forward@401",
+   "statement": "x + self.drop_path2(self.mlp(self.norm2(x)))",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 344"
+  },
+  {
+   "site": "timm.models.eva:Eva.forward_features@1048",
+   "statement": "checkpoint(blk, x, rope=rot_pos_embed[i], attn_mask=attn_mask, is_caus",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.eva:Eva.forward_features@1050",
+   "statement": "blk(x, rope=rot_pos_embed[i], attn_mask=attn_mask, is_causal=is_causal",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.eva:Eva.forward_head@1075",
+   "statement": "self.head(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:Eva._pos_embed@870",
+   "statement": "resample_abs_pos_embed(self.pos_embed, new_size=(H, W), old_size=prev_",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  }
+ ]
+}

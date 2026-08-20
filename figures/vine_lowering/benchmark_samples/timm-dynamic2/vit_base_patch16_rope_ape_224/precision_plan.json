@@ -1,0 +1,246 @@
+{
+ "sample": "vit_base_patch16_rope_ape_224",
+ "gemm_sites": 32,
+ "rungs": {
+  "bf16_unknown": 19,
+  "bf16": 9,
+  "fp8_e4m3": 2,
+  "nvfp4": 2
+ },
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@251",
+   "statement": "self.gate(x).sigmoid() if self.gate is not None else None",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@251",
+   "statement": "self.gate(x).sigmoid()",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@251",
+   "statement": "self.gate(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@254",
+   "statement": "self.qkv(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@258",
+   "statement": "self.q_proj(x).reshape(B, N, self.num_heads, self.head_dim).transpose(",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@258",
+   "statement": "self.q_proj(x).reshape(B, N, self.num_heads, self.head_dim)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@258",
+   "statement": "self.q_proj(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@259",
+   "statement": "self.k_proj(x).reshape(B, N, self.num_heads, self.head_dim).transpose(",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@259",
+   "statement": "self.k_proj(x).reshape(B, N, self.num_heads, self.head_dim)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@259",
+   "statement": "self.k_proj(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@260",
+   "statement": "self.v_proj(x).reshape(B, N, self.num_heads, self.head_dim).transpose(",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "path reaches sensitive node 127 (method:norm)"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@260",
+   "statement": "self.v_proj(x).reshape(B, N, self.num_heads, self.head_dim)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "path reaches sensitive node 127 (method:norm)"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@260",
+   "statement": "self.v_proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 127 (method:norm)"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@271",
+   "statement": "F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@285",
+   "statement": "x = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 127 (method:norm)"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@285",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 127 (method:norm)"
+  },
+  {
+   "site": "timm.layers.attention:AttentionRope.forward@291",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 138"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 158"
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@121",
+   "statement": "_assert(H == self.img_size[0], f\"Input height ({H}) doesn't match mode",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@122",
+   "statement": "_assert(W == self.img_size[1], f\"Input width ({W}) doesn't match model",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@124",
+   "statement": "_assert(H % self.patch_size[0] == 0, f'Input height ({H}) should be di",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@128",
+   "statement": "_assert(W % self.patch_size[1] == 0, f'Input width ({W}) should be div",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "statement": "self.proj(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.eva:EvaBlock.forward@401",
+   "statement": "x + self.drop_path2(self.mlp(self.norm2(x)))",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 312"
+  },
+  {
+   "site": "timm.layers.pos_embed_sincos:RotaryEmbeddingCat.get_embed@648",
+   "statement": "build_rotary_pos_embed(shape, self.bands, in_pixels=self.in_pixels, re",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 275"
+  },
+  {
+   "site": "timm.models.eva:Eva.forward_features@1048",
+   "statement": "checkpoint(blk, x, rope=rot_pos_embed[i], attn_mask=attn_mask, is_caus",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.eva:Eva.forward_features@1050",
+   "statement": "blk(x, rope=rot_pos_embed[i], attn_mask=attn_mask, is_causal=is_causal",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.eva:Eva.forward_head@1075",
+   "statement": "self.head(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:Eva._pos_embed@870",
+   "statement": "resample_abs_pos_embed(self.pos_embed, new_size=(H, W), old_size=prev_",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:Eva._pos_embed@878",
+   "statement": "x.view(B, -1, C)",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.eva:Eva._pos_embed@879",
+   "statement": "self.rope.get_embed(shape=(H, W))",
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap on some path"
+  }
+ ]
+}

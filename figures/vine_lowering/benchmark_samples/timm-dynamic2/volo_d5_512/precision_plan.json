@@ -1,0 +1,260 @@
+{
+ "sample": "volo_d5_512",
+ "gemm_sites": 34,
+ "rungs": {
+  "fp8_e4m3": 3,
+  "bf16": 26,
+  "bf16_unknown": 1,
+  "nvfp4": 4
+ },
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "activation": "gelu",
+   "activation_attr": "act",
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  }
+ ],
+ "plan": [
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 18"
+  },
+  {
+   "site": "timm.models.volo:Attention.forward@239",
+   "statement": "self.qkv(x).reshape(B, H * W, 3, self.num_heads, C // self.num_heads).",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 82"
+  },
+  {
+   "site": "timm.models.volo:Attention.forward@239",
+   "statement": "self.qkv(x).reshape(B, H * W, 3, self.num_heads, C // self.num_heads)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 82"
+  },
+  {
+   "site": "timm.models.volo:Attention.forward@239",
+   "statement": "self.qkv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 82"
+  },
+  {
+   "site": "timm.models.volo:Attention.forward@243",
+   "statement": "F.scaled_dot_product_attention(q, k, v, dropout_p=self.attn_drop.p if ",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.volo:Attention.forward@252",
+   "statement": "x = attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 82"
+  },
+  {
+   "site": "timm.models.volo:Attention.forward@252",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 82"
+  },
+  {
+   "site": "timm.models.volo:Attention.forward@255",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 82"
+  },
+  {
+   "site": "timm.models.volo:ClassAttention.forward@364",
+   "statement": "self.kv(x).reshape(B, N, 2, self.num_heads, self.head_dim).permute(2, ",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 142"
+  },
+  {
+   "site": "timm.models.volo:ClassAttention.forward@364",
+   "statement": "self.kv(x).reshape(B, N, 2, self.num_heads, self.head_dim)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 142"
+  },
+  {
+   "site": "timm.models.volo:ClassAttention.forward@364",
+   "statement": "self.kv(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 142"
+  },
+  {
+   "site": "timm.models.volo:ClassAttention.forward@366",
+   "statement": "self.q(x[:, :1, :]).reshape(B, self.num_heads, 1, self.head_dim) * sel",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.volo:ClassAttention.forward@366",
+   "statement": "self.q(x[:, :1, :]).reshape(B, self.num_heads, 1, self.head_dim)",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.volo:ClassAttention.forward@366",
+   "statement": "self.q(x[:, :1, :])",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.volo:ClassAttention.forward@372",
+   "statement": "cls_embed = (attn @ v).transpose(1, 2).reshape(B, 1, self.head_dim * s",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 142"
+  },
+  {
+   "site": "timm.models.volo:ClassAttention.forward@372",
+   "statement": "(attn @ v).transpose(1, 2).reshape(B, 1, self.head_dim * self.num_head",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 142"
+  },
+  {
+   "site": "timm.models.volo:ClassAttention.forward@372",
+   "statement": "(attn @ v).transpose(1, 2)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 142"
+  },
+  {
+   "site": "timm.models.volo:ClassAttention.forward@372",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 142"
+  },
+  {
+   "site": "timm.models.volo:ClassAttention.forward@373",
+   "statement": "self.proj(cls_embed)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 142"
+  },
+  {
+   "site": "timm.models.volo:Downsample.forward@600",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 174"
+  },
+  {
+   "site": "timm.models.volo:OutlookAttention.forward@97",
+   "statement": "self.v(x).permute(0, 3, 1, 2)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 268"
+  },
+  {
+   "site": "timm.models.volo:OutlookAttention.forward@97",
+   "statement": "self.v(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 268"
+  },
+  {
+   "site": "timm.models.volo:OutlookAttention.forward@105",
+   "statement": "self.attn(attn).reshape(B, h * w, self.num_heads, self.kernel_size * s",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.volo:OutlookAttention.forward@105",
+   "statement": "self.attn(attn).reshape(B, h * w, self.num_heads, self.kernel_size * s",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.volo:OutlookAttention.forward@105",
+   "statement": "self.attn(attn)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.models.volo:OutlookAttention.forward@112",
+   "statement": "x = (attn @ v).permute(0, 1, 4, 3, 2).reshape(B, C * self.kernel_size ",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 268"
+  },
+  {
+   "site": "timm.models.volo:OutlookAttention.forward@112",
+   "statement": "(attn @ v).permute(0, 1, 4, 3, 2).reshape(B, C * self.kernel_size * se",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 268"
+  },
+  {
+   "site": "timm.models.volo:OutlookAttention.forward@112",
+   "statement": "(attn @ v).permute(0, 1, 4, 3, 2)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 268"
+  },
+  {
+   "site": "timm.models.volo:OutlookAttention.forward@112",
+   "statement": "attn @ v",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 268"
+  },
+  {
+   "site": "timm.models.volo:OutlookAttention.forward@115",
+   "statement": "self.proj(x.permute(0, 2, 3, 1))",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 268"
+  },
+  {
+   "site": "timm.models.volo:PatchEmbed.forward@564",
+   "statement": "self.proj(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 295"
+  },
+  {
+   "site": "timm.models.volo:VOLO.forward_head@1192",
+   "statement": "self.head(out)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 318"
+  },
+  {
+   "site": "timm.models.volo:VOLO.forward_head@1195",
+   "statement": "self.aux_head(x[:, 1:])",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 318"
+  }
+ ]
+}

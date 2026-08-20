@@ -5579,6 +5579,506 @@
      "typed_row": "skipped: no authorized interventions (correct null behavior)"
     }
    ]
+  },
+  {
+   "seed": 3224465482,
+   "kind": "portfolio backend (typed authorization + parity rollback + measured selection)",
+   "samples": [
+    {
+     "suite": "timm-dynamic2",
+     "entry": "eva02_tiny_patch14_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "resnet14t"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "rexnet_150"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "tf_efficientnetv2_l"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_base_patch16_rope_ape_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "hiera_base_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "swiftformer_s"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "mixnet_l"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "volo_d5_512"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_base_patch16_siglip_512"
+    }
+   ],
+   "outcome": "GEOMEAN +6.9% over inductor backend across 10 fresh models; min 1.000 (dominance floor held: baseline chosen where nothing better), max 1.35; parity gate fired correctly (volo_d5 rolled back at 0.090); typed-authorized reduce-overhead is the widest win channel this draw.",
+   "results": [
+    {
+     "model": "eva02_tiny_patch14_224",
+     "batch": 8,
+     "inductor_compile_s": 6.71,
+     "inductor_ms": 1.167,
+     "inductor_kernels": 237,
+     "predictions": {
+      "cutile_chain": [],
+      "fp8": [
+       {
+        "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+        "basis": "inductor est 4.03e-03s"
+       }
+      ],
+      "vetoed": 2,
+      "veto_reasons": [
+       "no inductor kernel matched",
+       "no inductor kernel matched"
+      ]
+     },
+     "typed_compile_s": 1.42,
+     "typed_ms": 1.165,
+     "rewrites": {
+      "fp8_linear": 0,
+      "fp8_matmul": 0,
+      "linear_gelu": 0,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 1.002,
+     "parity_max_rel": 0.01009,
+     "ro_compile_s": 4.06,
+     "ro_ms": 1.155,
+     "portfolio": {
+      "candidates": {
+       "inductor": 1.167,
+       "typed": 1.165,
+       "reduce-overhead": 1.155
+      },
+      "choice": "reduce-overhead",
+      "gain_vs_inductor": 1.01,
+      "reduce_overhead_authorized": true
+     }
+    },
+    {
+     "model": "resnet14t",
+     "batch": 8,
+     "inductor_compile_s": 2.57,
+     "inductor_ms": 0.323,
+     "inductor_kernels": 61,
+     "predictions": {
+      "cutile_chain": [],
+      "fp8": [],
+      "vetoed": 0,
+      "veto_reasons": []
+     },
+     "typed_row": "skipped: no authorized interventions (correct null behavior)",
+     "ro_compile_s": 1.41,
+     "ro_ms": 0.338,
+     "portfolio": {
+      "candidates": {
+       "inductor": 0.323,
+       "reduce-overhead": 0.338
+      },
+      "choice": "inductor",
+      "gain_vs_inductor": 1.0,
+      "reduce_overhead_authorized": true
+     }
+    },
+    {
+     "model": "rexnet_150",
+     "batch": 8,
+     "inductor_compile_s": 10.94,
+     "inductor_ms": 1.22,
+     "inductor_kernels": 256,
+     "predictions": {
+      "cutile_chain": [],
+      "fp8": [
+       {
+        "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+        "basis": "inductor est 9.41e-01s"
+       }
+      ],
+      "vetoed": 0,
+      "veto_reasons": []
+     },
+     "typed_compile_s": 1.6,
+     "typed_ms": 1.218,
+     "rewrites": {
+      "fp8_linear": 0,
+      "fp8_matmul": 0,
+      "linear_gelu": 0,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 1.002,
+     "parity_max_rel": 0.0,
+     "ro_compile_s": 5.14,
+     "ro_ms": 1.19,
+     "portfolio": {
+      "candidates": {
+       "inductor": 1.22,
+       "typed": 1.218,
+       "reduce-overhead": 1.19
+      },
+      "choice": "reduce-overhead",
+      "gain_vs_inductor": 1.025,
+      "reduce_overhead_authorized": true
+     }
+    },
+    {
+     "model": "tf_efficientnetv2_l",
+     "batch": 8,
+     "inductor_compile_s": 19.09,
+     "inductor_ms": 7.982,
+     "inductor_kernels": 1086,
+     "predictions": {
+      "cutile_chain": [],
+      "fp8": [
+       {
+        "site": "timm.models._efficientnet_blocks:EdgeResidual.forward@753",
+        "basis": "inductor est 2.02e+01s"
+       },
+       {
+        "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+        "basis": "inductor est 1.04e-01s"
+       },
+       {
+        "site": "timm.models.efficientnet:EfficientNet.forward_features@321",
+        "basis": "inductor est 4.74e-01s"
+       }
+      ],
+      "vetoed": 0,
+      "veto_reasons": []
+     },
+     "typed_compile_s": 5.24,
+     "typed_ms": 7.976,
+     "rewrites": {
+      "fp8_linear": 0,
+      "fp8_matmul": 0,
+      "linear_gelu": 0,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 1.001,
+     "parity_max_rel": 0.0,
+     "ro_compile_s": 16.06,
+     "ro_ms": 7.939,
+     "portfolio": {
+      "candidates": {
+       "inductor": 7.982,
+       "typed": 7.976,
+       "reduce-overhead": 7.939
+      },
+      "choice": "reduce-overhead",
+      "gain_vs_inductor": 1.005,
+      "reduce_overhead_authorized": true
+     }
+    },
+    {
+     "model": "vit_base_patch16_rope_ape_224",
+     "batch": 8,
+     "inductor_compile_s": 5.12,
+     "inductor_ms": 2.641,
+     "inductor_kernels": 239,
+     "predictions": {
+      "cutile_chain": [],
+      "fp8": [
+       {
+        "site": "timm.layers.mlp:Mlp.forward@48",
+        "basis": "inductor est 6.91e+00s"
+       },
+       {
+        "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+        "basis": "inductor est 7.09e-03s"
+       }
+      ],
+      "vetoed": 3,
+      "veto_reasons": [
+       "seam bytes 6144 below threshold",
+       "no inductor kernel matched",
+       "no inductor kernel matched"
+      ]
+     },
+     "typed_compile_s": 4.05,
+     "typed_ms": 2.74,
+     "rewrites": {
+      "fp8_linear": 12,
+      "fp8_matmul": 0,
+      "linear_gelu": 0,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 0.964,
+     "parity_max_rel": 0.00394,
+     "ro_compile_s": 4.11,
+     "ro_ms": 2.664,
+     "portfolio": {
+      "candidates": {
+       "inductor": 2.641,
+       "typed": 2.74,
+       "reduce-overhead": 2.664
+      },
+      "choice": "inductor",
+      "gain_vs_inductor": 1.0,
+      "reduce_overhead_authorized": true
+     }
+    },
+    {
+     "model": "hiera_base_224",
+     "batch": 8,
+     "inductor_compile_s": 10.15,
+     "inductor_ms": 2.65,
+     "inductor_kernels": 530,
+     "predictions": {
+      "cutile_chain": [],
+      "fp8": [
+       {
+        "site": "timm.layers.mlp:Mlp.forward@48",
+        "basis": "inductor est 1.72e+00s"
+       }
+      ],
+      "vetoed": 1,
+      "veto_reasons": [
+       "seam bytes 768 below threshold"
+      ]
+     },
+     "typed_compile_s": 9.13,
+     "typed_ms": 2.866,
+     "rewrites": {
+      "fp8_linear": 19,
+      "fp8_matmul": 0,
+      "linear_gelu": 0,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 0.925,
+     "parity_max_rel": 0.0,
+     "ro_compile_s": 7.05,
+     "ro_ms": 2.574,
+     "portfolio": {
+      "candidates": {
+       "inductor": 2.65,
+       "typed": 2.866,
+       "reduce-overhead": 2.574
+      },
+      "choice": "reduce-overhead",
+      "gain_vs_inductor": 1.03,
+      "reduce_overhead_authorized": true
+     }
+    },
+    {
+     "model": "swiftformer_s",
+     "batch": 8,
+     "inductor_compile_s": 7.18,
+     "inductor_ms": 1.133,
+     "inductor_kernels": 314,
+     "predictions": {
+      "cutile_chain": [],
+      "fp8": [
+       {
+        "site": "timm.models.swiftformer:ConvEncoder.forward@103",
+        "basis": "inductor est 1.08e-02s"
+       },
+       {
+        "site": "timm.models.swiftformer:ConvEncoder.forward@105",
+        "basis": "inductor est 1.08e-02s"
+       },
+       {
+        "site": "timm.models.swiftformer:Embedding.forward@68",
+        "basis": "inductor est 5.38e-03s"
+       },
+       {
+        "site": "timm.models.swiftformer:LocalRepresentation.forward@219",
+        "basis": "inductor est 1.07e-01s"
+       },
+       {
+        "site": "timm.models.swiftformer:LocalRepresentation.forward@221",
+        "basis": "inductor est 1.07e-01s"
+       },
+       {
+        "site": "timm.models.swiftformer:Mlp.forward@142",
+        "basis": "inductor est 1.08e-02s"
+       }
+      ],
+      "vetoed": 3,
+      "veto_reasons": [
+       "seam bytes 18432 below threshold",
+       "seam bytes 4608 below threshold",
+       "seam bytes 18432 below threshold"
+      ]
+     },
+     "typed_compile_s": 1.89,
+     "typed_ms": 1.139,
+     "rewrites": {
+      "fp8_linear": 0,
+      "fp8_matmul": 0,
+      "linear_gelu": 0,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 0.995,
+     "parity_max_rel": 0.0,
+     "ro_compile_s": 4.38,
+     "ro_ms": 0.839,
+     "portfolio": {
+      "candidates": {
+       "inductor": 1.133,
+       "typed": 1.139,
+       "reduce-overhead": 0.839
+      },
+      "choice": "reduce-overhead",
+      "gain_vs_inductor": 1.35,
+      "reduce_overhead_authorized": true
+     }
+    },
+    {
+     "model": "mixnet_l",
+     "batch": 8,
+     "inductor_compile_s": 13.62,
+     "inductor_ms": 3.443,
+     "inductor_kernels": 509,
+     "predictions": {
+      "cutile_chain": [],
+      "fp8": [],
+      "vetoed": 0,
+      "veto_reasons": []
+     },
+     "typed_row": "skipped: no authorized interventions (correct null behavior)",
+     "ro_compile_s": 7.79,
+     "ro_ms": 2.589,
+     "portfolio": {
+      "candidates": {
+       "inductor": 3.443,
+       "reduce-overhead": 2.589
+      },
+      "choice": "reduce-overhead",
+      "gain_vs_inductor": 1.33,
+      "reduce_overhead_authorized": true
+     }
+    },
+    {
+     "model": "volo_d5_512",
+     "batch": 8,
+     "inductor_compile_s": 17.3,
+     "inductor_ms": 57.665,
+     "inductor_kernels": 930,
+     "predictions": {
+      "cutile_chain": [],
+      "fp8": [
+       {
+        "site": "timm.layers.mlp:Mlp.forward@48",
+        "basis": "inductor est 3.59e+01s"
+       },
+       {
+        "site": "timm.models.volo:ClassAttention.forward@366",
+        "basis": "inductor est 1.17e-02s"
+       },
+       {
+        "site": "timm.models.volo:ClassAttention.forward@366",
+        "basis": "inductor est 1.17e-02s"
+       },
+       {
+        "site": "timm.models.volo:ClassAttention.forward@366",
+        "basis": "inductor est 1.17e-02s"
+       },
+       {
+        "site": "timm.models.volo:OutlookAttention.forward@105",
+        "basis": "inductor est 5.68e+00s"
+       },
+       {
+        "site": "timm.models.volo:OutlookAttention.forward@105",
+        "basis": "inductor est 5.68e+00s"
+       },
+       {
+        "site": "timm.models.volo:OutlookAttention.forward@105",
+        "basis": "inductor est 5.68e+00s"
+       }
+      ],
+      "vetoed": 1,
+      "veto_reasons": [
+       "seam bytes 3072 below threshold"
+      ]
+     },
+     "typed_compile_s": 14.57,
+     "typed_ms": 63.782,
+     "rewrites": {
+      "fp8_linear": 48,
+      "fp8_matmul": 0,
+      "linear_gelu": 0,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 0.904,
+     "parity_max_rel": 0.09014,
+     "typed_rolled_back": "parity 0.09014 > 0.05",
+     "ro_compile_s": 14.23,
+     "ro_ms": 57.252,
+     "portfolio": {
+      "candidates": {
+       "inductor": 57.665,
+       "reduce-overhead": 57.252
+      },
+      "choice": "reduce-overhead",
+      "gain_vs_inductor": 1.007,
+      "reduce_overhead_authorized": true
+     }
+    },
+    {
+     "model": "vit_base_patch16_siglip_512",
+     "batch": 8,
+     "inductor_compile_s": 3.51,
+     "inductor_ms": 10.856,
+     "inductor_kernels": 234,
+     "predictions": {
+      "cutile_chain": [],
+      "fp8": [
+       {
+        "site": "timm.layers.mlp:Mlp.forward@48",
+        "basis": "inductor est 3.59e+01s"
+       },
+       {
+        "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+        "basis": "inductor est 3.59e+01s"
+       }
+      ],
+      "vetoed": 5,
+      "veto_reasons": [
+       "seam bytes 6144 below threshold",
+       "no inductor kernel matched",
+       "no inductor kernel matched",
+       "no inductor kernel matched",
+       "no inductor kernel matched"
+      ]
+     },
+     "typed_compile_s": 3.97,
+     "typed_ms": 11.844,
+     "rewrites": {
+      "fp8_linear": 12,
+      "fp8_matmul": 0,
+      "linear_gelu": 0,
+      "skipped": 0
+     },
+     "typed_vs_inductor": 0.917,
+     "parity_max_rel": 0.02309,
+     "ro_compile_s": 2.57,
+     "ro_ms": 10.805,
+     "portfolio": {
+      "candidates": {
+       "inductor": 10.856,
+       "typed": 11.844,
+       "reduce-overhead": 10.805
+      },
+      "choice": "reduce-overhead",
+      "gain_vs_inductor": 1.005,
+      "reduce_overhead_authorized": true
+     }
+    }
+   ]
   }
  ]
 }
