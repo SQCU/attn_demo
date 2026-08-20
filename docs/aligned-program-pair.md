@@ -451,3 +451,28 @@ stage — capacity/count typing supports fewer graph partitions, stable
 addresses, and whole-program capture beyond what cudagraph-trees
 heuristics attempt — to be built after these first-order edits are fully
 measured and hooked.
+
+### The boundary-tax regime: crush certificates
+
+For models where the frozen counterfactuals show launch-tax dominance
+(``tools/crush_certificate.py``, no new JITs — CPU activation profiling +
+frozen kernel counts): the small-model half of the population spends
+**41–83% of its wall time on kernel boundaries**, not math (e.g.
+swiftformer_s: 314 kernels in 1.13 ms → est. 83% seams; lcnet_035: 75%;
+resnet14t: 57%). Five of eleven candidates carry the **L2-residency
+certificate** (whole working set — weights + max boundary live-set —
+under the 96 MB L2), which licenses collapse into a single persistent
+kernel with device-side barriers: predicted crush gains 2.3–5.0x.
+The ladder, each rung typed-licensed and parity-gated:
+
+1. **PDL overlap** (post-Inductor edit on the existing kernel sequence;
+   dataflow types prove which seams may overlap) — recovers part of the
+   tax with no new kernels.
+2. **Persistent megakernel** where the L2 certificate holds — recovers
+   all of it; generated as staged tile pipelines (cuTile/CuTe), weights
+   TMA-streamed, barriers device-side.
+3. **cuasm — the final lowering, unsealed**: SASS-level scheduling for
+   the persistent kernel's inner loops, entering exclusively through the
+   fragment DB with WL/GVN signatures and the parity/benchmark validator
+   stack. Certificates and gates make the depth of the lowering
+   irrelevant to safety.
