@@ -59,7 +59,11 @@ struct alignas(8) AvcMacroblockProgramRow {
   std::uint16_t run_length;
   std::uint16_t prediction_count;
   std::uint16_t transform_count;
-  std::uint8_t reserved[13];
+  std::uint32_t entropy_bit_begin;
+  std::uint16_t entropy_range_begin;
+  std::uint16_t entropy_offset_begin;
+  std::uint8_t entropy_context_404_begin;
+  std::uint8_t reserved[3];
 };
 
 struct alignas(8) AvcPredictionProgramRow {
@@ -296,6 +300,10 @@ __device__ inline void publish_avc_macroblock(
     std::int64_t prediction_count,
     std::int64_t transform_begin,
     std::int64_t transform_count,
+    std::uint32_t entropy_bit_begin,
+    std::uint16_t entropy_range_begin,
+    std::uint16_t entropy_offset_begin,
+    std::uint8_t entropy_context_404_begin,
     std::int64_t run_length = 1) {
   if (writer->topology_enabled && writer->topology_macroblock_row >= 0 &&
       writer->topology_macroblock_row <
@@ -333,7 +341,8 @@ __device__ inline void publish_avc_macroblock(
       static_cast<std::uint16_t>(run_length),
       static_cast<std::uint16_t>(prediction_count),
       static_cast<std::uint16_t>(transform_count),
-      {0,0,0,0,0,0,0,0,0,0,0,0,0}};
+      entropy_bit_begin,entropy_range_begin,entropy_offset_begin,
+      entropy_context_404_begin,{0,0,0}};
   if (writer->publication_unique >= 0 &&
       writer->publication_program_rows != nullptr) {
     writer->publication_program_rows[writer->publication_unique] = row;

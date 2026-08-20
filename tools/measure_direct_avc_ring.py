@@ -75,6 +75,17 @@ def _packet_span_demand(first: int, terminal: int) -> VideoAccessUnitDemand:
     )
 
 
+def _counted_row_validity(
+    row_count: int,
+    page_lengths: torch.Tensor,
+) -> torch.Tensor:
+    page_rows = row_count // page_lengths.numel()
+    rows = torch.arange(row_count, device=page_lengths.device)
+    return rows.remainder(page_rows) < page_lengths[
+        rows.div(page_rows, rounding_mode="floor")
+    ]
+
+
 def _report_macroblock_program(
     program,
     *,
@@ -82,11 +93,9 @@ def _report_macroblock_program(
     address: int,
 ) -> None:
     transforms = program.transforms
-    page_rows = transforms.shape[0] // program.transform_page_lengths.numel()
-    rows = torch.arange(transforms.shape[0], device=transforms.device)
-    valid = rows.remainder(page_rows) < program.transform_page_lengths[
-        rows.div(page_rows, rounding_mode="floor")
-    ]
+    valid = _counted_row_validity(
+        transforms.shape[0], program.transform_page_lengths
+    )
     identities = transforms.view(torch.int64)[:, 0]
     selected_identity = torch.bitwise_and(
         identities, 0xffffffff
@@ -101,6 +110,18 @@ def _report_macroblock_program(
         as_tuple=False,
     ).flatten()
     selected_transforms = transforms[selected]
+    macroblock_valid = _counted_row_validity(
+        program.macroblocks.shape[0], program.macroblock_page_lengths
+    )
+    macroblock_identities = program.macroblocks.view(torch.int64)[:, 0]
+    macroblock_selected = torch.bitwise_and(
+        macroblock_identities, 0xffffffff
+    ) == address
+    if nal is not None:
+        macroblock_selected = torch.logical_and(
+            macroblock_selected,
+            torch.bitwise_right_shift(macroblock_identities, 32) == nal,
+        )
     begins = selected_transforms.view(torch.int64)[:, 1]
     counts = selected_transforms[:, 23].to(torch.int64)
     coefficient_offsets = torch.arange(64, device=transforms.device)
@@ -119,6 +140,14 @@ def _report_macroblock_program(
         ),
         dim=2,
     )[coefficient_valid]
+    print(
+        "macroblock_program_rows",
+        terminal_host_tensor(
+            program.macroblocks[
+                torch.logical_and(macroblock_valid, macroblock_selected)
+            ]
+        ),
+    )
     print(
         "macroblock_transform_rows",
         terminal_host_tensor(selected_transforms),

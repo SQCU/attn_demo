@@ -428,6 +428,16 @@ __global__ void decode_avc_program_kernel(
         avc_program_begin_contiguous(&writer,2,32);
     const std::int64_t prediction_count_begin = writer.count[1];
     const std::int64_t transform_count_begin = writer.count[2];
+    const std::uint32_t macroblock_entropy_bit_begin =
+        static_cast<std::uint32_t>(decoder.bit);
+    const std::uint16_t macroblock_entropy_range_begin =
+        static_cast<std::uint16_t>(decoder.range);
+    const std::uint16_t macroblock_entropy_offset_begin =
+        static_cast<std::uint16_t>(decoder.offset);
+    const std::uint8_t macroblock_entropy_context_404_begin =
+        static_cast<std::uint8_t>(
+            contexts[404].probability_state * 2 +
+            contexts[404].most_probable_symbol);
     const int normalized_slice_type = slice[slice_type];
     const bool p_slice = normalized_slice_type == 0;
     const bool b_slice = normalized_slice_type == 1;
@@ -609,7 +619,10 @@ __global__ void decode_avc_program_kernel(
           &writer,nal_packet_ids[nal],nal,address,x,y,
           slice[slice_type],*current,current_qp,
           prediction_begin,writer.count[1] - prediction_count_begin,
-          transform_begin,writer.count[2] - transform_count_begin);
+          transform_begin,writer.count[2] - transform_count_begin,
+          macroblock_entropy_bit_begin,macroblock_entropy_range_begin,
+          macroblock_entropy_offset_begin,
+          macroblock_entropy_context_404_begin);
     }
     decoder.enter_phase(17);
     if (decoder.decode_terminate() != 0) {
