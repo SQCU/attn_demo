@@ -244,6 +244,33 @@ def main() -> None:
             if arguments.report_unresolved_queries:
                 for ordinal, workspace in enumerate(query_operands[0]):
                     slot = ring.slots[ordinal % len(ring.slots)]
+                    live_slice_count = int(slot.workspace.entropy.slice_count)
+                    failed_lanes = torch.nonzero(
+                        slot.workspace.entropy.lane_status[:live_slice_count],
+                        as_tuple=False,
+                    ).flatten()
+                    failed_nals = slot.workspace.entropy.slice_ids[failed_lanes]
+                    print(
+                        "failed_entropy_lanes",
+                        ordinal,
+                        terminal_host_tensor(
+                            torch.stack(
+                                (
+                                    failed_lanes,
+                                    failed_nals,
+                                    slot.workspace.nal.packet_ids[failed_nals],
+                                    slot.workspace.entropy.lane_status[failed_lanes].to(
+                                        torch.int64
+                                    ),
+                                    slot.workspace.entropy.lane_error_addresses[
+                                        failed_lanes
+                                    ],
+                                    slot.workspace.entropy.lane_error_bits[failed_lanes],
+                                ),
+                                dim=1,
+                            )
+                        ),
+                    )
                     packet_nal_counts, packet_nal_frequencies = torch.unique(
                         slot.workspace.nal.packet_counts[: staged[ordinal].packet_count],
                         return_counts=True,
