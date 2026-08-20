@@ -557,14 +557,13 @@ __global__ void decode_avc_program_kernel(
     scratch->top_left = *top_slot;
     if (y != 0 && top_slot->decoded) {
       for (int list = 0; list < 2; ++list) {
-        for (int cell = 0; cell < 16; ++cell) {
-          if (top_slot->reference_index[list][cell] < 0) continue;
-          for (int component = 0; component < 2; ++component) {
-            const int flat = (list * 16 + cell) * 2 + component;
-            scratch->top_left_motion.values[list][cell][component] =
-                motion_arena[
-                    flat * motion_component_stride + top_motion_offset];
-          }
+        constexpr int cell = 15;
+        if (top_slot->reference_index[list][cell] < 0) continue;
+        for (int component = 0; component < 2; ++component) {
+          const int flat = (list * 16 + cell) * 2 + component;
+          scratch->top_left_motion.values[list][cell][component] =
+              motion_arena[
+                  flat * motion_component_stride + top_motion_offset];
         }
       }
     } else {
