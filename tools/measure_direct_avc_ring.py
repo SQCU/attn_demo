@@ -111,12 +111,14 @@ def _report_macroblock_program(
     )
     coefficient_relation = torch.stack(
         (
+            torch.arange(
+                selected.shape[0], device=transforms.device
+            )[:, None].expand_as(coefficient_rows),
             program.coefficient_positions[coefficient_rows].to(torch.int64),
             program.coefficient_values[coefficient_rows].to(torch.int64),
-            coefficient_valid.to(torch.int64),
         ),
         dim=2,
-    )
+    )[coefficient_valid]
     print(
         "macroblock_transform_rows",
         terminal_host_tensor(selected_transforms),
