@@ -1,0 +1,6 @@
+{
+ "sample": "timm_models_mambaout__MambaOut_forward",
+ "gemm_sites": 0,
+ "rungs": {},
+ "plan": []
+}

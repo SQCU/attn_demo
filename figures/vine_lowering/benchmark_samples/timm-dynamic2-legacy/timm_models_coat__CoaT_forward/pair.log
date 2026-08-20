@@ -1,0 +1,27 @@
+paired 143 fragments; 676 py-node attachments
+loops: 8 (Counter({'for': 6, 'comprehension': 2}))
+loops with kernel calls: 8
+loops whose iterations are independent (no reassigned local live across the loop): 3
+  INDEP for           timm/models/coat.py:89 depth 1 kernels 5 carried=[] borrowed=[] compute=['k_conv_a1', 'k_m_append_a2']
+  INDEP comprehension timm/models/coat.py:694 depth 3 kernels 2 carried=[] borrowed=[] compute=['k_m_mean_a3']
+  INDEP comprehension timm/models/coat.py:696 depth 3 kernels 1 carried=[] borrowed=[] compute=[]
+  CARRY for           timm/models/coat.py:664 depth 1 kernels 8 carried=['l_x1', 'l_x2', 'l_x3', 'l_x4'] borrowed=[] compute=['f_ConvPosEnc_forward', 'f_ConvPosEnc_forward', 'f_ConvPosEnc_forward', 'f_ParallelBlock_forward']
+  CARRY for           timm/models/coat.py:616 depth 1 kernels 1 carried=['l_x1'] borrowed=[] compute=['f_ParallelBlock_forward']
+  CARRY for           timm/models/coat.py:624 depth 1 kernels 1 carried=['l_x2'] borrowed=[] compute=['f_ParallelBlock_forward']
+  CARRY for           timm/models/coat.py:632 depth 1 kernels 1 carried=['l_x3'] borrowed=[] compute=['f_ParallelBlock_forward']
+  CARRY for           timm/models/coat.py:640 depth 1 kernels 1 carried=['l_x4'] borrowed=[] compute=['f_ParallelBlock_forward']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 40
+   12x k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_unpack_a2
+    8x f_remove_cls -> k_op_usub_a1 -> k_m_reshape_a5
+    8x k_op_usub_a1 -> k_m_reshape_a5 -> k_m_permute_a5
+    8x k_m_reshape_a5 -> k_m_permute_a5 -> k_m_contiguous_a1
+    6x k_getattr_patch_size_a1 -> k_op_getitem_a2 -> k_op_mod_a2
+    6x k_getattr_out_features_a1 -> k_op_in_a2 -> k_getattr_out_features_a1
+    6x k_op_in_a2 -> k_getattr_out_features_a1 -> k_op_in_a2
+    5x k_getattr_shape_a1 -> k_op_unpack_a2 -> k_op_unpack_a2
+    5x k_op_add_a2 -> f_DropPath_forward -> k_op_add_a2
+    4x k_getattr_grid_size_a1 -> k_op_unpack_a2 -> k_op_unpack_a2
+python locals: 149; forked (read >1): 92; dropped unread: 13
+type conflicts recorded: 210
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_coat__CoaT_forward/callgraph.paired.json

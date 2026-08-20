@@ -1,0 +1,15 @@
+paired 35 fragments; 152 py-node attachments
+loops: 0 (Counter())
+loops with kernel calls: 0
+loops whose iterations are independent (no reassigned local live across the loop): 0
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 6
+    2x k_m_dense_a2 -> k_m_dropout_a2 -> k_op_add_a2
+    2x k_m_dropout_a2 -> k_op_add_a2 -> k_m_LayerNorm_a2
+    2x k_getattr_shape_a1 -> k_op_usub_a1 -> k_op_getitem_a2
+    2x k_op_usub_a1 -> k_op_getitem_a2 -> k_op_usub_a1
+    2x k_op_getitem_a2 -> k_op_usub_a1 -> k_getattr_attention_head_size_a1
+    2x f_LxmertAttention_forward -> k_op_getitem_a2 -> f_LxmertAttentionOutput_forward
+python locals: 74; forked (read >1): 27; dropped unread: 17
+type conflicts recorded: 29
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_lxmert_modeling_lxmert__LxmertXLayer_forward/callgraph.paired.json

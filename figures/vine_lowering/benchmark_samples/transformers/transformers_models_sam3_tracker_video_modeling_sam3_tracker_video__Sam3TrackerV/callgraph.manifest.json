@@ -1,0 +1,229 @@
+{
+  "entries": [
+    "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPromptEncoder.forward"
+  ],
+  "bodies": {
+    "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPromptEncoder.forward": {
+      "constructs": {
+        "call": 3,
+        "if": 5,
+        "leaf_call": 22,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 3,
+      "python_locals": 5
+    },
+    "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoMaskEmbedding.forward": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 1,
+      "python_locals": 2
+    },
+    "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPromptEncoder._embed_boxes": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 24
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 1,
+      "python_locals": 2
+    },
+    "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPromptEncoder._embed_points": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 24
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 1,
+      "python_locals": 2
+    },
+    "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoLayerNorm.forward": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 8
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPositionalEmbedding.forward": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 24
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 0,
+      "python_locals": 1
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPromptEncoder.forward",
+      "vine": "m_transformers_models_sam3_tracker_video_modeling_sam3_tracker_video::f_Sam3TrackerVideoPromptEncoder_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Sam3TrackerVideoPromptEncoder"
+        ],
+        [
+          "p_input_points",
+          "Option[(T_Tensor, T_Tensor)]"
+        ],
+        [
+          "p_input_labels",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_input_boxes",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_input_masks",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "(T_Tensor, T_Tensor)",
+      "callees": [
+        "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoMaskEmbedding.forward",
+        "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPromptEncoder._embed_boxes",
+        "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPromptEncoder._embed_points"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/sam3_tracker_video/modeling_sam3_tracker_video.py",
+      "line": 1290
+    },
+    {
+      "key": "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoMaskEmbedding.forward",
+      "vine": "m_transformers_models_sam3_tracker_video_modeling_sam3_tracker_video::f_Sam3TrackerVideoMaskEmbedding_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Sam3TrackerVideoMaskEmbedding"
+        ],
+        [
+          "p_masks",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoLayerNorm.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/sam3_tracker_video/modeling_sam3_tracker_video.py",
+      "line": 1226
+    },
+    {
+      "key": "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPromptEncoder._embed_boxes",
+      "vine": "m_transformers_models_sam3_tracker_video_modeling_sam3_tracker_video::f_Sam3TrackerVideoPromptEncoder__embed_boxes",
+      "params": [
+        [
+          "p_self",
+          "T_Sam3TrackerVideoPromptEncoder"
+        ],
+        [
+          "p_boxes",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPositionalEmbedding.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/sam3_tracker_video/modeling_sam3_tracker_video.py",
+      "line": 1278
+    },
+    {
+      "key": "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPromptEncoder._embed_points",
+      "vine": "m_transformers_models_sam3_tracker_video_modeling_sam3_tracker_video::f_Sam3TrackerVideoPromptEncoder__embed_points",
+      "params": [
+        [
+          "p_self",
+          "T_Sam3TrackerVideoPromptEncoder"
+        ],
+        [
+          "p_points",
+          "T_Tensor"
+        ],
+        [
+          "p_labels",
+          "T_Tensor"
+        ],
+        [
+          "p_pad",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPositionalEmbedding.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/sam3_tracker_video/modeling_sam3_tracker_video.py",
+      "line": 1253
+    },
+    {
+      "key": "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoLayerNorm.forward",
+      "vine": "m_transformers_models_sam3_tracker_video_modeling_sam3_tracker_video::f_Sam3TrackerVideoLayerNorm_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Sam3TrackerVideoLayerNorm"
+        ],
+        [
+          "p_features",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/sam3_tracker_video/modeling_sam3_tracker_video.py",
+      "line": 361
+    },
+    {
+      "key": "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPositionalEmbedding.forward",
+      "vine": "m_transformers_models_sam3_tracker_video_modeling_sam3_tracker_video::f_Sam3TrackerVideoPositionalEmbedding_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Sam3TrackerVideoPositionalEmbedding"
+        ],
+        [
+          "p_input_coords",
+          "T_Any"
+        ],
+        [
+          "p_input_shape",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/sam3_tracker_video/modeling_sam3_tracker_video.py",
+      "line": 1193
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_Sam3TrackerVideoLayerNorm": "opaque: class transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoLayerNorm",
+    "T_Sam3TrackerVideoMaskEmbedding": "opaque: class transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoMaskEmbedding",
+    "T_Sam3TrackerVideoPositionalEmbedding": "opaque: class transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPositionalEmbedding",
+    "T_Sam3TrackerVideoPromptEncoder": "opaque: class transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPromptEncoder",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoLayerNorm": "opaque struct T_Sam3TrackerVideoLayerNorm",
+    "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoMaskEmbedding": "opaque struct T_Sam3TrackerVideoMaskEmbedding",
+    "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPositionalEmbedding": "opaque struct T_Sam3TrackerVideoPositionalEmbedding",
+    "transformers.models.sam3_tracker_video.modeling_sam3_tracker_video:Sam3TrackerVideoPromptEncoder": "opaque struct T_Sam3TrackerVideoPromptEncoder"
+  },
+  "unmapped_annotations": {}
+}

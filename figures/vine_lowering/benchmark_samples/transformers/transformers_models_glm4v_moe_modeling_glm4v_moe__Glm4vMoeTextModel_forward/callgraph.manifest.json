@@ -960,7 +960,7 @@
     "T_Glm4vMoeTextRotaryEmbedding": "opaque: class transformers.models.glm4v_moe.modeling_glm4v_moe:Glm4vMoeTextRotaryEmbedding",
     "T_LongTensor": "opaque: external torch.LongTensor",
     "T_PreTrainedConfig": "opaque: class transformers.configuration_utils:PreTrainedConfig",
-    "T_Tensor": "opaque: external torch.Tensor",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor",
     "T_dict": "opaque: unresolved name dict",
     "T_dtype": "opaque: external torch.dtype",
     "T_tuple": "opaque: unresolved name tuple"

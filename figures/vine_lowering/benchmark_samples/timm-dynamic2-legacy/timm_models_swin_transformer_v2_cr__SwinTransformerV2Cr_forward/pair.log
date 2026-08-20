@@ -1,0 +1,22 @@
+paired 115 fragments; 482 py-node attachments
+loops: 3 (Counter({'for': 3}))
+loops with kernel calls: 3
+loops whose iterations are independent (no reassigned local live across the loop): 2
+  INDEP for           timm/models/swin_transformer_v2_cr.py:376 depth 2 kernels 12 carried=[] borrowed=['l_cnt', 'l_img_mask'] compute=['k_op_usub_a1', 'k_op_usub_a1', 'k_op_usub_a1', 'k_op_usub_a1']
+  INDEP for           timm/models/swin_transformer_v2_cr.py:703 depth 2 kernels 3 carried=[] borrowed=['p_x'] compute=['k_torch_jit_is_scripting_a0', 'k_op_not_a1']
+  CARRY for           timm/models/swin_transformer_v2_cr.py:381 depth 3 kernels 6 carried=['l_cnt'] borrowed=['l_h'] compute=['k_op_setitem_a3', 'k_op_iadd_a2']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 29
+   16x k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_unpack_a2
+    8x k_getattr_shape_a1 -> k_op_unpack_a2 -> k_op_unpack_a2
+    5x k_getattr_window_size_a1 -> k_op_getitem_a2 -> k_getattr_window_size_a1
+    5x k_op_getitem_a2 -> k_getattr_window_size_a1 -> k_op_getitem_a2
+    4x k_getattr_window_size_a1 -> k_op_getitem_a2 -> k_op_mod_a2
+    4x k_op_usub_a1 -> k_getattr_window_size_a1 -> k_op_getitem_a2
+    4x k_getattr_window_size_a1 -> k_op_getitem_a2 -> k_op_usub_a1
+    4x k_op_getitem_a2 -> k_op_usub_a1 -> k_getattr_shift_size_a1
+    4x k_op_usub_a1 -> k_getattr_shift_size_a1 -> k_op_getitem_a2
+    4x k_getattr_shift_size_a1 -> k_op_getitem_a2 -> k_op_usub_a1
+python locals: 107; forked (read >1): 62; dropped unread: 9
+type conflicts recorded: 111
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/timm_models_swin_transformer_v2_cr__SwinTransformerV2Cr_forward/callgraph.paired.json

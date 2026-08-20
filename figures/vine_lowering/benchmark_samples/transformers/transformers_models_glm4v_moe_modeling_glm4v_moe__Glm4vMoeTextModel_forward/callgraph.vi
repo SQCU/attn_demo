@@ -47,7 +47,7 @@ pub struct* T_LongTensor(N32);
 #[impl(Default)]
 pub struct* T_PreTrainedConfig(N32);
 
-// opaque: external torch.Tensor
+// opaque: emitter fallback; external torch.Tensor
 #[impl(Default)]
 pub struct* T_Tensor(N32);
 
@@ -544,8 +544,8 @@ mod m_transformers_masking_utils {
         let t_27: Bool = leaves::k_getattr_shape_a1[Option[T_Tensor], Bool](p_attention_mask);
         let t_28: Bool = leaves::k_op_usub_a1[N32, Bool](1);
         let t_29: N32 = leaves::k_op_getitem_a2[Bool, Bool, N32](t_27, t_28);
-        l_kv_length = (t_29, 0).0;
-        l_kv_offset = (t_29, 0).1;
+        l_kv_length = t_29;
+        l_kv_offset = 0;
       }
     }
     l_packed_sequence_mask = _;
@@ -656,8 +656,8 @@ mod m_transformers_masking_utils {
     let t_16: N32 = leaves::k_getattr_shape_a1[Bool, N32](l_embeds);
     let t_17: N32 = leaves::k_op_getitem_a2[N32, N32, N32](t_16, 0);
     let t_18: N32 = leaves::k_getattr_dtype_a1[Bool, N32](l_embeds);
-    l_batch_size = (t_17, t_18).0;
-    l_dtype = (t_17, t_18).1;
+    l_batch_size = t_17;
+    l_dtype = t_18;
     let t_19: Bool = leaves::k_getattr_device_a1[T_Tensor, Bool](p_inputs_embeds);
     l_device = t_19;
     l_mask_factory_function = _;
@@ -754,9 +754,9 @@ mod m_transformers_masking_utils {
     let t_19: T_Tensor = leaves::k_op_getitem_a2[N32, N32, T_Tensor](t_18, 0);
     let t_20: Option[T_LongTensor] = leaves::k_getattr_dtype_a1[T_Tensor, Option[T_LongTensor]](p_inputs_embeds);
     let t_21: N32 = leaves::k_getattr_device_a1[T_Tensor, N32](p_inputs_embeds);
-    l_batch_size = (t_19, t_20, t_21).0;
-    l_dtype = (t_19, t_20, t_21).1;
-    l_device = (t_19, t_20, t_21).2;
+    l_batch_size = t_19;
+    l_dtype = t_20;
+    l_device = t_21;
     l_mask_factory_function = _;
     let t_22: T_Tensor = leaves::k_getattr__attn_implementation_a1[T_PreTrainedConfig, T_Tensor](p_config);
     let t_23: T_Any = leaves::k_op_getitem_a2[T_Any, T_Tensor, T_Any](_[T_Any], t_22);

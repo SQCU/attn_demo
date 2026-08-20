@@ -1,0 +1,15 @@
+paired 34 fragments; 102 py-node attachments
+loops: 3 (Counter({'comprehension': 2, 'for': 1}))
+loops with kernel calls: 3
+loops whose iterations are independent (no reassigned local live across the loop): 3
+  INDEP for           transformers/pytorch_utils.py:177 depth 2 kernels 3 carried=[] borrowed=['l_tensor_shape'] compute=['k_op_noteq_a2']
+  INDEP comprehension transformers/pytorch_utils.py:193 depth 2 kernels 1 carried=[] borrowed=['l_num_chunks'] compute=['k_m_chunk_a3']
+  INDEP comprehension transformers/pytorch_utils.py:195 depth 2 kernels 1 carried=[] borrowed=[] compute=['k_forward_fn_a1']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 3
+    4x k_op_getitem_a2 -> k_getattr_shape_a1 -> k_op_getitem_a2
+    2x f_BridgeTowerAttention_forward -> k_op_unpack_a2 -> k_op_unpack_a2
+    2x k_getattr_shape_a1 -> k_op_getitem_a2 -> k_ValueError_a1
+python locals: 32; forked (read >1): 12; dropped unread: 5
+type conflicts recorded: 16
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_bridgetower_modeling_bridgetower__BridgeTowerTextLayer_forwa/callgraph.paired.json

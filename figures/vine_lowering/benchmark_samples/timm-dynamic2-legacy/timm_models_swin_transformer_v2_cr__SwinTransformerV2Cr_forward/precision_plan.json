@@ -1,0 +1,52 @@
+{
+ "sample": "timm_models_swin_transformer_v2_cr__SwinTransformerV2Cr_forward",
+ "gemm_sites": 6,
+ "rungs": {
+  "bf16_unknown": 4,
+  "bf16": 2
+ },
+ "plan": [
+  {
+   "site": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward@235",
+   "statement": "x = (attn @ value).transpose(1, 2).reshape(Bw, L, -1)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward@235",
+   "statement": "(attn @ value).transpose(1, 2).reshape(Bw, L, -1)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward@235",
+   "statement": "(attn @ value).transpose(1, 2)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward@235",
+   "statement": "attn @ value",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward@235",
+   "statement": "(attn @ value).transpose(1, 2)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.swin_transformer_v2_cr:WindowMultiHeadAttention.forward@235",
+   "statement": "(attn @ value).transpose(1, 2).reshape(Bw, L, -1)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  }
+ ]
+}

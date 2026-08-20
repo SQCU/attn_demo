@@ -1,0 +1,215 @@
+{
+ "sample": "timm_models_mobilenetv3__MobileNetV3_forward",
+ "gemm_sites": 29,
+ "rungs": {
+  "nvfp4": 1,
+  "bf16": 13,
+  "fp8_e4m3": 2,
+  "bf16_unknown": 13
+ },
+ "plan": [
+  {
+   "site": "timm.layers.attention2d:MultiQueryAttention2d.forward@290",
+   "statement": "torch.einsum('blhk,bpk->blhp', q, k) * self.scale",
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.attention2d:MultiQueryAttention2d.forward@290",
+   "statement": "torch.einsum('blhk,bpk->blhp', q, k)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.attention2d:MultiQueryAttention2d.forward@290",
+   "statement": "torch.einsum('blhk,bpk->blhp', q, k)",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.attention2d:MultiQueryAttention2d.forward@296",
+   "statement": "torch.einsum('blhp,bpk->blhk', attn, v)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.attention2d:MultiQueryAttention2d.forward@296",
+   "statement": "torch.einsum('blhp,bpk->blhk', attn, v)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention2d:MultiQueryAttention2d.forward@299",
+   "statement": "F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.attention2d:MultiQueryAttention2d.forward@299",
+   "statement": "F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention2d:MultiQueryAttention2d.forward@312",
+   "statement": "o = attn @ v",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention2d:MultiQueryAttention2d.forward@312",
+   "statement": "attn @ v",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+   "statement": "self.conv(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@94",
+   "statement": "self.bn(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
+   "statement": "getattr(self, 'aa', None)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
+   "statement": "self.aa(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 112"
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@16",
+   "statement": "self.bias.to(dtype=input.dtype)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@17",
+   "statement": "F.linear(input, self.weight.to(dtype=input.dtype), bias=bias)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@17",
+   "statement": "F.linear(input, self.weight.to(dtype=input.dtype), bias=bias)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 137"
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@17",
+   "statement": "self.weight.to(dtype=input.dtype)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@19",
+   "statement": "F.linear(input, self.weight, self.bias)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@19",
+   "statement": "F.linear(input, self.weight, self.bias)",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 144"
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward@478",
+   "statement": "self.pw_exp(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward@481",
+   "statement": "self.pw_proj(x)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention2d:Attention2d.forward@370",
+   "statement": "q @ k",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed"
+  },
+  {
+   "site": "timm.layers.attention2d:Attention2d.forward@376",
+   "statement": "x = (attn @ v).transpose(-1, -2).reshape(B, -1, H, W)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention2d:Attention2d.forward@376",
+   "statement": "(attn @ v).transpose(-1, -2).reshape(B, -1, H, W)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.attention2d:Attention2d.forward@376",
+   "statement": "(attn @ v).transpose(-1, -2)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "no consumers visible"
+  },
+  {
+   "site": "timm.layers.attention2d:Attention2d.forward@376",
+   "statement": "attn @ v",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention2d:Attention2d.forward@376",
+   "statement": "(attn @ v).transpose(-1, -2)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.layers.attention2d:Attention2d.forward@376",
+   "statement": "(attn @ v).transpose(-1, -2).reshape(B, -1, H, W)",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path"
+  },
+  {
+   "site": "timm.models.mobilenetv3:MobileNetV3.forward_head@331",
+   "statement": "self.classifier(x)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 319"
+  }
+ ]
+}

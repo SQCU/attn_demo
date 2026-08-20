@@ -1,0 +1,50 @@
+{
+  "entries": [
+    "transformers.models.seamless_m4t_v2.modeling_seamless_m4t_v2:SeamlessM4Tv2ConformerConvolutionModule.forward"
+  ],
+  "bodies": {
+    "transformers.models.seamless_m4t_v2.modeling_seamless_m4t_v2:SeamlessM4Tv2ConformerConvolutionModule.forward": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 23
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.seamless_m4t_v2.modeling_seamless_m4t_v2:SeamlessM4Tv2ConformerConvolutionModule.forward",
+      "vine": "m_transformers_models_seamless_m4t_v2_modeling_seamless_m4t_v2::f_SeamlessM4Tv2ConformerConvolutionModule_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SeamlessM4Tv2ConformerConvolutionModule"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ],
+        [
+          "p_attention_mask",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/seamless_m4t_v2/modeling_seamless_m4t_v2.py",
+      "line": 328
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_SeamlessM4Tv2ConformerConvolutionModule": "opaque: class transformers.models.seamless_m4t_v2.modeling_seamless_m4t_v2:SeamlessM4Tv2ConformerConvolutionModule",
+    "T_Tensor": "opaque: emitter fallback"
+  },
+  "class_decisions": {
+    "transformers.models.seamless_m4t_v2.modeling_seamless_m4t_v2:SeamlessM4Tv2ConformerConvolutionModule": "opaque struct T_SeamlessM4Tv2ConformerConvolutionModule"
+  },
+  "unmapped_annotations": {}
+}

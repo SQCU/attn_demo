@@ -1,0 +1,1118 @@
+{
+  "entries": [
+    "transformers.models.esm.modeling_esm:EsmForMaskedLM.forward"
+  ],
+  "bodies": {
+    "transformers.models.esm.modeling_esm:EsmForMaskedLM.forward": {
+      "constructs": {
+        "call": 2,
+        "if": 1,
+        "leaf_call": 15
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 2,
+      "python_locals": 5
+    },
+    "transformers.models.esm.modeling_esm:EsmLMHead.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "transformers.models.esm.modeling_esm:EsmModel.forward": {
+      "constructs": {
+        "call": 5,
+        "if": 4,
+        "if_expression": 1,
+        "leaf_call": 19,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 23,
+      "static_edges": 5,
+      "python_locals": 5
+    },
+    "transformers.models.esm.modeling_esm:EsmEmbeddings.forward": {
+      "constructs": {
+        "call": 2,
+        "if": 7,
+        "if_expression": 1,
+        "leaf_call": 44,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 2,
+      "python_locals": 5
+    },
+    "transformers.models.esm.modeling_esm:EsmEncoder.forward": {
+      "constructs": {
+        "for": 1,
+        "if": 1,
+        "leaf_call": 8
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "transformers.models.esm.modeling_esm:EsmModel._create_attention_masks": {
+      "constructs": {
+        "call": 3,
+        "if": 2,
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 17,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "transformers.models.esm.modeling_esm:EsmPooler.forward": {
+      "constructs": {
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "transformers.models.esm.modeling_esm:EsmRotaryEmbedding.forward": {
+      "constructs": {
+        "call": 1,
+        "if_expression": 1,
+        "leaf_call": 34,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 1,
+      "python_locals": 9
+    },
+    "transformers.models.esm.modeling_esm:gelu": {
+      "constructs": {
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.masking_utils:create_bidirectional_mask": {
+      "constructs": {
+        "call": 3,
+        "if": 6,
+        "if_expression": 1,
+        "leaf_call": 26,
+        "raise": 2,
+        "return": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 10,
+      "static_edges": 3,
+      "python_locals": 14
+    },
+    "transformers.masking_utils:create_causal_mask": {
+      "constructs": {
+        "call": 9,
+        "if": 10,
+        "leaf_call": 33,
+        "raise": 2,
+        "return": 2,
+        "short_circuit": 3
+      },
+      "holes_at_type_conflicts": 11,
+      "static_edges": 7,
+      "python_locals": 13
+    },
+    "transformers.models.esm.modeling_esm:EsmEmbeddings.create_position_ids_from_inputs_embeds": {
+      "constructs": {
+        "leaf_call": 13
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "transformers.models.esm.modeling_esm:create_position_ids_from_input_ids": {
+      "constructs": {
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "transformers.utils.generic:maybe_autocast": {
+      "constructs": {
+        "if": 3,
+        "leaf_call": 7,
+        "raise": 1,
+        "return": 3,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.masking_utils:_preprocess_mask_arguments": {
+      "constructs": {
+        "call": 3,
+        "if": 7,
+        "if_expression": 2,
+        "leaf_call": 34,
+        "return": 2,
+        "short_circuit": 3
+      },
+      "holes_at_type_conflicts": 25,
+      "static_edges": 3,
+      "python_locals": 6
+    },
+    "transformers.masking_utils:and_masks": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "nested_definition_skipped": 1,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.masking_utils:blockwise_overlay": {
+      "constructs": {
+        "nested_definition_skipped": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.masking_utils:maybe_pad_block_sequence_ids": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 8
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.masking_utils:or_masks": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "nested_definition_skipped": 1,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.masking_utils:packed_sequence_mask_function": {
+      "constructs": {
+        "nested_definition_skipped": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.cache_utils:Cache.get_mask_sizes": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "except": 1,
+        "if": 3,
+        "leaf_call": 19,
+        "raise": 2,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.cache_utils:Cache.get_query_offset": {
+      "constructs": {
+        "call": 1
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "transformers.masking_utils:find_packed_sequence_indices": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 12,
+        "return": 1,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "transformers.cache_utils:Cache.get_seq_length": {
+      "constructs": {
+        "comprehension_loop": 1,
+        "except": 1,
+        "if": 3,
+        "leaf_call": 19,
+        "raise": 2,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "transformers.utils.import_utils:is_tracing": {
+      "constructs": {
+        "call": 6,
+        "if": 1,
+        "leaf_call": 4,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 6,
+      "python_locals": 1
+    },
+    "transformers.utils.import_utils:is_cuda_stream_capturing": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 1,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_fake_tensor": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 3,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_jax_jitting": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 6,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_jit_tracing": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 1,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_torch_fx_proxy": {
+      "constructs": {
+        "except": 1,
+        "leaf_call": 1,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.utils.import_utils:is_torchdynamo_compiling": {
+      "constructs": {
+        "except": 1,
+        "if": 1,
+        "leaf_call": 2,
+        "return": 3
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.esm.modeling_esm:EsmForMaskedLM.forward",
+      "vine": "m_transformers_models_esm_modeling_esm::f_EsmForMaskedLM_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmForMaskedLM"
+        ],
+        [
+          "p_input_ids",
+          "Option[T_LongTensor]"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_position_ids",
+          "Option[T_LongTensor]"
+        ],
+        [
+          "p_inputs_embeds",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "Option[T_FloatTensor]"
+        ],
+        [
+          "p_encoder_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_labels",
+          "Option[T_LongTensor]"
+        ]
+      ],
+      "ret": "T_tuple",
+      "callees": [
+        "transformers.models.esm.modeling_esm:EsmLMHead.forward",
+        "transformers.models.esm.modeling_esm:EsmModel.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esm.py",
+      "line": 828
+    },
+    {
+      "key": "transformers.models.esm.modeling_esm:EsmLMHead.forward",
+      "vine": "m_transformers_models_esm_modeling_esm::f_EsmLMHead_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmLMHead"
+        ],
+        [
+          "p_features",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.esm.modeling_esm:gelu"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esm.py",
+      "line": 887
+    },
+    {
+      "key": "transformers.models.esm.modeling_esm:EsmModel.forward",
+      "vine": "m_transformers_models_esm_modeling_esm::f_EsmModel_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmModel"
+        ],
+        [
+          "p_input_ids",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_position_ids",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_inputs_embeds",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_encoder_attention_mask",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "(T_Tensor,)",
+      "callees": [
+        "transformers.models.esm.modeling_esm:EsmEmbeddings.forward",
+        "transformers.models.esm.modeling_esm:EsmEncoder.forward",
+        "transformers.models.esm.modeling_esm:EsmModel._create_attention_masks",
+        "transformers.models.esm.modeling_esm:EsmPooler.forward",
+        "transformers.models.esm.modeling_esm:EsmRotaryEmbedding.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esm.py",
+      "line": 685
+    },
+    {
+      "key": "transformers.models.esm.modeling_esm:EsmEmbeddings.forward",
+      "vine": "m_transformers_models_esm_modeling_esm::f_EsmEmbeddings_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmEmbeddings"
+        ],
+        [
+          "p_input_ids",
+          "T_Any"
+        ],
+        [
+          "p_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_position_ids",
+          "T_Any"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.esm.modeling_esm:EsmEmbeddings.create_position_ids_from_inputs_embeds",
+        "transformers.models.esm.modeling_esm:create_position_ids_from_input_ids"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esm.py",
+      "line": 224
+    },
+    {
+      "key": "transformers.models.esm.modeling_esm:EsmEncoder.forward",
+      "vine": "m_transformers_models_esm_modeling_esm::f_EsmEncoder_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmEncoder"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ],
+        [
+          "p_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "T_Any"
+        ],
+        [
+          "p_encoder_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_position_embeddings",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esm.py",
+      "line": 533
+    },
+    {
+      "key": "transformers.models.esm.modeling_esm:EsmModel._create_attention_masks",
+      "vine": "m_transformers_models_esm_modeling_esm::f_EsmModel__create_attention_masks",
+      "params": [
+        [
+          "p_self",
+          "T_EsmModel"
+        ],
+        [
+          "p_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_encoder_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_embedding_output",
+          "T_Any"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "T_Any"
+        ],
+        [
+          "p_past_key_values",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.masking_utils:create_bidirectional_mask",
+        "transformers.masking_utils:create_causal_mask"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esm.py",
+      "line": 758
+    },
+    {
+      "key": "transformers.models.esm.modeling_esm:EsmPooler.forward",
+      "vine": "m_transformers_models_esm_modeling_esm::f_EsmPooler_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmPooler"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esm.py",
+      "line": 565
+    },
+    {
+      "key": "transformers.models.esm.modeling_esm:EsmRotaryEmbedding.forward",
+      "vine": "m_transformers_models_esm_modeling_esm::f_EsmRotaryEmbedding_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EsmRotaryEmbedding"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_position_ids",
+          "T_Any"
+        ],
+        [
+          "p_layer_type",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.utils.generic:maybe_autocast"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esm.py",
+      "line": 146
+    },
+    {
+      "key": "transformers.models.esm.modeling_esm:gelu",
+      "vine": "m_transformers_models_esm_modeling_esm::f_gelu",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esm.py",
+      "line": 82
+    },
+    {
+      "key": "transformers.masking_utils:create_bidirectional_mask",
+      "vine": "m_transformers_masking_utils::f_create_bidirectional_mask",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_or_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_and_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_allow_is_bidirectional_skip",
+          "Bool"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "transformers.masking_utils:_preprocess_mask_arguments",
+        "transformers.masking_utils:and_masks",
+        "transformers.masking_utils:or_masks"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 999
+    },
+    {
+      "key": "transformers.masking_utils:create_causal_mask",
+      "vine": "m_transformers_masking_utils::f_create_causal_mask",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_position_ids",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_or_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_and_mask_function",
+          "Option[T_Callable]"
+        ],
+        [
+          "p_block_sequence_ids",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_layer_idx",
+          "Option[N32]"
+        ],
+        [
+          "p_allow_is_causal_skip",
+          "Bool"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "transformers.masking_utils:_preprocess_mask_arguments",
+        "transformers.masking_utils:and_masks",
+        "transformers.masking_utils:blockwise_overlay",
+        "transformers.masking_utils:create_bidirectional_mask",
+        "transformers.masking_utils:maybe_pad_block_sequence_ids",
+        "transformers.masking_utils:or_masks",
+        "transformers.masking_utils:packed_sequence_mask_function"
+      ],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 864
+    },
+    {
+      "key": "transformers.models.esm.modeling_esm:EsmEmbeddings.create_position_ids_from_inputs_embeds",
+      "vine": "m_transformers_models_esm_modeling_esm::f_EsmEmbeddings_create_position_ids_from_inputs_embeds",
+      "params": [
+        [
+          "p_self",
+          "T_EsmEmbeddings"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esm.py",
+      "line": 273
+    },
+    {
+      "key": "transformers.models.esm.modeling_esm:create_position_ids_from_input_ids",
+      "vine": "m_transformers_models_esm_modeling_esm::f_create_position_ids_from_input_ids",
+      "params": [
+        [
+          "p_input_ids",
+          "T_Any"
+        ],
+        [
+          "p_padding_idx",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/esm/modeling_esm.py",
+      "line": 1050
+    },
+    {
+      "key": "transformers.utils.generic:maybe_autocast",
+      "vine": "m_transformers_utils_generic::f_maybe_autocast",
+      "params": [
+        [
+          "p_device_type",
+          "String"
+        ],
+        [
+          "p_dtype",
+          "Option[T_dtype]"
+        ],
+        [
+          "p_enabled",
+          "Bool"
+        ],
+        [
+          "p_cache_enabled",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/generic.py",
+      "line": 227
+    },
+    {
+      "key": "transformers.masking_utils:_preprocess_mask_arguments",
+      "vine": "m_transformers_masking_utils::f__preprocess_mask_arguments",
+      "params": [
+        [
+          "p_config",
+          "T_PreTrainedConfig"
+        ],
+        [
+          "p_inputs_embeds",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_position_ids",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_layer_idx",
+          "Option[N32]"
+        ],
+        [
+          "p_encoder_hidden_states",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "(Bool, Option[T_Tensor], N32, N32)",
+      "callees": [
+        "transformers.cache_utils:Cache.get_mask_sizes",
+        "transformers.cache_utils:Cache.get_query_offset",
+        "transformers.masking_utils:find_packed_sequence_indices"
+      ],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 760
+    },
+    {
+      "key": "transformers.masking_utils:and_masks",
+      "vine": "m_transformers_masking_utils::f_and_masks",
+      "params": [],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 48
+    },
+    {
+      "key": "transformers.masking_utils:blockwise_overlay",
+      "vine": "m_transformers_masking_utils::f_blockwise_overlay",
+      "params": [
+        [
+          "p_block_sequence_ids",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 116
+    },
+    {
+      "key": "transformers.masking_utils:maybe_pad_block_sequence_ids",
+      "vine": "m_transformers_masking_utils::f_maybe_pad_block_sequence_ids",
+      "params": [
+        [
+          "p_block_sequence_ids",
+          "T_Tensor"
+        ],
+        [
+          "p_attention_mask",
+          "Option[T_Tensor]"
+        ],
+        [
+          "p_kv_length",
+          "N32"
+        ],
+        [
+          "p_kv_offset",
+          "N32"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 217
+    },
+    {
+      "key": "transformers.masking_utils:or_masks",
+      "vine": "m_transformers_masking_utils::f_or_masks",
+      "params": [],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 62
+    },
+    {
+      "key": "transformers.masking_utils:packed_sequence_mask_function",
+      "vine": "m_transformers_masking_utils::f_packed_sequence_mask_function",
+      "params": [
+        [
+          "p_packed_sequence_mask",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Callable",
+      "callees": [],
+      "depth": 4,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 182
+    },
+    {
+      "key": "transformers.cache_utils:Cache.get_mask_sizes",
+      "vine": "m_transformers_cache_utils::f_Cache_get_mask_sizes",
+      "params": [
+        [
+          "p_self",
+          "T_Cache"
+        ],
+        [
+          "p_query_length",
+          "N32"
+        ],
+        [
+          "p_layer_idx",
+          "N32"
+        ]
+      ],
+      "ret": "(N32, N32)",
+      "callees": [],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1555
+    },
+    {
+      "key": "transformers.cache_utils:Cache.get_query_offset",
+      "vine": "m_transformers_cache_utils::f_Cache_get_query_offset",
+      "params": [
+        [
+          "p_self",
+          "T_Cache"
+        ],
+        [
+          "p_layer_idx",
+          "N32"
+        ]
+      ],
+      "ret": "N32",
+      "callees": [
+        "transformers.cache_utils:Cache.get_seq_length"
+      ],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1585
+    },
+    {
+      "key": "transformers.masking_utils:find_packed_sequence_indices",
+      "vine": "m_transformers_masking_utils::f_find_packed_sequence_indices",
+      "params": [
+        [
+          "p_position_ids",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "Option[T_Tensor]",
+      "callees": [
+        "transformers.utils.import_utils:is_tracing"
+      ],
+      "depth": 5,
+      "source": ".venv/lib/python3.12/site-packages/transformers/masking_utils.py",
+      "line": 728
+    },
+    {
+      "key": "transformers.cache_utils:Cache.get_seq_length",
+      "vine": "m_transformers_cache_utils::f_Cache_get_seq_length",
+      "params": [
+        [
+          "p_self",
+          "T_Cache"
+        ],
+        [
+          "p_layer_idx",
+          "N32"
+        ]
+      ],
+      "ret": "N32",
+      "callees": [],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/transformers/cache_utils.py",
+      "line": 1485
+    },
+    {
+      "key": "transformers.utils.import_utils:is_tracing",
+      "vine": "m_transformers_utils_import_utils::f_is_tracing",
+      "params": [
+        [
+          "p_tensor",
+          "T_Any"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [
+        "transformers.utils.import_utils:is_cuda_stream_capturing",
+        "transformers.utils.import_utils:is_fake_tensor",
+        "transformers.utils.import_utils:is_jax_jitting",
+        "transformers.utils.import_utils:is_jit_tracing",
+        "transformers.utils.import_utils:is_torch_fx_proxy",
+        "transformers.utils.import_utils:is_torchdynamo_compiling"
+      ],
+      "depth": 6,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1789
+    },
+    {
+      "key": "transformers.utils.import_utils:is_cuda_stream_capturing",
+      "vine": "m_transformers_utils_import_utils::f_is_cuda_stream_capturing",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1780
+    },
+    {
+      "key": "transformers.utils.import_utils:is_fake_tensor",
+      "vine": "m_transformers_utils_import_utils::f_is_fake_tensor",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1732
+    },
+    {
+      "key": "transformers.utils.import_utils:is_jax_jitting",
+      "vine": "m_transformers_utils_import_utils::f_is_jax_jitting",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1741
+    },
+    {
+      "key": "transformers.utils.import_utils:is_jit_tracing",
+      "vine": "m_transformers_utils_import_utils::f_is_jit_tracing",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1769
+    },
+    {
+      "key": "transformers.utils.import_utils:is_torch_fx_proxy",
+      "vine": "m_transformers_utils_import_utils::f_is_torch_fx_proxy",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1723
+    },
+    {
+      "key": "transformers.utils.import_utils:is_torchdynamo_compiling",
+      "vine": "m_transformers_utils_import_utils::f_is_torchdynamo_compiling",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 7,
+      "source": ".venv/lib/python3.12/site-packages/transformers/utils/import_utils.py",
+      "line": 1699
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_Cache": "opaque: class transformers.cache_utils:Cache",
+    "T_Callable": "opaque: external collections.abc.Callable",
+    "T_EsmEmbeddings": "opaque: class transformers.models.esm.modeling_esm:EsmEmbeddings",
+    "T_EsmEncoder": "opaque: class transformers.models.esm.modeling_esm:EsmEncoder",
+    "T_EsmForMaskedLM": "opaque: class transformers.models.esm.modeling_esm:EsmForMaskedLM",
+    "T_EsmLMHead": "opaque: class transformers.models.esm.modeling_esm:EsmLMHead",
+    "T_EsmModel": "opaque: class transformers.models.esm.modeling_esm:EsmModel",
+    "T_EsmPooler": "opaque: class transformers.models.esm.modeling_esm:EsmPooler",
+    "T_EsmRotaryEmbedding": "opaque: class transformers.models.esm.modeling_esm:EsmRotaryEmbedding",
+    "T_FloatTensor": "opaque: external torch.FloatTensor",
+    "T_LongTensor": "opaque: external torch.LongTensor",
+    "T_PreTrainedConfig": "opaque: class transformers.configuration_utils:PreTrainedConfig",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor",
+    "T_dtype": "opaque: external torch.dtype",
+    "T_tuple": "opaque: unresolved name tuple"
+  },
+  "class_decisions": {
+    "transformers.cache_utils:Cache": "opaque struct T_Cache",
+    "transformers.configuration_utils:PreTrainedConfig": "opaque struct T_PreTrainedConfig",
+    "transformers.masking_utils: torch.Tensor | BlockMask | None": "first alternative T_Tensor",
+    "transformers.models.esm.modeling_esm: tuple | MaskedLMOutput": "first alternative T_tuple",
+    "transformers.models.esm.modeling_esm: tuple[torch.Tensor] | BaseModelOutputWithPoolingAndCrossAttentions": "first alternative (T_Tensor,)",
+    "transformers.models.esm.modeling_esm:EsmEmbeddings": "opaque struct T_EsmEmbeddings",
+    "transformers.models.esm.modeling_esm:EsmEncoder": "opaque struct T_EsmEncoder",
+    "transformers.models.esm.modeling_esm:EsmForMaskedLM": "opaque struct T_EsmForMaskedLM",
+    "transformers.models.esm.modeling_esm:EsmLMHead": "opaque struct T_EsmLMHead",
+    "transformers.models.esm.modeling_esm:EsmModel": "opaque struct T_EsmModel",
+    "transformers.models.esm.modeling_esm:EsmPooler": "opaque struct T_EsmPooler",
+    "transformers.models.esm.modeling_esm:EsmRotaryEmbedding": "opaque struct T_EsmRotaryEmbedding"
+  },
+  "unmapped_annotations": {}
+}

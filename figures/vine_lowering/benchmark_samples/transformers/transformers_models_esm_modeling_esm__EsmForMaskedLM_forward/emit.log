@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_esm_modeling_esm__EsmForMaskedLM_forward/callgraph.vi (31 fns, 110 leaf kernels, 811 py nodes, 532 dataflow edges, 16 structs); 144 holes at type conflicts, 260 unification conflicts
+constructs: call=37, comprehension_loop=4, except=8, for=1, if=54, if_expression=6, leaf_call=344, nested_definition_skipped=4, raise=12, return=25, short_circuit=12
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_esm_modeling_esm__EsmForMaskedLM_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_esm_modeling_esm__EsmForMaskedLM_forward/callgraph.pygraph.json

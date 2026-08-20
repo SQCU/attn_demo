@@ -1,0 +1,441 @@
+{
+  "entries": [
+    "timm.models.cspnet:CspNet.forward",
+    "timm.layers.activations:Sigmoid.forward",
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+    "timm.layers.classifier:ClassifierHead.forward",
+    "timm.layers.conv_bn_act:ConvNormAct.forward",
+    "timm.layers.norm_act:BatchNormAct2d.forward",
+    "timm.layers.squeeze_excite:SEModule.forward",
+    "timm.models.cspnet:BottleneckBlock.forward",
+    "timm.models.cspnet:CrossStage.forward"
+  ],
+  "bodies": {
+    "timm.layers.activations:Sigmoid.forward": {
+      "constructs": {
+        "if_expression": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward": {
+      "constructs": {
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.classifier:ClassifierHead.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 4,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.conv_bn_act:ConvNormAct.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 4
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.layers.norm_act:BatchNormAct2d.forward": {
+      "constructs": {
+        "if": 5,
+        "if_expression": 2,
+        "leaf_call": 38,
+        "short_circuit": 4
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "timm.layers.squeeze_excite:SEModule.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 11
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.models.cspnet:BottleneckBlock.forward": {
+      "constructs": {
+        "call": 5,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 2,
+      "python_locals": 1
+    },
+    "timm.models.cspnet:CrossStage.forward": {
+      "constructs": {
+        "call": 5,
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "timm.models.cspnet:CspNet.forward": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.layers.drop:DropPath.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.cspnet:CspNet.forward_features": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.cspnet:CspNet.forward_head": {
+      "constructs": {
+        "call": 2,
+        "if_expression": 1
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.drop:drop_path": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 14,
+        "return": 1,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 3
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.layers.activations:Sigmoid.forward",
+      "vine": "m_timm_layers_activations::f_Sigmoid_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Sigmoid"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/activations.py",
+      "line": 56
+    },
+    {
+      "key": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "vine": "m_timm_layers_adaptive_avgmax_pool::f_SelectAdaptivePool2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SelectAdaptivePool2d"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+      "line": 171
+    },
+    {
+      "key": "timm.layers.classifier:ClassifierHead.forward",
+      "vine": "m_timm_layers_classifier::f_ClassifierHead_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ClassifierHead"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/classifier.py",
+      "line": 136
+    },
+    {
+      "key": "timm.layers.conv_bn_act:ConvNormAct.forward",
+      "vine": "m_timm_layers_conv_bn_act::f_ConvNormAct_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvNormAct"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+      "line": 92
+    },
+    {
+      "key": "timm.layers.norm_act:BatchNormAct2d.forward",
+      "vine": "m_timm_layers_norm_act::f_BatchNormAct2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_BatchNormAct2d"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+      "line": 101
+    },
+    {
+      "key": "timm.layers.squeeze_excite:SEModule.forward",
+      "vine": "m_timm_layers_squeeze_excite::f_SEModule_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SEModule"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/squeeze_excite.py",
+      "line": 55
+    },
+    {
+      "key": "timm.models.cspnet:BottleneckBlock.forward",
+      "vine": "m_timm_models_cspnet::f_BottleneckBlock_forward",
+      "params": [
+        [
+          "p_self",
+          "T_BottleneckBlock"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.conv_bn_act:ConvNormAct.forward",
+        "timm.layers.drop:DropPath.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/cspnet.py",
+      "line": 182
+    },
+    {
+      "key": "timm.models.cspnet:CrossStage.forward",
+      "vine": "m_timm_models_cspnet::f_CrossStage_forward",
+      "params": [
+        [
+          "p_self",
+          "T_CrossStage"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.conv_bn_act:ConvNormAct.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/cspnet.py",
+      "line": 382
+    },
+    {
+      "key": "timm.models.cspnet:CspNet.forward",
+      "vine": "m_timm_models_cspnet::f_CspNet_forward",
+      "params": [
+        [
+          "p_self",
+          "T_CspNet"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.models.cspnet:CspNet.forward_features",
+        "timm.models.cspnet:CspNet.forward_head"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/cspnet.py",
+      "line": 814
+    },
+    {
+      "key": "timm.layers.drop:DropPath.forward",
+      "vine": "m_timm_layers_drop::f_DropPath_forward",
+      "params": [
+        [
+          "p_self",
+          "T_DropPath"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:drop_path"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 186
+    },
+    {
+      "key": "timm.models.cspnet:CspNet.forward_features",
+      "vine": "m_timm_models_cspnet::f_CspNet_forward_features",
+      "params": [
+        [
+          "p_self",
+          "T_CspNet"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/cspnet.py",
+      "line": 806
+    },
+    {
+      "key": "timm.models.cspnet:CspNet.forward_head",
+      "vine": "m_timm_models_cspnet::f_CspNet_forward_head",
+      "params": [
+        [
+          "p_self",
+          "T_CspNet"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.classifier:ClassifierHead.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/cspnet.py",
+      "line": 811
+    },
+    {
+      "key": "timm.layers.drop:drop_path",
+      "vine": "m_timm_layers_drop::f_drop_path",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_drop_prob",
+          "F32"
+        ],
+        [
+          "p_training",
+          "Bool"
+        ],
+        [
+          "p_scale_by_keep",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 158
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_BatchNormAct2d": "opaque: class timm.layers.norm_act:BatchNormAct2d",
+    "T_BottleneckBlock": "opaque: class timm.models.cspnet:BottleneckBlock",
+    "T_ClassifierHead": "opaque: class timm.layers.classifier:ClassifierHead",
+    "T_ConvNormAct": "opaque: class timm.layers.conv_bn_act:ConvNormAct",
+    "T_CrossStage": "opaque: class timm.models.cspnet:CrossStage",
+    "T_CspNet": "opaque: class timm.models.cspnet:CspNet",
+    "T_DropPath": "opaque: class timm.layers.drop:DropPath",
+    "T_SEModule": "opaque: class timm.layers.squeeze_excite:SEModule",
+    "T_SelectAdaptivePool2d": "opaque: class timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d",
+    "T_Sigmoid": "opaque: class timm.layers.activations:Sigmoid",
+    "T_Tensor": "opaque: emitter fallback"
+  },
+  "class_decisions": {
+    "timm.layers.activations:Sigmoid": "opaque struct T_Sigmoid",
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d": "opaque struct T_SelectAdaptivePool2d",
+    "timm.layers.classifier:ClassifierHead": "opaque struct T_ClassifierHead",
+    "timm.layers.conv_bn_act:ConvNormAct": "opaque struct T_ConvNormAct",
+    "timm.layers.drop:DropPath": "opaque struct T_DropPath",
+    "timm.layers.norm_act:BatchNormAct2d": "opaque struct T_BatchNormAct2d",
+    "timm.layers.squeeze_excite:SEModule": "opaque struct T_SEModule",
+    "timm.models.cspnet:BottleneckBlock": "opaque struct T_BottleneckBlock",
+    "timm.models.cspnet:CrossStage": "opaque struct T_CrossStage",
+    "timm.models.cspnet:CspNet": "opaque struct T_CspNet"
+  },
+  "unmapped_annotations": {}
+}

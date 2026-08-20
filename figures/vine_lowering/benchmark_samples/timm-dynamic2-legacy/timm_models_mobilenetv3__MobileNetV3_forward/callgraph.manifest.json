@@ -1,0 +1,734 @@
+{
+  "entries": [
+    "timm.models.mobilenetv3:MobileNetV3.forward",
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+    "timm.layers.attention2d:MultiQueryAttention2d.forward",
+    "timm.layers.conv_bn_act:ConvNormAct.forward",
+    "timm.layers.layer_scale:LayerScale2d.forward",
+    "timm.layers.linear:Linear.forward",
+    "timm.layers.norm_act:BatchNormAct2d.forward",
+    "timm.models._efficientnet_blocks:ConvBnAct.forward",
+    "timm.models._efficientnet_blocks:EdgeResidual.forward",
+    "timm.models._efficientnet_blocks:MobileAttention.forward",
+    "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward"
+  ],
+  "bodies": {
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward": {
+      "constructs": {
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.attention2d:MultiQueryAttention2d.forward": {
+      "constructs": {
+        "call": 4,
+        "if": 4,
+        "if_expression": 1,
+        "leaf_call": 45
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 3,
+      "python_locals": 10
+    },
+    "timm.layers.conv_bn_act:ConvNormAct.forward": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.layers.layer_scale:LayerScale2d.forward": {
+      "constructs": {
+        "if_expression": 1,
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.layers.linear:Linear.forward": {
+      "constructs": {
+        "if": 1,
+        "if_expression": 1,
+        "leaf_call": 13,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.layers.norm_act:BatchNormAct2d.forward": {
+      "constructs": {
+        "if": 5,
+        "if_expression": 2,
+        "leaf_call": 38,
+        "short_circuit": 4
+      },
+      "holes_at_type_conflicts": 13,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "timm.models._efficientnet_blocks:ConvBnAct.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 5
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "timm.models._efficientnet_blocks:EdgeResidual.forward": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 8
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "timm.models._efficientnet_blocks:MobileAttention.forward": {
+      "constructs": {
+        "call": 2,
+        "if": 2,
+        "leaf_call": 8
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 2,
+      "python_locals": 2
+    },
+    "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward": {
+      "constructs": {
+        "call": 3,
+        "if": 1,
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 2,
+      "python_locals": 1
+    },
+    "timm.models.mobilenetv3:MobileNetV3.forward": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.layers.attention2d:Attention2d.forward": {
+      "constructs": {
+        "if": 3,
+        "if_expression": 1,
+        "leaf_call": 72
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 0,
+      "python_locals": 8
+    },
+    "timm.layers.attention2d:MultiQueryAttention2d._reshape_input": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 9,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.layers.attention2d:MultiQueryAttention2d._reshape_output": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 11
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "timm.layers.attention2d:MultiQueryAttention2d._reshape_projected_query": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 11,
+        "return": 2
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 0,
+      "python_locals": 1
+    },
+    "timm.layers.drop:DropPath.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.mobilenetv3:MobileNetV3.forward_features": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 7,
+        "short_circuit": 1
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.mobilenetv3:MobileNetV3.forward_head": {
+      "constructs": {
+        "call": 2,
+        "if": 2,
+        "leaf_call": 9,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 9,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.layers.drop:drop_path": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 14,
+        "return": 1,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "timm.models._manipulate:checkpoint_seq": {
+      "constructs": {
+        "call": 1,
+        "for": 1,
+        "if": 6,
+        "leaf_call": 22,
+        "nested_definition_skipped": 1,
+        "return": 1
+      },
+      "holes_at_type_conflicts": 8,
+      "static_edges": 1,
+      "python_locals": 3
+    },
+    "timm.layers.config:use_reentrant_ckpt": {
+      "constructs": {},
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "vine": "m_timm_layers_adaptive_avgmax_pool::f_SelectAdaptivePool2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_SelectAdaptivePool2d"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+      "line": 171
+    },
+    {
+      "key": "timm.layers.attention2d:MultiQueryAttention2d.forward",
+      "vine": "m_timm_layers_attention2d::f_MultiQueryAttention2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_MultiQueryAttention2d"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_attn_mask",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.attention2d:MultiQueryAttention2d._reshape_input",
+        "timm.layers.attention2d:MultiQueryAttention2d._reshape_output",
+        "timm.layers.attention2d:MultiQueryAttention2d._reshape_projected_query"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/attention2d.py",
+      "line": 270
+    },
+    {
+      "key": "timm.layers.conv_bn_act:ConvNormAct.forward",
+      "vine": "m_timm_layers_conv_bn_act::f_ConvNormAct_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvNormAct"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+      "line": 92
+    },
+    {
+      "key": "timm.layers.layer_scale:LayerScale2d.forward",
+      "vine": "m_timm_layers_layer_scale::f_LayerScale2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LayerScale2d"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/layer_scale.py",
+      "line": 51
+    },
+    {
+      "key": "timm.layers.linear:Linear.forward",
+      "vine": "m_timm_layers_linear::f_Linear_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Linear"
+        ],
+        [
+          "p_input",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+      "line": 14
+    },
+    {
+      "key": "timm.layers.norm_act:BatchNormAct2d.forward",
+      "vine": "m_timm_layers_norm_act::f_BatchNormAct2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_BatchNormAct2d"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+      "line": 101
+    },
+    {
+      "key": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+      "vine": "m_timm_models__efficientnet_blocks::f_ConvBnAct_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvBnAct"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:DropPath.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+      "line": 133
+    },
+    {
+      "key": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+      "vine": "m_timm_models__efficientnet_blocks::f_EdgeResidual_forward",
+      "params": [
+        [
+          "p_self",
+          "T_EdgeResidual"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:DropPath.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+      "line": 751
+    },
+    {
+      "key": "timm.models._efficientnet_blocks:MobileAttention.forward",
+      "vine": "m_timm_models__efficientnet_blocks::f_MobileAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_MobileAttention"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.attention2d:Attention2d.forward",
+        "timm.layers.drop:DropPath.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+      "line": 597
+    },
+    {
+      "key": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+      "vine": "m_timm_models__efficientnet_blocks::f_UniversalInvertedResidual_forward",
+      "params": [
+        [
+          "p_self",
+          "T_UniversalInvertedResidual"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.conv_bn_act:ConvNormAct.forward",
+        "timm.layers.drop:DropPath.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+      "line": 475
+    },
+    {
+      "key": "timm.models.mobilenetv3:MobileNetV3.forward",
+      "vine": "m_timm_models_mobilenetv3::f_MobileNetV3_forward",
+      "params": [
+        [
+          "p_self",
+          "T_MobileNetV3"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models.mobilenetv3:MobileNetV3.forward_features",
+        "timm.models.mobilenetv3:MobileNetV3.forward_head"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+      "line": 333
+    },
+    {
+      "key": "timm.layers.attention2d:Attention2d.forward",
+      "vine": "m_timm_layers_attention2d::f_Attention2d_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Attention2d"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_attn_mask",
+          "Option[T_Tensor]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/attention2d.py",
+      "line": 351
+    },
+    {
+      "key": "timm.layers.attention2d:MultiQueryAttention2d._reshape_input",
+      "vine": "m_timm_layers_attention2d::f_MultiQueryAttention2d__reshape_input",
+      "params": [
+        [
+          "p_self",
+          "T_MultiQueryAttention2d"
+        ],
+        [
+          "p_t",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/attention2d.py",
+      "line": 244
+    },
+    {
+      "key": "timm.layers.attention2d:MultiQueryAttention2d._reshape_output",
+      "vine": "m_timm_layers_attention2d::f_MultiQueryAttention2d__reshape_output",
+      "params": [
+        [
+          "p_self",
+          "T_MultiQueryAttention2d"
+        ],
+        [
+          "p_t",
+          "T_Tensor"
+        ],
+        [
+          "p_num_heads",
+          "N32"
+        ],
+        [
+          "p_h_px",
+          "N32"
+        ],
+        [
+          "p_w_px",
+          "N32"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/attention2d.py",
+      "line": 262
+    },
+    {
+      "key": "timm.layers.attention2d:MultiQueryAttention2d._reshape_projected_query",
+      "vine": "m_timm_layers_attention2d::f_MultiQueryAttention2d__reshape_projected_query",
+      "params": [
+        [
+          "p_self",
+          "T_MultiQueryAttention2d"
+        ],
+        [
+          "p_t",
+          "T_Tensor"
+        ],
+        [
+          "p_num_heads",
+          "N32"
+        ],
+        [
+          "p_key_dim",
+          "N32"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/attention2d.py",
+      "line": 253
+    },
+    {
+      "key": "timm.layers.drop:DropPath.forward",
+      "vine": "m_timm_layers_drop::f_DropPath_forward",
+      "params": [
+        [
+          "p_self",
+          "T_DropPath"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:drop_path"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 186
+    },
+    {
+      "key": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+      "vine": "m_timm_models_mobilenetv3::f_MobileNetV3_forward_features",
+      "params": [
+        [
+          "p_self",
+          "T_MobileNetV3"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.models._manipulate:checkpoint_seq"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+      "line": 295
+    },
+    {
+      "key": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+      "vine": "m_timm_models_mobilenetv3::f_MobileNetV3_forward_head",
+      "params": [
+        [
+          "p_self",
+          "T_MobileNetV3"
+        ],
+        [
+          "p_x",
+          "T_Tensor"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+        "timm.layers.linear:Linear.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+      "line": 312
+    },
+    {
+      "key": "timm.layers.drop:drop_path",
+      "vine": "m_timm_layers_drop::f_drop_path",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_drop_prob",
+          "F32"
+        ],
+        [
+          "p_training",
+          "Bool"
+        ],
+        [
+          "p_scale_by_keep",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 158
+    },
+    {
+      "key": "timm.models._manipulate:checkpoint_seq",
+      "vine": "m_timm_models__manipulate::f_checkpoint_seq",
+      "params": [
+        [
+          "p_functions",
+          "T_Any"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_every",
+          "N32"
+        ],
+        [
+          "p_flatten",
+          "Bool"
+        ],
+        [
+          "p_skip_last",
+          "Bool"
+        ],
+        [
+          "p_use_reentrant",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.config:use_reentrant_ckpt"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+      "line": 213
+    },
+    {
+      "key": "timm.layers.config:use_reentrant_ckpt",
+      "vine": "m_timm_layers_config::f_use_reentrant_ckpt",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+      "line": 159
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_Attention2d": "opaque: class timm.layers.attention2d:Attention2d",
+    "T_BatchNormAct2d": "opaque: class timm.layers.norm_act:BatchNormAct2d",
+    "T_ConvBnAct": "opaque: class timm.models._efficientnet_blocks:ConvBnAct",
+    "T_ConvNormAct": "opaque: class timm.layers.conv_bn_act:ConvNormAct",
+    "T_DropPath": "opaque: class timm.layers.drop:DropPath",
+    "T_Dropout": "opaque: class attribute external:Dropout",
+    "T_EdgeResidual": "opaque: class timm.models._efficientnet_blocks:EdgeResidual",
+    "T_LayerScale2d": "opaque: class timm.layers.layer_scale:LayerScale2d",
+    "T_Linear": "opaque: class timm.layers.linear:Linear",
+    "T_MobileAttention": "opaque: class timm.models._efficientnet_blocks:MobileAttention",
+    "T_MobileNetV3": "opaque: class timm.models.mobilenetv3:MobileNetV3",
+    "T_MultiQueryAttention2d": "opaque: class timm.layers.attention2d:MultiQueryAttention2d",
+    "T_Parameter": "opaque: class attribute external:Parameter",
+    "T_SelectAdaptivePool2d": "opaque: class timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d",
+    "T_Sequential": "opaque: class attribute external:Sequential",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor",
+    "T_UniversalInvertedResidual": "opaque: class timm.models._efficientnet_blocks:UniversalInvertedResidual"
+  },
+  "class_decisions": {
+    "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d": "opaque struct T_SelectAdaptivePool2d",
+    "timm.layers.attention2d:Attention2d": "opaque struct T_Attention2d",
+    "timm.layers.attention2d:MultiQueryAttention2d": "opaque struct T_MultiQueryAttention2d",
+    "timm.layers.conv_bn_act:ConvNormAct": "opaque struct T_ConvNormAct",
+    "timm.layers.drop:DropPath": "opaque struct T_DropPath",
+    "timm.layers.layer_scale:LayerScale2d": "opaque struct T_LayerScale2d",
+    "timm.layers.linear:Linear": "opaque struct T_Linear",
+    "timm.layers.norm_act:BatchNormAct2d": "opaque struct T_BatchNormAct2d",
+    "timm.models._efficientnet_blocks:ConvBnAct": "opaque struct T_ConvBnAct",
+    "timm.models._efficientnet_blocks:EdgeResidual": "opaque struct T_EdgeResidual",
+    "timm.models._efficientnet_blocks:MobileAttention": "opaque struct T_MobileAttention",
+    "timm.models._efficientnet_blocks:UniversalInvertedResidual": "opaque struct T_UniversalInvertedResidual",
+    "timm.models.mobilenetv3:MobileNetV3": "opaque struct T_MobileNetV3"
+  },
+  "unmapped_annotations": {}
+}

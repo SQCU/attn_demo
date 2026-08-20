@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_lxmert_modeling_lxmert__LxmertXLayer_forward/callgraph.vi (10 fns, 24 leaf kernels, 179 py nodes, 139 dataflow edges, 9 structs); 32 holes at type conflicts, 29 unification conflicts
+constructs: call=15, if=3, if_expression=4, leaf_call=66
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_lxmert_modeling_lxmert__LxmertXLayer_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_lxmert_modeling_lxmert__LxmertXLayer_forward/callgraph.pygraph.json

@@ -1,0 +1,188 @@
+{
+  "entries": [
+    "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLIndexer.forward"
+  ],
+  "bodies": {
+    "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLIndexer.forward": {
+      "constructs": {
+        "call": 3,
+        "if": 3,
+        "leaf_call": 84
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 2,
+      "python_locals": 20
+    },
+    "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLRMSNorm.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 1
+    },
+    "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:apply_rotary_pos_emb": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 19
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 1,
+      "python_locals": 7
+    },
+    "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLRMSNorm._norm": {
+      "constructs": {
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:rotate_half": {
+      "constructs": {
+        "leaf_call": 13
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 2
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLIndexer.forward",
+      "vine": "m_transformers_models_minimax_m3_vl_modeling_minimax_m3_vl::f_MiniMaxM3VLIndexer_forward",
+      "params": [
+        [
+          "p_self",
+          "T_MiniMaxM3VLIndexer"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ],
+        [
+          "p_position_embeddings",
+          "(T_Tensor, T_Tensor)"
+        ],
+        [
+          "p_past_key_values",
+          "Option[T_Cache]"
+        ],
+        [
+          "p_position_ids",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [
+        "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLRMSNorm.forward",
+        "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:apply_rotary_pos_emb"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/minimax_m3_vl/modeling_minimax_m3_vl.py",
+      "line": 552
+    },
+    {
+      "key": "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLRMSNorm.forward",
+      "vine": "m_transformers_models_minimax_m3_vl_modeling_minimax_m3_vl::f_MiniMaxM3VLRMSNorm_forward",
+      "params": [
+        [
+          "p_self",
+          "T_MiniMaxM3VLRMSNorm"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLRMSNorm._norm"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/minimax_m3_vl/modeling_minimax_m3_vl.py",
+      "line": 153
+    },
+    {
+      "key": "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:apply_rotary_pos_emb",
+      "vine": "m_transformers_models_minimax_m3_vl_modeling_minimax_m3_vl::f_apply_rotary_pos_emb",
+      "params": [
+        [
+          "p_q",
+          "T_Any"
+        ],
+        [
+          "p_k",
+          "T_Any"
+        ],
+        [
+          "p_cos",
+          "T_Any"
+        ],
+        [
+          "p_sin",
+          "T_Any"
+        ],
+        [
+          "p_unsqueeze_dim",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:rotate_half"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/minimax_m3_vl/modeling_minimax_m3_vl.py",
+      "line": 365
+    },
+    {
+      "key": "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLRMSNorm._norm",
+      "vine": "m_transformers_models_minimax_m3_vl_modeling_minimax_m3_vl::f_MiniMaxM3VLRMSNorm__norm",
+      "params": [
+        [
+          "p_self",
+          "T_MiniMaxM3VLRMSNorm"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/minimax_m3_vl/modeling_minimax_m3_vl.py",
+      "line": 150
+    },
+    {
+      "key": "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:rotate_half",
+      "vine": "m_transformers_models_minimax_m3_vl_modeling_minimax_m3_vl::f_rotate_half",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/minimax_m3_vl/modeling_minimax_m3_vl.py",
+      "line": 401
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_Cache": "opaque: class transformers.cache_utils:Cache",
+    "T_MiniMaxM3VLIndexer": "opaque: class transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLIndexer",
+    "T_MiniMaxM3VLRMSNorm": "opaque: class transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLRMSNorm",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "transformers.cache_utils:Cache": "opaque struct T_Cache",
+    "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLIndexer": "opaque struct T_MiniMaxM3VLIndexer",
+    "transformers.models.minimax_m3_vl.modeling_minimax_m3_vl:MiniMaxM3VLRMSNorm": "opaque struct T_MiniMaxM3VLRMSNorm"
+  },
+  "unmapped_annotations": {}
+}

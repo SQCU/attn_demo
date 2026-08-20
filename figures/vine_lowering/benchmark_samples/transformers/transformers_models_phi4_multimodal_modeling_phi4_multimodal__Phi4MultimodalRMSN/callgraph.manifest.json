@@ -1,0 +1,45 @@
+{
+  "entries": [
+    "transformers.models.phi4_multimodal.modeling_phi4_multimodal:Phi4MultimodalRMSNorm.forward"
+  ],
+  "bodies": {
+    "transformers.models.phi4_multimodal.modeling_phi4_multimodal:Phi4MultimodalRMSNorm.forward": {
+      "constructs": {
+        "leaf_call": 12
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 2
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.phi4_multimodal.modeling_phi4_multimodal:Phi4MultimodalRMSNorm.forward",
+      "vine": "m_transformers_models_phi4_multimodal_modeling_phi4_multimodal::f_Phi4MultimodalRMSNorm_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Phi4MultimodalRMSNorm"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/phi4_multimodal/modeling_phi4_multimodal.py",
+      "line": 1119
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback",
+    "T_Phi4MultimodalRMSNorm": "opaque: class transformers.models.phi4_multimodal.modeling_phi4_multimodal:Phi4MultimodalRMSNorm",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "transformers.models.phi4_multimodal.modeling_phi4_multimodal:Phi4MultimodalRMSNorm": "opaque struct T_Phi4MultimodalRMSNorm"
+  },
+  "unmapped_annotations": {}
+}

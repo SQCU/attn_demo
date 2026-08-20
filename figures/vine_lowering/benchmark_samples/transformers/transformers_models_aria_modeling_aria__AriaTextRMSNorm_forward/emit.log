@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_aria_modeling_aria__AriaTextRMSNorm_forward/callgraph.vi (1 fns, 10 leaf kernels, 23 py nodes, 17 dataflow edges, 3 structs); 0 holes at type conflicts, 0 unification conflicts
+constructs: leaf_call=12
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_aria_modeling_aria__AriaTextRMSNorm_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_aria_modeling_aria__AriaTextRMSNorm_forward/callgraph.pygraph.json

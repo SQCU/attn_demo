@@ -1,0 +1,45 @@
+{
+  "entries": [
+    "transformers.models.apertus.modeling_apertus:ApertusRMSNorm.forward"
+  ],
+  "bodies": {
+    "transformers.models.apertus.modeling_apertus:ApertusRMSNorm.forward": {
+      "constructs": {
+        "leaf_call": 12
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 2
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.apertus.modeling_apertus:ApertusRMSNorm.forward",
+      "vine": "m_transformers_models_apertus_modeling_apertus::f_ApertusRMSNorm_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ApertusRMSNorm"
+        ],
+        [
+          "p_hidden_states",
+          "T_Tensor"
+        ]
+      ],
+      "ret": "T_Tensor",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/apertus/modeling_apertus.py",
+      "line": 69
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback",
+    "T_ApertusRMSNorm": "opaque: class transformers.models.apertus.modeling_apertus:ApertusRMSNorm",
+    "T_Tensor": "opaque: emitter fallback; external torch.Tensor"
+  },
+  "class_decisions": {
+    "transformers.models.apertus.modeling_apertus:ApertusRMSNorm": "opaque struct T_ApertusRMSNorm"
+  },
+  "unmapped_annotations": {}
+}

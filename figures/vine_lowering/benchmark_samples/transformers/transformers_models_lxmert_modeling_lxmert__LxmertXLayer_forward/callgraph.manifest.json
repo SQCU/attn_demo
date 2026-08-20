@@ -1,0 +1,416 @@
+{
+  "entries": [
+    "transformers.models.lxmert.modeling_lxmert:LxmertXLayer.forward"
+  ],
+  "bodies": {
+    "transformers.models.lxmert.modeling_lxmert:LxmertXLayer.forward": {
+      "constructs": {
+        "call": 3,
+        "if_expression": 1,
+        "leaf_call": 10
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 3,
+      "python_locals": 5
+    },
+    "transformers.models.lxmert.modeling_lxmert:LxmertXLayer.cross_att": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 1,
+      "python_locals": 2
+    },
+    "transformers.models.lxmert.modeling_lxmert:LxmertXLayer.output_fc": {
+      "constructs": {
+        "call": 4
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 2,
+      "python_locals": 4
+    },
+    "transformers.models.lxmert.modeling_lxmert:LxmertXLayer.self_att": {
+      "constructs": {
+        "call": 2,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 1,
+      "python_locals": 2
+    },
+    "transformers.models.lxmert.modeling_lxmert:LxmertCrossAttentionLayer.forward": {
+      "constructs": {
+        "call": 2,
+        "if": 1,
+        "if_expression": 1,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 2,
+      "python_locals": 4
+    },
+    "transformers.models.lxmert.modeling_lxmert:LxmertIntermediate.forward": {
+      "constructs": {
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.models.lxmert.modeling_lxmert:LxmertOutput.forward": {
+      "constructs": {
+        "leaf_call": 4
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "transformers.models.lxmert.modeling_lxmert:LxmertSelfAttentionLayer.forward": {
+      "constructs": {
+        "call": 2,
+        "if": 1,
+        "if_expression": 1,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 6,
+      "static_edges": 2,
+      "python_locals": 4
+    },
+    "transformers.models.lxmert.modeling_lxmert:LxmertAttention.forward": {
+      "constructs": {
+        "if": 1,
+        "if_expression": 1,
+        "leaf_call": 40
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 0,
+      "python_locals": 11
+    },
+    "transformers.models.lxmert.modeling_lxmert:LxmertAttentionOutput.forward": {
+      "constructs": {
+        "leaf_call": 4
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.lxmert.modeling_lxmert:LxmertXLayer.forward",
+      "vine": "m_transformers_models_lxmert_modeling_lxmert::f_LxmertXLayer_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LxmertXLayer"
+        ],
+        [
+          "p_lang_feats",
+          "T_Any"
+        ],
+        [
+          "p_lang_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_visual_feats",
+          "T_Any"
+        ],
+        [
+          "p_visual_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_output_attentions",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.lxmert.modeling_lxmert:LxmertXLayer.cross_att",
+        "transformers.models.lxmert.modeling_lxmert:LxmertXLayer.output_fc",
+        "transformers.models.lxmert.modeling_lxmert:LxmertXLayer.self_att"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/lxmert/modeling_lxmert.py",
+      "line": 417
+    },
+    {
+      "key": "transformers.models.lxmert.modeling_lxmert:LxmertXLayer.cross_att",
+      "vine": "m_transformers_models_lxmert_modeling_lxmert::f_LxmertXLayer_cross_att",
+      "params": [
+        [
+          "p_self",
+          "T_LxmertXLayer"
+        ],
+        [
+          "p_lang_input",
+          "T_Any"
+        ],
+        [
+          "p_lang_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_visual_input",
+          "T_Any"
+        ],
+        [
+          "p_visual_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_output_x_attentions",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.lxmert.modeling_lxmert:LxmertCrossAttentionLayer.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/lxmert/modeling_lxmert.py",
+      "line": 377
+    },
+    {
+      "key": "transformers.models.lxmert.modeling_lxmert:LxmertXLayer.output_fc",
+      "vine": "m_transformers_models_lxmert_modeling_lxmert::f_LxmertXLayer_output_fc",
+      "params": [
+        [
+          "p_self",
+          "T_LxmertXLayer"
+        ],
+        [
+          "p_lang_input",
+          "T_Any"
+        ],
+        [
+          "p_visual_input",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.lxmert.modeling_lxmert:LxmertIntermediate.forward",
+        "transformers.models.lxmert.modeling_lxmert:LxmertOutput.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/lxmert/modeling_lxmert.py",
+      "line": 406
+    },
+    {
+      "key": "transformers.models.lxmert.modeling_lxmert:LxmertXLayer.self_att",
+      "vine": "m_transformers_models_lxmert_modeling_lxmert::f_LxmertXLayer_self_att",
+      "params": [
+        [
+          "p_self",
+          "T_LxmertXLayer"
+        ],
+        [
+          "p_lang_input",
+          "T_Any"
+        ],
+        [
+          "p_lang_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_visual_input",
+          "T_Any"
+        ],
+        [
+          "p_visual_attention_mask",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.lxmert.modeling_lxmert:LxmertSelfAttentionLayer.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/lxmert/modeling_lxmert.py",
+      "line": 400
+    },
+    {
+      "key": "transformers.models.lxmert.modeling_lxmert:LxmertCrossAttentionLayer.forward",
+      "vine": "m_transformers_models_lxmert_modeling_lxmert::f_LxmertCrossAttentionLayer_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LxmertCrossAttentionLayer"
+        ],
+        [
+          "p_input_tensor",
+          "T_Any"
+        ],
+        [
+          "p_ctx_tensor",
+          "T_Any"
+        ],
+        [
+          "p_ctx_att_mask",
+          "T_Any"
+        ],
+        [
+          "p_output_attentions",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.lxmert.modeling_lxmert:LxmertAttention.forward",
+        "transformers.models.lxmert.modeling_lxmert:LxmertAttentionOutput.forward"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/lxmert/modeling_lxmert.py",
+      "line": 289
+    },
+    {
+      "key": "transformers.models.lxmert.modeling_lxmert:LxmertIntermediate.forward",
+      "vine": "m_transformers_models_lxmert_modeling_lxmert::f_LxmertIntermediate_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LxmertIntermediate"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/lxmert/modeling_lxmert.py",
+      "line": 325
+    },
+    {
+      "key": "transformers.models.lxmert.modeling_lxmert:LxmertOutput.forward",
+      "vine": "m_transformers_models_lxmert_modeling_lxmert::f_LxmertOutput_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LxmertOutput"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ],
+        [
+          "p_input_tensor",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/lxmert/modeling_lxmert.py",
+      "line": 338
+    },
+    {
+      "key": "transformers.models.lxmert.modeling_lxmert:LxmertSelfAttentionLayer.forward",
+      "vine": "m_transformers_models_lxmert_modeling_lxmert::f_LxmertSelfAttentionLayer_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LxmertSelfAttentionLayer"
+        ],
+        [
+          "p_input_tensor",
+          "T_Any"
+        ],
+        [
+          "p_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_output_attentions",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.lxmert.modeling_lxmert:LxmertAttention.forward",
+        "transformers.models.lxmert.modeling_lxmert:LxmertAttentionOutput.forward"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/lxmert/modeling_lxmert.py",
+      "line": 304
+    },
+    {
+      "key": "transformers.models.lxmert.modeling_lxmert:LxmertAttention.forward",
+      "vine": "m_transformers_models_lxmert_modeling_lxmert::f_LxmertAttention_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LxmertAttention"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ],
+        [
+          "p_context",
+          "T_Any"
+        ],
+        [
+          "p_attention_mask",
+          "T_Any"
+        ],
+        [
+          "p_output_attentions",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/lxmert/modeling_lxmert.py",
+      "line": 238
+    },
+    {
+      "key": "transformers.models.lxmert.modeling_lxmert:LxmertAttentionOutput.forward",
+      "vine": "m_transformers_models_lxmert_modeling_lxmert::f_LxmertAttentionOutput_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LxmertAttentionOutput"
+        ],
+        [
+          "p_hidden_states",
+          "T_Any"
+        ],
+        [
+          "p_input_tensor",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/lxmert/modeling_lxmert.py",
+      "line": 276
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_LxmertAttention": "opaque: class transformers.models.lxmert.modeling_lxmert:LxmertAttention",
+    "T_LxmertAttentionOutput": "opaque: class transformers.models.lxmert.modeling_lxmert:LxmertAttentionOutput",
+    "T_LxmertCrossAttentionLayer": "opaque: class transformers.models.lxmert.modeling_lxmert:LxmertCrossAttentionLayer",
+    "T_LxmertIntermediate": "opaque: class transformers.models.lxmert.modeling_lxmert:LxmertIntermediate",
+    "T_LxmertOutput": "opaque: class transformers.models.lxmert.modeling_lxmert:LxmertOutput",
+    "T_LxmertSelfAttentionLayer": "opaque: class transformers.models.lxmert.modeling_lxmert:LxmertSelfAttentionLayer",
+    "T_LxmertXLayer": "opaque: class transformers.models.lxmert.modeling_lxmert:LxmertXLayer",
+    "T_Tensor": "opaque: emitter fallback"
+  },
+  "class_decisions": {
+    "transformers.models.lxmert.modeling_lxmert:LxmertAttention": "opaque struct T_LxmertAttention",
+    "transformers.models.lxmert.modeling_lxmert:LxmertAttentionOutput": "opaque struct T_LxmertAttentionOutput",
+    "transformers.models.lxmert.modeling_lxmert:LxmertCrossAttentionLayer": "opaque struct T_LxmertCrossAttentionLayer",
+    "transformers.models.lxmert.modeling_lxmert:LxmertIntermediate": "opaque struct T_LxmertIntermediate",
+    "transformers.models.lxmert.modeling_lxmert:LxmertOutput": "opaque struct T_LxmertOutput",
+    "transformers.models.lxmert.modeling_lxmert:LxmertSelfAttentionLayer": "opaque struct T_LxmertSelfAttentionLayer",
+    "transformers.models.lxmert.modeling_lxmert:LxmertXLayer": "opaque struct T_LxmertXLayer"
+  },
+  "unmapped_annotations": {}
+}

@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_olmo3_modeling_olmo3__Olmo3RotaryEmbedding_forward/callgraph.vi (2 fns, 23 leaf kernels, 74 py nodes, 47 dataflow edges, 4 structs); 1 holes at type conflicts, 0 unification conflicts
+constructs: call=1, if=3, if_expression=1, leaf_call=34, raise=1, return=3, short_circuit=2
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_olmo3_modeling_olmo3__Olmo3RotaryEmbedding_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_olmo3_modeling_olmo3__Olmo3RotaryEmbedding_forward/callgraph.pygraph.json

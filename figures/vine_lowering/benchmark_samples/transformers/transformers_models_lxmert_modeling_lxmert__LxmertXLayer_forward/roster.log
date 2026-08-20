@@ -1,0 +1,3 @@
+leaf surfaces: {'python_plumbing': 23, 'torch_functional': 1}
+roster counts: {}
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_lxmert_modeling_lxmert__LxmertXLayer_forward/callgraph.transform_roster.json

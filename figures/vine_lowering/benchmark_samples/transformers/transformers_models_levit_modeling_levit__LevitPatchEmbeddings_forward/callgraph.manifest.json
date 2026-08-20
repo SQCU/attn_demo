@@ -1,0 +1,79 @@
+{
+  "entries": [
+    "transformers.models.levit.modeling_levit:LevitPatchEmbeddings.forward"
+  ],
+  "bodies": {
+    "transformers.models.levit.modeling_levit:LevitPatchEmbeddings.forward": {
+      "constructs": {
+        "call": 4,
+        "if": 1,
+        "leaf_call": 10,
+        "raise": 1
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 1,
+      "python_locals": 2
+    },
+    "transformers.models.levit.modeling_levit:LevitConvEmbeddings.forward": {
+      "constructs": {
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "transformers.models.levit.modeling_levit:LevitPatchEmbeddings.forward",
+      "vine": "m_transformers_models_levit_modeling_levit::f_LevitPatchEmbeddings_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LevitPatchEmbeddings"
+        ],
+        [
+          "p_pixel_values",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "transformers.models.levit.modeling_levit:LevitConvEmbeddings.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/levit/modeling_levit.py",
+      "line": 109
+    },
+    {
+      "key": "transformers.models.levit.modeling_levit:LevitConvEmbeddings.forward",
+      "vine": "m_transformers_models_levit_modeling_levit::f_LevitConvEmbeddings_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LevitConvEmbeddings"
+        ],
+        [
+          "p_embeddings",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/transformers/models/levit/modeling_levit.py",
+      "line": 75
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_LevitConvEmbeddings": "opaque: class transformers.models.levit.modeling_levit:LevitConvEmbeddings",
+    "T_LevitPatchEmbeddings": "opaque: class transformers.models.levit.modeling_levit:LevitPatchEmbeddings",
+    "T_Tensor": "opaque: emitter fallback"
+  },
+  "class_decisions": {
+    "transformers.models.levit.modeling_levit:LevitConvEmbeddings": "opaque struct T_LevitConvEmbeddings",
+    "transformers.models.levit.modeling_levit:LevitPatchEmbeddings": "opaque struct T_LevitPatchEmbeddings"
+  },
+  "unmapped_annotations": {}
+}

@@ -1,0 +1,516 @@
+{
+  "entries": [
+    "timm.models.xcit:Xcit.forward",
+    "timm.layers.mlp:Mlp.forward",
+    "timm.models.cait:ClassAttn.forward",
+    "timm.models.xcit:ClassAttentionBlock.forward",
+    "timm.models.xcit:ConvPatchEmbed.forward",
+    "timm.models.xcit:LPI.forward",
+    "timm.models.xcit:PositionalEncodingFourier.forward",
+    "timm.models.xcit:XCA.forward",
+    "timm.models.xcit:XCABlock.forward"
+  ],
+  "bodies": {
+    "timm.layers.mlp:Mlp.forward": {
+      "constructs": {
+        "leaf_call": 6
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.models.cait:ClassAttn.forward": {
+      "constructs": {
+        "if": 1,
+        "if_expression": 1,
+        "leaf_call": 43
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 8
+    },
+    "timm.models.xcit:ClassAttentionBlock.forward": {
+      "constructs": {
+        "call": 4,
+        "if": 1,
+        "leaf_call": 18
+      },
+      "holes_at_type_conflicts": 4,
+      "static_edges": 3,
+      "python_locals": 4
+    },
+    "timm.models.xcit:ConvPatchEmbed.forward": {
+      "constructs": {
+        "leaf_call": 7
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 2
+    },
+    "timm.models.xcit:LPI.forward": {
+      "constructs": {
+        "leaf_call": 12
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "timm.models.xcit:PositionalEncodingFourier.forward": {
+      "constructs": {
+        "leaf_call": 59
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 0,
+      "python_locals": 8
+    },
+    "timm.models.xcit:XCA.forward": {
+      "constructs": {
+        "if": 1,
+        "leaf_call": 40
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 8
+    },
+    "timm.models.xcit:XCABlock.forward": {
+      "constructs": {
+        "call": 6,
+        "leaf_call": 12
+      },
+      "holes_at_type_conflicts": 7,
+      "static_edges": 4,
+      "python_locals": 0
+    },
+    "timm.models.xcit:Xcit.forward": {
+      "constructs": {
+        "call": 2
+      },
+      "holes_at_type_conflicts": 0,
+      "static_edges": 2,
+      "python_locals": 0
+    },
+    "timm.layers.drop:DropPath.forward": {
+      "constructs": {
+        "call": 1,
+        "leaf_call": 3
+      },
+      "holes_at_type_conflicts": 3,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.models.xcit:Xcit.forward_features": {
+      "constructs": {
+        "call": 6,
+        "for": 2,
+        "if": 3,
+        "leaf_call": 29,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 14,
+      "static_edges": 4,
+      "python_locals": 5
+    },
+    "timm.models.xcit:Xcit.forward_head": {
+      "constructs": {
+        "if": 1,
+        "if_expression": 2,
+        "leaf_call": 8
+      },
+      "holes_at_type_conflicts": 5,
+      "static_edges": 0,
+      "python_locals": 0
+    },
+    "timm.layers.drop:drop_path": {
+      "constructs": {
+        "if": 2,
+        "leaf_call": 14,
+        "return": 1,
+        "short_circuit": 2
+      },
+      "holes_at_type_conflicts": 2,
+      "static_edges": 0,
+      "python_locals": 3
+    },
+    "timm.models._manipulate:checkpoint": {
+      "constructs": {
+        "call": 1,
+        "if": 1,
+        "leaf_call": 2
+      },
+      "holes_at_type_conflicts": 1,
+      "static_edges": 1,
+      "python_locals": 0
+    },
+    "timm.layers.config:use_reentrant_ckpt": {
+      "constructs": {},
+      "holes_at_type_conflicts": 0,
+      "static_edges": 0,
+      "python_locals": 0
+    }
+  },
+  "functions": [
+    {
+      "key": "timm.layers.mlp:Mlp.forward",
+      "vine": "m_timm_layers_mlp::f_Mlp_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Mlp"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/mlp.py",
+      "line": 47
+    },
+    {
+      "key": "timm.models.cait:ClassAttn.forward",
+      "vine": "m_timm_models_cait::f_ClassAttn_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ClassAttn"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/cait.py",
+      "line": 56
+    },
+    {
+      "key": "timm.models.xcit:ClassAttentionBlock.forward",
+      "vine": "m_timm_models_xcit::f_ClassAttentionBlock_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ClassAttentionBlock"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:DropPath.forward",
+        "timm.layers.mlp:Mlp.forward",
+        "timm.models.cait:ClassAttn.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/xcit.py",
+      "line": 224
+    },
+    {
+      "key": "timm.models.xcit:ConvPatchEmbed.forward",
+      "vine": "m_timm_models_xcit::f_ConvPatchEmbed_forward",
+      "params": [
+        [
+          "p_self",
+          "T_ConvPatchEmbed"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/xcit.py",
+      "line": 127
+    },
+    {
+      "key": "timm.models.xcit:LPI.forward",
+      "vine": "m_timm_models_xcit::f_LPI_forward",
+      "params": [
+        [
+          "p_self",
+          "T_LPI"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_H",
+          "N32"
+        ],
+        [
+          "p_W",
+          "N32"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/xcit.py",
+      "line": 162
+    },
+    {
+      "key": "timm.models.xcit:PositionalEncodingFourier.forward",
+      "vine": "m_timm_models_xcit::f_PositionalEncodingFourier_forward",
+      "params": [
+        [
+          "p_self",
+          "T_PositionalEncodingFourier"
+        ],
+        [
+          "p_B",
+          "N32"
+        ],
+        [
+          "p_H",
+          "N32"
+        ],
+        [
+          "p_W",
+          "N32"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/xcit.py",
+      "line": 58
+    },
+    {
+      "key": "timm.models.xcit:XCA.forward",
+      "vine": "m_timm_models_xcit::f_XCA_forward",
+      "params": [
+        [
+          "p_self",
+          "T_XCA"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/xcit.py",
+      "line": 268
+    },
+    {
+      "key": "timm.models.xcit:XCABlock.forward",
+      "vine": "m_timm_models_xcit::f_XCABlock_forward",
+      "params": [
+        [
+          "p_self",
+          "T_XCABlock"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_H",
+          "N32"
+        ],
+        [
+          "p_W",
+          "N32"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:DropPath.forward",
+        "timm.layers.mlp:Mlp.forward",
+        "timm.models.xcit:LPI.forward",
+        "timm.models.xcit:XCA.forward"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/xcit.py",
+      "line": 344
+    },
+    {
+      "key": "timm.models.xcit:Xcit.forward",
+      "vine": "m_timm_models_xcit::f_Xcit_forward",
+      "params": [
+        [
+          "p_self",
+          "T_Xcit"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.models.xcit:Xcit.forward_features",
+        "timm.models.xcit:Xcit.forward_head"
+      ],
+      "depth": 0,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/xcit.py",
+      "line": 640
+    },
+    {
+      "key": "timm.layers.drop:DropPath.forward",
+      "vine": "m_timm_layers_drop::f_DropPath_forward",
+      "params": [
+        [
+          "p_self",
+          "T_DropPath"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.drop:drop_path"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 186
+    },
+    {
+      "key": "timm.models.xcit:Xcit.forward_features",
+      "vine": "m_timm_models_xcit::f_Xcit_forward_features",
+      "params": [
+        [
+          "p_self",
+          "T_Xcit"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.models._manipulate:checkpoint",
+        "timm.models.xcit:ClassAttentionBlock.forward",
+        "timm.models.xcit:ConvPatchEmbed.forward",
+        "timm.models.xcit:PositionalEncodingFourier.forward"
+      ],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/xcit.py",
+      "line": 606
+    },
+    {
+      "key": "timm.models.xcit:Xcit.forward_head",
+      "vine": "m_timm_models_xcit::f_Xcit_forward_head",
+      "params": [
+        [
+          "p_self",
+          "T_Xcit"
+        ],
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_pre_logits",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 1,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/xcit.py",
+      "line": 634
+    },
+    {
+      "key": "timm.layers.drop:drop_path",
+      "vine": "m_timm_layers_drop::f_drop_path",
+      "params": [
+        [
+          "p_x",
+          "T_Any"
+        ],
+        [
+          "p_drop_prob",
+          "F32"
+        ],
+        [
+          "p_training",
+          "Bool"
+        ],
+        [
+          "p_scale_by_keep",
+          "Bool"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+      "line": 158
+    },
+    {
+      "key": "timm.models._manipulate:checkpoint",
+      "vine": "m_timm_models__manipulate::f_checkpoint",
+      "params": [
+        [
+          "p_function",
+          "T_Any"
+        ],
+        [
+          "p_use_reentrant",
+          "Option[Bool]"
+        ]
+      ],
+      "ret": "T_Any",
+      "callees": [
+        "timm.layers.config:use_reentrant_ckpt"
+      ],
+      "depth": 2,
+      "source": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+      "line": 191
+    },
+    {
+      "key": "timm.layers.config:use_reentrant_ckpt",
+      "vine": "m_timm_layers_config::f_use_reentrant_ckpt",
+      "params": [],
+      "ret": "Bool",
+      "callees": [],
+      "depth": 3,
+      "source": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+      "line": 159
+    }
+  ],
+  "structs": {
+    "T_Any": "opaque: emitter fallback; missing annotation",
+    "T_ClassAttentionBlock": "opaque: class timm.models.xcit:ClassAttentionBlock",
+    "T_ClassAttn": "opaque: class timm.models.cait:ClassAttn",
+    "T_Conv2d": "opaque: class attribute external:Conv2d",
+    "T_ConvPatchEmbed": "opaque: class timm.models.xcit:ConvPatchEmbed",
+    "T_DropPath": "opaque: class timm.layers.drop:DropPath",
+    "T_Dropout": "opaque: class attribute external:Dropout",
+    "T_LPI": "opaque: class timm.models.xcit:LPI",
+    "T_Mlp": "opaque: class timm.layers.mlp:Mlp",
+    "T_Parameter": "opaque: class attribute external:Parameter",
+    "T_PositionalEncodingFourier": "opaque: class timm.models.xcit:PositionalEncodingFourier",
+    "T_Tensor": "opaque: emitter fallback",
+    "T_XCA": "opaque: class timm.models.xcit:XCA",
+    "T_XCABlock": "opaque: class timm.models.xcit:XCABlock",
+    "T_Xcit": "opaque: class timm.models.xcit:Xcit"
+  },
+  "class_decisions": {
+    "timm.layers.drop:DropPath": "opaque struct T_DropPath",
+    "timm.layers.mlp:Mlp": "opaque struct T_Mlp",
+    "timm.models.cait:ClassAttn": "opaque struct T_ClassAttn",
+    "timm.models.xcit:ClassAttentionBlock": "opaque struct T_ClassAttentionBlock",
+    "timm.models.xcit:ConvPatchEmbed": "opaque struct T_ConvPatchEmbed",
+    "timm.models.xcit:LPI": "opaque struct T_LPI",
+    "timm.models.xcit:PositionalEncodingFourier": "opaque struct T_PositionalEncodingFourier",
+    "timm.models.xcit:XCA": "opaque struct T_XCA",
+    "timm.models.xcit:XCABlock": "opaque struct T_XCABlock",
+    "timm.models.xcit:Xcit": "opaque struct T_Xcit"
+  },
+  "unmapped_annotations": {}
+}

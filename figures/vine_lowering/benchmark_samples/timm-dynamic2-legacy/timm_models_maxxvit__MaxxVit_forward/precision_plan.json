@@ -1,0 +1,30 @@
+{
+ "sample": "timm_models_maxxvit__MaxxVit_forward",
+ "gemm_sites": 3,
+ "rungs": {
+  "bf16": 3
+ },
+ "plan": [
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@246",
+   "statement": "x = (v @ attn.transpose(-2, -1)).view(B, -1, H, W)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 327"
+  },
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@246",
+   "statement": "(v @ attn.transpose(-2, -1)).view(B, -1, H, W)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 327"
+  },
+  {
+   "site": "timm.models.maxxvit:Attention2d.forward@246",
+   "statement": "(v @ attn.transpose(-2, -1)).view(B, -1, H, W)",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 327"
+  }
+ ]
+}

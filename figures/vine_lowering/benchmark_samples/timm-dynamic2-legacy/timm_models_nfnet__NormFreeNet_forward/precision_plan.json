@@ -1,0 +1,6 @@
+{
+ "sample": "timm_models_nfnet__NormFreeNet_forward",
+ "gemm_sites": 0,
+ "rungs": {},
+ "plan": []
+}
