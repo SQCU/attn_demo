@@ -69,13 +69,14 @@ __device__ inline void avc_reconstruct_sample_wave(
   const std::int64_t begin = wave_offsets[bucket];
   const std::int64_t terminal = wave_offsets[bucket + 1];
   const int warp = threadIdx.x >> 5;
-  for (std::int64_t item =
-           begin + replica * kAvcReconstructionWarps + warp;
+  for (std::int64_t item = begin + replica;
        item < terminal;
-       item += replica_count * kAvcReconstructionWarps) {
+       item += replica_count) {
     avc_reconstruct_macroblock_samples(
         storage,metadata,predictions,prediction_capacity,residuals,
-        wave_rows[item],shared->references + warp,shared->inter + warp);
+        wave_rows[item],shared->references,shared->inter,
+        warp,kAvcReconstructionWarps);
+    __syncthreads();
   }
 }
 
@@ -299,9 +300,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
   auto* demand_status_rows = demand_status.data_ptr<std::int32_t>();
   auto* barrier_count_rows = barrier_counts.data_ptr<std::int32_t>();
   auto* barrier_epoch_rows = barrier_epochs.data_ptr<std::int32_t>();
-  const std::int64_t useful_blocks_per_demand =
-      (maximum_wave_population + kAvcReconstructionWarps - 1) /
-      kAvcReconstructionWarps;
+  const std::int64_t useful_blocks_per_demand = maximum_wave_population;
   int blocks_per_demand = static_cast<int>(useful_blocks_per_demand);
   const std::int64_t resident_blocks_per_demand =
       resident_worker_blocks / demand_count;
