@@ -42,6 +42,10 @@ from src.data.video_inverse_transform import (
     allocate_avc_spatial_transform_relation,
     inverse_avc_transform_program_out,
 )
+from src.data.video_macroblock_residual import (
+    allocate_avc_macroblock_residual_relation,
+    assemble_avc_macroblock_residuals_out,
+)
 from src.terminal_host import terminal_host_tensor
 
 
@@ -130,6 +134,7 @@ def main() -> None:
     parser.add_argument("--compile-moment-prefix", action="store_true")
     parser.add_argument("--resolve-reference-program", action="store_true")
     parser.add_argument("--inverse-transform-program", action="store_true")
+    parser.add_argument("--assemble-residual-program", action="store_true")
     parser.add_argument("--report-unresolved-queries", action="store_true")
     arguments = parser.parse_args()
 
@@ -189,8 +194,11 @@ def main() -> None:
     spatial_transforms = tuple(
         allocate_avc_spatial_transform_relation(slot.workspace.entropy.program)
         for slot in ring.slots[: len(demands)]
-    ) if arguments.inverse_transform_program else ()
+    ) if (
+        arguments.inverse_transform_program or arguments.assemble_residual_program
+    ) else ()
     query_operands = None
+    macroblock_residuals = ()
     publications = tuple(
         allocate_dense_avc_publication_operand(reference) for _ in demands
     )
@@ -245,6 +253,11 @@ def main() -> None:
             )
             for ordinal in range(len(demands))
         )
+        if arguments.assemble_residual_program:
+            macroblock_residuals = tuple(
+                allocate_avc_macroblock_residual_relation(workspace.relation)
+                for workspace in query_operands[0]
+            )
 
     def compile_query_prefix(staged, ordinal: int) -> None:
         if query_operands is None:
@@ -286,6 +299,12 @@ def main() -> None:
                 inverse_avc_transform_program_out(
                     item.program.decoded.blocks,spatial_transforms[ordinal]
                 )
+            if macroblock_residuals:
+                assemble_avc_macroblock_residuals_out(
+                    item.program.decoded.blocks,
+                    spatial_transforms[ordinal],
+                    macroblock_residuals[ordinal],
+                )
             release_avc_serial_program(
                 ring, item, torch.cuda.current_stream()
             )
@@ -312,6 +331,12 @@ def main() -> None:
                 if spatial_transforms:
                     inverse_avc_transform_program_out(
                         item.program.decoded.blocks,spatial_transforms[ordinal]
+                    )
+                if macroblock_residuals:
+                    assemble_avc_macroblock_residuals_out(
+                        item.program.decoded.blocks,
+                        spatial_transforms[ordinal],
+                        macroblock_residuals[ordinal],
                     )
             for item in staged:
                 release_avc_serial_program(

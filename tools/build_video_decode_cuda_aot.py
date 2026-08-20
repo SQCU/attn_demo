@@ -19,6 +19,7 @@ SOURCES = (
     ROOT / "native" / "video" / "avc_slice_header_cuda.cu",
     ROOT / "native" / "video" / "avc_program_cuda.cu",
     ROOT / "native" / "video" / "avc_inverse_transform_cuda.cu",
+    ROOT / "native" / "video" / "avc_macroblock_residual_cuda.cu",
     ROOT / "native" / "video" / "avc_moment_query_cuda.cu",
     ROOT / "native" / "video" / "avc_reference_program_cuda.cu",
 )
