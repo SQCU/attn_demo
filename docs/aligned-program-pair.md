@@ -507,3 +507,24 @@ mobilenet-class) are natively tile-local; 3x3 convs need halo staging.
 Macrokernel scope is invisible to Python-level tooling by construction —
 it is exactly the "larger sections of a callgraph than normally
 detectable" that the pair's whole-program view exists to see.
+
+### The dependency-relation algebra: first census
+
+Strategy selection is name-free: every seam is classified by the
+structure of its index relation (identity / bounded-shift / low-rank
+broadcast-reduce / associative-scan / bijection / sparse-bounded-degree /
+contraction), each class owning one strategy family; novel architectures
+decompose into the algebra without being recognized (scan (x) gather
+covers RWKV-graph hybrids; reduce+scan+identity covers ssm-attention
+blocks). First census over 177 sampled programs, 28k seams: of the
+~7.3k confidently classified tensor seams — identity 37%, low-rank 24%,
+bijection 21%, contraction 11%, bounded-shift 6%, sparse 0.3% — i.e.
+**~88% of classified tensor seams are locality-recoverable**;
+contraction, the only intrinsically global class, is ~11% and is exactly
+what the fragment DB supplies. 111/177 programs carry macro segments of
+>=4 consecutive recoverable seams (longest: 38) — persistent-macrokernel
+scope is population-wide, not a small-model quirk. Caveats queued: the
+unclassified mass is mostly non-tensor plumbing (denominator needs a
+tensor-typed filter), and the scan detector needs a tensor-carry filter
+(current certificates catch integer loop counters — formally affine
+carries, not compute recurrences).

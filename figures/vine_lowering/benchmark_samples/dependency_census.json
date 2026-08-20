@@ -1,0 +1,3137 @@
+[
+ {
+  "sample": "cait_xs24_384",
+  "seams": 253,
+  "classes": {
+   "unclassified": 207,
+   "identity": 20,
+   "bijection": 15,
+   "low_rank": 6,
+   "bounded_shift": 1,
+   "contraction": 4
+  },
+  "locality_recoverable_fraction": 0.166,
+  "macro_segments_ge4": 3,
+  "longest_segment": 5,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 1
+ },
+ {
+  "sample": "convnext_atto_ols",
+  "seams": 126,
+  "classes": {
+   "identity": 19,
+   "unclassified": 66,
+   "bijection": 7,
+   "low_rank": 19,
+   "bounded_shift": 15
+  },
+  "locality_recoverable_fraction": 0.476,
+  "macro_segments_ge4": 5,
+  "longest_segment": 13,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "convnext_large",
+  "seams": 137,
+  "classes": {
+   "identity": 19,
+   "unclassified": 66,
+   "bijection": 7,
+   "low_rank": 30,
+   "bounded_shift": 15
+  },
+  "locality_recoverable_fraction": 0.518,
+  "macro_segments_ge4": 5,
+  "longest_segment": 24,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "convnextv2_atto",
+  "seams": 142,
+  "classes": {
+   "identity": 21,
+   "unclassified": 76,
+   "bijection": 9,
+   "low_rank": 21,
+   "bounded_shift": 15
+  },
+  "locality_recoverable_fraction": 0.465,
+  "macro_segments_ge4": 5,
+  "longest_segment": 13,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "convnextv2_femto",
+  "seams": 142,
+  "classes": {
+   "identity": 21,
+   "unclassified": 76,
+   "bijection": 9,
+   "low_rank": 21,
+   "bounded_shift": 15
+  },
+  "locality_recoverable_fraction": 0.465,
+  "macro_segments_ge4": 5,
+  "longest_segment": 13,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "cspresnet50w",
+  "seams": 94,
+  "classes": {
+   "unclassified": 39,
+   "bijection": 3,
+   "bounded_shift": 12,
+   "low_rank": 33,
+   "identity": 7
+  },
+  "locality_recoverable_fraction": 0.585,
+  "macro_segments_ge4": 2,
+  "longest_segment": 36,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "davit_tiny",
+  "seams": 360,
+  "classes": {
+   "unclassified": 238,
+   "bijection": 41,
+   "low_rank": 36,
+   "identity": 30,
+   "bounded_shift": 12,
+   "contraction": 3
+  },
+  "locality_recoverable_fraction": 0.331,
+  "macro_segments_ge4": 7,
+  "longest_segment": 24,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "dm_nfnet_f4",
+  "seams": 180,
+  "classes": {
+   "identity": 37,
+   "unclassified": 132,
+   "bijection": 4,
+   "bounded_shift": 1,
+   "low_rank": 6
+  },
+  "locality_recoverable_fraction": 0.267,
+  "macro_segments_ge4": 4,
+  "longest_segment": 14,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "dpn48b",
+  "seams": 91,
+  "classes": {
+   "unclassified": 44,
+   "bijection": 3,
+   "bounded_shift": 4,
+   "low_rank": 36,
+   "identity": 4
+  },
+  "locality_recoverable_fraction": 0.516,
+  "macro_segments_ge4": 2,
+  "longest_segment": 34,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "efficientformerv2_s1",
+  "seams": 265,
+  "classes": {
+   "identity": 24,
+   "bounded_shift": 28,
+   "low_rank": 36,
+   "unclassified": 162,
+   "bijection": 9,
+   "contraction": 6
+  },
+  "locality_recoverable_fraction": 0.366,
+  "macro_segments_ge4": 9,
+  "longest_segment": 34,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "efficientnet_cc_b0_4e",
+  "seams": 240,
+  "classes": {
+   "unclassified": 150,
+   "bijection": 6,
+   "contraction": 2,
+   "identity": 38,
+   "low_rank": 43,
+   "bounded_shift": 1
+  },
+  "locality_recoverable_fraction": 0.367,
+  "macro_segments_ge4": 4,
+  "longest_segment": 34,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "eva02_tiny_patch14_224",
+  "seams": 654,
+  "classes": {
+   "unclassified": 499,
+   "identity": 51,
+   "contraction": 22,
+   "bijection": 42,
+   "low_rank": 36,
+   "sparse_gather": 2,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.2,
+  "macro_segments_ge4": 6,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.layers.pos_embed_sincos:build_rotary_pos_embed",
+    "carry": "num_spatial_dim",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "eva02_tiny_patch14_336",
+  "seams": 654,
+  "classes": {
+   "unclassified": 499,
+   "identity": 51,
+   "contraction": 22,
+   "bijection": 42,
+   "low_rank": 36,
+   "sparse_gather": 2,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.2,
+  "macro_segments_ge4": 6,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.layers.pos_embed_sincos:build_rotary_pos_embed",
+    "carry": "num_spatial_dim",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "eva_large_patch14_336",
+  "seams": 390,
+  "classes": {
+   "unclassified": 252,
+   "identity": 43,
+   "contraction": 40,
+   "bijection": 25,
+   "low_rank": 28,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.251,
+  "macro_segments_ge4": 6,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "gmlp_s16_224",
+  "seams": 152,
+  "classes": {
+   "unclassified": 117,
+   "identity": 17,
+   "bijection": 11,
+   "low_rank": 6,
+   "bounded_shift": 1
+  },
+  "locality_recoverable_fraction": 0.23,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "gmlp_ti16_224",
+  "seams": 152,
+  "classes": {
+   "unclassified": 117,
+   "identity": 17,
+   "bijection": 11,
+   "low_rank": 6,
+   "bounded_shift": 1
+  },
+  "locality_recoverable_fraction": 0.23,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "hiera_base_224",
+  "seams": 430,
+  "classes": {
+   "unclassified": 305,
+   "low_rank": 24,
+   "identity": 57,
+   "bounded_shift": 2,
+   "bijection": 39,
+   "contraction": 2,
+   "sparse_gather": 1
+  },
+  "locality_recoverable_fraction": 0.284,
+  "macro_segments_ge4": 4,
+  "longest_segment": 12,
+  "scan_certificates": [],
+  "carried_nonaffine": 1
+ },
+ {
+  "sample": "lcnet_035",
+  "seams": 134,
+  "classes": {
+   "unclassified": 69,
+   "bijection": 2,
+   "identity": 18,
+   "contraction": 9,
+   "low_rank": 36
+  },
+  "locality_recoverable_fraction": 0.418,
+  "macro_segments_ge4": 4,
+  "longest_segment": 35,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "lcnet_100",
+  "seams": 134,
+  "classes": {
+   "unclassified": 69,
+   "bijection": 2,
+   "identity": 18,
+   "contraction": 9,
+   "low_rank": 36
+  },
+  "locality_recoverable_fraction": 0.418,
+  "macro_segments_ge4": 4,
+  "longest_segment": 35,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "legacy_seresnet34",
+  "seams": 35,
+  "classes": {
+   "unclassified": 31,
+   "bijection": 1,
+   "low_rank": 1,
+   "identity": 2
+  },
+  "locality_recoverable_fraction": 0.114,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "maxvit_rmlp_small_rw_224",
+  "seams": 404,
+  "classes": {
+   "identity": 29,
+   "unclassified": 269,
+   "bijection": 33,
+   "low_rank": 71,
+   "bounded_shift": 1,
+   "contraction": 1
+  },
+  "locality_recoverable_fraction": 0.332,
+  "macro_segments_ge4": 6,
+  "longest_segment": 34,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "mixnet_l",
+  "seams": 143,
+  "classes": {
+   "unclassified": 86,
+   "bijection": 1,
+   "identity": 16,
+   "low_rank": 40
+  },
+  "locality_recoverable_fraction": 0.399,
+  "macro_segments_ge4": 3,
+  "longest_segment": 35,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "mixnet_xxl",
+  "seams": 143,
+  "classes": {
+   "unclassified": 86,
+   "bijection": 1,
+   "identity": 16,
+   "low_rank": 40
+  },
+  "locality_recoverable_fraction": 0.399,
+  "macro_segments_ge4": 3,
+  "longest_segment": 35,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "mnasnet_050",
+  "seams": 128,
+  "classes": {
+   "unclassified": 72,
+   "bijection": 1,
+   "identity": 16,
+   "low_rank": 39
+  },
+  "locality_recoverable_fraction": 0.438,
+  "macro_segments_ge4": 3,
+  "longest_segment": 34,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "naflexvit_base_patch16_parfac_gap",
+  "seams": 932,
+  "classes": {
+   "unclassified": 624,
+   "identity": 80,
+   "contraction": 85,
+   "bijection": 69,
+   "low_rank": 47,
+   "bounded_shift": 22,
+   "sparse_gather": 5
+  },
+  "locality_recoverable_fraction": 0.234,
+  "macro_segments_ge4": 23,
+  "longest_segment": 12,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "nf_regnet_b5",
+  "seams": 130,
+  "classes": {
+   "identity": 20,
+   "unclassified": 100,
+   "bijection": 4,
+   "low_rank": 6
+  },
+  "locality_recoverable_fraction": 0.231,
+  "macro_segments_ge4": 4,
+  "longest_segment": 5,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "repvgg_b0",
+  "seams": 121,
+  "classes": {
+   "unclassified": 60,
+   "bijection": 3,
+   "bounded_shift": 9,
+   "low_rank": 34,
+   "identity": 15
+  },
+  "locality_recoverable_fraction": 0.504,
+  "macro_segments_ge4": 5,
+  "longest_segment": 34,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "res2next50",
+  "seams": 95,
+  "classes": {
+   "unclassified": 84,
+   "bijection": 1,
+   "identity": 10
+  },
+  "locality_recoverable_fraction": 0.116,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models.res2net:Bottle2neck.forward",
+    "carry": "sp",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   },
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "resnet14t",
+  "seams": 71,
+  "classes": {
+   "unclassified": 61,
+   "bijection": 1,
+   "identity": 9
+  },
+  "locality_recoverable_fraction": 0.141,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "resnet18d",
+  "seams": 68,
+  "classes": {
+   "unclassified": 58,
+   "bijection": 1,
+   "identity": 9
+  },
+  "locality_recoverable_fraction": 0.147,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "resnetblur101d",
+  "seams": 86,
+  "classes": {
+   "unclassified": 75,
+   "bijection": 1,
+   "bounded_shift": 1,
+   "identity": 9
+  },
+  "locality_recoverable_fraction": 0.128,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "resnetv2_34d",
+  "seams": 111,
+  "classes": {
+   "unclassified": 54,
+   "bijection": 3,
+   "identity": 16,
+   "low_rank": 38
+  },
+  "locality_recoverable_fraction": 0.514,
+  "macro_segments_ge4": 3,
+  "longest_segment": 34,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "resnetv2_50d_evos",
+  "seams": 126,
+  "classes": {
+   "unclassified": 83,
+   "bijection": 13,
+   "identity": 28,
+   "low_rank": 2
+  },
+  "locality_recoverable_fraction": 0.341,
+  "macro_segments_ge4": 6,
+  "longest_segment": 6,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "rexnet_130",
+  "seams": 118,
+  "classes": {
+   "identity": 15,
+   "unclassified": 42,
+   "bijection": 3,
+   "bounded_shift": 8,
+   "low_rank": 37,
+   "contraction": 13
+  },
+  "locality_recoverable_fraction": 0.534,
+  "macro_segments_ge4": 8,
+  "longest_segment": 35,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "rexnet_150",
+  "seams": 118,
+  "classes": {
+   "identity": 15,
+   "unclassified": 42,
+   "bijection": 3,
+   "bounded_shift": 8,
+   "low_rank": 37,
+   "contraction": 13
+  },
+  "locality_recoverable_fraction": 0.534,
+  "macro_segments_ge4": 8,
+  "longest_segment": 35,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "semnasnet_140",
+  "seams": 134,
+  "classes": {
+   "unclassified": 77,
+   "bijection": 1,
+   "identity": 16,
+   "low_rank": 40
+  },
+  "locality_recoverable_fraction": 0.425,
+  "macro_segments_ge4": 3,
+  "longest_segment": 35,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "seresnet18",
+  "seams": 83,
+  "classes": {
+   "identity": 13,
+   "unclassified": 65,
+   "bijection": 1,
+   "low_rank": 4
+  },
+  "locality_recoverable_fraction": 0.217,
+  "macro_segments_ge4": 3,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "seresnextaa201d_32x8d",
+  "seams": 86,
+  "classes": {
+   "identity": 13,
+   "unclassified": 68,
+   "bijection": 1,
+   "low_rank": 4
+  },
+  "locality_recoverable_fraction": 0.209,
+  "macro_segments_ge4": 3,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "skresnet18",
+  "seams": 144,
+  "classes": {
+   "unclassified": 87,
+   "bijection": 2,
+   "bounded_shift": 7,
+   "low_rank": 36,
+   "identity": 12
+  },
+  "locality_recoverable_fraction": 0.396,
+  "macro_segments_ge4": 4,
+  "longest_segment": 34,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "swiftformer_s",
+  "seams": 143,
+  "classes": {
+   "unclassified": 101,
+   "identity": 20,
+   "contraction": 10,
+   "low_rank": 6,
+   "bounded_shift": 4,
+   "bijection": 2
+  },
+  "locality_recoverable_fraction": 0.224,
+  "macro_segments_ge4": 4,
+  "longest_segment": 6,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "swinv2_base_window12to16_192to256",
+  "seams": 396,
+  "classes": {
+   "identity": 22,
+   "low_rank": 7,
+   "unclassified": 313,
+   "bijection": 49,
+   "bounded_shift": 1,
+   "contraction": 4
+  },
+  "locality_recoverable_fraction": 0.199,
+  "macro_segments_ge4": 1,
+  "longest_segment": 5,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "swinv2_cr_tiny_224",
+  "seams": 325,
+  "classes": {
+   "unclassified": 264,
+   "bijection": 38,
+   "identity": 15,
+   "low_rank": 5,
+   "contraction": 3
+  },
+  "locality_recoverable_fraction": 0.178,
+  "macro_segments_ge4": 2,
+  "longest_segment": 5,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "test_byobnet",
+  "seams": 162,
+  "classes": {
+   "identity": 19,
+   "unclassified": 89,
+   "bijection": 3,
+   "bounded_shift": 14,
+   "low_rank": 37
+  },
+  "locality_recoverable_fraction": 0.451,
+  "macro_segments_ge4": 5,
+  "longest_segment": 35,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "tf_efficientnet_em",
+  "seams": 177,
+  "classes": {
+   "unclassified": 93,
+   "bijection": 1,
+   "bounded_shift": 11,
+   "identity": 33,
+   "low_rank": 39
+  },
+  "locality_recoverable_fraction": 0.475,
+  "macro_segments_ge4": 5,
+  "longest_segment": 34,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "tf_efficientnet_es",
+  "seams": 177,
+  "classes": {
+   "unclassified": 93,
+   "bijection": 1,
+   "bounded_shift": 11,
+   "identity": 33,
+   "low_rank": 39
+  },
+  "locality_recoverable_fraction": 0.475,
+  "macro_segments_ge4": 5,
+  "longest_segment": 34,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "tf_efficientnetv2_l",
+  "seams": 189,
+  "classes": {
+   "unclassified": 100,
+   "bijection": 1,
+   "bounded_shift": 14,
+   "identity": 33,
+   "low_rank": 41
+  },
+  "locality_recoverable_fraction": 0.471,
+  "macro_segments_ge4": 6,
+  "longest_segment": 34,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_coat__CoaT_forward",
+  "seams": 433,
+  "classes": {
+   "unclassified": 342,
+   "identity": 36,
+   "low_rank": 18,
+   "bijection": 24,
+   "bounded_shift": 12,
+   "contraction": 1
+  },
+  "locality_recoverable_fraction": 0.208,
+  "macro_segments_ge4": 8,
+  "longest_segment": 11,
+  "scan_certificates": [],
+  "carried_nonaffine": 4
+ },
+ {
+  "sample": "timm_models_cspnet__CspNet_forward",
+  "seams": 109,
+  "classes": {
+   "identity": 11,
+   "unclassified": 46,
+   "bijection": 3,
+   "bounded_shift": 12,
+   "low_rank": 37
+  },
+  "locality_recoverable_fraction": 0.578,
+  "macro_segments_ge4": 4,
+  "longest_segment": 35,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_mambaout__MambaOut_forward",
+  "seams": 152,
+  "classes": {
+   "identity": 21,
+   "unclassified": 102,
+   "low_rank": 22,
+   "bijection": 7
+  },
+  "locality_recoverable_fraction": 0.329,
+  "macro_segments_ge4": 4,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_maxxvit__MaxxVit_forward",
+  "seams": 302,
+  "classes": {
+   "identity": 31,
+   "unclassified": 184,
+   "bijection": 22,
+   "low_rank": 58,
+   "bounded_shift": 6,
+   "contraction": 1
+  },
+  "locality_recoverable_fraction": 0.387,
+  "macro_segments_ge4": 5,
+  "longest_segment": 34,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_mobilenetv3__MobileNetV3_forward",
+  "seams": 313,
+  "classes": {
+   "unclassified": 194,
+   "bijection": 26,
+   "identity": 29,
+   "contraction": 18,
+   "low_rank": 36,
+   "bounded_shift": 10
+  },
+  "locality_recoverable_fraction": 0.323,
+  "macro_segments_ge4": 6,
+  "longest_segment": 38,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_nfnet__NormFreeNet_forward",
+  "seams": 131,
+  "classes": {
+   "identity": 31,
+   "unclassified": 90,
+   "bijection": 4,
+   "low_rank": 6
+  },
+  "locality_recoverable_fraction": 0.313,
+  "macro_segments_ge4": 4,
+  "longest_segment": 5,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_swin_transformer_v2_cr__SwinTransformerV2Cr_forward",
+  "seams": 325,
+  "classes": {
+   "unclassified": 264,
+   "bijection": 38,
+   "identity": 15,
+   "low_rank": 5,
+   "contraction": 3
+  },
+  "locality_recoverable_fraction": 0.178,
+  "macro_segments_ge4": 2,
+  "longest_segment": 5,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_twins__Twins_forward",
+  "seams": 226,
+  "classes": {
+   "unclassified": 163,
+   "identity": 14,
+   "bounded_shift": 13,
+   "low_rank": 7,
+   "bijection": 26,
+   "contraction": 3
+  },
+  "locality_recoverable_fraction": 0.265,
+  "macro_segments_ge4": 2,
+  "longest_segment": 5,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_vision_transformer__VisionTransformer_forward",
+  "seams": 390,
+  "classes": {
+   "unclassified": 252,
+   "identity": 43,
+   "contraction": 40,
+   "bijection": 25,
+   "low_rank": 28,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.251,
+  "macro_segments_ge4": 6,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_vision_transformer_sam__VisionTransformerSAM_forward",
+  "seams": 432,
+  "classes": {
+   "unclassified": 305,
+   "bijection": 45,
+   "identity": 58,
+   "low_rank": 17,
+   "bounded_shift": 4,
+   "contraction": 3
+  },
+  "locality_recoverable_fraction": 0.287,
+  "macro_segments_ge4": 7,
+  "longest_segment": 13,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_xcit__Xcit_forward",
+  "seams": 273,
+  "classes": {
+   "unclassified": 224,
+   "identity": 24,
+   "low_rank": 5,
+   "bijection": 16,
+   "contraction": 2,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.172,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "visformer_tiny",
+  "seams": 221,
+  "classes": {
+   "unclassified": 175,
+   "bijection": 17,
+   "identity": 17,
+   "bounded_shift": 8,
+   "low_rank": 3,
+   "contraction": 1
+  },
+  "locality_recoverable_fraction": 0.204,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "vit_base_patch14_reg1_tipsv2",
+  "seams": 390,
+  "classes": {
+   "unclassified": 253,
+   "identity": 43,
+   "contraction": 40,
+   "bijection": 25,
+   "low_rank": 27,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.249,
+  "macro_segments_ge4": 6,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "vit_base_patch16_224",
+  "seams": 390,
+  "classes": {
+   "unclassified": 253,
+   "identity": 43,
+   "contraction": 40,
+   "bijection": 25,
+   "low_rank": 27,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.249,
+  "macro_segments_ge4": 6,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "vit_base_patch16_rope_ape_224",
+  "seams": 643,
+  "classes": {
+   "unclassified": 438,
+   "identity": 55,
+   "contraction": 72,
+   "bijection": 42,
+   "low_rank": 32,
+   "sparse_gather": 2,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.204,
+  "macro_segments_ge4": 8,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.layers.pos_embed_sincos:build_rotary_pos_embed",
+    "carry": "num_spatial_dim",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "vit_base_patch16_siglip_512",
+  "seams": 449,
+  "classes": {
+   "unclassified": 293,
+   "identity": 46,
+   "contraction": 44,
+   "bijection": 33,
+   "low_rank": 31,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.249,
+  "macro_segments_ge4": 7,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "vit_base_patch32_224",
+  "seams": 390,
+  "classes": {
+   "unclassified": 253,
+   "identity": 43,
+   "contraction": 40,
+   "bijection": 25,
+   "low_rank": 27,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.249,
+  "macro_segments_ge4": 6,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "vit_giant_patch14_224",
+  "seams": 390,
+  "classes": {
+   "unclassified": 253,
+   "identity": 43,
+   "contraction": 40,
+   "bijection": 25,
+   "low_rank": 27,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.249,
+  "macro_segments_ge4": 6,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "vit_large_patch32_224",
+  "seams": 390,
+  "classes": {
+   "unclassified": 253,
+   "identity": 43,
+   "contraction": 40,
+   "bijection": 25,
+   "low_rank": 27,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.249,
+  "macro_segments_ge4": 6,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "vit_little_patch16_reg4_gap_256",
+  "seams": 390,
+  "classes": {
+   "unclassified": 252,
+   "identity": 43,
+   "contraction": 40,
+   "bijection": 25,
+   "low_rank": 28,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.251,
+  "macro_segments_ge4": 6,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "vit_medium_patch16_gap_256",
+  "seams": 390,
+  "classes": {
+   "unclassified": 253,
+   "identity": 43,
+   "contraction": 40,
+   "bijection": 25,
+   "low_rank": 27,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.249,
+  "macro_segments_ge4": 6,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "vit_so400m_patch14_siglip_gap_378",
+  "seams": 390,
+  "classes": {
+   "unclassified": 253,
+   "identity": 43,
+   "contraction": 40,
+   "bijection": 25,
+   "low_rank": 27,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.249,
+  "macro_segments_ge4": 6,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "vit_srelpos_medium_patch16_224",
+  "seams": 216,
+  "classes": {
+   "unclassified": 176,
+   "identity": 14,
+   "bijection": 18,
+   "low_rank": 5,
+   "bounded_shift": 2,
+   "contraction": 1
+  },
+  "locality_recoverable_fraction": 0.181,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "volo_d5_512",
+  "seams": 247,
+  "classes": {
+   "unclassified": 203,
+   "identity": 14,
+   "low_rank": 6,
+   "bijection": 16,
+   "contraction": 8
+  },
+  "locality_recoverable_fraction": 0.146,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_dpn__DPN_forward",
+  "seams": 12,
+  "classes": {
+   "unclassified": 9,
+   "identity": 1,
+   "bijection": 2
+  },
+  "locality_recoverable_fraction": 0.25,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_efficientnet__EfficientNet_forward",
+  "seams": 42,
+  "classes": {
+   "unclassified": 33,
+   "identity": 9
+  },
+  "locality_recoverable_fraction": 0.214,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_eva__Eva_forward",
+  "seams": 357,
+  "classes": {
+   "unclassified": 286,
+   "identity": 27,
+   "bijection": 27,
+   "contraction": 2,
+   "low_rank": 11,
+   "sparse_gather": 2,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.188,
+  "macro_segments_ge4": 3,
+  "longest_segment": 4,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_hgnet__HighPerfGpuNet_forward",
+  "seams": 27,
+  "classes": {
+   "low_rank": 1,
+   "unclassified": 17,
+   "bijection": 4,
+   "identity": 1,
+   "bounded_shift": 4
+  },
+  "locality_recoverable_fraction": 0.37,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_mobilenetv3__MobileNetV3_forward",
+  "seams": 63,
+  "classes": {
+   "low_rank": 1,
+   "unclassified": 38,
+   "bijection": 4,
+   "contraction": 9,
+   "identity": 11
+  },
+  "locality_recoverable_fraction": 0.254,
+  "macro_segments_ge4": 3,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_resnet__ResNet_forward",
+  "seams": 48,
+  "classes": {
+   "unclassified": 39,
+   "identity": 9
+  },
+  "locality_recoverable_fraction": 0.188,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_tresnet__TResNet_forward",
+  "seams": 72,
+  "classes": {
+   "unclassified": 58,
+   "bijection": 6,
+   "identity": 8
+  },
+  "locality_recoverable_fraction": 0.194,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_vision_transformer__VisionTransformer_forward",
+  "seams": 426,
+  "classes": {
+   "unclassified": 328,
+   "identity": 39,
+   "bijection": 27,
+   "contraction": 4,
+   "low_rank": 25,
+   "sparse_gather": 1,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.218,
+  "macro_segments_ge4": 5,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_xcit__Xcit_forward",
+  "seams": 203,
+  "classes": {
+   "unclassified": 173,
+   "identity": 17,
+   "low_rank": 4,
+   "bijection": 6,
+   "contraction": 1,
+   "bounded_shift": 2
+  },
+  "locality_recoverable_fraction": 0.143,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models__features__FeatureHookNet_forward",
+  "seams": 31,
+  "classes": {
+   "unclassified": 28,
+   "identity": 3
+  },
+  "locality_recoverable_fraction": 0.097,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models__features_fx__FeatureGraphNet_forward",
+  "seams": 4,
+  "classes": {
+   "unclassified": 4
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_byobnet__MobileOneBlock_forward",
+  "seams": 36,
+  "classes": {
+   "unclassified": 31,
+   "identity": 5
+  },
+  "locality_recoverable_fraction": 0.139,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [
+   {
+    "function": "timm.models.byobnet:MobileOneBlock.forward",
+    "carry": "out",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_convnext__ConvNeXtBlock_forward",
+  "seams": 37,
+  "classes": {
+   "unclassified": 19,
+   "identity": 6,
+   "bounded_shift": 7,
+   "low_rank": 2,
+   "bijection": 3
+  },
+  "locality_recoverable_fraction": 0.486,
+  "macro_segments_ge4": 1,
+  "longest_segment": 13,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_crossvit__MultiScaleBlock_forward",
+  "seams": 39,
+  "classes": {
+   "unclassified": 35,
+   "identity": 4
+  },
+  "locality_recoverable_fraction": 0.103,
+  "macro_segments_ge4": 1,
+  "longest_segment": 4,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_csatv2__CSATv2_forward",
+  "seams": 121,
+  "classes": {
+   "low_rank": 5,
+   "unclassified": 80,
+   "bijection": 10,
+   "identity": 25,
+   "contraction": 1
+  },
+  "locality_recoverable_fraction": 0.331,
+  "macro_segments_ge4": 4,
+  "longest_segment": 11,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_csatv2__LearnableDct2d_forward",
+  "seams": 76,
+  "classes": {
+   "contraction": 1,
+   "unclassified": 49,
+   "identity": 17,
+   "low_rank": 3,
+   "bijection": 6
+  },
+  "locality_recoverable_fraction": 0.342,
+  "macro_segments_ge4": 2,
+  "longest_segment": 11,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_csatv2__PosConv_forward",
+  "seams": 10,
+  "classes": {
+   "unclassified": 6,
+   "bijection": 4
+  },
+  "locality_recoverable_fraction": 0.4,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_cspnet__EdgeBlock_forward",
+  "seams": 28,
+  "classes": {
+   "bounded_shift": 6,
+   "unclassified": 17,
+   "identity": 5
+  },
+  "locality_recoverable_fraction": 0.393,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_davit__ChannelAttention_forward",
+  "seams": 32,
+  "classes": {
+   "unclassified": 23,
+   "bijection": 7,
+   "low_rank": 1,
+   "contraction": 1
+  },
+  "locality_recoverable_fraction": 0.25,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_davit__Stem_forward",
+  "seams": 26,
+  "classes": {
+   "unclassified": 20,
+   "identity": 4,
+   "bounded_shift": 1,
+   "low_rank": 1
+  },
+  "locality_recoverable_fraction": 0.231,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_densenet__DenseNet_forward",
+  "seams": 6,
+  "classes": {
+   "unclassified": 6
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_edgenext__EdgeNeXt_forward",
+  "seams": 19,
+  "classes": {
+   "low_rank": 2,
+   "unclassified": 13,
+   "bijection": 4
+  },
+  "locality_recoverable_fraction": 0.316,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_edgenext__PositionalEncodingFourier_forward",
+  "seams": 52,
+  "classes": {
+   "unclassified": 42,
+   "identity": 10
+  },
+  "locality_recoverable_fraction": 0.192,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_efficientformer__Downsample_forward",
+  "seams": 2,
+  "classes": {
+   "unclassified": 1,
+   "low_rank": 1
+  },
+  "locality_recoverable_fraction": 0.5,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_efficientformer_v2__ConvMlpWithNorm_forward",
+  "seams": 12,
+  "classes": {
+   "bounded_shift": 11,
+   "unclassified": 1
+  },
+  "locality_recoverable_fraction": 0.917,
+  "macro_segments_ge4": 1,
+  "longest_segment": 8,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_efficientformer_v2__EfficientFormerV2Block_forward",
+  "seams": 112,
+  "classes": {
+   "bounded_shift": 21,
+   "unclassified": 75,
+   "identity": 7,
+   "bijection": 5,
+   "contraction": 3,
+   "low_rank": 1
+  },
+  "locality_recoverable_fraction": 0.304,
+  "macro_segments_ge4": 4,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_efficientvit_mit__EfficientVitStage_forward",
+  "seams": 1,
+  "classes": {
+   "unclassified": 1
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_efficientvit_mit__FusedMBConv_forward",
+  "seams": 6,
+  "classes": {
+   "bounded_shift": 5,
+   "low_rank": 1
+  },
+  "locality_recoverable_fraction": 1.0,
+  "macro_segments_ge4": 1,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_efficientvit_mit__MBConv_forward",
+  "seams": 7,
+  "classes": {
+   "bounded_shift": 6,
+   "low_rank": 1
+  },
+  "locality_recoverable_fraction": 1.0,
+  "macro_segments_ge4": 1,
+  "longest_segment": 7,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_fastvit__PatchEmbed_forward",
+  "seams": 16,
+  "classes": {
+   "bounded_shift": 7,
+   "unclassified": 9
+  },
+  "locality_recoverable_fraction": 0.438,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_fastvit__ReparamLargeKernelConv_forward",
+  "seams": 15,
+  "classes": {
+   "bounded_shift": 7,
+   "unclassified": 8
+  },
+  "locality_recoverable_fraction": 0.467,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_gemma4_vit__Gemma4ClippableLinear_forward",
+  "seams": 9,
+  "classes": {
+   "unclassified": 9
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_gemma4_vit__Gemma4VitEncoder_forward",
+  "seams": 271,
+  "classes": {
+   "unclassified": 211,
+   "identity": 33,
+   "contraction": 1,
+   "bijection": 21,
+   "low_rank": 4,
+   "bounded_shift": 1
+  },
+  "locality_recoverable_fraction": 0.218,
+  "macro_segments_ge4": 3,
+  "longest_segment": 8,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_hgnet__HighPerfGpuStage_forward",
+  "seams": 38,
+  "classes": {
+   "unclassified": 25,
+   "identity": 9,
+   "bounded_shift": 4
+  },
+  "locality_recoverable_fraction": 0.342,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_inception_next__ConvMlp_forward",
+  "seams": 5,
+  "classes": {
+   "bounded_shift": 4,
+   "low_rank": 1
+  },
+  "locality_recoverable_fraction": 1.0,
+  "macro_segments_ge4": 1,
+  "longest_segment": 5,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_inception_resnet_v2__InceptionResnetV2_forward",
+  "seams": 61,
+  "classes": {
+   "unclassified": 58,
+   "identity": 3
+  },
+  "locality_recoverable_fraction": 0.049,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_inception_v3__InceptionA_forward",
+  "seams": 10,
+  "classes": {
+   "unclassified": 10
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_inception_v3__InceptionB_forward",
+  "seams": 7,
+  "classes": {
+   "unclassified": 7
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_inception_v4__InceptionA_forward",
+  "seams": 5,
+  "classes": {
+   "unclassified": 5
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_levit__Attention_forward",
+  "seams": 81,
+  "classes": {
+   "unclassified": 64,
+   "identity": 1,
+   "bijection": 9,
+   "low_rank": 2,
+   "contraction": 5
+  },
+  "locality_recoverable_fraction": 0.148,
+  "macro_segments_ge4": 1,
+  "longest_segment": 4,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_levit__ConvNorm_forward",
+  "seams": 2,
+  "classes": {
+   "unclassified": 2
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_mambaout__MlpHead_forward",
+  "seams": 7,
+  "classes": {
+   "unclassified": 5,
+   "low_rank": 2
+  },
+  "locality_recoverable_fraction": 0.286,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_nasnet__BranchSeparables_forward",
+  "seams": 8,
+  "classes": {
+   "unclassified": 8
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_nasnet__ReductionCell1_forward",
+  "seams": 28,
+  "classes": {
+   "unclassified": 23,
+   "identity": 5
+  },
+  "locality_recoverable_fraction": 0.179,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_nest__TransformerLayer_forward",
+  "seams": 66,
+  "classes": {
+   "unclassified": 52,
+   "identity": 5,
+   "low_rank": 2,
+   "bijection": 5,
+   "contraction": 2
+  },
+  "locality_recoverable_fraction": 0.182,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_repvit__RepVitClassifier_forward",
+  "seams": 11,
+  "classes": {
+   "unclassified": 9,
+   "identity": 2
+  },
+  "locality_recoverable_fraction": 0.182,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_resnest__ResNestBottleneck_forward",
+  "seams": 69,
+  "classes": {
+   "unclassified": 57,
+   "bijection": 7,
+   "low_rank": 3,
+   "identity": 2
+  },
+  "locality_recoverable_fraction": 0.174,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_resnet__ResNet_forward",
+  "seams": 48,
+  "classes": {
+   "unclassified": 39,
+   "identity": 9
+  },
+  "locality_recoverable_fraction": 0.188,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_resnetv2__ResNetStage_forward",
+  "seams": 29,
+  "classes": {
+   "unclassified": 21,
+   "identity": 8
+  },
+  "locality_recoverable_fraction": 0.276,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [
+   {
+    "function": "timm.models._manipulate:checkpoint_seq",
+    "carry": "end",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_swiftformer__ConvEncoder_forward",
+  "seams": 31,
+  "classes": {
+   "unclassified": 20,
+   "identity": 6,
+   "bounded_shift": 4,
+   "low_rank": 1
+  },
+  "locality_recoverable_fraction": 0.355,
+  "macro_segments_ge4": 1,
+  "longest_segment": 5,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_swiftformer__EfficientAdditiveAttention_forward",
+  "seams": 27,
+  "classes": {
+   "unclassified": 22,
+   "bijection": 2,
+   "low_rank": 1,
+   "identity": 2
+  },
+  "locality_recoverable_fraction": 0.185,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_swin_transformer_v2_cr__PatchMerging_forward",
+  "seams": 20,
+  "classes": {
+   "unclassified": 16,
+   "bijection": 3,
+   "low_rank": 1
+  },
+  "locality_recoverable_fraction": 0.2,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_swin_transformer_v2_cr__SwinTransformerV2CrBlock_forward",
+  "seams": 256,
+  "classes": {
+   "unclassified": 207,
+   "identity": 15,
+   "low_rank": 2,
+   "bijection": 29,
+   "contraction": 3
+  },
+  "locality_recoverable_fraction": 0.18,
+  "macro_segments_ge4": 2,
+  "longest_segment": 5,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_tiny_vit__PatchMerging_forward",
+  "seams": 5,
+  "classes": {
+   "unclassified": 5
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_tiny_vit__TinyVitBlock_forward",
+  "seams": 138,
+  "classes": {
+   "unclassified": 97,
+   "identity": 13,
+   "low_rank": 3,
+   "bijection": 22,
+   "contraction": 2,
+   "bounded_shift": 1
+  },
+  "locality_recoverable_fraction": 0.283,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_vision_transformer_relpos__RelPosBlock_forward",
+  "seams": 83,
+  "classes": {
+   "unclassified": 68,
+   "identity": 7,
+   "low_rank": 2,
+   "bijection": 5,
+   "contraction": 1
+  },
+  "locality_recoverable_fraction": 0.169,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_vovnet__OsaStage_forward",
+  "seams": 32,
+  "classes": {
+   "unclassified": 24,
+   "identity": 8
+  },
+  "locality_recoverable_fraction": 0.25,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_xception__Block_forward",
+  "seams": 6,
+  "classes": {
+   "unclassified": 6
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "timm_models_xcit__ClassAttentionBlock_forward",
+  "seams": 89,
+  "classes": {
+   "unclassified": 76,
+   "identity": 6,
+   "low_rank": 2,
+   "bijection": 4,
+   "contraction": 1
+  },
+  "locality_recoverable_fraction": 0.135,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_altclip_modeling_altclip__AltCLIPAttention_forward",
+  "seams": 28,
+  "classes": {
+   "unclassified": 20,
+   "bijection": 8
+  },
+  "locality_recoverable_fraction": 0.286,
+  "macro_segments_ge4": 1,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_apertus_modeling_apertus__ApertusRMSNorm_forward",
+  "seams": 12,
+  "classes": {
+   "unclassified": 9,
+   "identity": 3
+  },
+  "locality_recoverable_fraction": 0.25,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_aria_modeling_aria__AriaTextRMSNorm_forward",
+  "seams": 12,
+  "classes": {
+   "unclassified": 9,
+   "identity": 3
+  },
+  "locality_recoverable_fraction": 0.25,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_bert_modeling_bert__BertForSequenceClassification_forward",
+  "seams": 489,
+  "classes": {
+   "unclassified": 466,
+   "identity": 17,
+   "bounded_shift": 1,
+   "sparse_gather": 1,
+   "bijection": 4
+  },
+  "locality_recoverable_fraction": 0.045,
+  "macro_segments_ge4": 1,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_blip_modeling_blip_text__BlipTextModel_forward",
+  "seams": 534,
+  "classes": {
+   "unclassified": 508,
+   "identity": 18,
+   "bounded_shift": 1,
+   "contraction": 2,
+   "bijection": 5
+  },
+  "locality_recoverable_fraction": 0.045,
+  "macro_segments_ge4": 1,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_bridgetower_modeling_bridgetower__BridgeTowerTextLayer_forwa",
+  "seams": 62,
+  "classes": {
+   "unclassified": 60,
+   "identity": 1,
+   "bijection": 1
+  },
+  "locality_recoverable_fraction": 0.032,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_cohere2_moe_modeling_cohere2_moe__Cohere2MoeRMSNorm_forward",
+  "seams": 12,
+  "classes": {
+   "unclassified": 9,
+   "identity": 3
+  },
+  "locality_recoverable_fraction": 0.25,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_cpmant_modeling_cpmant__CpmAntEncoder_forward",
+  "seams": 28,
+  "classes": {
+   "unclassified": 23,
+   "identity": 5
+  },
+  "locality_recoverable_fraction": 0.179,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_data2vec_modeling_data2vec_text__Data2VecTextCrossAttention_",
+  "seams": 100,
+  "classes": {
+   "unclassified": 97,
+   "identity": 1,
+   "bijection": 2
+  },
+  "locality_recoverable_fraction": 0.03,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_data2vec_modeling_data2vec_vision__Data2VecVisionDropPath_fo",
+  "seams": 19,
+  "classes": {
+   "unclassified": 15,
+   "identity": 4
+  },
+  "locality_recoverable_fraction": 0.211,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_edgetam_video_modeling_edgetam_video__EdgeTamVideoTwoWayAtte",
+  "seams": 78,
+  "classes": {
+   "unclassified": 63,
+   "identity": 13,
+   "bijection": 2
+  },
+  "locality_recoverable_fraction": 0.192,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_electra_modeling_electra__ElectraAttention_forward",
+  "seams": 10,
+  "classes": {
+   "unclassified": 9,
+   "identity": 1
+  },
+  "locality_recoverable_fraction": 0.1,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_eomt_modeling_eomt__EomtAttention_forward",
+  "seams": 29,
+  "classes": {
+   "unclassified": 27,
+   "bijection": 2
+  },
+  "locality_recoverable_fraction": 0.069,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_ernie_modeling_ernie__ErniePooler_forward",
+  "seams": 3,
+  "classes": {
+   "unclassified": 3
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_esm_modeling_esm__EsmForMaskedLM_forward",
+  "seams": 381,
+  "classes": {
+   "unclassified": 341,
+   "identity": 31,
+   "bounded_shift": 1,
+   "contraction": 1,
+   "low_rank": 1,
+   "bijection": 6
+  },
+  "locality_recoverable_fraction": 0.102,
+  "macro_segments_ge4": 2,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_esm_modeling_esmfold__EsmFoldTriangularSelfAttentionBlock_fo",
+  "seams": 492,
+  "classes": {
+   "unclassified": 396,
+   "bijection": 26,
+   "identity": 62,
+   "contraction": 8
+  },
+  "locality_recoverable_fraction": 0.179,
+  "macro_segments_ge4": 4,
+  "longest_segment": 8,
+  "scan_certificates": [
+   {
+    "function": "transformers.models.esm.modeling_esmfold:EsmFoldAttention.forward",
+    "carry": "output",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   },
+   {
+    "function": "transformers.models.esm.openfold_utils.chunk_utils:chunk_layer",
+    "carry": "flat_batch_dim",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_fnet_modeling_fnet__FNetOnlyMLMHead_forward",
+  "seams": 6,
+  "classes": {
+   "unclassified": 6
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_gemma3n_modeling_gemma3n__Gemma3nTextModel_forward",
+  "seams": 633,
+  "classes": {
+   "unclassified": 581,
+   "identity": 46,
+   "bounded_shift": 1,
+   "contraction": 2,
+   "bijection": 2,
+   "low_rank": 1
+  },
+  "locality_recoverable_fraction": 0.079,
+  "macro_segments_ge4": 2,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_gemma4_modeling_gemma4__Gemma4AudioLightConv1d_forward",
+  "seams": 46,
+  "classes": {
+   "unclassified": 42,
+   "identity": 3,
+   "bijection": 1
+  },
+  "locality_recoverable_fraction": 0.087,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_gemma4_modeling_gemma4__Gemma4VisionMLP_forward",
+  "seams": 14,
+  "classes": {
+   "unclassified": 14
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_glm4v_moe_modeling_glm4v_moe__Glm4vMoeTextModel_forward",
+  "seams": 421,
+  "classes": {
+   "unclassified": 392,
+   "identity": 24,
+   "bounded_shift": 1,
+   "contraction": 1,
+   "bijection": 2,
+   "low_rank": 1
+  },
+  "locality_recoverable_fraction": 0.067,
+  "macro_segments_ge4": 2,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_granite_swa_modeling_granite_swa__GraniteSWARotaryEmbedding_",
+  "seams": 40,
+  "classes": {
+   "unclassified": 35,
+   "identity": 3,
+   "contraction": 2
+  },
+  "locality_recoverable_fraction": 0.075,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_granitemoehybrid_modeling_granitemoehybrid__GraniteMoeHybrid",
+  "seams": 105,
+  "classes": {
+   "unclassified": 94,
+   "identity": 7,
+   "bijection": 4
+  },
+  "locality_recoverable_fraction": 0.105,
+  "macro_segments_ge4": 1,
+  "longest_segment": 5,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_instructblip_modeling_instructblip__InstructBlipVisionEmbedd",
+  "seams": 61,
+  "classes": {
+   "identity": 6,
+   "unclassified": 49,
+   "bijection": 6
+  },
+  "locality_recoverable_fraction": 0.197,
+  "macro_segments_ge4": 1,
+  "longest_segment": 4,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_levit_modeling_levit__LevitPatchEmbeddings_forward",
+  "seams": 16,
+  "classes": {
+   "unclassified": 14,
+   "bijection": 2
+  },
+  "locality_recoverable_fraction": 0.125,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_lw_detr_modeling_lw_detr__MultiScaleDeformableAttention_forw",
+  "seams": 48,
+  "classes": {
+   "unclassified": 30,
+   "identity": 9,
+   "bijection": 9
+  },
+  "locality_recoverable_fraction": 0.375,
+  "macro_segments_ge4": 1,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_lxmert_modeling_lxmert__LxmertXLayer_forward",
+  "seams": 81,
+  "classes": {
+   "unclassified": 72,
+   "contraction": 2,
+   "bijection": 4,
+   "identity": 3
+  },
+  "locality_recoverable_fraction": 0.086,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_marian_modeling_marian__MarianDecoderLayer_forward",
+  "seams": 83,
+  "classes": {
+   "unclassified": 74,
+   "bijection": 6,
+   "identity": 3
+  },
+  "locality_recoverable_fraction": 0.108,
+  "macro_segments_ge4": 1,
+  "longest_segment": 4,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_markuplm_modeling_markuplm__MarkupLMForSequenceClassificatio",
+  "seams": 306,
+  "classes": {
+   "unclassified": 279,
+   "identity": 16,
+   "bijection": 11
+  },
+  "locality_recoverable_fraction": 0.088,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_minimax_m3_vl_modeling_minimax_m3_vl__MiniMaxM3VLIndexer_for",
+  "seams": 135,
+  "classes": {
+   "unclassified": 107,
+   "identity": 17,
+   "bijection": 7,
+   "contraction": 1,
+   "bounded_shift": 1,
+   "low_rank": 1,
+   "sparse_gather": 1
+  },
+  "locality_recoverable_fraction": 0.193,
+  "macro_segments_ge4": 2,
+  "longest_segment": 4,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_mlcd_modeling_mlcd__MLCDEncoderLayer_forward",
+  "seams": 90,
+  "classes": {
+   "unclassified": 59,
+   "identity": 12,
+   "bijection": 19
+  },
+  "locality_recoverable_fraction": 0.344,
+  "macro_segments_ge4": 2,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_mllama_modeling_mllama__MllamaVisionAttention_forward",
+  "seams": 39,
+  "classes": {
+   "unclassified": 31,
+   "bijection": 8
+  },
+  "locality_recoverable_fraction": 0.205,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_olmo3_modeling_olmo3__Olmo3RotaryEmbedding_forward",
+  "seams": 35,
+  "classes": {
+   "unclassified": 32,
+   "identity": 1,
+   "contraction": 2
+  },
+  "locality_recoverable_fraction": 0.029,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_olmo_modeling_olmo__OlmoDecoderLayer_forward",
+  "seams": 143,
+  "classes": {
+   "unclassified": 119,
+   "identity": 12,
+   "low_rank": 2,
+   "bijection": 10
+  },
+  "locality_recoverable_fraction": 0.168,
+  "macro_segments_ge4": 2,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_perceiver_modeling_perceiver__PerceiverLayer_forward",
+  "seams": 107,
+  "classes": {
+   "unclassified": 92,
+   "bijection": 7,
+   "contraction": 2,
+   "identity": 6
+  },
+  "locality_recoverable_fraction": 0.121,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_phi4_multimodal_modeling_phi4_multimodal__Phi4MultimodalRMSN",
+  "seams": 12,
+  "classes": {
+   "unclassified": 9,
+   "identity": 3
+  },
+  "locality_recoverable_fraction": 0.25,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_qwen3_5_modeling_qwen3_5__Qwen3_5ForConditionalGeneration_fo",
+  "seams": 344,
+  "classes": {
+   "unclassified": 320,
+   "identity": 12,
+   "low_rank": 2,
+   "bijection": 10
+  },
+  "locality_recoverable_fraction": 0.07,
+  "macro_segments_ge4": 1,
+  "longest_segment": 4,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_qwen3_5_moe_modeling_qwen3_5_moe__Qwen3_5MoeVisionBlock_forw",
+  "seams": 122,
+  "classes": {
+   "unclassified": 94,
+   "identity": 16,
+   "bijection": 12
+  },
+  "locality_recoverable_fraction": 0.23,
+  "macro_segments_ge4": 2,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_qwen3_5_moe_modeling_qwen3_5_moe__Qwen3_5MoeVisionRotaryEmbe",
+  "seams": 5,
+  "classes": {
+   "identity": 1,
+   "bijection": 2,
+   "unclassified": 2
+  },
+  "locality_recoverable_fraction": 0.6,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_sam3_tracker_video_modeling_sam3_tracker_video__Sam3TrackerV",
+  "seams": 112,
+  "classes": {
+   "unclassified": 95,
+   "bijection": 5,
+   "identity": 12
+  },
+  "locality_recoverable_fraction": 0.152,
+  "macro_segments_ge4": 1,
+  "longest_segment": 4,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_seamless_m4t_modeling_seamless_m4t__SeamlessM4TConformerAdap",
+  "seams": 336,
+  "classes": {
+   "unclassified": 288,
+   "identity": 20,
+   "bijection": 23,
+   "contraction": 5
+  },
+  "locality_recoverable_fraction": 0.128,
+  "macro_segments_ge4": 2,
+  "longest_segment": 5,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_seamless_m4t_v2_modeling_seamless_m4t_v2__SeamlessM4Tv2Confo",
+  "seams": 23,
+  "classes": {
+   "unclassified": 18,
+   "identity": 2,
+   "bijection": 3
+  },
+  "locality_recoverable_fraction": 0.217,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_seed_oss_modeling_seed_oss__SeedOssDecoderLayer_forward",
+  "seams": 131,
+  "classes": {
+   "unclassified": 115,
+   "identity": 12,
+   "bijection": 4
+  },
+  "locality_recoverable_fraction": 0.122,
+  "macro_segments_ge4": 1,
+  "longest_segment": 5,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_tipsv2_modeling_tipsv2__Tipsv2TextEncoderLayer_forward",
+  "seams": 38,
+  "classes": {
+   "unclassified": 34,
+   "bijection": 2,
+   "identity": 2
+  },
+  "locality_recoverable_fraction": 0.105,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_trocr_modeling_trocr__TrOCRDecoderWrapper_forward",
+  "seams": 507,
+  "classes": {
+   "unclassified": 479,
+   "identity": 21,
+   "bounded_shift": 1,
+   "bijection": 3,
+   "sparse_gather": 3
+  },
+  "locality_recoverable_fraction": 0.049,
+  "macro_segments_ge4": 1,
+  "longest_segment": 6,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_videomt_modeling_videomt__VideomtMLP_forward",
+  "seams": 3,
+  "classes": {
+   "unclassified": 3
+  },
+  "locality_recoverable_fraction": 0.0,
+  "macro_segments_ge4": 0,
+  "longest_segment": 0,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_vilt_modeling_vilt__ViltForImageAndTextRetrieval_forward",
+  "seams": 503,
+  "classes": {
+   "unclassified": 466,
+   "identity": 20,
+   "low_rank": 4,
+   "bijection": 13
+  },
+  "locality_recoverable_fraction": 0.074,
+  "macro_segments_ge4": 1,
+  "longest_segment": 4,
+  "scan_certificates": [],
+  "carried_nonaffine": 0
+ },
+ {
+  "sample": "transformers_models_wavlm_modeling_wavlm__WavLMForCTC_forward",
+  "seams": 319,
+  "classes": {
+   "unclassified": 286,
+   "bijection": 8,
+   "identity": 23,
+   "low_rank": 2
+  },
+  "locality_recoverable_fraction": 0.103,
+  "macro_segments_ge4": 1,
+  "longest_segment": 5,
+  "scan_certificates": [
+   {
+    "function": "transformers.models.wavlm.modeling_wavlm:WavLMAdapter.forward",
+    "carry": "layerdrop_prob",
+    "kind": "for",
+    "verdict": "scan_lowerable (affine carry; associativity to be property-tested at splice)"
+   }
+  ],
+  "carried_nonaffine": 1
+ }
+]
