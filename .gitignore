@@ -68,6 +68,9 @@ runs/remote_experiments/**
 runs/**/torchinductor_cache*/**
 runs/torchinductor_cache*/**
 
+# Local AOT compiler object caches; published libraries live in native/artifacts.
+native/build/**
+
 # oops i packaged the peek log. never again.
 peek_log.txt
 *.pyc
