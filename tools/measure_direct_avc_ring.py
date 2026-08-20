@@ -368,6 +368,20 @@ def main() -> None:
                             )[-64:]
                         ),
                     )
+                    print(
+                        "first_unresolved_packet_program_head",
+                        ordinal,
+                        terminal_host_tensor(
+                            torch.cat(
+                                (
+                                    program_addresses[:, None],
+                                    program_runs[:, None],
+                                    program_bytes[:, 22:31].to(torch.int64),
+                                ),
+                                dim=1,
+                            )[:64]
+                        ),
+                    )
     finally:
         close_video_packet_descriptors(descriptors)
 
