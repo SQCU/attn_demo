@@ -1,0 +1,52 @@
+{
+  "format": "minimax_h3_gemma4_output_profile/v1",
+  "campaign_root": "/data/h3-profile-campaign",
+  "request_parts_glob": "requests/queries/part-*.parquet",
+  "remote_anchor_root": "/data/h3-query-pool",
+  "selection_seed": 2026082101,
+  "warmup_requests_per_endpoint": 2,
+  "stages": [
+    {"name": "c001", "concurrency_per_endpoint": 1, "requests_per_endpoint": 8},
+    {"name": "c004", "concurrency_per_endpoint": 4, "requests_per_endpoint": 8},
+    {"name": "c016", "concurrency_per_endpoint": 16, "requests_per_endpoint": 16},
+    {"name": "c032", "concurrency_per_endpoint": 32, "requests_per_endpoint": 32},
+    {"name": "c048", "concurrency_per_endpoint": 48, "requests_per_endpoint": 48},
+    {"name": "c064", "concurrency_per_endpoint": 64, "requests_per_endpoint": 64},
+    {"name": "c096", "concurrency_per_endpoint": 96, "requests_per_endpoint": 96}
+  ],
+  "request_policy": {
+    "temperature": 1.0,
+    "top_p": 1.0,
+    "top_k": 0,
+    "min_p": 0.0,
+    "repetition_penalty": 1.0,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0,
+    "max_completion_tokens": 16384,
+    "chat_template_kwargs": {
+      "enable_thinking": true,
+      "preserve_thinking": false
+    },
+    "include_reasoning": true,
+    "stream": true,
+    "stream_options": {"include_usage": true}
+  },
+  "request_timeout_seconds": 7200,
+  "telemetry_period_seconds": 1.0,
+  "metric_names": [
+    "vllm:num_requests_running",
+    "vllm:num_requests_waiting",
+    "vllm:num_requests_waiting_by_reason",
+    "vllm:kv_cache_usage_perc",
+    "vllm:num_preemptions_total",
+    "vllm:prompt_tokens_total",
+    "vllm:generation_tokens_total",
+    "vllm:request_queue_time_seconds",
+    "vllm:request_time_per_output_token_seconds",
+    "vllm:time_to_first_token_seconds"
+  ],
+  "metric_prefixes": [
+    "vllm:spec_decode_",
+    "vllm:nixl_"
+  ]
+}
