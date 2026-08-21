@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_marian_modeling_marian__MarianDecoderLayer_forward/callgraph.vi (2 fns, 42 leaf kernels, 167 py nodes, 129 dataflow edges, 6 structs); 9 holes at type conflicts, 12 unification conflicts
-constructs: call=2, if=7, if_expression=2, leaf_call=81, short_circuit=2
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_marian_modeling_marian__MarianDecoderLayer_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_marian_modeling_marian__MarianDecoderLayer_forward/callgraph.pygraph.json

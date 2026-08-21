@@ -1,8 +1,0 @@
-[
- "vit_large_patch16_dinov3_qkvb",
- "vit_medium_patch16_reg1_gap_256",
- "pit_ti_distilled_224",
- "vit_base_patch16_rope_mixed_ape_224",
- "mobilenetv4_conv_aa_large",
- "ecaresnet101d"
-]

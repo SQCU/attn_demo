@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_videomt_modeling_videomt__VideomtMLP_forward/callgraph.vi (1 fns, 3 leaf kernels, 11 py nodes, 6 dataflow edges, 3 structs); 0 holes at type conflicts, 0 unification conflicts
-constructs: leaf_call=3
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_videomt_modeling_videomt__VideomtMLP_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_videomt_modeling_videomt__VideomtMLP_forward/callgraph.pygraph.json

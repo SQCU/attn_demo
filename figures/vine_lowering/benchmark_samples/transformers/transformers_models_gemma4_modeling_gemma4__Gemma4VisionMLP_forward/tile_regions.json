@@ -1,6 +1,0 @@
-{
- "sample": "transformers_models_gemma4_modeling_gemma4__Gemma4VisionMLP_forward",
- "regions": [],
- "rejected": [],
- "note": "no precision plan (no GEMM sites planned)"
-}

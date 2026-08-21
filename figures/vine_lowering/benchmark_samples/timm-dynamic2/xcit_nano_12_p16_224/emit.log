@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/xcit_nano_12_p16_224/callgraph.vi (15 fns, 95 leaf kernels, 514 py nodes, 516 dataflow edges, 15 structs); 41 holes at type conflicts, 81 unification conflicts
-constructs: call=20, for=2, if=10, if_expression=3, leaf_call=253, return=1, short_circuit=4
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/xcit_nano_12_p16_224/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/xcit_nano_12_p16_224/callgraph.pygraph.json

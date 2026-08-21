@@ -1,6 +1,0 @@
-{
- "sample": "transformers_models_eomt_modeling_eomt__EomtAttention_forward",
- "regions": [],
- "rejected": [],
- "note": "no precision plan (no GEMM sites planned)"
-}

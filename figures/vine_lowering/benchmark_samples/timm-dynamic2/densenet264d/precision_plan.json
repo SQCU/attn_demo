@@ -1,7 +1,0 @@
-{
- "sample": "densenet264d",
- "gemm_sites": 0,
- "rungs": {},
- "fused_chains": [],
- "plan": []
-}

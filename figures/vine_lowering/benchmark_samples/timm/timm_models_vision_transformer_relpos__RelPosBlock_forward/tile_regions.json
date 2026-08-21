@@ -1,6 +1,0 @@
-{
- "sample": "timm_models_vision_transformer_relpos__RelPosBlock_forward",
- "regions": [],
- "rejected": [],
- "note": "no precision plan (no GEMM sites planned)"
-}

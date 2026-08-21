@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_fastvit__PatchEmbed_forward/callgraph.vi (3 fns, 11 leaf kernels, 42 py nodes, 25 dataflow edges, 5 structs); 7 holes at type conflicts, 9 unification conflicts
-constructs: call=3, if=3, leaf_call=13
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_fastvit__PatchEmbed_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_fastvit__PatchEmbed_forward/callgraph.pygraph.json

@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_sam3_tracker_video_modeling_sam3_tracker_video__Sam3TrackerV/callgraph.vi (6 fns, 47 leaf kernels, 215 py nodes, 167 dataflow edges, 6 structs); 35 holes at type conflicts, 65 unification conflicts
-constructs: call=7, if=8, leaf_call=107, raise=1
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_sam3_tracker_video_modeling_sam3_tracker_video__Sam3TrackerV/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_sam3_tracker_video_modeling_sam3_tracker_video__Sam3TrackerV/callgraph.pygraph.json

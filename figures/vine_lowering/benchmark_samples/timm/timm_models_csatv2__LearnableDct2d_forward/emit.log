@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_csatv2__LearnableDct2d_forward/callgraph.vi (6 fns, 33 leaf kernels, 126 py nodes, 111 dataflow edges, 4 structs); 5 holes at type conflicts, 5 unification conflicts
-constructs: call=6, leaf_call=70
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_csatv2__LearnableDct2d_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_csatv2__LearnableDct2d_forward/callgraph.pygraph.json

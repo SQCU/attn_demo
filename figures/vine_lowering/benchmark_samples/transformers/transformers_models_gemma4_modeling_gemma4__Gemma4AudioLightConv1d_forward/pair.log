@@ -1,9 +1,0 @@
-paired 37 fragments; 77 py-node attachments
-loops: 0 (Counter())
-loops with kernel calls: 0
-loops whose iterations are independent (no reassigned local live across the loop): 0
-repeated loop kernel sequences: 0
-repeated 3-kernel windows across distinct sites: 0
-python locals: 14; forked (read >1): 10; dropped unread: 0
-type conflicts recorded: 12
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_gemma4_modeling_gemma4__Gemma4AudioLightConv1d_forward/callgraph.paired.json

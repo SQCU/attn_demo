@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/maxvit_rmlp_small_rw_224/callgraph.vi (34 fns, 133 leaf kernels, 791 py nodes, 681 dataflow edges, 26 structs); 153 holes at type conflicts, 283 unification conflicts
-constructs: call=44, except=2, for=1, if=39, if_expression=8, leaf_call=360, nested_definition_skipped=1, return=12, short_circuit=7
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/maxvit_rmlp_small_rw_224/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/maxvit_rmlp_small_rw_224/callgraph.pygraph.json

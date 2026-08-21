@@ -1,4 +1,0 @@
-# Match the pinned third_party/vine toolchain so the vendored compiler crates build identically.
-[toolchain]
-profile = "minimal"
-channel = "nightly-2025-11-11"

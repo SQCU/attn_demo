@@ -1,8 +1,0 @@
-[
- "mixnet_xl",
- "efficientnet_b4",
- "skresnet50",
- "vit_medium_patch16_rope_reg1_gap_256",
- "rexnet_100",
- "efficientnet_blur_b0"
-]

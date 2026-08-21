@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_davit__Stem_forward/callgraph.vi (1 fns, 9 leaf kernels, 37 py nodes, 33 dataflow edges, 3 structs); 1 holes at type conflicts, 1 unification conflicts
-constructs: leaf_call=26
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_davit__Stem_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_davit__Stem_forward/callgraph.pygraph.json

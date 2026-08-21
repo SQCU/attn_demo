@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 8, 'torch_functional': 1}
-roster counts: {}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_v3__InceptionA_forward/callgraph.transform_roster.json

@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_altclip_modeling_altclip__AltCLIPAttention_forward/callgraph.vi (1 fns, 21 leaf kernels, 58 py nodes, 43 dataflow edges, 4 structs); 1 holes at type conflicts, 0 unification conflicts
-constructs: if_expression=1, leaf_call=28
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_altclip_modeling_altclip__AltCLIPAttention_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_altclip_modeling_altclip__AltCLIPAttention_forward/callgraph.pygraph.json

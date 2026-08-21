@@ -1,4 +1,0 @@
-{
- "sample": "models_deimv2_modeling_deimv2__Deimv2Integral_forward",
- "error": "FileNotFoundError: [Errno 2] No such file or directory: '/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/models_deimv2_modeling_deimv2__Deimv2Integral_forward/callgraph.pygraph.json'"
-}

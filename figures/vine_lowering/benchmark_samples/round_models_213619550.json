@@ -1,8 +1,0 @@
-[
- "regnetx_016",
- "mixer_l32_224",
- "vit_betwixt_patch16_reg4_gap_384",
- "legacy_seresnet18",
- "densenet264d",
- "nest_tiny_jx"
-]

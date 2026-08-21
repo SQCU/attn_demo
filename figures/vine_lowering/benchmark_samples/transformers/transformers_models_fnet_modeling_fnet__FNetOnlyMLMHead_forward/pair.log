@@ -1,9 +1,0 @@
-paired 8 fragments; 18 py-node attachments
-loops: 0 (Counter())
-loops with kernel calls: 0
-loops whose iterations are independent (no reassigned local live across the loop): 0
-repeated loop kernel sequences: 0
-repeated 3-kernel windows across distinct sites: 0
-python locals: 7; forked (read >1): 3; dropped unread: 1
-type conflicts recorded: 9
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_fnet_modeling_fnet__FNetOnlyMLMHead_forward/callgraph.paired.json

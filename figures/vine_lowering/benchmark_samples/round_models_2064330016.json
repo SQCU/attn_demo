@@ -1,8 +1,0 @@
-[
- "eca_nfnet_l1",
- "fastvit_ma36",
- "resnet101s",
- "mobilenet_edgetpu_v2_xs",
- "ghostnet_130",
- "efficientnet_b2_pruned"
-]

@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_edgenext__PositionalEncodingFourier_forward/callgraph.vi (1 fns, 27 leaf kernels, 89 py nodes, 76 dataflow edges, 3 structs); 0 holes at type conflicts, 0 unification conflicts
-constructs: leaf_call=52
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_edgenext__PositionalEncodingFourier_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_edgenext__PositionalEncodingFourier_forward/callgraph.pygraph.json

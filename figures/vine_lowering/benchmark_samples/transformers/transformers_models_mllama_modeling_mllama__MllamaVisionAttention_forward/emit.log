@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_mllama_modeling_mllama__MllamaVisionAttention_forward/callgraph.vi (3 fns, 22 leaf kernels, 86 py nodes, 62 dataflow edges, 4 structs); 1 holes at type conflicts, 0 unification conflicts
-constructs: except=1, if=2, leaf_call=39, nested_definition_skipped=1, return=3
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_mllama_modeling_mllama__MllamaVisionAttention_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_mllama_modeling_mllama__MllamaVisionAttention_forward/callgraph.pygraph.json

@@ -1,6 +1,0 @@
-{
- "sample": "transformers_models_data2vec_modeling_data2vec_text__Data2VecTextCrossAttention_",
- "regions": [],
- "rejected": [],
- "note": "no precision plan (no GEMM sites planned)"
-}

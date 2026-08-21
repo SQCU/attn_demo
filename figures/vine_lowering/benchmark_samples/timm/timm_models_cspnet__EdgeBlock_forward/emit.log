@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_cspnet__EdgeBlock_forward/callgraph.vi (4 fns, 21 leaf kernels, 64 py nodes, 43 dataflow edges, 5 structs); 7 holes at type conflicts, 8 unification conflicts
-constructs: call=4, if=3, leaf_call=24, return=1, short_circuit=2
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_cspnet__EdgeBlock_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_cspnet__EdgeBlock_forward/callgraph.pygraph.json

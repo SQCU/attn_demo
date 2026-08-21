@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 99, 'torch_functional': 11}
-roster counts: {'scalar_structure_leak': 1}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_esm_modeling_esm__EsmForMaskedLM_forward/callgraph.transform_roster.json

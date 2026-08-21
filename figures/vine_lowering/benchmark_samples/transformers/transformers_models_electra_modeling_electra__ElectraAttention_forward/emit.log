@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_electra_modeling_electra__ElectraAttention_forward/callgraph.vi (2 fns, 8 leaf kernels, 25 py nodes, 17 dataflow edges, 6 structs); 3 holes at type conflicts, 5 unification conflicts
-constructs: call=1, if_expression=1, leaf_call=9
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_electra_modeling_electra__ElectraAttention_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_electra_modeling_electra__ElectraAttention_forward/callgraph.pygraph.json

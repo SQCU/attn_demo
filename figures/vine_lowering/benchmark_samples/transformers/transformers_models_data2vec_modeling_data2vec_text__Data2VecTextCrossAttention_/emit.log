@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_data2vec_modeling_data2vec_text__Data2VecTextCrossAttention_/callgraph.vi (4 fns, 50 leaf kernels, 178 py nodes, 123 dataflow edges, 7 structs); 8 holes at type conflicts, 12 unification conflicts
-constructs: call=3, comprehension_loop=1, except=1, if=6, if_expression=3, leaf_call=99, short_circuit=4, while=1
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_data2vec_modeling_data2vec_text__Data2VecTextCrossAttention_/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_data2vec_modeling_data2vec_text__Data2VecTextCrossAttention_/callgraph.pygraph.json

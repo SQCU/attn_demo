@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_resnetv2__ResNetStage_forward/callgraph.vi (3 fns, 20 leaf kernels, 73 py nodes, 48 dataflow edges, 3 structs); 4 holes at type conflicts, 11 unification conflicts
-constructs: call=2, for=1, if=7, leaf_call=27, nested_definition_skipped=1, return=1, short_circuit=1
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_resnetv2__ResNetStage_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_resnetv2__ResNetStage_forward/callgraph.pygraph.json

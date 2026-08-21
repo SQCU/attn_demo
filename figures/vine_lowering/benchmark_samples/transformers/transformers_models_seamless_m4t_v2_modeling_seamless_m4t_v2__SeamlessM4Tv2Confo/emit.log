@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_seamless_m4t_v2_modeling_seamless_m4t_v2__SeamlessM4Tv2Confo/callgraph.vi (1 fns, 20 leaf kernels, 54 py nodes, 35 dataflow edges, 3 structs); 0 holes at type conflicts, 0 unification conflicts
-constructs: if=1, leaf_call=23
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_seamless_m4t_v2_modeling_seamless_m4t_v2__SeamlessM4Tv2Confo/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_seamless_m4t_v2_modeling_seamless_m4t_v2__SeamlessM4Tv2Confo/callgraph.pygraph.json

@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 9, 'torch_functional': 1}
-roster counts: {}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_cohere2_moe_modeling_cohere2_moe__Cohere2MoeRMSNorm_forward/callgraph.transform_roster.json

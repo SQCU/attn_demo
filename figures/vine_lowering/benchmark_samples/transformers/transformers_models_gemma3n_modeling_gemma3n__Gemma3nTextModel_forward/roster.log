@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 125, 'torch_functional': 17, 'triton_launch': 3}
-roster counts: {'host_sync_in_network': 1, 'scalar_structure_leak': 2}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_gemma3n_modeling_gemma3n__Gemma3nTextModel_forward/callgraph.transform_roster.json

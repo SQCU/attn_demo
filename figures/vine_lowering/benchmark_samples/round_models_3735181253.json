@@ -1,8 +1,0 @@
-[
- "swinv2_small_window8_256",
- "volo_d2_384",
- "coatnet_rmlp_1_rw_224",
- "samvit_base_patch16_224",
- "mobilenet_edgetpu_100",
- "starnet_s2"
-]

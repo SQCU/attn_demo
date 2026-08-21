@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_seed_oss_modeling_seed_oss__SeedOssDecoderLayer_forward/callgraph.vi (9 fns, 61 leaf kernels, 251 py nodes, 183 dataflow edges, 9 structs); 27 holes at type conflicts, 48 unification conflicts
-constructs: call=10, comprehension_loop=1, except=1, if=5, if_expression=2, leaf_call=123, short_circuit=3, while=1
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_seed_oss_modeling_seed_oss__SeedOssDecoderLayer_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_seed_oss_modeling_seed_oss__SeedOssDecoderLayer_forward/callgraph.pygraph.json

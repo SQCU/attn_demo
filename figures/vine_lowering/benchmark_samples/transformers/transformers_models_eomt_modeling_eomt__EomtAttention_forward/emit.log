@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_eomt_modeling_eomt__EomtAttention_forward/callgraph.vi (1 fns, 22 leaf kernels, 56 py nodes, 41 dataflow edges, 4 structs); 1 holes at type conflicts, 0 unification conflicts
-constructs: if_expression=1, leaf_call=29
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_eomt_modeling_eomt__EomtAttention_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_eomt_modeling_eomt__EomtAttention_forward/callgraph.pygraph.json

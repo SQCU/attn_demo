@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic/timm_models_vision_transformer__VisionTransformer_forward/callgraph.vi (12 fns, 83 leaf kernels, 448 py nodes, 341 dataflow edges, 5 structs); 55 holes at type conflicts, 130 unification conflicts
-constructs: call=11, for=2, if=34, if_expression=4, leaf_call=210, nested_definition_skipped=1, return=6, short_circuit=5
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic/timm_models_vision_transformer__VisionTransformer_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic/timm_models_vision_transformer__VisionTransformer_forward/callgraph.pygraph.json

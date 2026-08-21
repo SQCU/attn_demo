@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_tipsv2_modeling_tipsv2__Tipsv2TextEncoderLayer_forward/callgraph.vi (3 fns, 28 leaf kernels, 85 py nodes, 62 dataflow edges, 7 structs); 4 holes at type conflicts, 5 unification conflicts
-constructs: call=2, if_expression=1, leaf_call=36
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_tipsv2_modeling_tipsv2__Tipsv2TextEncoderLayer_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_tipsv2_modeling_tipsv2__Tipsv2TextEncoderLayer_forward/callgraph.pygraph.json

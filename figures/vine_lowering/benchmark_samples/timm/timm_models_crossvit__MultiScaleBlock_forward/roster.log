@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 16, 'torch_functional': 2}
-roster counts: {}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_crossvit__MultiScaleBlock_forward/callgraph.transform_roster.json

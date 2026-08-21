@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 17, 'torch_functional': 1}
-roster counts: {}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_lw_detr_modeling_lw_detr__MultiScaleDeformableAttention_forw/callgraph.transform_roster.json

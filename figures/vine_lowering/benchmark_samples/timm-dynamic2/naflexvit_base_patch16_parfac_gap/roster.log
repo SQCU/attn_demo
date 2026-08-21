@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 196, 'torch_functional': 21}
-roster counts: {'host_sync_in_network': 1, 'inplace_mutation_on_borrowed': 3, 'scalar_structure_leak': 8}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/naflexvit_base_patch16_parfac_gap/callgraph.transform_roster.json

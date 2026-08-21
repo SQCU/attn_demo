@@ -1,6 +1,0 @@
-{
- "sample": "transformers_models_electra_modeling_electra__ElectraAttention_forward",
- "regions": [],
- "rejected": [],
- "note": "no precision plan (no GEMM sites planned)"
-}

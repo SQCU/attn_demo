@@ -1,4 +1,0 @@
-{
- "sample": "transformers_models_bros_modeling_bros__BrosSelfAttention_forward",
- "error": "FileNotFoundError: [Errno 2] No such file or directory: '/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_bros_modeling_bros__BrosSelfAttention_forward/callgraph.pygraph.json'"
-}

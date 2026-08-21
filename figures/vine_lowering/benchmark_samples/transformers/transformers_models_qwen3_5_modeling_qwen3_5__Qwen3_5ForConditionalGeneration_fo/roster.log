@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 92, 'torch_functional': 16}
-roster counts: {'host_sync_in_network': 5, 'scalar_structure_leak': 3}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_qwen3_5_modeling_qwen3_5__Qwen3_5ForConditionalGeneration_fo/callgraph.transform_roster.json

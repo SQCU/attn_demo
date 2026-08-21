@@ -1,6 +1,0 @@
-{
- "sample": "timm_models_repvit__RepVitClassifier_forward",
- "regions": [],
- "rejected": [],
- "note": "no precision plan (no GEMM sites planned)"
-}

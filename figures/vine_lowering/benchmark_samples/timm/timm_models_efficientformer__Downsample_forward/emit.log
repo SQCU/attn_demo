@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_efficientformer__Downsample_forward/callgraph.vi (1 fns, 2 leaf kernels, 8 py nodes, 4 dataflow edges, 2 structs); 0 holes at type conflicts, 0 unification conflicts
-constructs: leaf_call=2
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_efficientformer__Downsample_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_efficientformer__Downsample_forward/callgraph.pygraph.json

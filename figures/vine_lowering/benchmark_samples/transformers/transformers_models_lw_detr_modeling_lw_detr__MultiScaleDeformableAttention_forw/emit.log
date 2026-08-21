@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_lw_detr_modeling_lw_detr__MultiScaleDeformableAttention_forw/callgraph.vi (1 fns, 18 leaf kernels, 80 py nodes, 75 dataflow edges, 4 structs); 0 holes at type conflicts, 0 unification conflicts
-constructs: comprehension_loop=1, for=1, leaf_call=48
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_lw_detr_modeling_lw_detr__MultiScaleDeformableAttention_forw/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_lw_detr_modeling_lw_detr__MultiScaleDeformableAttention_forw/callgraph.pygraph.json

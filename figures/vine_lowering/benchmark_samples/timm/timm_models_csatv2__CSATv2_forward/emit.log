@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_csatv2__CSATv2_forward/callgraph.vi (14 fns, 58 leaf kernels, 243 py nodes, 186 dataflow edges, 9 structs); 22 holes at type conflicts, 46 unification conflicts
-constructs: call=14, for=1, if=8, leaf_call=107, nested_definition_skipped=1, return=2, short_circuit=1
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_csatv2__CSATv2_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_csatv2__CSATv2_forward/callgraph.pygraph.json

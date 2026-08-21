@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 6, 'torch_functional': 1}
-roster counts: {}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_gemma4_vit__Gemma4ClippableLinear_forward/callgraph.transform_roster.json

@@ -1,3 +1,0 @@
-[submodule "third_party/vine"]
-	path = third_party/vine
-	url = https://github.com/VineLang/vine

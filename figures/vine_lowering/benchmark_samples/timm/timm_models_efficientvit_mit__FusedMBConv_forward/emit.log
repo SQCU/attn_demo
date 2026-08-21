@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_efficientvit_mit__FusedMBConv_forward/callgraph.vi (2 fns, 4 leaf kernels, 20 py nodes, 12 dataflow edges, 4 structs); 2 holes at type conflicts, 2 unification conflicts
-constructs: call=2, leaf_call=4
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_efficientvit_mit__FusedMBConv_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_efficientvit_mit__FusedMBConv_forward/callgraph.pygraph.json

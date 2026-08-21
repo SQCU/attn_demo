@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_tiny_vit__TinyVitBlock_forward/callgraph.vi (6 fns, 55 leaf kernels, 255 py nodes, 242 dataflow edges, 7 structs); 18 holes at type conflicts, 29 unification conflicts
-constructs: call=7, if=8, leaf_call=131, return=3, short_circuit=5
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_tiny_vit__TinyVitBlock_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_tiny_vit__TinyVitBlock_forward/callgraph.pygraph.json

@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_resnest__ResNestBottleneck_forward/callgraph.vi (3 fns, 43 leaf kernels, 153 py nodes, 115 dataflow edges, 5 structs); 7 holes at type conflicts, 19 unification conflicts
-constructs: call=2, if=7, leaf_call=67
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_resnest__ResNestBottleneck_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_resnest__ResNestBottleneck_forward/callgraph.pygraph.json

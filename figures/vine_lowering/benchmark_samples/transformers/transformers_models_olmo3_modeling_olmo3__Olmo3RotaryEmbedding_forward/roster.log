@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 20, 'torch_functional': 3}
-roster counts: {}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_olmo3_modeling_olmo3__Olmo3RotaryEmbedding_forward/callgraph.transform_roster.json

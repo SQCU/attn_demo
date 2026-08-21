@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 48, 'torch_functional': 2}
-roster counts: {}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/transformers/transformers_models_data2vec_modeling_data2vec_text__Data2VecTextCrossAttention_/callgraph.transform_roster.json

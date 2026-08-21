@@ -1,6 +1,0 @@
-{
- "sample": "timm_models_csatv2__LearnableDct2d_forward",
- "regions": [],
- "rejected": [],
- "note": "no precision plan (no GEMM sites planned)"
-}

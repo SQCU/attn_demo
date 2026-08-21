@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_large_patch16_dinov3_qkvb/callgraph.vi (36 fns, 190 leaf kernels, 1325 py nodes, 1215 dataflow edges, 21 structs); 228 holes at type conflicts, 498 unification conflicts
-constructs: call=47, except=2, for=2, if=79, if_expression=12, leaf_call=638, raise=3, return=17, short_circuit=12
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_large_patch16_dinov3_qkvb/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_large_patch16_dinov3_qkvb/callgraph.pygraph.json

@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 98, 'torch_functional': 10}
-roster counts: {'scalar_structure_leak': 1}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/nest_tiny_jx/callgraph.transform_roster.json

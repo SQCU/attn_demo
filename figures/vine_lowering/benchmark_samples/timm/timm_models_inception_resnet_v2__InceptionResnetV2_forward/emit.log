@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_resnet_v2__InceptionResnetV2_forward/callgraph.vi (9 fns, 24 leaf kernels, 174 py nodes, 114 dataflow edges, 9 structs); 8 holes at type conflicts, 9 unification conflicts
-constructs: call=9, if=1, if_expression=1, leaf_call=52
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_resnet_v2__InceptionResnetV2_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_inception_resnet_v2__InceptionResnetV2_forward/callgraph.pygraph.json

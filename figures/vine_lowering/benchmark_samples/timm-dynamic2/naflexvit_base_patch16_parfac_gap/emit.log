@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/naflexvit_base_patch16_parfac_gap/callgraph.vi (43 fns, 217 leaf kernels, 1815 py nodes, 1767 dataflow edges, 22 structs); 256 holes at type conflicts, 569 unification conflicts
-constructs: call=56, comprehension_loop=1, except=2, for=12, if=93, if_expression=11, leaf_call=882, nested_definition_skipped=4, return=23, short_circuit=16
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/naflexvit_base_patch16_parfac_gap/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/naflexvit_base_patch16_parfac_gap/callgraph.pygraph.json

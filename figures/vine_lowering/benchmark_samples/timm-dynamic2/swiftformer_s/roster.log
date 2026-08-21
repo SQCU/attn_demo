@@ -1,3 +1,0 @@
-leaf surfaces: {'python_plumbing': 65, 'torch_functional': 3}
-roster counts: {'inplace_mutation_on_borrowed': 1, 'scalar_structure_leak': 1}
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/swiftformer_s/callgraph.transform_roster.json

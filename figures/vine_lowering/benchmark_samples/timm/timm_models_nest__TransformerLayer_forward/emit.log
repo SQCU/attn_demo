@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_nest__TransformerLayer_forward/callgraph.vi (5 fns, 44 leaf kernels, 133 py nodes, 105 dataflow edges, 5 structs); 10 holes at type conflicts, 15 unification conflicts
-constructs: call=5, if=3, if_expression=1, leaf_call=61, return=1, short_circuit=2
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_nest__TransformerLayer_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_nest__TransformerLayer_forward/callgraph.pygraph.json

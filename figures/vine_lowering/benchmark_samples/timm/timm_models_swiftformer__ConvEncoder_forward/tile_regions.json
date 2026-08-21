@@ -1,6 +1,0 @@
-{
- "sample": "timm_models_swiftformer__ConvEncoder_forward",
- "regions": [],
- "rejected": [],
- "note": "no precision plan (no GEMM sites planned)"
-}

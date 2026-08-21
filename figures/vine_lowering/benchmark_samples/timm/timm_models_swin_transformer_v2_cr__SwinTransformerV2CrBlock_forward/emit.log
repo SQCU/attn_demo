@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_swin_transformer_v2_cr__SwinTransformerV2CrBlock_forward/callgraph.vi (10 fns, 74 leaf kernels, 430 py nodes, 372 dataflow edges, 8 structs); 35 holes at type conflicts, 78 unification conflicts
-constructs: call=12, for=2, if=8, leaf_call=244, return=1, short_circuit=2
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_swin_transformer_v2_cr__SwinTransformerV2CrBlock_forward/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm/timm_models_swin_transformer_v2_cr__SwinTransformerV2CrBlock_forward/callgraph.pygraph.json

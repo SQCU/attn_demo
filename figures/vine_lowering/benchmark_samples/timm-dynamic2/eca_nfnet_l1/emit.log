@@ -1,3 +1,0 @@
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/eca_nfnet_l1/callgraph.vi (14 fns, 78 leaf kernels, 284 py nodes, 235 dataflow edges, 14 structs); 44 holes at type conflicts, 82 unification conflicts
-constructs: call=19, for=1, if=16, if_expression=2, leaf_call=116, nested_definition_skipped=1, return=3, short_circuit=3
-wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/eca_nfnet_l1/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/eca_nfnet_l1/callgraph.pygraph.json

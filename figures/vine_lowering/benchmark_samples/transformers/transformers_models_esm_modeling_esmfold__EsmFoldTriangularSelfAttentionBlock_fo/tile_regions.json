@@ -1,6 +1,0 @@
-{
- "sample": "transformers_models_esm_modeling_esmfold__EsmFoldTriangularSelfAttentionBlock_fo",
- "regions": [],
- "rejected": [],
- "note": "no precision plan (no GEMM sites planned)"
-}

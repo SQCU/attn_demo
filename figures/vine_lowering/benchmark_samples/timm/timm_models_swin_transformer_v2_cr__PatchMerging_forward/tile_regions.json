@@ -1,6 +1,0 @@
-{
- "sample": "timm_models_swin_transformer_v2_cr__PatchMerging_forward",
- "regions": [],
- "rejected": [],
- "note": "no precision plan (no GEMM sites planned)"
-}
