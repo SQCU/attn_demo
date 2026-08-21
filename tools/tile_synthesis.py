@@ -507,3 +507,220 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
         "",
     ]
     return "\n".join(lines), sig, None
+
+
+def render_rowreduce_kernel(program: dict, evidence) -> dict:
+    """Traced row-reduce program -> rendered kernel record (inspection mode).
+
+    Returns {"source", "sig", "required", "gap", "reason"}. ``reason`` is
+    None whenever the STRUCTURE admits synthesis; the intrinsic verdict
+    travels separately in ``gap`` (required minus evidence.proven) so a
+    human can read the would-be source before the device probe has run.
+    ``synthesize_rowreduce_kernel`` is the publishing gate over this.
+
+    The schema is one (tm, N) row-block tile per bid: the full row width
+    N rides as the ct.Constant ``tn`` (recorded as ``row_width`` in the
+    payload — the launch binds tn to it), reductions run as
+    ``ct.sum(x, axis=1)``-shaped expressions through the R5 rule, per-row
+    scalars re-enter the row as plain arithmetic gated by the
+    ``row_broadcast`` intrinsic, and (N,)-shaped side operands load as
+    (1, tn) full-row tiles — the direction existing derived kernels
+    already exercise. Nothing here is authored per-op: every body line is
+    read off the traced graph through translate_prim/translate_rowreduce.
+    """
+
+    from lowering_semantics import (
+        DTYPE_NAME, SEMANTICS_VERSION, translate_prim, translate_rowreduce,
+    )
+    import hashlib as _hashlib
+    import json as _json
+
+    required: set = set()
+
+    def refuse(reason: str) -> dict:
+        return {"source": None, "sig": None, "required": sorted(required),
+                "gap": [], "reason": reason}
+
+    steps, order = program["steps"], program["order"]
+    placeholders = program["placeholders"]
+    shapes = dict(zip(placeholders, [tuple(s) for s in program["shapes"]]))
+
+    out_names = program.get("outputs") or [program.get("output")]
+    if len(out_names) != 1:
+        return refuse(f"multi_output_unsupported: {len(out_names)} outputs")
+    out_meta = program.get("output_meta", {})
+    out_shape = tuple(out_meta.get(out_names[0], {}).get("shape", ()))
+    if len(out_shape) < 2:
+        return refuse(f"output_not_row_shaped: {out_names[0]} shape={out_shape}")
+    n_dim = int(out_shape[-1])
+    m_dim = 1
+    for extent in out_shape[:-1]:
+        m_dim *= int(extent)
+    if n_dim > 1024:
+        return refuse(f"row_width_unsupported: N={n_dim} exceeds 1024")
+    for name in steps:
+        step = steps[name]
+        if step.get("axis_last"):
+            in_shape = tuple(step.get("in_shape", ()))
+            if not in_shape or int(in_shape[-1]) != n_dim:
+                observed = int(in_shape[-1]) if in_shape else None
+                return refuse(f"row_width_unsupported: N={observed} is not the "
+                              f"traced last-dim size {n_dim}")
+
+    # Operand roles by SHAPE FACT against the (M, N) row frame: full
+    # element block (the row-block load), (N,)-style row operand, scalar.
+    # Anything else is a named residue.
+    roles: dict = {}
+    wrapper_collapse: dict = {}
+    for p in placeholders:
+        shape = shapes[p]
+        lead = 1
+        for extent in shape[:-1]:
+            lead *= int(extent)
+        if not shape:
+            roles[p] = "scalar"
+        elif int(shape[-1]) == n_dim and lead == m_dim:
+            roles[p] = "element"
+            if len(shape) != 2:
+                wrapper_collapse[p] = [m_dim, n_dim]
+        elif int(shape[-1]) == n_dim and lead == 1:
+            roles[p] = "row"
+        else:
+            return refuse(f"operand_role_unsupported: {p} shape={shape} "
+                          f"frame=({m_dim},{n_dim})")
+    if "element" not in roles.values():
+        return refuse(f"no_element_operand: frame=({m_dim},{n_dim}) "
+                      f"shapes={[list(shapes[p]) for p in placeholders]}")
+
+    rename: dict = {}
+    load_lines: list = []
+    for p in placeholders:
+        var = f"t_{p}"
+        if roles[p] == "scalar":
+            load_lines.append(f"    {var} = ct.astype({p.upper()}, ct.float32)")
+        elif roles[p] == "row":
+            load_lines.append(f"    {var} = ct.astype(ct.load({p.upper()}, "
+                              f"index=(0, 0), shape=(1, tn)), ct.float32)")
+        else:
+            load_lines.append(f"    {var} = ct.astype(ct.load({p.upper()}, "
+                              f"index=(bi, 0), shape=(tm, tn)), ct.float32)")
+        rename[p] = var
+
+    body: list = []
+    for _kind, name in order:
+        step = steps[name]
+        prim = step["prim"]
+        if prim in ("identity", "row_broadcast"):
+            if prim == "row_broadcast":
+                # The re-expansion writes no kernel bytes — plain tile
+                # arithmetic broadcasts the (tm, 1) value — but the
+                # broadcast semantics are DEVICE evidence, gated by name.
+                required.add("row_broadcast")
+            source = step.get("from")
+            if source not in rename:
+                return refuse(f"alias_unrooted: {name} from {source}")
+            rename[name] = rename[source]
+            continue
+        if prim == "constant":
+            rename[name] = repr(float(step.get("value", 0.0)))
+            continue
+        var = f"v_{name}"
+        if step.get("axis_last"):
+            src = step["args"][0]
+            if src not in rename:
+                return refuse(f"reduction_unrooted: {name} over {src}")
+            expr, requires, rule_reason = translate_rowreduce(
+                prim, rename[src], step.get("correction"), n_dim)
+            if expr is None:
+                return refuse(rule_reason)
+            required |= set(requires)
+        else:
+            slots = []
+            for slot in step.get("args", []):
+                if isinstance(slot, str):
+                    if slot not in rename:
+                        return refuse(f"operand_unrooted: {name} arg {slot}")
+                    slots.append(rename[slot])
+                elif isinstance(slot, (int, float, bool)):
+                    slots.append(repr(float(slot)))
+                else:
+                    return refuse(f"operand_slot_unsupported: {name} arg {slot!r}")
+            if prim == "astype":
+                target = DTYPE_NAME.get(step.get("dtype", "float32"))
+                if target is None:
+                    return refuse(f"astype_to_unproven_dtype: {step.get('dtype')}")
+                expr = f"ct.astype({slots[0]}, {target})"
+            else:
+                expr, requires = translate_prim(prim, slots)
+                required |= set(requires)
+        body.append(f"    {var} = {expr}")
+        rename[name] = var
+
+    out_var = rename.get(out_names[0])
+    if out_var is None:
+        return refuse(f"output_unrooted: {out_names[0]}")
+    out_dtype = program.get("out_dtype")
+    store_ct = DTYPE_NAME.get(out_dtype)
+    if store_ct is None:
+        return refuse(f"store_dtype_unproven: {out_dtype}")
+
+    payload_program = {
+        "kind": "rowreduce",
+        "placeholders": list(placeholders),
+        "shapes": [list(shapes[p]) for p in placeholders],
+        "dtypes": program["dtypes"],
+        "steps": {k: {kk: vv for kk, vv in v.items()} for k, v in steps.items()},
+        "roles": {p: roles[p] for p in placeholders},
+        "row_width": n_dim, "rows": m_dim,
+        "out_dtype": out_dtype,
+        "outputs": out_names,
+        "output_shapes": [list(out_shape)],
+    }
+    if wrapper_collapse:
+        payload_program["wrapper_collapse"] = wrapper_collapse
+    payload = _json.dumps({"v": SEMANTICS_VERSION, "program": payload_program},
+                          sort_keys=True, default=str)
+    sig = _hashlib.sha1(payload.encode()).hexdigest()[:12]
+    signature = {"sig": sig, "derived": "trace_rowreduce_program",
+                 "semantics_version": SEMANTICS_VERSION,
+                 "evidence": dict(evidence.identity),
+                 "program": _json.loads(_json.dumps(payload_program, default=str))}
+    params = ", ".join(p.upper() for p in placeholders)
+    lines = [
+        '"""DERIVED row-reduce kernel — assembled from a traced torch program; do not edit."""',
+        "",
+        "import cuda.tile as ct",
+        "",
+        f"SIGNATURE = {signature!r}",
+        "",
+        "",
+        "@ct.kernel",
+        f"def kernel({params}, C, tm: ct.Constant, tn: ct.Constant):",
+        "    bi = ct.bid(0)",
+    ] + load_lines + body + [
+        f"    ct.store(C, index=(bi, 0), tile=ct.astype({out_var}, {store_ct}))",
+        "",
+    ]
+    gap = sorted(required - set(evidence.proven))
+    return {"source": "\n".join(lines), "sig": sig,
+            "required": sorted(required), "gap": gap, "reason": None}
+
+
+def synthesize_rowreduce_kernel(program: dict, evidence) -> tuple:
+    """Traced row-reduce program -> derived kernel source (publishing gate).
+
+    ``(source, sig, None)`` or ``(None, None, reason)`` — the exact
+    discipline of synthesize_program_kernel: every intrinsic the derived
+    body uses must be device-proven; a gap names both the missing
+    intrinsics and the evidence identity. render_rowreduce_kernel is the
+    ungated inspection view over the same emitter.
+    """
+
+    rendered = render_rowreduce_kernel(program, evidence)
+    if rendered["reason"] is not None:
+        return None, None, rendered["reason"]
+    if rendered["gap"]:
+        identity = evidence.identity
+        return None, None, (f"intrinsic_unavailable: needs {rendered['gap']}; evidence "
+                            f"sha256={str(identity.get('sha256', '?'))[:12]}")
+    return rendered["source"], rendered["sig"], None

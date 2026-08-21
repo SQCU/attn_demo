@@ -64,6 +64,16 @@ INTRINSIC_PROBES = {
     # w8a16 (weight-only) synthesized GEMMs and batched fp8 map GEMMs.
     # torch's op bindings are irrelevant here — we launch what we prove.
     "fp8_load": ("x", "fp8"),
+    # Row-reduce surface (derived layer_norm kernels): last-axis
+    # reduction, rsqrt, and the (tm, 1) -> (tm, tn) row broadcast. The
+    # probe template stores a (tm, tn) tile, so each reduction probe
+    # re-enters the row through the SAME plain-arithmetic broadcast the
+    # derived kernels emit; expressions are direction-sensitive, so a
+    # transposed broadcast is refuted by numerics, never passed by luck.
+    "sum": ("x - ct.sum(x, axis=1) * (1.0 / tn)", "any"),
+    "var": ("x / (ct.var(x, axis=1) + 1.0)", "any"),
+    "rsqrt": ("ct.rsqrt(x)", "positive"),
+    "row_broadcast": ("x * (0.001 * ct.sum(x, axis=1) + 1.0)", "any"),
 }
 
 TORCH_INTRINSIC_REFERENCE = {
@@ -77,6 +87,10 @@ TORCH_INTRINSIC_REFERENCE = {
     "sqrt": torch.sqrt,
     "log": torch.log,
     "erf": torch.erf,
+    "sum": lambda x: x - x.sum(dim=1, keepdim=True) / x.shape[1],
+    "var": lambda x: x / (torch.var(x, dim=1, correction=0, keepdim=True) + 1.0),
+    "rsqrt": torch.rsqrt,
+    "row_broadcast": lambda x: x * (0.001 * x.sum(dim=1, keepdim=True) + 1.0),
 }
 
 # torch references for the vendor epilogue ops named by VENDOR_FLAG (the
