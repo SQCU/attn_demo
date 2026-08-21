@@ -166,3 +166,31 @@ algebra); coarse/global = NoPE carriers + learned positional code
 (kappa ~ 1, learnable in speedrun time at d <= 4). The swizzle is
 learnable in the corrected geometry — and still should not carry the
 fine scales, because exactness is free there.
+
+## Correction: with RoPE present, the question is perturbation geometry,
+## not recovery
+
+The conditioning-wall analysis priced a pure-NoPE Cesaro carrier; with
+1-D RoPE lending sequentiality to all embeddings, the carrier is the
+exact phase set and no recovery (of bits, or of Cartesian coordinates —
+which attention has no reason to prefer) ever occurs. The object is an
+ATTENTION PERTURBATION: a low-rank delta on W_Q W_K composing
+Morton-GRAPH selectivity from existing phase channels.
+
+- Intra-scale (the dominant Q/K mass): canonical order makes the tree
+  metric translation-structured in sequence offset; with a base-arity
+  frequency ladder, sibling/block/depth-m kinship are phase-equality
+  tests on rungs >= m — per-head linear-in-parameters, dense
+  gradients, minutes-scale.
+- Cross-scale (the minority relation): parenthood m -> m>>2 is affine,
+  outside relative-phase matching — UNLESS the rotary argument is the
+  leaf clock theta(s, m) = m * arity^(S - s), computed exactly at the
+  layout boundary under the header gauge. On the leaf clock the whole
+  tree metric is uniform phase geometry: ancestry = shared leading
+  phase digits; the affine relation becomes translational by choice of
+  clock.
+- Head budget: SWA within scale segments carries intra-scale work; a
+  few phase-prefix heads in FSA layers carry ancestry. Arity is the
+  only d-dependence (base-2^d ladder). The "maximum swizzler
+  dimensionality" question dissolves: selectivity is composed ON the
+  phase representation, never decoded OUT of it.
