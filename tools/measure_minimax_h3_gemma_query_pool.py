@@ -176,11 +176,12 @@ def _dataset(
     row_cap: int,
     ledger: ProblemLedger,
     expected_schema: Any | None = None,
+    allow_empty: bool = False,
 ) -> Dataset:
     rows: list[dict[str, Any]] = []
     parts: list[Part] = []
     paths = tuple(sorted(directory.glob("part-*.parquet")))
-    if not paths:
+    if not paths and not allow_empty:
         ledger.add("dataset_missing", "no Parquet parts found", directory=str(directory))
     for path in paths:
         try:
@@ -1479,6 +1480,7 @@ def main() -> None:
         row_cap=result_cap,
         ledger=ledger,
         expected_schema=RESULT_SCHEMA,
+        allow_empty=True,
     )
     span_count = int(campaign["sampling"]["span_count"])
     query_count = span_count * per_span
