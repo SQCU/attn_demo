@@ -243,12 +243,14 @@ def _stage_batch_operands(
         int(source.corpus.image_sizes[media_id, 1]),
     )
     budget = int(source.rejection_family.budget_bounds[1])
-    packet_count = demand.access_unit_packet_ids.numel()
+    packet_count = source.plan.program_storage.packet_capacity
+    demand_count = demand.demand_access_unit_offsets.numel() - 1
     signature = (
         staged.document_count,
         staged.maximum_scale_count,
         media_id,
         packet_count,
+        demand_count,
         budget,
     )
     if slot.signature != signature:
@@ -376,7 +378,7 @@ def stage_batch(
             slot.execution = allocate_video_sparse_execution_workspace(
                 program,
                 batch,
-                packet_capacity=demand.access_unit_packet_ids.numel(),
+                packet_capacity=source.plan.program_storage.packet_capacity,
                 macroblocks_per_packet=(
                     source.corpus.maximum_macroblock_width
                     * source.corpus.maximum_macroblock_height
