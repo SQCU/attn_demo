@@ -348,10 +348,16 @@ def main() -> None:
         ),
         "fused_settlement": {
             "ordinary_max_abs_from_training_settlement": float(
-                (inference.hidden.float() - native.hidden.float()).abs().amax()
+                (inference.hidden.float() - native.hidden.float())
+                .abs()
+                .amax()
+                .detach()
             ),
             "measured_max_abs_from_training_settlement": float(
-                (measured.hidden.float() - native.hidden.float()).abs().amax()
+                (measured.hidden.float() - native.hidden.float())
+                .abs()
+                .amax()
+                .detach()
             ),
             "route_energy_mean": float(
                 measured_module.route_energy[:tokens].mean()
