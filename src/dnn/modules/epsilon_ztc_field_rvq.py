@@ -527,20 +527,29 @@ class EpsilonZTCFieldRVQ(nn.Module):
         for stage in range(self.stage_count):
             bounded = torch.tanh(residual @ self.fsq_down[stage])
             if sampling_temperatures is not None:
+                # splitmix-style counter hash in wrapping signed int64
+                # arithmetic (constants folded to two's complement, right
+                # shifts made logical by masking the arithmetic fill).
+                def _signed(constant: int) -> int:
+                    return constant - (1 << 64) if constant >= 1 << 63 else constant
+
+                def _lshr(value: torch.Tensor, shift: int) -> torch.Tensor:
+                    return (value >> shift) & ((1 << (64 - shift)) - 1)
+
                 mixed = (
-                    document_index * 0x9E3779B97F4A7C15
-                    + stage * 0xBF58476D1CE4E5B9
-                    + counter * 0x94D049BB133111EB
+                    document_index * _signed(0x9E3779B97F4A7C15)
+                    + stage * _signed(0xBF58476D1CE4E5B9)
+                    + counter * _signed(0x94D049BB133111EB)
                     + seed
                 )
-                mixed = mixed ^ (mixed >> 30)
-                mixed = mixed * 0xBF58476D1CE4E5B9
-                mixed = mixed ^ (mixed >> 27)
+                mixed = mixed ^ _lshr(mixed, 30)
+                mixed = mixed * _signed(0xBF58476D1CE4E5B9)
+                mixed = mixed ^ _lshr(mixed, 27)
                 lane = torch.arange(
                     self.fsq_dims, dtype=torch.int64, device=latents.device
                 )
-                mixed = mixed[:, None] + lane[None, :] * 0x2545F4914F6CDD1D
-                mixed = mixed ^ (mixed >> 31)
+                mixed = mixed[:, None] + lane[None, :] * _signed(0x2545F4914F6CDD1D)
+                mixed = mixed ^ _lshr(mixed, 31)
                 uniform = (
                     (mixed & 0xFFFFFF).to(torch.float32) / 16777216.0 - 0.5
                 )
