@@ -1,0 +1,7885 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 172,
+    "col": 8,
+    "end_line": 172,
+    "end_col": 24
+   },
+   "text": "x = self.pool(x)",
+   "vine_lines": [
+    59
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 172,
+    "col": 12,
+    "end_line": 172,
+    "end_col": 24
+   },
+   "text": "self.pool(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 172,
+    "col": 12,
+    "end_line": 172,
+    "end_col": 24
+   },
+   "text": "self.pool(x)",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "assign",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 173,
+    "col": 8,
+    "end_line": 173,
+    "end_col": 27
+   },
+   "text": "x = self.flatten(x)",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "call",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 173,
+    "col": 12,
+    "end_line": 173,
+    "end_col": 27
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 173,
+    "col": 12,
+    "end_line": 173,
+    "end_col": 27
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "return",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 174,
+    "col": 8,
+    "end_line": 174,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "function",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 171,
+    "col": 4,
+    "end_line": 174,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.pool(x)\n    x = self.flatten(x)\n    return x",
+   "vine_lines": [
+    57
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "assign",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 93,
+    "col": 8,
+    "end_line": 93,
+    "end_col": 24
+   },
+   "text": "x = self.conv(x)",
+   "vine_lines": [
+    82
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "call",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 93,
+    "col": 12,
+    "end_line": 93,
+    "end_col": 24
+   },
+   "text": "self.conv(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 10,
+   "kind": "leaf",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 93,
+    "col": 12,
+    "end_line": 93,
+    "end_col": 24
+   },
+   "text": "self.conv(x)",
+   "vine_lines": [
+    81
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "assign",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 94,
+    "col": 8,
+    "end_line": 94,
+    "end_col": 22
+   },
+   "text": "x = self.bn(x)",
+   "vine_lines": [
+    84
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "call",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 94,
+    "col": 12,
+    "end_line": 94,
+    "end_col": 22
+   },
+   "text": "self.bn(x)",
+   "vine_lines": [
+    83
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "assign",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 95,
+    "col": 8,
+    "end_line": 95,
+    "end_col": 38
+   },
+   "text": "aa = getattr(self, 'aa', None)",
+   "vine_lines": [
+    86
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "call",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 95,
+    "col": 13,
+    "end_line": 95,
+    "end_col": 38
+   },
+   "text": "getattr(self, 'aa', None)",
+   "vine_lines": []
+  },
+  {
+   "id": 15,
+   "kind": "leaf",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 95,
+    "col": 13,
+    "end_line": 95,
+    "end_col": 38
+   },
+   "text": "getattr(self, 'aa', None)",
+   "vine_lines": [
+    85
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "if",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 96,
+    "col": 8,
+    "end_line": 97,
+    "end_col": 26
+   },
+   "text": "if aa is not None:\n    x = self.aa(x)",
+   "vine_lines": [
+    88,
+    91
+   ]
+  },
+  {
+   "id": 17,
+   "kind": "leaf",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 96,
+    "col": 11,
+    "end_line": 96,
+    "end_col": 25
+   },
+   "text": "aa is not None",
+   "vine_lines": [
+    87
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "assign",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 97,
+    "col": 12,
+    "end_line": 97,
+    "end_col": 26
+   },
+   "text": "x = self.aa(x)",
+   "vine_lines": [
+    90
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "call",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 97,
+    "col": 16,
+    "end_line": 97,
+    "end_col": 26
+   },
+   "text": "self.aa(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 20,
+   "kind": "leaf",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 97,
+    "col": 16,
+    "end_line": 97,
+    "end_col": 26
+   },
+   "text": "self.aa(x)",
+   "vine_lines": [
+    89
+   ]
+  },
+  {
+   "id": 21,
+   "kind": "return",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 98,
+    "col": 8,
+    "end_line": 98,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    92
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "function",
+   "function": "timm.layers.conv_bn_act:ConvNormAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py",
+    "line": 92,
+    "col": 4,
+    "end_line": 98,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.conv(x)\n    x = self.bn(x)\n    aa = getattr(self, 'aa', None)\n    if aa is not None:\n",
+   "vine_lines": [
+    79,
+    80
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "if",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 15,
+    "col": 8,
+    "end_line": 19,
+    "end_col": 58
+   },
+   "text": "if torch.jit.is_scripting():\n    bias = self.bias.to(dtype=input.dtype) if self.bias is not None else None\n    return F.",
+   "vine_lines": [
+    154,
+    172,
+    177
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "call",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 15,
+    "col": 11,
+    "end_line": 15,
+    "end_col": 35
+   },
+   "text": "torch.jit.is_scripting()",
+   "vine_lines": []
+  },
+  {
+   "id": 25,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 15,
+    "col": 11,
+    "end_line": 15,
+    "end_col": 35
+   },
+   "text": "torch.jit.is_scripting()",
+   "vine_lines": [
+    153
+   ]
+  },
+  {
+   "id": 26,
+   "kind": "assign",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 16,
+    "col": 12,
+    "end_line": 16,
+    "end_col": 85
+   },
+   "text": "bias = self.bias.to(dtype=input.dtype) if self.bias is not None else None",
+   "vine_lines": [
+    166
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "if_expression",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 16,
+    "col": 19,
+    "end_line": 16,
+    "end_col": 85
+   },
+   "text": "self.bias.to(dtype=input.dtype) if self.bias is not None else None",
+   "vine_lines": [
+    157,
+    158,
+    162,
+    163,
+    164,
+    165
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 16,
+    "col": 54,
+    "end_line": 16,
+    "end_col": 75
+   },
+   "text": "self.bias is not None",
+   "vine_lines": [
+    156
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 16,
+    "col": 54,
+    "end_line": 16,
+    "end_col": 63
+   },
+   "text": "self.bias",
+   "vine_lines": [
+    155
+   ]
+  },
+  {
+   "id": 30,
+   "kind": "call",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 16,
+    "col": 19,
+    "end_line": 16,
+    "end_col": 50
+   },
+   "text": "self.bias.to(dtype=input.dtype)",
+   "vine_lines": []
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 16,
+    "col": 19,
+    "end_line": 16,
+    "end_col": 28
+   },
+   "text": "self.bias",
+   "vine_lines": [
+    159
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 16,
+    "col": 38,
+    "end_line": 16,
+    "end_col": 49
+   },
+   "text": "input.dtype",
+   "vine_lines": [
+    160
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 16,
+    "col": 19,
+    "end_line": 16,
+    "end_col": 50
+   },
+   "text": "self.bias.to(dtype=input.dtype)",
+   "vine_lines": [
+    161
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "return",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 17,
+    "col": 12,
+    "end_line": 17,
+    "end_col": 80
+   },
+   "text": "return F.linear(input, self.weight.to(dtype=input.dtype), bias=bias)",
+   "vine_lines": [
+    171
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "call",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 17,
+    "col": 19,
+    "end_line": 17,
+    "end_col": 80
+   },
+   "text": "F.linear(input, self.weight.to(dtype=input.dtype), bias=bias)",
+   "vine_lines": []
+  },
+  {
+   "id": 36,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 17,
+    "col": 19,
+    "end_line": 17,
+    "end_col": 80
+   },
+   "text": "F.linear(input, self.weight.to(dtype=input.dtype), bias=bias)",
+   "vine_lines": [
+    170
+   ]
+  },
+  {
+   "id": 37,
+   "kind": "call",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 17,
+    "col": 35,
+    "end_line": 17,
+    "end_col": 68
+   },
+   "text": "self.weight.to(dtype=input.dtype)",
+   "vine_lines": []
+  },
+  {
+   "id": 38,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 17,
+    "col": 35,
+    "end_line": 17,
+    "end_col": 46
+   },
+   "text": "self.weight",
+   "vine_lines": [
+    167
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 17,
+    "col": 56,
+    "end_line": 17,
+    "end_col": 67
+   },
+   "text": "input.dtype",
+   "vine_lines": [
+    168
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 17,
+    "col": 35,
+    "end_line": 17,
+    "end_col": 68
+   },
+   "text": "self.weight.to(dtype=input.dtype)",
+   "vine_lines": [
+    169
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "return",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 19,
+    "col": 12,
+    "end_line": 19,
+    "end_col": 58
+   },
+   "text": "return F.linear(input, self.weight, self.bias)",
+   "vine_lines": [
+    176
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "call",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 19,
+    "col": 19,
+    "end_line": 19,
+    "end_col": 58
+   },
+   "text": "F.linear(input, self.weight, self.bias)",
+   "vine_lines": []
+  },
+  {
+   "id": 43,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 19,
+    "col": 19,
+    "end_line": 19,
+    "end_col": 58
+   },
+   "text": "F.linear(input, self.weight, self.bias)",
+   "vine_lines": [
+    175
+   ]
+  },
+  {
+   "id": 44,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 19,
+    "col": 35,
+    "end_line": 19,
+    "end_col": 46
+   },
+   "text": "self.weight",
+   "vine_lines": [
+    173
+   ]
+  },
+  {
+   "id": 45,
+   "kind": "leaf",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 19,
+    "col": 48,
+    "end_line": 19,
+    "end_col": 57
+   },
+   "text": "self.bias",
+   "vine_lines": [
+    174
+   ]
+  },
+  {
+   "id": 46,
+   "kind": "function",
+   "function": "timm.layers.linear:Linear.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/linear.py",
+    "line": 14,
+    "col": 4,
+    "end_line": 19,
+    "end_col": 58
+   },
+   "text": "def forward(self, input: torch.Tensor) -> torch.Tensor:\n    if torch.jit.is_scripting():\n        bias = self.bias.to(dty",
+   "vine_lines": [
+    151,
+    152
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "expr",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 103,
+    "col": 8,
+    "end_line": 103,
+    "end_col": 72
+   },
+   "text": "_assert(x.ndim == 4, f'expected 4D input (got {x.ndim}D input)')",
+   "vine_lines": []
+  },
+  {
+   "id": 48,
+   "kind": "call",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 103,
+    "col": 8,
+    "end_line": 103,
+    "end_col": 72
+   },
+   "text": "_assert(x.ndim == 4, f'expected 4D input (got {x.ndim}D input)')",
+   "vine_lines": []
+  },
+  {
+   "id": 49,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 103,
+    "col": 8,
+    "end_line": 103,
+    "end_col": 72
+   },
+   "text": "_assert(x.ndim == 4, f'expected 4D input (got {x.ndim}D input)')",
+   "vine_lines": [
+    192
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 103,
+    "col": 16,
+    "end_line": 103,
+    "end_col": 27
+   },
+   "text": "x.ndim == 4",
+   "vine_lines": [
+    190
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 103,
+    "col": 16,
+    "end_line": 103,
+    "end_col": 22
+   },
+   "text": "x.ndim",
+   "vine_lines": [
+    189
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 103,
+    "col": 55,
+    "end_line": 103,
+    "end_col": 61
+   },
+   "text": "x.ndim",
+   "vine_lines": [
+    191
+   ]
+  },
+  {
+   "id": 53,
+   "kind": "if",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 108,
+    "col": 8,
+    "end_line": 111,
+    "end_col": 54
+   },
+   "text": "if self.momentum is None:\n    exponential_average_factor = 0.0\nelse:\n    exponential_average_factor = self.momentum",
+   "vine_lines": [
+    195,
+    197,
+    200
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 108,
+    "col": 11,
+    "end_line": 108,
+    "end_col": 32
+   },
+   "text": "self.momentum is None",
+   "vine_lines": [
+    194
+   ]
+  },
+  {
+   "id": 55,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 108,
+    "col": 11,
+    "end_line": 108,
+    "end_col": 24
+   },
+   "text": "self.momentum",
+   "vine_lines": [
+    193
+   ]
+  },
+  {
+   "id": 56,
+   "kind": "assign",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 109,
+    "col": 12,
+    "end_line": 109,
+    "end_col": 44
+   },
+   "text": "exponential_average_factor = 0.0",
+   "vine_lines": [
+    196
+   ]
+  },
+  {
+   "id": 57,
+   "kind": "assign",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 111,
+    "col": 12,
+    "end_line": 111,
+    "end_col": 54
+   },
+   "text": "exponential_average_factor = self.momentum",
+   "vine_lines": [
+    199
+   ]
+  },
+  {
+   "id": 58,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 111,
+    "col": 41,
+    "end_line": 111,
+    "end_col": 54
+   },
+   "text": "self.momentum",
+   "vine_lines": [
+    198
+   ]
+  },
+  {
+   "id": 59,
+   "kind": "if",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 113,
+    "col": 8,
+    "end_line": 120,
+    "end_col": 62
+   },
+   "text": "if self.training and self.track_running_stats:\n    if self.num_batches_tracked is not None:\n        self.num_batches_tra",
+   "vine_lines": [
+    207,
+    225
+   ]
+  },
+  {
+   "id": 60,
+   "kind": "short_circuit",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 113,
+    "col": 11,
+    "end_line": 113,
+    "end_col": 53
+   },
+   "text": "self.training and self.track_running_stats",
+   "vine_lines": [
+    202,
+    203,
+    205,
+    206
+   ]
+  },
+  {
+   "id": 61,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 113,
+    "col": 11,
+    "end_line": 113,
+    "end_col": 24
+   },
+   "text": "self.training",
+   "vine_lines": [
+    201
+   ]
+  },
+  {
+   "id": 62,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 113,
+    "col": 29,
+    "end_line": 113,
+    "end_col": 53
+   },
+   "text": "self.track_running_stats",
+   "vine_lines": [
+    204
+   ]
+  },
+  {
+   "id": 63,
+   "kind": "if",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 115,
+    "col": 12,
+    "end_line": 120,
+    "end_col": 62
+   },
+   "text": "if self.num_batches_tracked is not None:\n    self.num_batches_tracked.add_(1)\n    if self.momentum is None:\n        expo",
+   "vine_lines": [
+    210,
+    224
+   ]
+  },
+  {
+   "id": 64,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 115,
+    "col": 15,
+    "end_line": 115,
+    "end_col": 51
+   },
+   "text": "self.num_batches_tracked is not None",
+   "vine_lines": [
+    209
+   ]
+  },
+  {
+   "id": 65,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 115,
+    "col": 15,
+    "end_line": 115,
+    "end_col": 39
+   },
+   "text": "self.num_batches_tracked",
+   "vine_lines": [
+    208
+   ]
+  },
+  {
+   "id": 66,
+   "kind": "expr",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 116,
+    "col": 16,
+    "end_line": 116,
+    "end_col": 48
+   },
+   "text": "self.num_batches_tracked.add_(1)",
+   "vine_lines": []
+  },
+  {
+   "id": 67,
+   "kind": "call",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 116,
+    "col": 16,
+    "end_line": 116,
+    "end_col": 48
+   },
+   "text": "self.num_batches_tracked.add_(1)",
+   "vine_lines": []
+  },
+  {
+   "id": 68,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 116,
+    "col": 16,
+    "end_line": 116,
+    "end_col": 40
+   },
+   "text": "self.num_batches_tracked",
+   "vine_lines": [
+    211
+   ]
+  },
+  {
+   "id": 69,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 116,
+    "col": 16,
+    "end_line": 116,
+    "end_col": 48
+   },
+   "text": "self.num_batches_tracked.add_(1)",
+   "vine_lines": [
+    212
+   ]
+  },
+  {
+   "id": 70,
+   "kind": "if",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 117,
+    "col": 16,
+    "end_line": 120,
+    "end_col": 62
+   },
+   "text": "if self.momentum is None:\n    exponential_average_factor = 1.0 / float(self.num_batches_tracked)\nelse:\n    exponential_a",
+   "vine_lines": [
+    215,
+    220,
+    223
+   ]
+  },
+  {
+   "id": 71,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 117,
+    "col": 19,
+    "end_line": 117,
+    "end_col": 40
+   },
+   "text": "self.momentum is None",
+   "vine_lines": [
+    214
+   ]
+  },
+  {
+   "id": 72,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 117,
+    "col": 19,
+    "end_line": 117,
+    "end_col": 32
+   },
+   "text": "self.momentum",
+   "vine_lines": [
+    213
+   ]
+  },
+  {
+   "id": 73,
+   "kind": "assign",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 118,
+    "col": 20,
+    "end_line": 118,
+    "end_col": 86
+   },
+   "text": "exponential_average_factor = 1.0 / float(self.num_batches_tracked)",
+   "vine_lines": [
+    219
+   ]
+  },
+  {
+   "id": 74,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 118,
+    "col": 49,
+    "end_line": 118,
+    "end_col": 86
+   },
+   "text": "1.0 / float(self.num_batches_tracked)",
+   "vine_lines": [
+    218
+   ]
+  },
+  {
+   "id": 75,
+   "kind": "call",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 118,
+    "col": 55,
+    "end_line": 118,
+    "end_col": 86
+   },
+   "text": "float(self.num_batches_tracked)",
+   "vine_lines": []
+  },
+  {
+   "id": 76,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 118,
+    "col": 55,
+    "end_line": 118,
+    "end_col": 86
+   },
+   "text": "float(self.num_batches_tracked)",
+   "vine_lines": [
+    217
+   ]
+  },
+  {
+   "id": 77,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 118,
+    "col": 61,
+    "end_line": 118,
+    "end_col": 85
+   },
+   "text": "self.num_batches_tracked",
+   "vine_lines": [
+    216
+   ]
+  },
+  {
+   "id": 78,
+   "kind": "assign",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 120,
+    "col": 20,
+    "end_line": 120,
+    "end_col": 62
+   },
+   "text": "exponential_average_factor = self.momentum",
+   "vine_lines": [
+    222
+   ]
+  },
+  {
+   "id": 79,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 120,
+    "col": 49,
+    "end_line": 120,
+    "end_col": 62
+   },
+   "text": "self.momentum",
+   "vine_lines": [
+    221
+   ]
+  },
+  {
+   "id": 80,
+   "kind": "expr",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 122,
+    "col": 8,
+    "end_line": 125,
+    "end_col": 11
+   },
+   "text": "'\\n        Decide whether the mini-batch stats should be used for normalization rather than the buffers.\\n        Mini-b",
+   "vine_lines": []
+  },
+  {
+   "id": 81,
+   "kind": "if",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 126,
+    "col": 8,
+    "end_line": 129,
+    "end_col": 84
+   },
+   "text": "if self.training:\n    bn_training = True\nelse:\n    bn_training = self.running_mean is None and self.running_var is None",
+   "vine_lines": [
+    227,
+    229,
+    239
+   ]
+  },
+  {
+   "id": 82,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 126,
+    "col": 11,
+    "end_line": 126,
+    "end_col": 24
+   },
+   "text": "self.training",
+   "vine_lines": [
+    226
+   ]
+  },
+  {
+   "id": 83,
+   "kind": "assign",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 127,
+    "col": 12,
+    "end_line": 127,
+    "end_col": 30
+   },
+   "text": "bn_training = True",
+   "vine_lines": [
+    228
+   ]
+  },
+  {
+   "id": 84,
+   "kind": "assign",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 129,
+    "col": 12,
+    "end_line": 129,
+    "end_col": 84
+   },
+   "text": "bn_training = self.running_mean is None and self.running_var is None",
+   "vine_lines": [
+    238
+   ]
+  },
+  {
+   "id": 85,
+   "kind": "short_circuit",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 129,
+    "col": 26,
+    "end_line": 129,
+    "end_col": 84
+   },
+   "text": "self.running_mean is None and self.running_var is None",
+   "vine_lines": [
+    232,
+    233,
+    236,
+    237
+   ]
+  },
+  {
+   "id": 86,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 129,
+    "col": 27,
+    "end_line": 129,
+    "end_col": 52
+   },
+   "text": "self.running_mean is None",
+   "vine_lines": [
+    231
+   ]
+  },
+  {
+   "id": 87,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 129,
+    "col": 27,
+    "end_line": 129,
+    "end_col": 44
+   },
+   "text": "self.running_mean",
+   "vine_lines": [
+    230
+   ]
+  },
+  {
+   "id": 88,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 129,
+    "col": 59,
+    "end_line": 129,
+    "end_col": 83
+   },
+   "text": "self.running_var is None",
+   "vine_lines": [
+    235
+   ]
+  },
+  {
+   "id": 89,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 129,
+    "col": 59,
+    "end_line": 129,
+    "end_col": 75
+   },
+   "text": "self.running_var",
+   "vine_lines": [
+    234
+   ]
+  },
+  {
+   "id": 90,
+   "kind": "expr",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 131,
+    "col": 8,
+    "end_line": 135,
+    "end_col": 11
+   },
+   "text": "'\\n        Buffers are only updated if they are to be tracked and we are in training mode. Thus they only need to be\\n  ",
+   "vine_lines": []
+  },
+  {
+   "id": 91,
+   "kind": "assign",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 136,
+    "col": 8,
+    "end_line": 146,
+    "end_col": 9
+   },
+   "text": "x = F.batch_norm(x, self.running_mean if not self.training or self.track_running_stats else None, self.running_var if no",
+   "vine_lines": [
+    272
+   ]
+  },
+  {
+   "id": 92,
+   "kind": "call",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 136,
+    "col": 12,
+    "end_line": 146,
+    "end_col": 9
+   },
+   "text": "F.batch_norm(x, self.running_mean if not self.training or self.track_running_stats else None, self.running_var if not se",
+   "vine_lines": []
+  },
+  {
+   "id": 93,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 136,
+    "col": 12,
+    "end_line": 146,
+    "end_col": 9
+   },
+   "text": "F.batch_norm(x, self.running_mean if not self.training or self.track_running_stats else None, self.running_var if not se",
+   "vine_lines": [
+    271
+   ]
+  },
+  {
+   "id": 94,
+   "kind": "if_expression",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 139,
+    "col": 12,
+    "end_line": 139,
+    "end_col": 88
+   },
+   "text": "self.running_mean if not self.training or self.track_running_stats else None",
+   "vine_lines": [
+    247,
+    248,
+    250,
+    251,
+    252,
+    253
+   ]
+  },
+  {
+   "id": 95,
+   "kind": "short_circuit",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 139,
+    "col": 33,
+    "end_line": 139,
+    "end_col": 78
+   },
+   "text": "not self.training or self.track_running_stats",
+   "vine_lines": [
+    242,
+    243,
+    245,
+    246
+   ]
+  },
+  {
+   "id": 96,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 139,
+    "col": 33,
+    "end_line": 139,
+    "end_col": 50
+   },
+   "text": "not self.training",
+   "vine_lines": [
+    241
+   ]
+  },
+  {
+   "id": 97,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 139,
+    "col": 37,
+    "end_line": 139,
+    "end_col": 50
+   },
+   "text": "self.training",
+   "vine_lines": [
+    240
+   ]
+  },
+  {
+   "id": 98,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 139,
+    "col": 54,
+    "end_line": 139,
+    "end_col": 78
+   },
+   "text": "self.track_running_stats",
+   "vine_lines": [
+    244
+   ]
+  },
+  {
+   "id": 99,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 139,
+    "col": 12,
+    "end_line": 139,
+    "end_col": 29
+   },
+   "text": "self.running_mean",
+   "vine_lines": [
+    249
+   ]
+  },
+  {
+   "id": 100,
+   "kind": "if_expression",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 140,
+    "col": 12,
+    "end_line": 140,
+    "end_col": 87
+   },
+   "text": "self.running_var if not self.training or self.track_running_stats else None",
+   "vine_lines": [
+    261,
+    262,
+    264,
+    265,
+    266,
+    267
+   ]
+  },
+  {
+   "id": 101,
+   "kind": "short_circuit",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 140,
+    "col": 32,
+    "end_line": 140,
+    "end_col": 77
+   },
+   "text": "not self.training or self.track_running_stats",
+   "vine_lines": [
+    256,
+    257,
+    259,
+    260
+   ]
+  },
+  {
+   "id": 102,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 140,
+    "col": 32,
+    "end_line": 140,
+    "end_col": 49
+   },
+   "text": "not self.training",
+   "vine_lines": [
+    255
+   ]
+  },
+  {
+   "id": 103,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 140,
+    "col": 36,
+    "end_line": 140,
+    "end_col": 49
+   },
+   "text": "self.training",
+   "vine_lines": [
+    254
+   ]
+  },
+  {
+   "id": 104,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 140,
+    "col": 53,
+    "end_line": 140,
+    "end_col": 77
+   },
+   "text": "self.track_running_stats",
+   "vine_lines": [
+    258
+   ]
+  },
+  {
+   "id": 105,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 140,
+    "col": 12,
+    "end_line": 140,
+    "end_col": 28
+   },
+   "text": "self.running_var",
+   "vine_lines": [
+    263
+   ]
+  },
+  {
+   "id": 106,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 141,
+    "col": 12,
+    "end_line": 141,
+    "end_col": 23
+   },
+   "text": "self.weight",
+   "vine_lines": [
+    268
+   ]
+  },
+  {
+   "id": 107,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 142,
+    "col": 12,
+    "end_line": 142,
+    "end_col": 21
+   },
+   "text": "self.bias",
+   "vine_lines": [
+    269
+   ]
+  },
+  {
+   "id": 108,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 145,
+    "col": 12,
+    "end_line": 145,
+    "end_col": 20
+   },
+   "text": "self.eps",
+   "vine_lines": [
+    270
+   ]
+  },
+  {
+   "id": 109,
+   "kind": "assign",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 147,
+    "col": 8,
+    "end_line": 147,
+    "end_col": 24
+   },
+   "text": "x = self.drop(x)",
+   "vine_lines": [
+    274
+   ]
+  },
+  {
+   "id": 110,
+   "kind": "call",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 147,
+    "col": 12,
+    "end_line": 147,
+    "end_col": 24
+   },
+   "text": "self.drop(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 111,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 147,
+    "col": 12,
+    "end_line": 147,
+    "end_col": 24
+   },
+   "text": "self.drop(x)",
+   "vine_lines": [
+    273
+   ]
+  },
+  {
+   "id": 112,
+   "kind": "assign",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 148,
+    "col": 8,
+    "end_line": 148,
+    "end_col": 23
+   },
+   "text": "x = self.act(x)",
+   "vine_lines": [
+    276
+   ]
+  },
+  {
+   "id": 113,
+   "kind": "call",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 148,
+    "col": 12,
+    "end_line": 148,
+    "end_col": 23
+   },
+   "text": "self.act(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 114,
+   "kind": "leaf",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 148,
+    "col": 12,
+    "end_line": 148,
+    "end_col": 23
+   },
+   "text": "self.act(x)",
+   "vine_lines": [
+    275
+   ]
+  },
+  {
+   "id": 115,
+   "kind": "return",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 149,
+    "col": 8,
+    "end_line": 149,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    277
+   ]
+  },
+  {
+   "id": 116,
+   "kind": "function",
+   "function": "timm.layers.norm_act:BatchNormAct2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py",
+    "line": 101,
+    "col": 4,
+    "end_line": 149,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    _assert(x.ndim == 4, f'expected 4D input (got {x.ndim}D input)')\n    if self.momentum is None:",
+   "vine_lines": [
+    186,
+    187,
+    188
+   ]
+  },
+  {
+   "id": 117,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 134,
+    "col": 8,
+    "end_line": 134,
+    "end_col": 20
+   },
+   "text": "shortcut = x",
+   "vine_lines": [
+    287
+   ]
+  },
+  {
+   "id": 118,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 135,
+    "col": 8,
+    "end_line": 135,
+    "end_col": 24
+   },
+   "text": "x = self.conv(x)",
+   "vine_lines": [
+    289
+   ]
+  },
+  {
+   "id": 119,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 135,
+    "col": 12,
+    "end_line": 135,
+    "end_col": 24
+   },
+   "text": "self.conv(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 120,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 135,
+    "col": 12,
+    "end_line": 135,
+    "end_col": 24
+   },
+   "text": "self.conv(x)",
+   "vine_lines": [
+    288
+   ]
+  },
+  {
+   "id": 121,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 136,
+    "col": 8,
+    "end_line": 136,
+    "end_col": 23
+   },
+   "text": "x = self.bn1(x)",
+   "vine_lines": [
+    291
+   ]
+  },
+  {
+   "id": 122,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 136,
+    "col": 12,
+    "end_line": 136,
+    "end_col": 23
+   },
+   "text": "self.bn1(x)",
+   "vine_lines": [
+    290
+   ]
+  },
+  {
+   "id": 123,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 137,
+    "col": 8,
+    "end_line": 137,
+    "end_col": 22
+   },
+   "text": "x = self.aa(x)",
+   "vine_lines": [
+    293
+   ]
+  },
+  {
+   "id": 124,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 137,
+    "col": 12,
+    "end_line": 137,
+    "end_col": 22
+   },
+   "text": "self.aa(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 125,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 137,
+    "col": 12,
+    "end_line": 137,
+    "end_col": 22
+   },
+   "text": "self.aa(x)",
+   "vine_lines": [
+    292
+   ]
+  },
+  {
+   "id": 126,
+   "kind": "if",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 138,
+    "col": 8,
+    "end_line": 139,
+    "end_col": 44
+   },
+   "text": "if self.has_skip:\n    x = self.drop_path(x) + shortcut",
+   "vine_lines": [
+    295,
+    299
+   ]
+  },
+  {
+   "id": 127,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 138,
+    "col": 11,
+    "end_line": 138,
+    "end_col": 24
+   },
+   "text": "self.has_skip",
+   "vine_lines": [
+    294
+   ]
+  },
+  {
+   "id": 128,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 139,
+    "col": 12,
+    "end_line": 139,
+    "end_col": 44
+   },
+   "text": "x = self.drop_path(x) + shortcut",
+   "vine_lines": [
+    298
+   ]
+  },
+  {
+   "id": 129,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 139,
+    "col": 16,
+    "end_line": 139,
+    "end_col": 44
+   },
+   "text": "self.drop_path(x) + shortcut",
+   "vine_lines": [
+    297
+   ]
+  },
+  {
+   "id": 130,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 139,
+    "col": 16,
+    "end_line": 139,
+    "end_col": 33
+   },
+   "text": "self.drop_path(x)",
+   "vine_lines": [
+    296
+   ]
+  },
+  {
+   "id": 131,
+   "kind": "return",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 140,
+    "col": 8,
+    "end_line": 140,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    300
+   ]
+  },
+  {
+   "id": 132,
+   "kind": "function",
+   "function": "timm.models._efficientnet_blocks:ConvBnAct.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 133,
+    "col": 4,
+    "end_line": 140,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    shortcut = x\n    x = self.conv(x)\n    x = self.bn1(x)\n    x = self.aa(x)\n    if self.has_skip:",
+   "vine_lines": [
+    285,
+    286
+   ]
+  },
+  {
+   "id": 133,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 752,
+    "col": 8,
+    "end_line": 752,
+    "end_col": 20
+   },
+   "text": "shortcut = x",
+   "vine_lines": [
+    306
+   ]
+  },
+  {
+   "id": 134,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 753,
+    "col": 8,
+    "end_line": 753,
+    "end_col": 28
+   },
+   "text": "x = self.conv_exp(x)",
+   "vine_lines": [
+    308
+   ]
+  },
+  {
+   "id": 135,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 753,
+    "col": 12,
+    "end_line": 753,
+    "end_col": 28
+   },
+   "text": "self.conv_exp(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 136,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 753,
+    "col": 12,
+    "end_line": 753,
+    "end_col": 28
+   },
+   "text": "self.conv_exp(x)",
+   "vine_lines": [
+    307
+   ]
+  },
+  {
+   "id": 137,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 754,
+    "col": 8,
+    "end_line": 754,
+    "end_col": 23
+   },
+   "text": "x = self.bn1(x)",
+   "vine_lines": [
+    310
+   ]
+  },
+  {
+   "id": 138,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 754,
+    "col": 12,
+    "end_line": 754,
+    "end_col": 23
+   },
+   "text": "self.bn1(x)",
+   "vine_lines": [
+    309
+   ]
+  },
+  {
+   "id": 139,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 755,
+    "col": 8,
+    "end_line": 755,
+    "end_col": 22
+   },
+   "text": "x = self.aa(x)",
+   "vine_lines": [
+    312
+   ]
+  },
+  {
+   "id": 140,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 755,
+    "col": 12,
+    "end_line": 755,
+    "end_col": 22
+   },
+   "text": "self.aa(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 141,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 755,
+    "col": 12,
+    "end_line": 755,
+    "end_col": 22
+   },
+   "text": "self.aa(x)",
+   "vine_lines": [
+    311
+   ]
+  },
+  {
+   "id": 142,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 756,
+    "col": 8,
+    "end_line": 756,
+    "end_col": 22
+   },
+   "text": "x = self.se(x)",
+   "vine_lines": [
+    314
+   ]
+  },
+  {
+   "id": 143,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 756,
+    "col": 12,
+    "end_line": 756,
+    "end_col": 22
+   },
+   "text": "self.se(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 144,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 756,
+    "col": 12,
+    "end_line": 756,
+    "end_col": 22
+   },
+   "text": "self.se(x)",
+   "vine_lines": [
+    313
+   ]
+  },
+  {
+   "id": 145,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 757,
+    "col": 8,
+    "end_line": 757,
+    "end_col": 28
+   },
+   "text": "x = self.conv_pwl(x)",
+   "vine_lines": [
+    316
+   ]
+  },
+  {
+   "id": 146,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 757,
+    "col": 12,
+    "end_line": 757,
+    "end_col": 28
+   },
+   "text": "self.conv_pwl(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 147,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 757,
+    "col": 12,
+    "end_line": 757,
+    "end_col": 28
+   },
+   "text": "self.conv_pwl(x)",
+   "vine_lines": [
+    315
+   ]
+  },
+  {
+   "id": 148,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 758,
+    "col": 8,
+    "end_line": 758,
+    "end_col": 23
+   },
+   "text": "x = self.bn2(x)",
+   "vine_lines": [
+    318
+   ]
+  },
+  {
+   "id": 149,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 758,
+    "col": 12,
+    "end_line": 758,
+    "end_col": 23
+   },
+   "text": "self.bn2(x)",
+   "vine_lines": [
+    317
+   ]
+  },
+  {
+   "id": 150,
+   "kind": "if",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 759,
+    "col": 8,
+    "end_line": 760,
+    "end_col": 44
+   },
+   "text": "if self.has_skip:\n    x = self.drop_path(x) + shortcut",
+   "vine_lines": [
+    320,
+    324
+   ]
+  },
+  {
+   "id": 151,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 759,
+    "col": 11,
+    "end_line": 759,
+    "end_col": 24
+   },
+   "text": "self.has_skip",
+   "vine_lines": [
+    319
+   ]
+  },
+  {
+   "id": 152,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 760,
+    "col": 12,
+    "end_line": 760,
+    "end_col": 44
+   },
+   "text": "x = self.drop_path(x) + shortcut",
+   "vine_lines": [
+    323
+   ]
+  },
+  {
+   "id": 153,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 760,
+    "col": 16,
+    "end_line": 760,
+    "end_col": 44
+   },
+   "text": "self.drop_path(x) + shortcut",
+   "vine_lines": [
+    322
+   ]
+  },
+  {
+   "id": 154,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 760,
+    "col": 16,
+    "end_line": 760,
+    "end_col": 33
+   },
+   "text": "self.drop_path(x)",
+   "vine_lines": [
+    321
+   ]
+  },
+  {
+   "id": 155,
+   "kind": "return",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 761,
+    "col": 8,
+    "end_line": 761,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    325
+   ]
+  },
+  {
+   "id": 156,
+   "kind": "function",
+   "function": "timm.models._efficientnet_blocks:EdgeResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 751,
+    "col": 4,
+    "end_line": 761,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    shortcut = x\n    x = self.conv_exp(x)\n    x = self.bn1(x)\n    x = self.aa(x)\n    x = self.se(x",
+   "vine_lines": [
+    304,
+    305
+   ]
+  },
+  {
+   "id": 157,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 476,
+    "col": 8,
+    "end_line": 476,
+    "end_col": 20
+   },
+   "text": "shortcut = x",
+   "vine_lines": [
+    331
+   ]
+  },
+  {
+   "id": 158,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 477,
+    "col": 8,
+    "end_line": 477,
+    "end_col": 28
+   },
+   "text": "x = self.dw_start(x)",
+   "vine_lines": [
+    333
+   ]
+  },
+  {
+   "id": 159,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 477,
+    "col": 12,
+    "end_line": 477,
+    "end_col": 28
+   },
+   "text": "self.dw_start(x)",
+   "vine_lines": [
+    332
+   ]
+  },
+  {
+   "id": 160,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 478,
+    "col": 8,
+    "end_line": 478,
+    "end_col": 26
+   },
+   "text": "x = self.pw_exp(x)",
+   "vine_lines": [
+    335
+   ]
+  },
+  {
+   "id": 161,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 478,
+    "col": 12,
+    "end_line": 478,
+    "end_col": 26
+   },
+   "text": "self.pw_exp(x)",
+   "vine_lines": [
+    334
+   ]
+  },
+  {
+   "id": 162,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 479,
+    "col": 8,
+    "end_line": 479,
+    "end_col": 26
+   },
+   "text": "x = self.dw_mid(x)",
+   "vine_lines": [
+    337
+   ]
+  },
+  {
+   "id": 163,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 479,
+    "col": 12,
+    "end_line": 479,
+    "end_col": 26
+   },
+   "text": "self.dw_mid(x)",
+   "vine_lines": [
+    336
+   ]
+  },
+  {
+   "id": 164,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 480,
+    "col": 8,
+    "end_line": 480,
+    "end_col": 22
+   },
+   "text": "x = self.se(x)",
+   "vine_lines": [
+    339
+   ]
+  },
+  {
+   "id": 165,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 480,
+    "col": 12,
+    "end_line": 480,
+    "end_col": 22
+   },
+   "text": "self.se(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 166,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 480,
+    "col": 12,
+    "end_line": 480,
+    "end_col": 22
+   },
+   "text": "self.se(x)",
+   "vine_lines": [
+    338
+   ]
+  },
+  {
+   "id": 167,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 481,
+    "col": 8,
+    "end_line": 481,
+    "end_col": 27
+   },
+   "text": "x = self.pw_proj(x)",
+   "vine_lines": [
+    341
+   ]
+  },
+  {
+   "id": 168,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 481,
+    "col": 12,
+    "end_line": 481,
+    "end_col": 27
+   },
+   "text": "self.pw_proj(x)",
+   "vine_lines": [
+    340
+   ]
+  },
+  {
+   "id": 169,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 482,
+    "col": 8,
+    "end_line": 482,
+    "end_col": 26
+   },
+   "text": "x = self.dw_end(x)",
+   "vine_lines": [
+    343
+   ]
+  },
+  {
+   "id": 170,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 482,
+    "col": 12,
+    "end_line": 482,
+    "end_col": 26
+   },
+   "text": "self.dw_end(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 171,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 482,
+    "col": 12,
+    "end_line": 482,
+    "end_col": 26
+   },
+   "text": "self.dw_end(x)",
+   "vine_lines": [
+    342
+   ]
+  },
+  {
+   "id": 172,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 483,
+    "col": 8,
+    "end_line": 483,
+    "end_col": 31
+   },
+   "text": "x = self.layer_scale(x)",
+   "vine_lines": [
+    345
+   ]
+  },
+  {
+   "id": 173,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 483,
+    "col": 12,
+    "end_line": 483,
+    "end_col": 31
+   },
+   "text": "self.layer_scale(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 174,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 483,
+    "col": 12,
+    "end_line": 483,
+    "end_col": 31
+   },
+   "text": "self.layer_scale(x)",
+   "vine_lines": [
+    344
+   ]
+  },
+  {
+   "id": 175,
+   "kind": "if",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 484,
+    "col": 8,
+    "end_line": 485,
+    "end_col": 44
+   },
+   "text": "if self.has_skip:\n    x = self.drop_path(x) + shortcut",
+   "vine_lines": [
+    347,
+    351
+   ]
+  },
+  {
+   "id": 176,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 484,
+    "col": 11,
+    "end_line": 484,
+    "end_col": 24
+   },
+   "text": "self.has_skip",
+   "vine_lines": [
+    346
+   ]
+  },
+  {
+   "id": 177,
+   "kind": "assign",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 485,
+    "col": 12,
+    "end_line": 485,
+    "end_col": 44
+   },
+   "text": "x = self.drop_path(x) + shortcut",
+   "vine_lines": [
+    350
+   ]
+  },
+  {
+   "id": 178,
+   "kind": "leaf",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 485,
+    "col": 16,
+    "end_line": 485,
+    "end_col": 44
+   },
+   "text": "self.drop_path(x) + shortcut",
+   "vine_lines": [
+    349
+   ]
+  },
+  {
+   "id": 179,
+   "kind": "call",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 485,
+    "col": 16,
+    "end_line": 485,
+    "end_col": 33
+   },
+   "text": "self.drop_path(x)",
+   "vine_lines": [
+    348
+   ]
+  },
+  {
+   "id": 180,
+   "kind": "return",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 486,
+    "col": 8,
+    "end_line": 486,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    352
+   ]
+  },
+  {
+   "id": 181,
+   "kind": "function",
+   "function": "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py",
+    "line": 475,
+    "col": 4,
+    "end_line": 486,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    shortcut = x\n    x = self.dw_start(x)\n    x = self.pw_exp(x)\n    x = self.dw_mid(x)\n    x = se",
+   "vine_lines": [
+    329,
+    330
+   ]
+  },
+  {
+   "id": 182,
+   "kind": "expr",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 334,
+    "col": 8,
+    "end_line": 341,
+    "end_col": 11
+   },
+   "text": "'Forward pass.\\n\\n        Args:\\n            x: Input tensor.\\n\\n        Returns:\\n            Output logits.\\n        '",
+   "vine_lines": []
+  },
+  {
+   "id": 183,
+   "kind": "assign",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 342,
+    "col": 8,
+    "end_line": 342,
+    "end_col": 36
+   },
+   "text": "x = self.forward_features(x)",
+   "vine_lines": [
+    422
+   ]
+  },
+  {
+   "id": 184,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 342,
+    "col": 12,
+    "end_line": 342,
+    "end_col": 36
+   },
+   "text": "self.forward_features(x)",
+   "vine_lines": [
+    421
+   ]
+  },
+  {
+   "id": 185,
+   "kind": "assign",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 343,
+    "col": 8,
+    "end_line": 343,
+    "end_col": 32
+   },
+   "text": "x = self.forward_head(x)",
+   "vine_lines": [
+    424
+   ]
+  },
+  {
+   "id": 186,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 343,
+    "col": 12,
+    "end_line": 343,
+    "end_col": 32
+   },
+   "text": "self.forward_head(x)",
+   "vine_lines": [
+    423
+   ]
+  },
+  {
+   "id": 187,
+   "kind": "return",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 344,
+    "col": 8,
+    "end_line": 344,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    425
+   ]
+  },
+  {
+   "id": 188,
+   "kind": "function",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 333,
+    "col": 4,
+    "end_line": 344,
+    "end_col": 16
+   },
+   "text": "def forward(self, x: torch.Tensor) -> torch.Tensor:\n    \"\"\"Forward pass.\n\n        Args:\n            x: Input tensor.\n\n  ",
+   "vine_lines": [
+    420
+   ]
+  },
+  {
+   "id": 189,
+   "kind": "return",
+   "function": "timm.layers.drop:DropPath.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 187,
+    "col": 8,
+    "end_line": 187,
+    "end_col": 78
+   },
+   "text": "return drop_path(x, self.drop_prob, self.training, self.scale_by_keep)",
+   "vine_lines": [
+    105
+   ]
+  },
+  {
+   "id": 190,
+   "kind": "call",
+   "function": "timm.layers.drop:DropPath.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 187,
+    "col": 15,
+    "end_line": 187,
+    "end_col": 78
+   },
+   "text": "drop_path(x, self.drop_prob, self.training, self.scale_by_keep)",
+   "vine_lines": [
+    104
+   ]
+  },
+  {
+   "id": 191,
+   "kind": "leaf",
+   "function": "timm.layers.drop:DropPath.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 187,
+    "col": 28,
+    "end_line": 187,
+    "end_col": 42
+   },
+   "text": "self.drop_prob",
+   "vine_lines": [
+    101
+   ]
+  },
+  {
+   "id": 192,
+   "kind": "leaf",
+   "function": "timm.layers.drop:DropPath.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 187,
+    "col": 44,
+    "end_line": 187,
+    "end_col": 57
+   },
+   "text": "self.training",
+   "vine_lines": [
+    102
+   ]
+  },
+  {
+   "id": 193,
+   "kind": "leaf",
+   "function": "timm.layers.drop:DropPath.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 187,
+    "col": 59,
+    "end_line": 187,
+    "end_col": 77
+   },
+   "text": "self.scale_by_keep",
+   "vine_lines": [
+    103
+   ]
+  },
+  {
+   "id": 194,
+   "kind": "function",
+   "function": "timm.layers.drop:DropPath.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 186,
+    "col": 4,
+    "end_line": 187,
+    "end_col": 78
+   },
+   "text": "def forward(self, x):\n    return drop_path(x, self.drop_prob, self.training, self.scale_by_keep)",
+   "vine_lines": [
+    100
+   ]
+  },
+  {
+   "id": 195,
+   "kind": "expr",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 296,
+    "col": 8,
+    "end_line": 303,
+    "end_col": 11
+   },
+   "text": "'Forward pass through feature extraction layers.\\n\\n        Args:\\n            x: Input tensor.\\n\\n        Returns:\\n   ",
+   "vine_lines": []
+  },
+  {
+   "id": 196,
+   "kind": "assign",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 304,
+    "col": 8,
+    "end_line": 304,
+    "end_col": 29
+   },
+   "text": "x = self.conv_stem(x)",
+   "vine_lines": [
+    431
+   ]
+  },
+  {
+   "id": 197,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 304,
+    "col": 12,
+    "end_line": 304,
+    "end_col": 29
+   },
+   "text": "self.conv_stem(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 198,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 304,
+    "col": 12,
+    "end_line": 304,
+    "end_col": 29
+   },
+   "text": "self.conv_stem(x)",
+   "vine_lines": [
+    430
+   ]
+  },
+  {
+   "id": 199,
+   "kind": "assign",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 305,
+    "col": 8,
+    "end_line": 305,
+    "end_col": 23
+   },
+   "text": "x = self.bn1(x)",
+   "vine_lines": [
+    433
+   ]
+  },
+  {
+   "id": 200,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 305,
+    "col": 12,
+    "end_line": 305,
+    "end_col": 23
+   },
+   "text": "self.bn1(x)",
+   "vine_lines": [
+    432
+   ]
+  },
+  {
+   "id": 201,
+   "kind": "if",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 306,
+    "col": 8,
+    "end_line": 309,
+    "end_col": 30
+   },
+   "text": "if self.grad_checkpointing and (not torch.jit.is_scripting()):\n    x = checkpoint_seq(self.blocks, x, flatten=True)\nelse",
+   "vine_lines": [
+    441,
+    445,
+    448
+   ]
+  },
+  {
+   "id": 202,
+   "kind": "short_circuit",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 306,
+    "col": 11,
+    "end_line": 306,
+    "end_col": 67
+   },
+   "text": "self.grad_checkpointing and (not torch.jit.is_scripting())",
+   "vine_lines": [
+    435,
+    436,
+    439,
+    440
+   ]
+  },
+  {
+   "id": 203,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 306,
+    "col": 11,
+    "end_line": 306,
+    "end_col": 34
+   },
+   "text": "self.grad_checkpointing",
+   "vine_lines": [
+    434
+   ]
+  },
+  {
+   "id": 204,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 306,
+    "col": 39,
+    "end_line": 306,
+    "end_col": 67
+   },
+   "text": "not torch.jit.is_scripting()",
+   "vine_lines": [
+    438
+   ]
+  },
+  {
+   "id": 205,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 306,
+    "col": 43,
+    "end_line": 306,
+    "end_col": 67
+   },
+   "text": "torch.jit.is_scripting()",
+   "vine_lines": []
+  },
+  {
+   "id": 206,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 306,
+    "col": 43,
+    "end_line": 306,
+    "end_col": 67
+   },
+   "text": "torch.jit.is_scripting()",
+   "vine_lines": [
+    437
+   ]
+  },
+  {
+   "id": 207,
+   "kind": "assign",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 307,
+    "col": 12,
+    "end_line": 307,
+    "end_col": 60
+   },
+   "text": "x = checkpoint_seq(self.blocks, x, flatten=True)",
+   "vine_lines": [
+    444
+   ]
+  },
+  {
+   "id": 208,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 307,
+    "col": 16,
+    "end_line": 307,
+    "end_col": 60
+   },
+   "text": "checkpoint_seq(self.blocks, x, flatten=True)",
+   "vine_lines": [
+    443
+   ]
+  },
+  {
+   "id": 209,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 307,
+    "col": 31,
+    "end_line": 307,
+    "end_col": 42
+   },
+   "text": "self.blocks",
+   "vine_lines": [
+    442
+   ]
+  },
+  {
+   "id": 210,
+   "kind": "assign",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 309,
+    "col": 12,
+    "end_line": 309,
+    "end_col": 30
+   },
+   "text": "x = self.blocks(x)",
+   "vine_lines": [
+    447
+   ]
+  },
+  {
+   "id": 211,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 309,
+    "col": 16,
+    "end_line": 309,
+    "end_col": 30
+   },
+   "text": "self.blocks(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 212,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 309,
+    "col": 16,
+    "end_line": 309,
+    "end_col": 30
+   },
+   "text": "self.blocks(x)",
+   "vine_lines": [
+    446
+   ]
+  },
+  {
+   "id": 213,
+   "kind": "return",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 310,
+    "col": 8,
+    "end_line": 310,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    449
+   ]
+  },
+  {
+   "id": 214,
+   "kind": "function",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 295,
+    "col": 4,
+    "end_line": 310,
+    "end_col": 16
+   },
+   "text": "def forward_features(self, x: torch.Tensor) -> torch.Tensor:\n    \"\"\"Forward pass through feature extraction layers.\n\n   ",
+   "vine_lines": [
+    429
+   ]
+  },
+  {
+   "id": 215,
+   "kind": "expr",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 313,
+    "col": 8,
+    "end_line": 321,
+    "end_col": 11
+   },
+   "text": "'Forward pass through classifier head.\\n\\n        Args:\\n            x: Input features.\\n            pre_logits: Return ",
+   "vine_lines": []
+  },
+  {
+   "id": 216,
+   "kind": "assign",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 322,
+    "col": 8,
+    "end_line": 322,
+    "end_col": 31
+   },
+   "text": "x = self.global_pool(x)",
+   "vine_lines": [
+    455
+   ]
+  },
+  {
+   "id": 217,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 322,
+    "col": 12,
+    "end_line": 322,
+    "end_col": 31
+   },
+   "text": "self.global_pool(x)",
+   "vine_lines": [
+    454
+   ]
+  },
+  {
+   "id": 218,
+   "kind": "assign",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 323,
+    "col": 8,
+    "end_line": 323,
+    "end_col": 29
+   },
+   "text": "x = self.conv_head(x)",
+   "vine_lines": [
+    457
+   ]
+  },
+  {
+   "id": 219,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 323,
+    "col": 12,
+    "end_line": 323,
+    "end_col": 29
+   },
+   "text": "self.conv_head(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 220,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 323,
+    "col": 12,
+    "end_line": 323,
+    "end_col": 29
+   },
+   "text": "self.conv_head(x)",
+   "vine_lines": [
+    456
+   ]
+  },
+  {
+   "id": 221,
+   "kind": "assign",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 324,
+    "col": 8,
+    "end_line": 324,
+    "end_col": 29
+   },
+   "text": "x = self.norm_head(x)",
+   "vine_lines": [
+    459
+   ]
+  },
+  {
+   "id": 222,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 324,
+    "col": 12,
+    "end_line": 324,
+    "end_col": 29
+   },
+   "text": "self.norm_head(x)",
+   "vine_lines": [
+    458
+   ]
+  },
+  {
+   "id": 223,
+   "kind": "assign",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 325,
+    "col": 8,
+    "end_line": 325,
+    "end_col": 24
+   },
+   "text": "x = self.act2(x)",
+   "vine_lines": [
+    461
+   ]
+  },
+  {
+   "id": 224,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 325,
+    "col": 12,
+    "end_line": 325,
+    "end_col": 24
+   },
+   "text": "self.act2(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 225,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 325,
+    "col": 12,
+    "end_line": 325,
+    "end_col": 24
+   },
+   "text": "self.act2(x)",
+   "vine_lines": [
+    460
+   ]
+  },
+  {
+   "id": 226,
+   "kind": "assign",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 326,
+    "col": 8,
+    "end_line": 326,
+    "end_col": 27
+   },
+   "text": "x = self.flatten(x)",
+   "vine_lines": [
+    463
+   ]
+  },
+  {
+   "id": 227,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 326,
+    "col": 12,
+    "end_line": 326,
+    "end_col": 27
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 228,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 326,
+    "col": 12,
+    "end_line": 326,
+    "end_col": 27
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": [
+    462
+   ]
+  },
+  {
+   "id": 229,
+   "kind": "if",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 327,
+    "col": 8,
+    "end_line": 328,
+    "end_col": 70
+   },
+   "text": "if self.drop_rate > 0.0:\n    x = F.dropout(x, p=self.drop_rate, training=self.training)",
+   "vine_lines": [
+    466,
+    471
+   ]
+  },
+  {
+   "id": 230,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 327,
+    "col": 11,
+    "end_line": 327,
+    "end_col": 30
+   },
+   "text": "self.drop_rate > 0.0",
+   "vine_lines": [
+    465
+   ]
+  },
+  {
+   "id": 231,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 327,
+    "col": 11,
+    "end_line": 327,
+    "end_col": 25
+   },
+   "text": "self.drop_rate",
+   "vine_lines": [
+    464
+   ]
+  },
+  {
+   "id": 232,
+   "kind": "assign",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 328,
+    "col": 12,
+    "end_line": 328,
+    "end_col": 70
+   },
+   "text": "x = F.dropout(x, p=self.drop_rate, training=self.training)",
+   "vine_lines": [
+    470
+   ]
+  },
+  {
+   "id": 233,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 328,
+    "col": 16,
+    "end_line": 328,
+    "end_col": 70
+   },
+   "text": "F.dropout(x, p=self.drop_rate, training=self.training)",
+   "vine_lines": []
+  },
+  {
+   "id": 234,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 328,
+    "col": 16,
+    "end_line": 328,
+    "end_col": 70
+   },
+   "text": "F.dropout(x, p=self.drop_rate, training=self.training)",
+   "vine_lines": [
+    469
+   ]
+  },
+  {
+   "id": 235,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 328,
+    "col": 31,
+    "end_line": 328,
+    "end_col": 45
+   },
+   "text": "self.drop_rate",
+   "vine_lines": [
+    467
+   ]
+  },
+  {
+   "id": 236,
+   "kind": "leaf",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 328,
+    "col": 56,
+    "end_line": 328,
+    "end_col": 69
+   },
+   "text": "self.training",
+   "vine_lines": [
+    468
+   ]
+  },
+  {
+   "id": 237,
+   "kind": "if",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 329,
+    "col": 8,
+    "end_line": 330,
+    "end_col": 20
+   },
+   "text": "if pre_logits:\n    return x",
+   "vine_lines": [
+    472,
+    474
+   ]
+  },
+  {
+   "id": 238,
+   "kind": "return",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 330,
+    "col": 12,
+    "end_line": 330,
+    "end_col": 20
+   },
+   "text": "return x",
+   "vine_lines": [
+    473
+   ]
+  },
+  {
+   "id": 239,
+   "kind": "return",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 331,
+    "col": 8,
+    "end_line": 331,
+    "end_col": 33
+   },
+   "text": "return self.classifier(x)",
+   "vine_lines": [
+    476
+   ]
+  },
+  {
+   "id": 240,
+   "kind": "call",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 331,
+    "col": 15,
+    "end_line": 331,
+    "end_col": 33
+   },
+   "text": "self.classifier(x)",
+   "vine_lines": [
+    475
+   ]
+  },
+  {
+   "id": 241,
+   "kind": "function",
+   "function": "timm.models.mobilenetv3:MobileNetV3.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py",
+    "line": 312,
+    "col": 4,
+    "end_line": 331,
+    "end_col": 33
+   },
+   "text": "def forward_head(self, x: torch.Tensor, pre_logits: bool=False) -> torch.Tensor:\n    \"\"\"Forward pass through classifier ",
+   "vine_lines": [
+    453
+   ]
+  },
+  {
+   "id": 242,
+   "kind": "expr",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 159,
+    "col": 4,
+    "end_line": 167,
+    "end_col": 7
+   },
+   "text": "\"Drop paths (Stochastic Depth) per sample (when applied in main path of residual blocks).\\n\\n    This is the same as the",
+   "vine_lines": []
+  },
+  {
+   "id": 243,
+   "kind": "if",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 168,
+    "col": 4,
+    "end_line": 169,
+    "end_col": 16
+   },
+   "text": "if drop_prob == 0.0 or not training:\n    return x",
+   "vine_lines": [
+    119,
+    121
+   ]
+  },
+  {
+   "id": 244,
+   "kind": "short_circuit",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 168,
+    "col": 7,
+    "end_line": 168,
+    "end_col": 38
+   },
+   "text": "drop_prob == 0.0 or not training",
+   "vine_lines": [
+    114,
+    115,
+    117,
+    118
+   ]
+  },
+  {
+   "id": 245,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 168,
+    "col": 7,
+    "end_line": 168,
+    "end_col": 22
+   },
+   "text": "drop_prob == 0.0",
+   "vine_lines": [
+    113
+   ]
+  },
+  {
+   "id": 246,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 168,
+    "col": 26,
+    "end_line": 168,
+    "end_col": 38
+   },
+   "text": "not training",
+   "vine_lines": [
+    116
+   ]
+  },
+  {
+   "id": 247,
+   "kind": "return",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 169,
+    "col": 8,
+    "end_line": 169,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    120
+   ]
+  },
+  {
+   "id": 248,
+   "kind": "assign",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 170,
+    "col": 4,
+    "end_line": 170,
+    "end_col": 29
+   },
+   "text": "keep_prob = 1 - drop_prob",
+   "vine_lines": [
+    123
+   ]
+  },
+  {
+   "id": 249,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 170,
+    "col": 16,
+    "end_line": 170,
+    "end_col": 29
+   },
+   "text": "1 - drop_prob",
+   "vine_lines": [
+    122
+   ]
+  },
+  {
+   "id": 250,
+   "kind": "assign",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 171,
+    "col": 4,
+    "end_line": 171,
+    "end_col": 47
+   },
+   "text": "shape = (x.shape[0],) + (1,) * (x.ndim - 1)",
+   "vine_lines": [
+    130
+   ]
+  },
+  {
+   "id": 251,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 171,
+    "col": 12,
+    "end_line": 171,
+    "end_col": 47
+   },
+   "text": "(x.shape[0],) + (1,) * (x.ndim - 1)",
+   "vine_lines": [
+    129
+   ]
+  },
+  {
+   "id": 252,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 171,
+    "col": 13,
+    "end_line": 171,
+    "end_col": 23
+   },
+   "text": "x.shape[0]",
+   "vine_lines": [
+    125
+   ]
+  },
+  {
+   "id": 253,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 171,
+    "col": 13,
+    "end_line": 171,
+    "end_col": 20
+   },
+   "text": "x.shape",
+   "vine_lines": [
+    124
+   ]
+  },
+  {
+   "id": 254,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 171,
+    "col": 28,
+    "end_line": 171,
+    "end_col": 47
+   },
+   "text": "(1,) * (x.ndim - 1)",
+   "vine_lines": [
+    128
+   ]
+  },
+  {
+   "id": 255,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 171,
+    "col": 36,
+    "end_line": 171,
+    "end_col": 46
+   },
+   "text": "x.ndim - 1",
+   "vine_lines": [
+    127
+   ]
+  },
+  {
+   "id": 256,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 171,
+    "col": 36,
+    "end_line": 171,
+    "end_col": 42
+   },
+   "text": "x.ndim",
+   "vine_lines": [
+    126
+   ]
+  },
+  {
+   "id": 257,
+   "kind": "assign",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 172,
+    "col": 4,
+    "end_line": 172,
+    "end_col": 60
+   },
+   "text": "random_tensor = x.new_empty(shape).bernoulli_(keep_prob)",
+   "vine_lines": [
+    133
+   ]
+  },
+  {
+   "id": 258,
+   "kind": "call",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 172,
+    "col": 20,
+    "end_line": 172,
+    "end_col": 60
+   },
+   "text": "x.new_empty(shape).bernoulli_(keep_prob)",
+   "vine_lines": []
+  },
+  {
+   "id": 259,
+   "kind": "call",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 172,
+    "col": 20,
+    "end_line": 172,
+    "end_col": 38
+   },
+   "text": "x.new_empty(shape)",
+   "vine_lines": []
+  },
+  {
+   "id": 260,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 172,
+    "col": 20,
+    "end_line": 172,
+    "end_col": 38
+   },
+   "text": "x.new_empty(shape)",
+   "vine_lines": [
+    131
+   ]
+  },
+  {
+   "id": 261,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 172,
+    "col": 20,
+    "end_line": 172,
+    "end_col": 60
+   },
+   "text": "x.new_empty(shape).bernoulli_(keep_prob)",
+   "vine_lines": [
+    132
+   ]
+  },
+  {
+   "id": 262,
+   "kind": "if",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 173,
+    "col": 4,
+    "end_line": 174,
+    "end_col": 37
+   },
+   "text": "if keep_prob > 0.0 and scale_by_keep:\n    random_tensor.div_(keep_prob)",
+   "vine_lines": [
+    139,
+    141
+   ]
+  },
+  {
+   "id": 263,
+   "kind": "short_circuit",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 173,
+    "col": 7,
+    "end_line": 173,
+    "end_col": 40
+   },
+   "text": "keep_prob > 0.0 and scale_by_keep",
+   "vine_lines": [
+    135,
+    136,
+    137,
+    138
+   ]
+  },
+  {
+   "id": 264,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 173,
+    "col": 7,
+    "end_line": 173,
+    "end_col": 22
+   },
+   "text": "keep_prob > 0.0",
+   "vine_lines": [
+    134
+   ]
+  },
+  {
+   "id": 265,
+   "kind": "expr",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 174,
+    "col": 8,
+    "end_line": 174,
+    "end_col": 37
+   },
+   "text": "random_tensor.div_(keep_prob)",
+   "vine_lines": []
+  },
+  {
+   "id": 266,
+   "kind": "call",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 174,
+    "col": 8,
+    "end_line": 174,
+    "end_col": 37
+   },
+   "text": "random_tensor.div_(keep_prob)",
+   "vine_lines": []
+  },
+  {
+   "id": 267,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 174,
+    "col": 8,
+    "end_line": 174,
+    "end_col": 37
+   },
+   "text": "random_tensor.div_(keep_prob)",
+   "vine_lines": [
+    140
+   ]
+  },
+  {
+   "id": 268,
+   "kind": "return",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 175,
+    "col": 4,
+    "end_line": 175,
+    "end_col": 28
+   },
+   "text": "return x * random_tensor",
+   "vine_lines": [
+    143
+   ]
+  },
+  {
+   "id": 269,
+   "kind": "leaf",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 175,
+    "col": 11,
+    "end_line": 175,
+    "end_col": 28
+   },
+   "text": "x * random_tensor",
+   "vine_lines": [
+    142
+   ]
+  },
+  {
+   "id": 270,
+   "kind": "function",
+   "function": "timm.layers.drop:drop_path",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/drop.py",
+    "line": 158,
+    "col": 0,
+    "end_line": 175,
+    "end_col": 28
+   },
+   "text": "def drop_path(x, drop_prob: float=0.0, training: bool=False, scale_by_keep: bool=True):\n    \"\"\"Drop paths (Stochastic De",
+   "vine_lines": [
+    109,
+    110,
+    111,
+    112
+   ]
+  },
+  {
+   "id": 271,
+   "kind": "expr",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 221,
+    "col": 4,
+    "end_line": 255,
+    "end_col": 7
+   },
+   "text": "\"A helper function for checkpointing sequential models.\\n\\n    Sequential models execute a list of modules/functions in ",
+   "vine_lines": []
+  },
+  {
+   "id": 272,
+   "kind": "if",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 256,
+    "col": 4,
+    "end_line": 257,
+    "end_col": 44
+   },
+   "text": "if use_reentrant is None:\n    use_reentrant = use_reentrant_ckpt()",
+   "vine_lines": [
+    365,
+    368
+   ]
+  },
+  {
+   "id": 273,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 256,
+    "col": 7,
+    "end_line": 256,
+    "end_col": 28
+   },
+   "text": "use_reentrant is None",
+   "vine_lines": [
+    364
+   ]
+  },
+  {
+   "id": 274,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 257,
+    "col": 8,
+    "end_line": 257,
+    "end_col": 44
+   },
+   "text": "use_reentrant = use_reentrant_ckpt()",
+   "vine_lines": [
+    367
+   ]
+  },
+  {
+   "id": 275,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 257,
+    "col": 24,
+    "end_line": 257,
+    "end_col": 44
+   },
+   "text": "use_reentrant_ckpt()",
+   "vine_lines": [
+    366
+   ]
+  },
+  {
+   "id": 276,
+   "kind": "if",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 266,
+    "col": 4,
+    "end_line": 267,
+    "end_col": 40
+   },
+   "text": "if isinstance(functions, torch.nn.Sequential):\n    functions = functions.children()",
+   "vine_lines": [
+    370,
+    373
+   ]
+  },
+  {
+   "id": 277,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 266,
+    "col": 7,
+    "end_line": 266,
+    "end_col": 49
+   },
+   "text": "isinstance(functions, torch.nn.Sequential)",
+   "vine_lines": []
+  },
+  {
+   "id": 278,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 266,
+    "col": 7,
+    "end_line": 266,
+    "end_col": 49
+   },
+   "text": "isinstance(functions, torch.nn.Sequential)",
+   "vine_lines": [
+    369
+   ]
+  },
+  {
+   "id": 279,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 267,
+    "col": 8,
+    "end_line": 267,
+    "end_col": 40
+   },
+   "text": "functions = functions.children()",
+   "vine_lines": [
+    372
+   ]
+  },
+  {
+   "id": 280,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 267,
+    "col": 20,
+    "end_line": 267,
+    "end_col": 40
+   },
+   "text": "functions.children()",
+   "vine_lines": []
+  },
+  {
+   "id": 281,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 267,
+    "col": 20,
+    "end_line": 267,
+    "end_col": 40
+   },
+   "text": "functions.children()",
+   "vine_lines": [
+    371
+   ]
+  },
+  {
+   "id": 282,
+   "kind": "if",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 268,
+    "col": 4,
+    "end_line": 269,
+    "end_col": 50
+   },
+   "text": "if flatten:\n    functions = chain.from_iterable(functions)",
+   "vine_lines": [
+    374,
+    377
+   ]
+  },
+  {
+   "id": 283,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 269,
+    "col": 8,
+    "end_line": 269,
+    "end_col": 50
+   },
+   "text": "functions = chain.from_iterable(functions)",
+   "vine_lines": [
+    376
+   ]
+  },
+  {
+   "id": 284,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 269,
+    "col": 20,
+    "end_line": 269,
+    "end_col": 50
+   },
+   "text": "chain.from_iterable(functions)",
+   "vine_lines": []
+  },
+  {
+   "id": 285,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 269,
+    "col": 20,
+    "end_line": 269,
+    "end_col": 50
+   },
+   "text": "chain.from_iterable(functions)",
+   "vine_lines": [
+    375
+   ]
+  },
+  {
+   "id": 286,
+   "kind": "if",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 270,
+    "col": 4,
+    "end_line": 271,
+    "end_col": 36
+   },
+   "text": "if not isinstance(functions, (tuple, list)):\n    functions = tuple(functions)",
+   "vine_lines": [
+    380,
+    383
+   ]
+  },
+  {
+   "id": 287,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 270,
+    "col": 7,
+    "end_line": 270,
+    "end_col": 47
+   },
+   "text": "not isinstance(functions, (tuple, list))",
+   "vine_lines": [
+    379
+   ]
+  },
+  {
+   "id": 288,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 270,
+    "col": 11,
+    "end_line": 270,
+    "end_col": 47
+   },
+   "text": "isinstance(functions, (tuple, list))",
+   "vine_lines": []
+  },
+  {
+   "id": 289,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 270,
+    "col": 11,
+    "end_line": 270,
+    "end_col": 47
+   },
+   "text": "isinstance(functions, (tuple, list))",
+   "vine_lines": [
+    378
+   ]
+  },
+  {
+   "id": 290,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 271,
+    "col": 8,
+    "end_line": 271,
+    "end_col": 36
+   },
+   "text": "functions = tuple(functions)",
+   "vine_lines": [
+    382
+   ]
+  },
+  {
+   "id": 291,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 271,
+    "col": 20,
+    "end_line": 271,
+    "end_col": 36
+   },
+   "text": "tuple(functions)",
+   "vine_lines": []
+  },
+  {
+   "id": 292,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 271,
+    "col": 20,
+    "end_line": 271,
+    "end_col": 36
+   },
+   "text": "tuple(functions)",
+   "vine_lines": [
+    381
+   ]
+  },
+  {
+   "id": 293,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 273,
+    "col": 4,
+    "end_line": 273,
+    "end_col": 37
+   },
+   "text": "num_checkpointed = len(functions)",
+   "vine_lines": [
+    385
+   ]
+  },
+  {
+   "id": 294,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 273,
+    "col": 23,
+    "end_line": 273,
+    "end_col": 37
+   },
+   "text": "len(functions)",
+   "vine_lines": []
+  },
+  {
+   "id": 295,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 273,
+    "col": 23,
+    "end_line": 273,
+    "end_col": 37
+   },
+   "text": "len(functions)",
+   "vine_lines": [
+    384
+   ]
+  },
+  {
+   "id": 296,
+   "kind": "if",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 274,
+    "col": 4,
+    "end_line": 275,
+    "end_col": 29
+   },
+   "text": "if skip_last:\n    num_checkpointed -= 1",
+   "vine_lines": [
+    386,
+    389
+   ]
+  },
+  {
+   "id": 297,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 275,
+    "col": 8,
+    "end_line": 275,
+    "end_col": 29
+   },
+   "text": "num_checkpointed -= 1",
+   "vine_lines": [
+    388
+   ]
+  },
+  {
+   "id": 298,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 275,
+    "col": 8,
+    "end_line": 275,
+    "end_col": 29
+   },
+   "text": "num_checkpointed -= 1",
+   "vine_lines": [
+    387
+   ]
+  },
+  {
+   "id": 299,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 276,
+    "col": 4,
+    "end_line": 276,
+    "end_col": 12
+   },
+   "text": "end = -1",
+   "vine_lines": [
+    391
+   ]
+  },
+  {
+   "id": 300,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 276,
+    "col": 10,
+    "end_line": 276,
+    "end_col": 12
+   },
+   "text": "-1",
+   "vine_lines": [
+    390
+   ]
+  },
+  {
+   "id": 301,
+   "kind": "for",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 277,
+    "col": 4,
+    "end_line": 283,
+    "end_col": 9
+   },
+   "text": "for start in range(0, num_checkpointed, every):\n    end = min(start + every - 1, num_checkpointed - 1)\n    x = torch.uti",
+   "vine_lines": [
+    393,
+    394,
+    403
+   ]
+  },
+  {
+   "id": 302,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 277,
+    "col": 17,
+    "end_line": 277,
+    "end_col": 50
+   },
+   "text": "range(0, num_checkpointed, every)",
+   "vine_lines": []
+  },
+  {
+   "id": 303,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 277,
+    "col": 17,
+    "end_line": 277,
+    "end_col": 50
+   },
+   "text": "range(0, num_checkpointed, every)",
+   "vine_lines": [
+    392
+   ]
+  },
+  {
+   "id": 304,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 278,
+    "col": 8,
+    "end_line": 278,
+    "end_col": 58
+   },
+   "text": "end = min(start + every - 1, num_checkpointed - 1)",
+   "vine_lines": [
+    399
+   ]
+  },
+  {
+   "id": 305,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 278,
+    "col": 14,
+    "end_line": 278,
+    "end_col": 58
+   },
+   "text": "min(start + every - 1, num_checkpointed - 1)",
+   "vine_lines": []
+  },
+  {
+   "id": 306,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 278,
+    "col": 14,
+    "end_line": 278,
+    "end_col": 58
+   },
+   "text": "min(start + every - 1, num_checkpointed - 1)",
+   "vine_lines": [
+    398
+   ]
+  },
+  {
+   "id": 307,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 278,
+    "col": 18,
+    "end_line": 278,
+    "end_col": 35
+   },
+   "text": "start + every - 1",
+   "vine_lines": [
+    396
+   ]
+  },
+  {
+   "id": 308,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 278,
+    "col": 18,
+    "end_line": 278,
+    "end_col": 31
+   },
+   "text": "start + every",
+   "vine_lines": [
+    395
+   ]
+  },
+  {
+   "id": 309,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 278,
+    "col": 37,
+    "end_line": 278,
+    "end_col": 57
+   },
+   "text": "num_checkpointed - 1",
+   "vine_lines": [
+    397
+   ]
+  },
+  {
+   "id": 310,
+   "kind": "assign",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 279,
+    "col": 8,
+    "end_line": 283,
+    "end_col": 9
+   },
+   "text": "x = torch.utils.checkpoint.checkpoint(run_function(start, end, functions), x, use_reentrant=use_reentrant)",
+   "vine_lines": [
+    402
+   ]
+  },
+  {
+   "id": 311,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 279,
+    "col": 12,
+    "end_line": 283,
+    "end_col": 9
+   },
+   "text": "torch.utils.checkpoint.checkpoint(run_function(start, end, functions), x, use_reentrant=use_reentrant)",
+   "vine_lines": []
+  },
+  {
+   "id": 312,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 279,
+    "col": 12,
+    "end_line": 283,
+    "end_col": 9
+   },
+   "text": "torch.utils.checkpoint.checkpoint(run_function(start, end, functions), x, use_reentrant=use_reentrant)",
+   "vine_lines": [
+    401
+   ]
+  },
+  {
+   "id": 313,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 280,
+    "col": 12,
+    "end_line": 280,
+    "end_col": 47
+   },
+   "text": "run_function(start, end, functions)",
+   "vine_lines": []
+  },
+  {
+   "id": 314,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 280,
+    "col": 12,
+    "end_line": 280,
+    "end_col": 47
+   },
+   "text": "run_function(start, end, functions)",
+   "vine_lines": [
+    400
+   ]
+  },
+  {
+   "id": 315,
+   "kind": "if",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 284,
+    "col": 4,
+    "end_line": 285,
+    "end_col": 70
+   },
+   "text": "if skip_last:\n    return run_function(end + 1, len(functions) - 1, functions)(x)",
+   "vine_lines": [
+    404,
+    411
+   ]
+  },
+  {
+   "id": 316,
+   "kind": "return",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 8,
+    "end_line": 285,
+    "end_col": 70
+   },
+   "text": "return run_function(end + 1, len(functions) - 1, functions)(x)",
+   "vine_lines": [
+    410
+   ]
+  },
+  {
+   "id": 317,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 15,
+    "end_line": 285,
+    "end_col": 70
+   },
+   "text": "run_function(end + 1, len(functions) - 1, functions)(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 318,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 15,
+    "end_line": 285,
+    "end_col": 67
+   },
+   "text": "run_function(end + 1, len(functions) - 1, functions)",
+   "vine_lines": []
+  },
+  {
+   "id": 319,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 15,
+    "end_line": 285,
+    "end_col": 67
+   },
+   "text": "run_function(end + 1, len(functions) - 1, functions)",
+   "vine_lines": [
+    408
+   ]
+  },
+  {
+   "id": 320,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 28,
+    "end_line": 285,
+    "end_col": 35
+   },
+   "text": "end + 1",
+   "vine_lines": [
+    405
+   ]
+  },
+  {
+   "id": 321,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 37,
+    "end_line": 285,
+    "end_col": 55
+   },
+   "text": "len(functions) - 1",
+   "vine_lines": [
+    407
+   ]
+  },
+  {
+   "id": 322,
+   "kind": "call",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 37,
+    "end_line": 285,
+    "end_col": 51
+   },
+   "text": "len(functions)",
+   "vine_lines": []
+  },
+  {
+   "id": 323,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 37,
+    "end_line": 285,
+    "end_col": 51
+   },
+   "text": "len(functions)",
+   "vine_lines": [
+    406
+   ]
+  },
+  {
+   "id": 324,
+   "kind": "leaf",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 285,
+    "col": 15,
+    "end_line": 285,
+    "end_col": 70
+   },
+   "text": "run_function(end + 1, len(functions) - 1, functions)(x)",
+   "vine_lines": [
+    409
+   ]
+  },
+  {
+   "id": 325,
+   "kind": "return",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 286,
+    "col": 4,
+    "end_line": 286,
+    "end_col": 12
+   },
+   "text": "return x",
+   "vine_lines": [
+    412
+   ]
+  },
+  {
+   "id": 326,
+   "kind": "function",
+   "function": "timm.models._manipulate:checkpoint_seq",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py",
+    "line": 213,
+    "col": 0,
+    "end_line": 286,
+    "end_col": 12
+   },
+   "text": "def checkpoint_seq(functions, x, every: int=1, flatten: bool=False, skip_last: bool=False, use_reentrant: Optional[bool]",
+   "vine_lines": [
+    360,
+    361,
+    362,
+    363
+   ]
+  },
+  {
+   "id": 327,
+   "kind": "return",
+   "function": "timm.layers.config:use_reentrant_ckpt",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+    "line": 160,
+    "col": 4,
+    "end_line": 160,
+    "end_col": 30
+   },
+   "text": "return _USE_REENTRANT_CKPT",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 328,
+   "kind": "function",
+   "function": "timm.layers.config:use_reentrant_ckpt",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/config.py",
+    "line": 159,
+    "col": 0,
+    "end_line": 160,
+    "end_col": 30
+   },
+   "text": "def use_reentrant_ckpt() -> bool:\n    return _USE_REENTRANT_CKPT",
+   "vine_lines": [
+    70
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 2,
+   "value": "call"
+  },
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 0,
+   "to": 4,
+   "value": "x"
+  },
+  {
+   "from": 4,
+   "to": 5,
+   "value": "call"
+  },
+  {
+   "from": 5,
+   "to": 3,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 6,
+   "value": "x"
+  },
+  {
+   "from": 9,
+   "to": 10,
+   "value": "call"
+  },
+  {
+   "from": 10,
+   "to": 8,
+   "value": "t_0"
+  },
+  {
+   "from": 8,
+   "to": 12,
+   "value": "x"
+  },
+  {
+   "from": 12,
+   "to": 11,
+   "value": "t_1"
+  },
+  {
+   "from": 14,
+   "to": 15,
+   "value": "call"
+  },
+  {
+   "from": 15,
+   "to": 13,
+   "value": "t_2"
+  },
+  {
+   "from": 13,
+   "to": 17,
+   "value": "aa"
+  },
+  {
+   "from": 17,
+   "to": 16,
+   "value": "t_3"
+  },
+  {
+   "from": 11,
+   "to": 19,
+   "value": "x"
+  },
+  {
+   "from": 19,
+   "to": 20,
+   "value": "call"
+  },
+  {
+   "from": 20,
+   "to": 18,
+   "value": "t_4"
+  },
+  {
+   "from": 18,
+   "to": 21,
+   "value": "x"
+  },
+  {
+   "from": 24,
+   "to": 25,
+   "value": "call"
+  },
+  {
+   "from": 25,
+   "to": 23,
+   "value": "t_0"
+  },
+  {
+   "from": 29,
+   "to": 28,
+   "value": "t_1"
+  },
+  {
+   "from": 28,
+   "to": 27,
+   "value": "t_2"
+  },
+  {
+   "from": 31,
+   "to": 30,
+   "value": "t_4"
+  },
+  {
+   "from": 32,
+   "to": 30,
+   "value": "t_5"
+  },
+  {
+   "from": 30,
+   "to": 33,
+   "value": "call"
+  },
+  {
+   "from": 33,
+   "to": 27,
+   "value": "t_6"
+  },
+  {
+   "from": 35,
+   "to": 36,
+   "value": "call"
+  },
+  {
+   "from": 38,
+   "to": 37,
+   "value": "t_7"
+  },
+  {
+   "from": 39,
+   "to": 37,
+   "value": "t_8"
+  },
+  {
+   "from": 37,
+   "to": 40,
+   "value": "call"
+  },
+  {
+   "from": 40,
+   "to": 36,
+   "value": "t_9"
+  },
+  {
+   "from": 26,
+   "to": 36,
+   "value": "bias"
+  },
+  {
+   "from": 36,
+   "to": 34,
+   "value": "t_10"
+  },
+  {
+   "from": 42,
+   "to": 43,
+   "value": "call"
+  },
+  {
+   "from": 44,
+   "to": 43,
+   "value": "t_11"
+  },
+  {
+   "from": 45,
+   "to": 43,
+   "value": "t_12"
+  },
+  {
+   "from": 43,
+   "to": 41,
+   "value": "t_13"
+  },
+  {
+   "from": 48,
+   "to": 49,
+   "value": "call"
+  },
+  {
+   "from": 51,
+   "to": 50,
+   "value": "t_0"
+  },
+  {
+   "from": 50,
+   "to": 49,
+   "value": "t_1"
+  },
+  {
+   "from": 52,
+   "to": 49,
+   "value": "t_2"
+  },
+  {
+   "from": 49,
+   "to": 47,
+   "value": "t_3"
+  },
+  {
+   "from": 55,
+   "to": 54,
+   "value": "t_4"
+  },
+  {
+   "from": 54,
+   "to": 53,
+   "value": "t_5"
+  },
+  {
+   "from": 58,
+   "to": 57,
+   "value": "t_6"
+  },
+  {
+   "from": 61,
+   "to": 60,
+   "value": "t_7"
+  },
+  {
+   "from": 62,
+   "to": 60,
+   "value": "t_9"
+  },
+  {
+   "from": 65,
+   "to": 64,
+   "value": "t_10"
+  },
+  {
+   "from": 64,
+   "to": 63,
+   "value": "t_11"
+  },
+  {
+   "from": 68,
+   "to": 67,
+   "value": "t_12"
+  },
+  {
+   "from": 67,
+   "to": 69,
+   "value": "call"
+  },
+  {
+   "from": 69,
+   "to": 66,
+   "value": "t_13"
+  },
+  {
+   "from": 72,
+   "to": 71,
+   "value": "t_14"
+  },
+  {
+   "from": 71,
+   "to": 70,
+   "value": "t_15"
+  },
+  {
+   "from": 75,
+   "to": 76,
+   "value": "call"
+  },
+  {
+   "from": 77,
+   "to": 76,
+   "value": "t_16"
+  },
+  {
+   "from": 76,
+   "to": 74,
+   "value": "t_17"
+  },
+  {
+   "from": 74,
+   "to": 73,
+   "value": "t_18"
+  },
+  {
+   "from": 79,
+   "to": 78,
+   "value": "t_19"
+  },
+  {
+   "from": 82,
+   "to": 81,
+   "value": "t_20"
+  },
+  {
+   "from": 87,
+   "to": 86,
+   "value": "t_21"
+  },
+  {
+   "from": 86,
+   "to": 85,
+   "value": "t_22"
+  },
+  {
+   "from": 89,
+   "to": 88,
+   "value": "t_24"
+  },
+  {
+   "from": 88,
+   "to": 85,
+   "value": "t_25"
+  },
+  {
+   "from": 92,
+   "to": 93,
+   "value": "call"
+  },
+  {
+   "from": 97,
+   "to": 96,
+   "value": "t_26"
+  },
+  {
+   "from": 96,
+   "to": 95,
+   "value": "t_27"
+  },
+  {
+   "from": 98,
+   "to": 95,
+   "value": "t_29"
+  },
+  {
+   "from": 99,
+   "to": 94,
+   "value": "t_31"
+  },
+  {
+   "from": 103,
+   "to": 102,
+   "value": "t_32"
+  },
+  {
+   "from": 102,
+   "to": 101,
+   "value": "t_33"
+  },
+  {
+   "from": 104,
+   "to": 101,
+   "value": "t_35"
+  },
+  {
+   "from": 105,
+   "to": 100,
+   "value": "t_37"
+  },
+  {
+   "from": 106,
+   "to": 93,
+   "value": "t_38"
+  },
+  {
+   "from": 107,
+   "to": 93,
+   "value": "t_39"
+  },
+  {
+   "from": 84,
+   "to": 93,
+   "value": "bn_training"
+  },
+  {
+   "from": 78,
+   "to": 93,
+   "value": "exponential_average_factor"
+  },
+  {
+   "from": 108,
+   "to": 93,
+   "value": "t_40"
+  },
+  {
+   "from": 93,
+   "to": 91,
+   "value": "t_41"
+  },
+  {
+   "from": 91,
+   "to": 110,
+   "value": "x"
+  },
+  {
+   "from": 110,
+   "to": 111,
+   "value": "call"
+  },
+  {
+   "from": 111,
+   "to": 109,
+   "value": "t_42"
+  },
+  {
+   "from": 109,
+   "to": 113,
+   "value": "x"
+  },
+  {
+   "from": 113,
+   "to": 114,
+   "value": "call"
+  },
+  {
+   "from": 114,
+   "to": 112,
+   "value": "t_43"
+  },
+  {
+   "from": 112,
+   "to": 115,
+   "value": "x"
+  },
+  {
+   "from": 119,
+   "to": 120,
+   "value": "call"
+  },
+  {
+   "from": 120,
+   "to": 118,
+   "value": "t_0"
+  },
+  {
+   "from": 118,
+   "to": 122,
+   "value": "x"
+  },
+  {
+   "from": 122,
+   "to": 121,
+   "value": "t_1"
+  },
+  {
+   "from": 121,
+   "to": 124,
+   "value": "x"
+  },
+  {
+   "from": 124,
+   "to": 125,
+   "value": "call"
+  },
+  {
+   "from": 125,
+   "to": 123,
+   "value": "t_2"
+  },
+  {
+   "from": 127,
+   "to": 126,
+   "value": "t_3"
+  },
+  {
+   "from": 123,
+   "to": 130,
+   "value": "x"
+  },
+  {
+   "from": 130,
+   "to": 129,
+   "value": "t_4"
+  },
+  {
+   "from": 117,
+   "to": 129,
+   "value": "shortcut"
+  },
+  {
+   "from": 129,
+   "to": 128,
+   "value": "t_5"
+  },
+  {
+   "from": 128,
+   "to": 131,
+   "value": "x"
+  },
+  {
+   "from": 135,
+   "to": 136,
+   "value": "call"
+  },
+  {
+   "from": 136,
+   "to": 134,
+   "value": "t_0"
+  },
+  {
+   "from": 134,
+   "to": 138,
+   "value": "x"
+  },
+  {
+   "from": 138,
+   "to": 137,
+   "value": "t_1"
+  },
+  {
+   "from": 137,
+   "to": 140,
+   "value": "x"
+  },
+  {
+   "from": 140,
+   "to": 141,
+   "value": "call"
+  },
+  {
+   "from": 141,
+   "to": 139,
+   "value": "t_2"
+  },
+  {
+   "from": 139,
+   "to": 143,
+   "value": "x"
+  },
+  {
+   "from": 143,
+   "to": 144,
+   "value": "call"
+  },
+  {
+   "from": 144,
+   "to": 142,
+   "value": "t_3"
+  },
+  {
+   "from": 142,
+   "to": 146,
+   "value": "x"
+  },
+  {
+   "from": 146,
+   "to": 147,
+   "value": "call"
+  },
+  {
+   "from": 147,
+   "to": 145,
+   "value": "t_4"
+  },
+  {
+   "from": 145,
+   "to": 149,
+   "value": "x"
+  },
+  {
+   "from": 149,
+   "to": 148,
+   "value": "t_5"
+  },
+  {
+   "from": 151,
+   "to": 150,
+   "value": "t_6"
+  },
+  {
+   "from": 148,
+   "to": 154,
+   "value": "x"
+  },
+  {
+   "from": 154,
+   "to": 153,
+   "value": "t_7"
+  },
+  {
+   "from": 133,
+   "to": 153,
+   "value": "shortcut"
+  },
+  {
+   "from": 153,
+   "to": 152,
+   "value": "t_8"
+  },
+  {
+   "from": 152,
+   "to": 155,
+   "value": "x"
+  },
+  {
+   "from": 159,
+   "to": 158,
+   "value": "t_0"
+  },
+  {
+   "from": 158,
+   "to": 161,
+   "value": "x"
+  },
+  {
+   "from": 161,
+   "to": 160,
+   "value": "t_1"
+  },
+  {
+   "from": 160,
+   "to": 163,
+   "value": "x"
+  },
+  {
+   "from": 163,
+   "to": 162,
+   "value": "t_2"
+  },
+  {
+   "from": 162,
+   "to": 165,
+   "value": "x"
+  },
+  {
+   "from": 165,
+   "to": 166,
+   "value": "call"
+  },
+  {
+   "from": 166,
+   "to": 164,
+   "value": "t_3"
+  },
+  {
+   "from": 164,
+   "to": 168,
+   "value": "x"
+  },
+  {
+   "from": 168,
+   "to": 167,
+   "value": "t_4"
+  },
+  {
+   "from": 167,
+   "to": 170,
+   "value": "x"
+  },
+  {
+   "from": 170,
+   "to": 171,
+   "value": "call"
+  },
+  {
+   "from": 171,
+   "to": 169,
+   "value": "t_5"
+  },
+  {
+   "from": 169,
+   "to": 173,
+   "value": "x"
+  },
+  {
+   "from": 173,
+   "to": 174,
+   "value": "call"
+  },
+  {
+   "from": 174,
+   "to": 172,
+   "value": "t_6"
+  },
+  {
+   "from": 176,
+   "to": 175,
+   "value": "t_7"
+  },
+  {
+   "from": 172,
+   "to": 179,
+   "value": "x"
+  },
+  {
+   "from": 179,
+   "to": 178,
+   "value": "t_8"
+  },
+  {
+   "from": 157,
+   "to": 178,
+   "value": "shortcut"
+  },
+  {
+   "from": 178,
+   "to": 177,
+   "value": "t_9"
+  },
+  {
+   "from": 177,
+   "to": 180,
+   "value": "x"
+  },
+  {
+   "from": 184,
+   "to": 183,
+   "value": "t_0"
+  },
+  {
+   "from": 183,
+   "to": 186,
+   "value": "x"
+  },
+  {
+   "from": 186,
+   "to": 185,
+   "value": "t_1"
+  },
+  {
+   "from": 185,
+   "to": 187,
+   "value": "x"
+  },
+  {
+   "from": 191,
+   "to": 190,
+   "value": "t_0"
+  },
+  {
+   "from": 192,
+   "to": 190,
+   "value": "t_1"
+  },
+  {
+   "from": 193,
+   "to": 190,
+   "value": "t_2"
+  },
+  {
+   "from": 190,
+   "to": 189,
+   "value": "t_3"
+  },
+  {
+   "from": 197,
+   "to": 198,
+   "value": "call"
+  },
+  {
+   "from": 198,
+   "to": 196,
+   "value": "t_0"
+  },
+  {
+   "from": 196,
+   "to": 200,
+   "value": "x"
+  },
+  {
+   "from": 200,
+   "to": 199,
+   "value": "t_1"
+  },
+  {
+   "from": 203,
+   "to": 202,
+   "value": "t_2"
+  },
+  {
+   "from": 205,
+   "to": 206,
+   "value": "call"
+  },
+  {
+   "from": 206,
+   "to": 204,
+   "value": "t_4"
+  },
+  {
+   "from": 204,
+   "to": 202,
+   "value": "t_5"
+  },
+  {
+   "from": 209,
+   "to": 208,
+   "value": "t_6"
+  },
+  {
+   "from": 199,
+   "to": 208,
+   "value": "x"
+  },
+  {
+   "from": 208,
+   "to": 207,
+   "value": "t_7"
+  },
+  {
+   "from": 207,
+   "to": 211,
+   "value": "x"
+  },
+  {
+   "from": 211,
+   "to": 212,
+   "value": "call"
+  },
+  {
+   "from": 212,
+   "to": 210,
+   "value": "t_8"
+  },
+  {
+   "from": 210,
+   "to": 213,
+   "value": "x"
+  },
+  {
+   "from": 217,
+   "to": 216,
+   "value": "t_0"
+  },
+  {
+   "from": 216,
+   "to": 219,
+   "value": "x"
+  },
+  {
+   "from": 219,
+   "to": 220,
+   "value": "call"
+  },
+  {
+   "from": 220,
+   "to": 218,
+   "value": "t_1"
+  },
+  {
+   "from": 218,
+   "to": 222,
+   "value": "x"
+  },
+  {
+   "from": 222,
+   "to": 221,
+   "value": "t_2"
+  },
+  {
+   "from": 221,
+   "to": 224,
+   "value": "x"
+  },
+  {
+   "from": 224,
+   "to": 225,
+   "value": "call"
+  },
+  {
+   "from": 225,
+   "to": 223,
+   "value": "t_3"
+  },
+  {
+   "from": 223,
+   "to": 227,
+   "value": "x"
+  },
+  {
+   "from": 227,
+   "to": 228,
+   "value": "call"
+  },
+  {
+   "from": 228,
+   "to": 226,
+   "value": "t_4"
+  },
+  {
+   "from": 231,
+   "to": 230,
+   "value": "t_5"
+  },
+  {
+   "from": 230,
+   "to": 229,
+   "value": "t_6"
+  },
+  {
+   "from": 233,
+   "to": 234,
+   "value": "call"
+  },
+  {
+   "from": 226,
+   "to": 234,
+   "value": "x"
+  },
+  {
+   "from": 235,
+   "to": 234,
+   "value": "t_7"
+  },
+  {
+   "from": 236,
+   "to": 234,
+   "value": "t_8"
+  },
+  {
+   "from": 234,
+   "to": 232,
+   "value": "t_9"
+  },
+  {
+   "from": 232,
+   "to": 238,
+   "value": "x"
+  },
+  {
+   "from": 232,
+   "to": 240,
+   "value": "x"
+  },
+  {
+   "from": 240,
+   "to": 239,
+   "value": "t_10"
+  },
+  {
+   "from": 245,
+   "to": 244,
+   "value": "t_0"
+  },
+  {
+   "from": 246,
+   "to": 244,
+   "value": "t_2"
+  },
+  {
+   "from": 249,
+   "to": 248,
+   "value": "t_3"
+  },
+  {
+   "from": 253,
+   "to": 252,
+   "value": "t_4"
+  },
+  {
+   "from": 252,
+   "to": 251,
+   "value": "t_5"
+  },
+  {
+   "from": 256,
+   "to": 255,
+   "value": "t_6"
+  },
+  {
+   "from": 255,
+   "to": 254,
+   "value": "t_7"
+  },
+  {
+   "from": 254,
+   "to": 251,
+   "value": "t_8"
+  },
+  {
+   "from": 251,
+   "to": 250,
+   "value": "t_9"
+  },
+  {
+   "from": 250,
+   "to": 259,
+   "value": "shape"
+  },
+  {
+   "from": 259,
+   "to": 260,
+   "value": "call"
+  },
+  {
+   "from": 260,
+   "to": 258,
+   "value": "t_10"
+  },
+  {
+   "from": 248,
+   "to": 258,
+   "value": "keep_prob"
+  },
+  {
+   "from": 258,
+   "to": 261,
+   "value": "call"
+  },
+  {
+   "from": 261,
+   "to": 257,
+   "value": "t_11"
+  },
+  {
+   "from": 248,
+   "to": 264,
+   "value": "keep_prob"
+  },
+  {
+   "from": 264,
+   "to": 263,
+   "value": "t_12"
+  },
+  {
+   "from": 257,
+   "to": 266,
+   "value": "random_tensor"
+  },
+  {
+   "from": 248,
+   "to": 266,
+   "value": "keep_prob"
+  },
+  {
+   "from": 266,
+   "to": 267,
+   "value": "call"
+  },
+  {
+   "from": 267,
+   "to": 265,
+   "value": "t_14"
+  },
+  {
+   "from": 257,
+   "to": 269,
+   "value": "random_tensor"
+  },
+  {
+   "from": 269,
+   "to": 268,
+   "value": "t_15"
+  },
+  {
+   "from": 273,
+   "to": 272,
+   "value": "t_0"
+  },
+  {
+   "from": 275,
+   "to": 274,
+   "value": "t_1"
+  },
+  {
+   "from": 277,
+   "to": 278,
+   "value": "call"
+  },
+  {
+   "from": 278,
+   "to": 276,
+   "value": "t_2"
+  },
+  {
+   "from": 280,
+   "to": 281,
+   "value": "call"
+  },
+  {
+   "from": 281,
+   "to": 279,
+   "value": "t_3"
+  },
+  {
+   "from": 284,
+   "to": 285,
+   "value": "call"
+  },
+  {
+   "from": 279,
+   "to": 285,
+   "value": "functions"
+  },
+  {
+   "from": 285,
+   "to": 283,
+   "value": "t_4"
+  },
+  {
+   "from": 288,
+   "to": 289,
+   "value": "call"
+  },
+  {
+   "from": 283,
+   "to": 289,
+   "value": "functions"
+  },
+  {
+   "from": 289,
+   "to": 287,
+   "value": "t_5"
+  },
+  {
+   "from": 287,
+   "to": 286,
+   "value": "t_6"
+  },
+  {
+   "from": 291,
+   "to": 292,
+   "value": "call"
+  },
+  {
+   "from": 283,
+   "to": 292,
+   "value": "functions"
+  },
+  {
+   "from": 292,
+   "to": 290,
+   "value": "t_7"
+  },
+  {
+   "from": 294,
+   "to": 295,
+   "value": "call"
+  },
+  {
+   "from": 290,
+   "to": 295,
+   "value": "functions"
+  },
+  {
+   "from": 295,
+   "to": 293,
+   "value": "t_8"
+  },
+  {
+   "from": 293,
+   "to": 298,
+   "value": "num_checkpointed"
+  },
+  {
+   "from": 298,
+   "to": 297,
+   "value": "t_9"
+  },
+  {
+   "from": 300,
+   "to": 299,
+   "value": "t_10"
+  },
+  {
+   "from": 302,
+   "to": 303,
+   "value": "call"
+  },
+  {
+   "from": 297,
+   "to": 303,
+   "value": "num_checkpointed"
+  },
+  {
+   "from": 303,
+   "to": 301,
+   "value": "t_11"
+  },
+  {
+   "from": 305,
+   "to": 306,
+   "value": "call"
+  },
+  {
+   "from": 301,
+   "to": 308,
+   "value": "start"
+  },
+  {
+   "from": 308,
+   "to": 307,
+   "value": "t_13"
+  },
+  {
+   "from": 307,
+   "to": 306,
+   "value": "t_14"
+  },
+  {
+   "from": 297,
+   "to": 309,
+   "value": "num_checkpointed"
+  },
+  {
+   "from": 309,
+   "to": 306,
+   "value": "t_15"
+  },
+  {
+   "from": 306,
+   "to": 304,
+   "value": "t_16"
+  },
+  {
+   "from": 311,
+   "to": 312,
+   "value": "call"
+  },
+  {
+   "from": 313,
+   "to": 314,
+   "value": "call"
+  },
+  {
+   "from": 301,
+   "to": 314,
+   "value": "start"
+  },
+  {
+   "from": 304,
+   "to": 314,
+   "value": "end"
+  },
+  {
+   "from": 290,
+   "to": 314,
+   "value": "functions"
+  },
+  {
+   "from": 314,
+   "to": 312,
+   "value": "t_17"
+  },
+  {
+   "from": 274,
+   "to": 312,
+   "value": "use_reentrant"
+  },
+  {
+   "from": 312,
+   "to": 310,
+   "value": "t_18"
+  },
+  {
+   "from": 318,
+   "to": 319,
+   "value": "call"
+  },
+  {
+   "from": 304,
+   "to": 320,
+   "value": "end"
+  },
+  {
+   "from": 320,
+   "to": 319,
+   "value": "t_19"
+  },
+  {
+   "from": 322,
+   "to": 323,
+   "value": "call"
+  },
+  {
+   "from": 290,
+   "to": 323,
+   "value": "functions"
+  },
+  {
+   "from": 323,
+   "to": 321,
+   "value": "t_20"
+  },
+  {
+   "from": 321,
+   "to": 319,
+   "value": "t_21"
+  },
+  {
+   "from": 290,
+   "to": 319,
+   "value": "functions"
+  },
+  {
+   "from": 319,
+   "to": 317,
+   "value": "t_22"
+  },
+  {
+   "from": 317,
+   "to": 324,
+   "value": "call"
+  },
+  {
+   "from": 310,
+   "to": 324,
+   "value": "x"
+  },
+  {
+   "from": 324,
+   "to": 316,
+   "value": "t_23"
+  },
+  {
+   "from": 310,
+   "to": 325,
+   "value": "x"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 16,
+   "child": 16
+  },
+  {
+   "parent": 16,
+   "child": 20
+  },
+  {
+   "parent": 16,
+   "child": 18
+  },
+  {
+   "parent": 16,
+   "child": 16
+  },
+  {
+   "parent": 23,
+   "child": 23
+  },
+  {
+   "parent": 23,
+   "child": 29
+  },
+  {
+   "parent": 23,
+   "child": 28
+  },
+  {
+   "parent": 23,
+   "child": 27
+  },
+  {
+   "parent": 27,
+   "child": 27
+  },
+  {
+   "parent": 27,
+   "child": 31
+  },
+  {
+   "parent": 27,
+   "child": 32
+  },
+  {
+   "parent": 27,
+   "child": 33
+  },
+  {
+   "parent": 27,
+   "child": 27
+  },
+  {
+   "parent": 27,
+   "child": 27
+  },
+  {
+   "parent": 27,
+   "child": 27
+  },
+  {
+   "parent": 27,
+   "child": 27
+  },
+  {
+   "parent": 23,
+   "child": 26
+  },
+  {
+   "parent": 23,
+   "child": 38
+  },
+  {
+   "parent": 23,
+   "child": 39
+  },
+  {
+   "parent": 23,
+   "child": 40
+  },
+  {
+   "parent": 23,
+   "child": 36
+  },
+  {
+   "parent": 23,
+   "child": 34
+  },
+  {
+   "parent": 23,
+   "child": 23
+  },
+  {
+   "parent": 23,
+   "child": 44
+  },
+  {
+   "parent": 23,
+   "child": 45
+  },
+  {
+   "parent": 23,
+   "child": 43
+  },
+  {
+   "parent": 23,
+   "child": 41
+  },
+  {
+   "parent": 23,
+   "child": 23
+  },
+  {
+   "parent": 53,
+   "child": 53
+  },
+  {
+   "parent": 53,
+   "child": 56
+  },
+  {
+   "parent": 53,
+   "child": 53
+  },
+  {
+   "parent": 53,
+   "child": 58
+  },
+  {
+   "parent": 53,
+   "child": 57
+  },
+  {
+   "parent": 53,
+   "child": 53
+  },
+  {
+   "parent": 60,
+   "child": 60
+  },
+  {
+   "parent": 60,
+   "child": 62
+  },
+  {
+   "parent": 60,
+   "child": 60
+  },
+  {
+   "parent": 60,
+   "child": 60
+  },
+  {
+   "parent": 59,
+   "child": 59
+  },
+  {
+   "parent": 59,
+   "child": 65
+  },
+  {
+   "parent": 59,
+   "child": 64
+  },
+  {
+   "parent": 63,
+   "child": 63
+  },
+  {
+   "parent": 63,
+   "child": 68
+  },
+  {
+   "parent": 63,
+   "child": 69
+  },
+  {
+   "parent": 63,
+   "child": 72
+  },
+  {
+   "parent": 63,
+   "child": 71
+  },
+  {
+   "parent": 70,
+   "child": 70
+  },
+  {
+   "parent": 70,
+   "child": 77
+  },
+  {
+   "parent": 70,
+   "child": 76
+  },
+  {
+   "parent": 70,
+   "child": 74
+  },
+  {
+   "parent": 70,
+   "child": 73
+  },
+  {
+   "parent": 70,
+   "child": 70
+  },
+  {
+   "parent": 70,
+   "child": 79
+  },
+  {
+   "parent": 70,
+   "child": 78
+  },
+  {
+   "parent": 70,
+   "child": 70
+  },
+  {
+   "parent": 63,
+   "child": 63
+  },
+  {
+   "parent": 59,
+   "child": 59
+  },
+  {
+   "parent": 81,
+   "child": 81
+  },
+  {
+   "parent": 81,
+   "child": 83
+  },
+  {
+   "parent": 81,
+   "child": 81
+  },
+  {
+   "parent": 81,
+   "child": 87
+  },
+  {
+   "parent": 81,
+   "child": 86
+  },
+  {
+   "parent": 81,
+   "child": 85
+  },
+  {
+   "parent": 85,
+   "child": 85
+  },
+  {
+   "parent": 85,
+   "child": 89
+  },
+  {
+   "parent": 85,
+   "child": 88
+  },
+  {
+   "parent": 85,
+   "child": 85
+  },
+  {
+   "parent": 85,
+   "child": 85
+  },
+  {
+   "parent": 81,
+   "child": 84
+  },
+  {
+   "parent": 81,
+   "child": 81
+  },
+  {
+   "parent": 95,
+   "child": 95
+  },
+  {
+   "parent": 95,
+   "child": 98
+  },
+  {
+   "parent": 95,
+   "child": 95
+  },
+  {
+   "parent": 95,
+   "child": 95
+  },
+  {
+   "parent": 94,
+   "child": 94
+  },
+  {
+   "parent": 94,
+   "child": 99
+  },
+  {
+   "parent": 94,
+   "child": 94
+  },
+  {
+   "parent": 94,
+   "child": 94
+  },
+  {
+   "parent": 94,
+   "child": 94
+  },
+  {
+   "parent": 94,
+   "child": 94
+  },
+  {
+   "parent": 101,
+   "child": 101
+  },
+  {
+   "parent": 101,
+   "child": 104
+  },
+  {
+   "parent": 101,
+   "child": 101
+  },
+  {
+   "parent": 101,
+   "child": 101
+  },
+  {
+   "parent": 100,
+   "child": 100
+  },
+  {
+   "parent": 100,
+   "child": 105
+  },
+  {
+   "parent": 100,
+   "child": 100
+  },
+  {
+   "parent": 100,
+   "child": 100
+  },
+  {
+   "parent": 100,
+   "child": 100
+  },
+  {
+   "parent": 100,
+   "child": 100
+  },
+  {
+   "parent": 126,
+   "child": 126
+  },
+  {
+   "parent": 126,
+   "child": 130
+  },
+  {
+   "parent": 126,
+   "child": 129
+  },
+  {
+   "parent": 126,
+   "child": 128
+  },
+  {
+   "parent": 126,
+   "child": 126
+  },
+  {
+   "parent": 150,
+   "child": 150
+  },
+  {
+   "parent": 150,
+   "child": 154
+  },
+  {
+   "parent": 150,
+   "child": 153
+  },
+  {
+   "parent": 150,
+   "child": 152
+  },
+  {
+   "parent": 150,
+   "child": 150
+  },
+  {
+   "parent": 175,
+   "child": 175
+  },
+  {
+   "parent": 175,
+   "child": 179
+  },
+  {
+   "parent": 175,
+   "child": 178
+  },
+  {
+   "parent": 175,
+   "child": 177
+  },
+  {
+   "parent": 175,
+   "child": 175
+  },
+  {
+   "parent": 202,
+   "child": 202
+  },
+  {
+   "parent": 202,
+   "child": 206
+  },
+  {
+   "parent": 202,
+   "child": 204
+  },
+  {
+   "parent": 202,
+   "child": 202
+  },
+  {
+   "parent": 202,
+   "child": 202
+  },
+  {
+   "parent": 201,
+   "child": 201
+  },
+  {
+   "parent": 201,
+   "child": 209
+  },
+  {
+   "parent": 201,
+   "child": 208
+  },
+  {
+   "parent": 201,
+   "child": 207
+  },
+  {
+   "parent": 201,
+   "child": 201
+  },
+  {
+   "parent": 201,
+   "child": 212
+  },
+  {
+   "parent": 201,
+   "child": 210
+  },
+  {
+   "parent": 201,
+   "child": 201
+  },
+  {
+   "parent": 229,
+   "child": 229
+  },
+  {
+   "parent": 229,
+   "child": 235
+  },
+  {
+   "parent": 229,
+   "child": 236
+  },
+  {
+   "parent": 229,
+   "child": 234
+  },
+  {
+   "parent": 229,
+   "child": 232
+  },
+  {
+   "parent": 229,
+   "child": 229
+  },
+  {
+   "parent": 237,
+   "child": 237
+  },
+  {
+   "parent": 237,
+   "child": 238
+  },
+  {
+   "parent": 237,
+   "child": 237
+  },
+  {
+   "parent": 244,
+   "child": 244
+  },
+  {
+   "parent": 244,
+   "child": 246
+  },
+  {
+   "parent": 244,
+   "child": 244
+  },
+  {
+   "parent": 244,
+   "child": 244
+  },
+  {
+   "parent": 243,
+   "child": 243
+  },
+  {
+   "parent": 243,
+   "child": 247
+  },
+  {
+   "parent": 243,
+   "child": 243
+  },
+  {
+   "parent": 263,
+   "child": 263
+  },
+  {
+   "parent": 263,
+   "child": 263
+  },
+  {
+   "parent": 263,
+   "child": 263
+  },
+  {
+   "parent": 262,
+   "child": 262
+  },
+  {
+   "parent": 262,
+   "child": 267
+  },
+  {
+   "parent": 262,
+   "child": 262
+  },
+  {
+   "parent": 272,
+   "child": 272
+  },
+  {
+   "parent": 272,
+   "child": 275
+  },
+  {
+   "parent": 272,
+   "child": 274
+  },
+  {
+   "parent": 272,
+   "child": 272
+  },
+  {
+   "parent": 276,
+   "child": 276
+  },
+  {
+   "parent": 276,
+   "child": 281
+  },
+  {
+   "parent": 276,
+   "child": 279
+  },
+  {
+   "parent": 276,
+   "child": 276
+  },
+  {
+   "parent": 282,
+   "child": 282
+  },
+  {
+   "parent": 282,
+   "child": 285
+  },
+  {
+   "parent": 282,
+   "child": 283
+  },
+  {
+   "parent": 282,
+   "child": 282
+  },
+  {
+   "parent": 286,
+   "child": 286
+  },
+  {
+   "parent": 286,
+   "child": 292
+  },
+  {
+   "parent": 286,
+   "child": 290
+  },
+  {
+   "parent": 286,
+   "child": 286
+  },
+  {
+   "parent": 296,
+   "child": 296
+  },
+  {
+   "parent": 296,
+   "child": 298
+  },
+  {
+   "parent": 296,
+   "child": 297
+  },
+  {
+   "parent": 296,
+   "child": 296
+  },
+  {
+   "parent": 301,
+   "child": 301
+  },
+  {
+   "parent": 301,
+   "child": 301
+  },
+  {
+   "parent": 301,
+   "child": 308
+  },
+  {
+   "parent": 301,
+   "child": 307
+  },
+  {
+   "parent": 301,
+   "child": 309
+  },
+  {
+   "parent": 301,
+   "child": 306
+  },
+  {
+   "parent": 301,
+   "child": 304
+  },
+  {
+   "parent": 301,
+   "child": 314
+  },
+  {
+   "parent": 301,
+   "child": 312
+  },
+  {
+   "parent": 301,
+   "child": 310
+  },
+  {
+   "parent": 301,
+   "child": 301
+  },
+  {
+   "parent": 315,
+   "child": 315
+  },
+  {
+   "parent": 315,
+   "child": 320
+  },
+  {
+   "parent": 315,
+   "child": 323
+  },
+  {
+   "parent": 315,
+   "child": 321
+  },
+  {
+   "parent": 315,
+   "child": 319
+  },
+  {
+   "parent": 315,
+   "child": 324
+  },
+  {
+   "parent": 315,
+   "child": 316
+  },
+  {
+   "parent": 315,
+   "child": 315
+  }
+ ],
+ "leaves": [
+  "k_F_batch_norm/8",
+  "k_F_dropout/3",
+  "k_F_linear/3",
+  "k__assert/2",
+  "k_chain_from_iterable/1",
+  "k_dynamic/1",
+  "k_float/1",
+  "k_getattr/3",
+  "k_getattr_bias/1",
+  "k_getattr_blocks/1",
+  "k_getattr_drop_prob/1",
+  "k_getattr_drop_rate/1",
+  "k_getattr_dtype/1",
+  "k_getattr_eps/1",
+  "k_getattr_grad_checkpointing/1",
+  "k_getattr_has_skip/1",
+  "k_getattr_momentum/1",
+  "k_getattr_ndim/1",
+  "k_getattr_num_batches_tracked/1",
+  "k_getattr_running_mean/1",
+  "k_getattr_running_var/1",
+  "k_getattr_scale_by_keep/1",
+  "k_getattr_shape/1",
+  "k_getattr_track_running_stats/1",
+  "k_getattr_training/1",
+  "k_getattr_weight/1",
+  "k_isinstance/2",
+  "k_len/1",
+  "k_m_aa/2",
+  "k_m_act/2",
+  "k_m_act2/2",
+  "k_m_add_/2",
+  "k_m_bernoulli_/2",
+  "k_m_blocks/2",
+  "k_m_children/1",
+  "k_m_conv/2",
+  "k_m_conv_exp/2",
+  "k_m_conv_head/2",
+  "k_m_conv_pwl/2",
+  "k_m_conv_stem/2",
+  "k_m_div_/2",
+  "k_m_drop/2",
+  "k_m_dw_end/2",
+  "k_m_flatten/2",
+  "k_m_layer_scale/2",
+  "k_m_new_empty/2",
+  "k_m_pool/2",
+  "k_m_se/2",
+  "k_m_to/2",
+  "k_min/2",
+  "k_op_add/2",
+  "k_op_div/2",
+  "k_op_eq/2",
+  "k_op_getitem/2",
+  "k_op_gt/2",
+  "k_op_is/2",
+  "k_op_isnot/2",
+  "k_op_isub/2",
+  "k_op_mult/2",
+  "k_op_not/1",
+  "k_op_sub/2",
+  "k_op_usub/1",
+  "k_range/3",
+  "k_run_function/3",
+  "k_torch_jit_is_scripting/0",
+  "k_torch_utils_checkpoint_checkpoint/3",
+  "k_tuple/1"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/conv_bn_act.py:94",
+   "a": "T_ConvNormAct",
+   "b": "T_BatchNormAct2d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/linear.py:15",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py:103",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py:111",
+   "a": "Bool",
+   "b": "F32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py:111",
+   "a": "Bool",
+   "b": "F32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/norm_act.py:111",
+   "a": "Bool",
+   "b": "F32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:136",
+   "a": "T_ConvBnAct",
+   "b": "T_BatchNormAct2d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:137",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:137",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:139",
+   "a": "T_ConvBnAct",
+   "b": "T_DropPath"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:139",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:139",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:139",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:137",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:139",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:754",
+   "a": "T_EdgeResidual",
+   "b": "T_BatchNormAct2d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:755",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:755",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:756",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:756",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:758",
+   "a": "T_EdgeResidual",
+   "b": "T_BatchNormAct2d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:760",
+   "a": "T_EdgeResidual",
+   "b": "T_DropPath"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:755",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:756",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:477",
+   "a": "T_UniversalInvertedResidual",
+   "b": "T_ConvNormAct"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:478",
+   "a": "T_UniversalInvertedResidual",
+   "b": "T_ConvNormAct"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:479",
+   "a": "T_UniversalInvertedResidual",
+   "b": "T_ConvNormAct"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:480",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:480",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:481",
+   "a": "T_UniversalInvertedResidual",
+   "b": "T_ConvNormAct"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:482",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:482",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:483",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:483",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:485",
+   "a": "T_UniversalInvertedResidual",
+   "b": "T_DropPath"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:485",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:485",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:485",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:480",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:482",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:483",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_efficientnet_blocks.py:485",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:187",
+   "a": "T_Any",
+   "b": "F32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:187",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:304",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:304",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:305",
+   "a": "T_MobileNetV3",
+   "b": "T_BatchNormAct2d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:305",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:305",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:305",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:307",
+   "a": "Bool",
+   "b": "T_Sequential"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:307",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:307",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:307",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:307",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:309",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:309",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:304",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:305",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:307",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:309",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:322",
+   "a": "T_MobileNetV3",
+   "b": "T_SelectAdaptivePool2d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:322",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:322",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:322",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:323",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:323",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:324",
+   "a": "T_MobileNetV3",
+   "b": "T_BatchNormAct2d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:324",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:324",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:324",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:325",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:325",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:326",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:326",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:328",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:328",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:331",
+   "a": "T_MobileNetV3",
+   "b": "T_Linear"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:322",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:323",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:324",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:325",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:326",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/mobilenetv3.py:328",
+   "a": "Bool",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:168",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:168",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:168",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:171",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/layers/drop.py:175",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:256",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:256",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:257",
+   "a": "Option[Bool]",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:267",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:267",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:271",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:271",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:273",
+   "a": "T_Any",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:275",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:275",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:276",
+   "a": "T_Tensor",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:277",
+   "a": "Bool",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:279",
+   "a": "F32",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:279",
+   "a": "F32",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:285",
+   "a": "Bool",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:257",
+   "a": "Option[Bool]",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:267",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:271",
+   "a": "Bool",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:275",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:277",
+   "a": "Bool",
+   "b": "N32"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/_manipulate.py:279",
+   "a": "F32",
+   "b": "T_Any"
+  }
+ ]
+}
