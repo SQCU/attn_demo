@@ -89,22 +89,22 @@
       {
         "directive_id": "bitcrush_chromatic_smear",
         "semantic_relation": "continuation_under_corruption",
-        "instruction": "Begin from what the sequence appears about to continue, then have bitcrush and chromatic-aberration smearing progressively enshroud and replace that expected continuation rather than merely decorating it."
+        "instruction": "Treat the apparent sequence as something whose expected continuation is displaced: bitcrush and chromatic-aberration smearing enshroud and replace the expected continuation rather than merely decorating it."
       },
       {
         "directive_id": "melting_cake_cut",
         "semantic_relation": "allusive_material_transformation",
-        "instruction": "Maintain an allusive correspondence to the active background, still life, character, or object of focus while it continuously shifts in art style toward a greasy, slightly melting cake, which is then cut in half in the manner of a clickbait vertical video."
+        "instruction": "Keep an allusive relationship to the input while the scene progressively becomes a greasy, slightly melting cake that is cut in half like vertical-video clickbait."
       },
       {
         "directive_id": "low_budget_animatic",
         "semantic_relation": "allusive_production_pastiche",
-        "instruction": "Restage the sequence's recognizable meanings and motifs as an obvious pastiche at a lower production budget which eventually becomes a badly rigged animatic in the style of an Inferno Cop episode."
+        "instruction": "Restage the sequence's recognizable meanings and motifs as a low-budget pastiche that eventually becomes a badly rigged Inferno Cop-style animatic."
       },
       {
         "directive_id": "model_free_continuation",
         "semantic_relation": "semantic_contradiction",
-        "instruction": "Contradict or abandon the reference frames and their implied action: request whatever video you feel like requesting instead of continuing what the sequence appears to mean."
+        "instruction": "Contradict or abandon the reference frames and their implied action: write whatever you feel like writing about instead, expressed as a concrete request for a synthesized video."
       }
     ]
   },
@@ -123,6 +123,6 @@
     "repetition_penalty": 1.0,
     "frequency_penalty": 0.0,
     "presence_penalty": 0.0,
-    "max_tokens": 16000
+    "max_completion_tokens": 16384
   }
 }

@@ -5,7 +5,8 @@ Each source file is decoded exactly once at low FPS for accelerator-resident
 temporal-Gram statistics.  The resulting 10,000 spans are balanced across the
 six configured pulls and their files.  Only three finite still anchors and
 compact immutable Parquet rows survive the scan; source videos never enter the
-label-serving tree.
+label-serving tree.  Each retained span materializes forty one-pass requests,
+each asking Gemma for descriptive and requesting sentence blocks together.
 """
 
 from argparse import ArgumentParser
@@ -29,7 +30,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from codec.minimax_h3_query_campaign import (
-    compile_observation_requests,
+    compile_query_requests,
     construct_balanced_span_schedule,
     construct_candidate_window_grid,
     construct_query_axes,
@@ -502,23 +503,23 @@ def main() -> None:
         phase="spans",
     )
     axes = construct_query_axes(campaign["query_design"])
-    observations = compile_observation_requests(
+    queries = compile_query_requests(
         spans=spans,
         query_axes=axes,
         campaign_seed=int(sampling["seed"]),
     )
-    observation_rows = tuple(_row(request) for request in observations)
+    query_rows = tuple(_row(request) for request in queries)
     _write_shards(
-        observation_rows,
-        artifact_root / "requests/observations",
+        query_rows,
+        artifact_root / "requests/queries",
         shard_rows,
-        format_name="minimax_h3_query_requests_v1",
-        phase="observations",
+        format_name="minimax_h3_query_requests_v2",
+        phase="queries",
     )
     _atomic_json(
         artifact_root / "campaign-manifest.json",
         {
-            "format": "minimax_h3_anime_query_campaign_v1",
+            "format": "minimax_h3_anime_query_campaign_v2",
             "configuration": str(campaign_path),
             "configuration_sha256": hashlib.sha256(
                 campaign_path.read_bytes()
@@ -526,11 +527,7 @@ def main() -> None:
             "created_at": datetime.now(timezone.utc).isoformat(),
             "media_count": len(probes),
             "span_count": len(spans),
-            "observation_request_count": len(observation_rows),
-            "materialized_continuation_request_count": (
-                len(spans)
-                * int(campaign["query_design"]["materialized_continuations_per_span"])
-            ),
+            "query_request_count": len(query_rows),
         },
     )
 

@@ -9,7 +9,7 @@ blocks are continuously published as no-clobber Parquet parts.
 """
 
 from argparse import ArgumentParser
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
 import hashlib
@@ -18,7 +18,6 @@ import json
 import os
 from pathlib import Path
 from queue import Queue
-import re
 import sys
 import time
 from typing import Any, Iterable, Mapping, NamedTuple, Sequence
@@ -449,6 +448,7 @@ def _parse_blocks(content: str, output_format: str) -> ParsedBlocks:
 def _send_once(
     row: Mapping[str, Any], replica: Replica, labeler: Mapping[str, Any]
 ) -> TransportResult:
+    raw = ""
     try:
         payload = _payload(row, replica, labeler)
         request = urllib.request.Request(
@@ -463,12 +463,23 @@ def _send_once(
             raw = response.read().decode("utf-8", errors="replace")
             status = int(response.status)
         parsed = json.loads(raw)
-        return TransportResult(raw, _response_text(parsed), "", status, False)
+        message = parsed["choices"][0]["message"]
+        return TransportResult(
+            raw,
+            _message_text(message.get("content")),
+            _message_text(message.get("reasoning")),
+            _message_text(message.get("reasoning_content")),
+            "",
+            status,
+            False,
+        )
     except urllib.error.HTTPError as error:
         raw = error.read().decode("utf-8", errors="replace")
         status = int(error.code)
         return TransportResult(
             raw,
+            "",
+            "",
             "",
             f"http_{status}: {error.reason}",
             status,
@@ -476,7 +487,13 @@ def _send_once(
         )
     except Exception as error:  # noqa: BLE001 - failure is durable row data
         return TransportResult(
-            "", "", f"{type(error).__name__}: {error}", 0, True
+            raw,
+            "",
+            "",
+            "",
+            f"{type(error).__name__}: {error}",
+            0,
+            True,
         )
 
 
@@ -523,24 +540,11 @@ def _run_request(
         row, replica, labeler, _retry_schedule(labeler)
     )
     completed = datetime.now(timezone.utc)
-    structured = _structured_response(
-        transport.parsed_text, row
-    ) if not transport.error else StructuredResponse(
-        "", (), "", "", "transport_error", transport.error
+    parsed = (
+        _parse_blocks(transport.response_content, str(row["output_format"]))
+        if not transport.error
+        else ParsedBlocks("", "", (), (), "transport_error", transport.error)
     )
-    response_schema = _response_schema(row)
-    response_schema_json = json.dumps(
-        response_schema, sort_keys=True, separators=(",", ":")
-    )
-    prompt_hash = hashlib.sha256(
-        "\0".join(
-            (
-                str(row["system_prompt"]),
-                str(row["prefix_prompt"]),
-                str(row["suffix_prompt"]),
-            )
-        ).encode("utf-8")
-    ).hexdigest()
     parameters = {
         "temperature": float(labeler["temperature"]),
         "top_p": float(labeler["top_p"]),
@@ -549,21 +553,45 @@ def _run_request(
         "repetition_penalty": float(labeler["repetition_penalty"]),
         "frequency_penalty": float(labeler["frequency_penalty"]),
         "presence_penalty": float(labeler["presence_penalty"]),
-        "max_tokens": int(labeler["max_tokens"]),
+        "max_completion_tokens": int(labeler["max_completion_tokens"]),
+        "chat_template_kwargs": {
+            "enable_thinking": True,
+            "preserve_thinking": False,
+        },
+        "include_reasoning": True,
     }
     status = (
         "transport_error"
         if transport.error
-        else "success" if structured.parse_status == "matched" else "schema_error"
+        else "success" if parsed.parse_status == "parsed" else "parse_error"
     )
+    descriptive_count = len(parsed.descriptive_sentences)
+    requesting_count = len(parsed.requesting_sentences)
+    descriptive_expected = int(row["descriptive_sentence_count"])
+    requesting_expected = int(row["requesting_sentence_count"])
     return {
         "query_id": str(row["query_id"]),
         "span_id": str(row["span_id"]),
+        "collection_id": str(row["collection_id"]),
+        "media_id": str(row["media_id"]),
         "presentation_id": str(row["presentation_id"]),
         "directive_id": str(row["directive_id"]),
-        "expected_sentence_count": int(row["sentence_count"]),
-        "observed_sentence_count": len(structured.sentences),
-        "parse_status": structured.parse_status,
+        "semantic_relation": str(row["semantic_relation"]),
+        "length_pair_ordinal": int(row["length_pair_ordinal"]),
+        "expected_descriptive_sentence_count": descriptive_expected,
+        "expected_requesting_sentence_count": requesting_expected,
+        "observed_descriptive_sentence_count": descriptive_count,
+        "observed_requesting_sentence_count": requesting_count,
+        "descriptive_sentence_count_match": (
+            descriptive_count == descriptive_expected
+        ),
+        "requesting_sentence_count_match": requesting_count == requesting_expected,
+        "sentence_counts_match": (
+            descriptive_count == descriptive_expected
+            and requesting_count == requesting_expected
+        ),
+        "output_format": str(row["output_format"]),
+        "parse_status": parsed.parse_status,
         "sampling_seed": int(row["sampling_seed"]),
         "replica": replica.name,
         "endpoint": replica.url,
@@ -577,31 +605,25 @@ def _run_request(
         "completed_at": completed.isoformat(),
         "latency_seconds": (completed - started).total_seconds(),
         "request_parameters_json": json.dumps(parameters, sort_keys=True),
-        "response_schema_json": response_schema_json,
-        "response_schema_sha256": hashlib.sha256(
-            response_schema_json.encode("utf-8")
-        ).hexdigest(),
-        "prompt_sha256": prompt_hash,
+        "prompt_sha256": str(row["prompt_sha256"]),
         "anchor_sha256_json": json.dumps(row["anchor_sha256"]),
         "raw_response": transport.raw_response,
-        "response_content": transport.parsed_text,
-        "structured_response_json": structured.structured_response_json,
-        "reasoning_trace_json": structured.reasoning_trace_json,
-        "sentences_json": json.dumps(structured.sentences),
-        "parsed_text": structured.parsed_text,
-        "error": transport.error or structured.error,
+        "response_final": transport.response_content,
+        "response_reasoning": transport.response_reasoning,
+        "response_reasoning_content": transport.response_reasoning_content,
+        "descriptive_sentences_json": json.dumps(
+            parsed.descriptive_sentences, ensure_ascii=False
+        ),
+        "requesting_sentences_json": json.dumps(
+            parsed.requesting_sentences, ensure_ascii=False
+        ),
+        "descriptive": parsed.descriptive,
+        "requesting": parsed.requesting,
+        "error": transport.error or parsed.error,
         "provenance_json": json.dumps(
-            dict(row), sort_keys=True, separators=(",", ":")
+            dict(row), ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ),
     }
-
-
-def _run_group(
-    group: RequestGroup, labeler: Mapping[str, Any]
-) -> tuple[dict[str, Any], ...]:
-    return tuple(
-        _run_request(row, group.replica, labeler) for row in group.rows
-    )
 
 
 def _lane_programs(
@@ -612,7 +634,7 @@ def _lane_programs(
 ) -> tuple[LaneProgram, ...]:
     """Allocate new prefix groups to the least-loaded lane of their replica.
 
-    Affinity and load storage are owned by ``_run_phase`` and survive bounded
+    Affinity and load storage are owned by ``_run_queries`` and survive bounded
     request batches.  Consequently a group split across Parquet shards still
     executes serially on one lane, while the first ``replica.lanes`` distinct
     groups occupy every lane exactly once instead of colliding under a hash.
@@ -652,19 +674,21 @@ def _lane_programs(
 
 
 def _run_lane(
-    program: LaneProgram, labeler: Mapping[str, Any]
-) -> tuple[dict[str, Any], ...]:
-    return tuple(
-        row
-        for group in program.groups
-        for row in _run_group(group, labeler)
-    )
+    program: LaneProgram,
+    labeler: Mapping[str, Any],
+    arrivals: Queue[dict[str, Any] | None],
+) -> None:
+    try:
+        for group in program.groups:
+            for row in group.rows:
+                arrivals.put(_run_request(row, group.replica, labeler))
+    finally:
+        arrivals.put(None)
 
 
 def _publish_result_rows(
     rows: Sequence[Mapping[str, Any]],
     *,
-    phase: str,
     request_part: str,
     result_directory: Path,
     part_rows: int,
@@ -685,7 +709,10 @@ def _publish_result_rows(
         _atomic_parquet(
             destination,
             part,
-            metadata={"format": "minimax_h3_query_results_v1", "phase": phase},
+            metadata={
+                "format": "minimax_h3_two_block_query_results_v1",
+                "phase": "queries",
+            },
         )
 
 
@@ -710,8 +737,7 @@ def _bounded_group_stream(
         yield tuple(buffered)
 
 
-def _run_phase(
-    phase: str,
+def _run_queries(
     request_directory: Path,
     result_directory: Path,
     replicas: Sequence[Replica],
@@ -729,7 +755,6 @@ def _run_phase(
     unpublished: list[Mapping[str, Any]] = []
     result_part_ordinal = 0
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        execute_lane = partial(_run_lane, labeler=labeler)
         for groups in (
             _bounded_group_stream(request_directory, complete, replicas)
         ):
@@ -739,108 +764,45 @@ def _run_phase(
                 lane_affinity,
                 lane_work_rows,
             )
+            arrivals: Queue[dict[str, Any] | None] = Queue()
+            execute_lane = partial(
+                _run_lane,
+                labeler=labeler,
+                arrivals=arrivals,
+            )
             futures = tuple(
                 executor.submit(execute_lane, program) for program in programs
             )
-            for future in as_completed(futures):
-                arrived = future.result()
-                cursor = 0
-                while cursor < len(arrived):
-                    capacity = part_rows - len(unpublished)
-                    boundary = min(cursor + capacity, len(arrived))
-                    unpublished.extend(arrived[cursor:boundary])
-                    cursor = boundary
+            completed_programs = 0
+            while completed_programs < len(programs):
+                arrived = arrivals.get()
+                if arrived is None:
+                    completed_programs += 1
+                else:
+                    unpublished.append(arrived)
                     if len(unpublished) == part_rows:
                         _publish_result_rows(
                             unpublished,
-                            phase=phase,
                             request_part=f"stream-{result_part_ordinal:08d}",
                             result_directory=result_directory,
                             part_rows=part_rows,
                         )
                         unpublished.clear()
                         result_part_ordinal += 1
+            tuple(future.result() for future in futures)
     if unpublished:
         _publish_result_rows(
             unpublished,
-            phase=phase,
             request_part=f"stream-{result_part_ordinal:08d}",
             result_directory=result_directory,
             part_rows=part_rows,
         )
 
 
-def _write_continuation_requests(
-    artifact_root: Path,
-    campaign: Mapping[str, Any],
-) -> None:
-    successful_results = _successful_observation_results(
-        artifact_root / "results/observations"
-    )
-    shard_rows = int(campaign["labeler"]["request_shard_rows"])
-    directory = artifact_root / "requests/continuations"
-    observation_directory = artifact_root / "requests/observations"
-    for observation_path in sorted(observation_directory.glob("part-*.parquet")):
-        observation_requests = tuple(pq.read_table(observation_path).to_pylist())
-        compilation = compile_continuation_requests(
-            observation_requests=observation_requests,
-            observation_results=successful_results,
-            query_axes=campaign["query_design"],
-            campaign_seed=int(campaign["sampling"]["seed"]),
-        )
-        requests = compilation.requests
-        unresolved = tuple(
-            {
-                "observation_query_id": str(query_id),
-                "observation_request_part": observation_path.name,
-                "status": "unresolved_parent",
-                "recorded_at": datetime.now(timezone.utc).isoformat(),
-            }
-            for query_id in compilation.unresolved_parent_query_ids
-        )
-        if unresolved:
-            _atomic_parquet(
-                artifact_root
-                / "receipts/unresolved-observations"
-                / f"part-{observation_path.stem.removeprefix('part-')}.parquet",
-                unresolved,
-                metadata={
-                    "format": "minimax_h3_unresolved_observation_parents_v1"
-                },
-            )
-        if not unresolved:
-            for ordinal, start in enumerate(range(0, len(requests), shard_rows)):
-                rows = tuple(
-                    dict(row._asdict())
-                    for row in requests[start : start + shard_rows]
-                )
-                _atomic_parquet(
-                    directory
-                    / f"part-{observation_path.stem.removeprefix('part-')}-{ordinal:04d}.parquet",
-                    rows,
-                    metadata={
-                        "format": "minimax_h3_query_requests_v1",
-                        "phase": "continuations",
-                    },
-                )
-
-
-def _observation_action(context: RunContext) -> None:
-    _run_phase(
-        "observations",
-        context.artifact_root / "requests/observations",
-        context.artifact_root / "results/observations",
-        context.replicas,
-        context.campaign["labeler"],
-    )
-
-
-def _continuation_action(context: RunContext) -> None:
-    _write_continuation_requests(context.artifact_root, context.campaign)
-    _run_phase(
-        "continuations",
-        context.artifact_root / "requests/continuations",
-        context.artifact_root / "results/continuations",
+def _query_action(context: RunContext) -> None:
+    _run_queries(
+        context.artifact_root / "requests/queries",
+        context.artifact_root / "results/queries",
         context.replicas,
         context.campaign["labeler"],
     )
@@ -851,7 +813,7 @@ def main() -> None:
     parser.add_argument("--configuration", type=Path, required=True)
     parser.add_argument(
         "operation",
-        choices=("observations", "continuations", "all"),
+        choices=("queries",),
     )
     arguments = parser.parse_args()
     admit_open_file_capacity(4096)
@@ -859,16 +821,7 @@ def main() -> None:
     artifact_root = _artifact_root(campaign)
     replicas = _replicas(campaign)
     context = RunContext(campaign, artifact_root, replicas)
-    actions = {
-        "observations": _observation_action,
-        "continuations": _continuation_action,
-    }
-    schedules = {
-        "observations": ("observations",),
-        "continuations": ("continuations",),
-        "all": ("observations", "continuations"),
-    }
-    tuple(actions[name](context) for name in schedules[arguments.operation])
+    _query_action(context)
 
 
 if __name__ == "__main__":
