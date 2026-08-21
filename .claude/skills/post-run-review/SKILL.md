@@ -20,9 +20,13 @@ User directive, 2026-08-21, verbatim:
 ## Operational checklist (all three before any run report)
 
 1. FIGURES: pull the run's evidence renders (view PNGs, route
-   comparison panels) to the local evidence mirror, compose the
-   relevant comparison panels, and LOOK at them before writing any
-   claim.  A number without its render is unverified.  Include figure
+   comparison panels) to the in-repo evidence mirror
+   (figures/evidence_mirror/<run>/ — NEVER /tmp; figures and output
+   statistics carry semantic meaning in the unforeseeable future and
+   agents never fully understand why an experiment is being scoped),
+   compose the relevant comparison panels, and LOOK at them before
+   writing any claim.  Report page sources live in reports/, render
+   scripts in tools/.  A number without its render is unverified.  Include figure
    paths in the report and receipt doc.
 2. DISTRIBUTIONS: every reported measure carries mean AND variance (or
    std) over its pre-reduction population - across draws, views,
