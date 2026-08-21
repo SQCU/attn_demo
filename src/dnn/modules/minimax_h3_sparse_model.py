@@ -57,10 +57,9 @@ class SparseH3DenoiserOutput(NamedTuple):
 
 
 class SparseH3DenoiserHidden(NamedTuple):
-    """Modality-selected terminal rows and their explicit route records."""
+    """Packed terminal sequence and its explicit route records."""
 
-    video: torch.Tensor
-    audio: torch.Tensor
+    sequence: torch.Tensor
     text_refiner_routes: tuple[H3ExpertRouting, ...]
     block_routes: tuple[H3ExpertRouting, ...]
 
@@ -113,8 +112,8 @@ class SparseH3TokenRefiner(torch.nn.Module):
         return SparseH3TokenRefinerOutput(self.final_norm(hidden), tuple(routes))
 
 
-class AdaLNFreeSparseH3Denoiser(torch.nn.Module):
-    """H3-shaped sparse student with one embedding-boundary time carrier."""
+class AdaLNFreeSparseH3Body(torch.nn.Module):
+    """Shared H3 body ending at the packed, normalized residual sequence."""
 
     def __init__(
         self,
@@ -127,8 +126,6 @@ class AdaLNFreeSparseH3Denoiser(torch.nn.Module):
         condition_logits: tuple[torch.Tensor, ...],
         condition_amplitudes: tuple[torch.Tensor, ...],
         output_norm: torch.nn.Module,
-        video_output: torch.nn.Module,
-        audio_output: torch.nn.Module,
     ) -> None:
         super().__init__()
         self.video_input = video_input
@@ -144,10 +141,8 @@ class AdaLNFreeSparseH3Denoiser(torch.nn.Module):
             tuple(torch.nn.Parameter(value.float()) for value in condition_amplitudes)
         )
         self.output_norm = output_norm
-        self.video_output = video_output
-        self.audio_output = audio_output
 
-    def forward_hidden(
+    def forward(
         self,
         video_hidden: torch.Tensor,
         audio_hidden: torch.Tensor,
@@ -203,11 +198,25 @@ class AdaLNFreeSparseH3Denoiser(torch.nn.Module):
 
         hidden = self.output_norm(hidden)
         return SparseH3DenoiserHidden(
-            hidden.index_select(1, layout.video_indices),
-            hidden.index_select(1, layout.audio_indices),
+            hidden,
             text_refiner.routes,
             tuple(route_records),
         )
+
+
+class AdaLNFreeSparseH3Denoiser(torch.nn.Module):
+    """Trainable H3 body plus its ordinary full-row output projections."""
+
+    def __init__(
+        self,
+        body: AdaLNFreeSparseH3Body,
+        video_output: torch.nn.Module,
+        audio_output: torch.nn.Module,
+    ) -> None:
+        super().__init__()
+        self.body = body
+        self.video_output = video_output
+        self.audio_output = audio_output
 
     def forward(
         self,
@@ -216,21 +225,22 @@ class AdaLNFreeSparseH3Denoiser(torch.nn.Module):
         text_hidden: torch.Tensor,
         layout: H3PackedExecutionLayout,
     ) -> SparseH3DenoiserOutput:
-        selected = self.forward_hidden(
+        hidden = self.body(
             video_hidden,
             audio_hidden,
             text_hidden,
             layout,
         )
         return SparseH3DenoiserOutput(
-            self.video_output(selected.video),
-            self.audio_output(selected.audio),
-            selected.text_refiner_routes,
-            selected.block_routes,
+            self.video_output(hidden.sequence).index_select(1, layout.video_indices),
+            self.audio_output(hidden.sequence).index_select(1, layout.audio_indices),
+            hidden.text_refiner_routes,
+            hidden.block_routes,
         )
 
 
 __all__ = [
+    "AdaLNFreeSparseH3Body",
     "AdaLNFreeSparseH3Denoiser",
     "H3PackedExecutionLayout",
     "SparseH3DenoiserHidden",

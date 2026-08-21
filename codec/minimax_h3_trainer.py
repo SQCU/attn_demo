@@ -57,7 +57,6 @@ from codec.minimax_h3_humansand_output import (
     ArtifactHumanSandH3InferenceDenoiser,
     ArtifactHumanSandH3MeasuredDenoiser,
     ArtifactHumanSandH3MeasuredFinalProjection,
-    H3FinalProjectionPoint,
 )
 from codec.minimax_h3_measurement import H3FinalProjectionMeasurementProgram
 from codec.minimax_h3_sparse_compiler import (
@@ -91,6 +90,7 @@ from src.dnn.modules.minimax_h3_sparse_ffn import (
     H3FourierTimestepCarrier,
 )
 from src.dnn.modules.minimax_h3_sparse_model import (
+    AdaLNFreeSparseH3Body,
     AdaLNFreeSparseH3Denoiser,
     SparseH3TokenRefiner,
 )
@@ -614,7 +614,7 @@ def construct_h3_sparse_denoiser(
     )
     with torch.no_grad():
         output_norm.weight.copy_(teacher.norm_out.norm.weight)
-    return AdaLNFreeSparseH3Denoiser(
+    body = AdaLNFreeSparseH3Body(
         video_input=copy.deepcopy(teacher.proj_in),
         audio_input=copy.deepcopy(teacher.audio_proj_in),
         text_input=copy.deepcopy(teacher.context_embedder),
@@ -632,9 +632,8 @@ def construct_h3_sparse_denoiser(
             block.routes.amplitudes for block in artifact.ffn_blocks
         ),
         output_norm=output_norm,
-        video_output=video_output,
-        audio_output=audio_output,
     )
+    return AdaLNFreeSparseH3Denoiser(body, video_output, audio_output)
 
 
 def construct_h3_sparse_student(
@@ -749,7 +748,7 @@ def construct_h3_humansand_sparse_student(
 
 
 def construct_h3_humansand_inference_denoiser(
-    source: AdaLNFreeSparseH3Denoiser,
+    body: AdaLNFreeSparseH3Body,
     artifact: H3HumanSandOutputArtifact,
     video_point_capacity: int,
     audio_point_capacity: int,
@@ -757,7 +756,7 @@ def construct_h3_humansand_inference_denoiser(
     """Bind one trained body to the row-selected ordinary output product."""
 
     return ArtifactHumanSandH3InferenceDenoiser(
-        source,
+        body,
         ArtifactHumanSandH3FinalProjection(
             artifact,
             video_point_capacity,
@@ -767,24 +766,20 @@ def construct_h3_humansand_inference_denoiser(
 
 
 def construct_h3_humansand_measured_denoiser(
-    source: AdaLNFreeSparseH3Denoiser,
+    body: AdaLNFreeSparseH3Body,
     artifact: H3HumanSandOutputArtifact,
     video_program: H3FinalProjectionMeasurementProgram,
     audio_program: H3FinalProjectionMeasurementProgram,
-    video_point: H3FinalProjectionPoint,
-    audio_point: H3FinalProjectionPoint,
 ) -> ArtifactHumanSandH3MeasuredDenoiser:
     """Bind the distinct row-selected output measurement product once."""
 
     return ArtifactHumanSandH3MeasuredDenoiser(
-        source,
+        body,
         ArtifactHumanSandH3MeasuredFinalProjection(
             artifact,
             video_program,
             audio_program,
         ),
-        video_point,
-        audio_point,
     )
 
 
