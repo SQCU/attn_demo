@@ -1,0 +1,148 @@
+{
+ "schema": 2,
+ "status": "ok",
+ "sample": "starnet_s2",
+ "produced_unix": 1787336114,
+ "gemm_sites": 5,
+ "rungs": {
+  "bf16_unknown": 2,
+  "bf16": 3
+ },
+ "fused_chains": [],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.linear:Linear.forward@16",
+   "formed": false,
+   "reason_code": "section_extent_empty",
+   "detail": "glued region size 1; no downstream pointwise members",
+   "suffix_len": 0,
+   "untaken_branches": [
+    {
+     "node": 12,
+     "line": 16,
+     "label": "method:to"
+    }
+   ],
+   "extent_source": "section_sheaf",
+   "region_size": 1,
+   "boundary_obstructions": {
+    "type": 2
+   }
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@17",
+   "formed": false,
+   "reason_code": "section_extent_empty",
+   "detail": "glued region size 6; no downstream pointwise members",
+   "suffix_len": 0,
+   "untaken_branches": [],
+   "extent_source": "section_sheaf",
+   "region_size": 6,
+   "boundary_obstructions": {
+    "type": 2
+   }
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@17",
+   "formed": false,
+   "reason_code": "section_extent_empty",
+   "detail": "glued region size 6; no downstream pointwise members",
+   "suffix_len": 0,
+   "untaken_branches": [],
+   "extent_source": "section_sheaf",
+   "region_size": 6,
+   "boundary_obstructions": {
+    "type": 2
+   }
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@19",
+   "formed": false,
+   "reason_code": "section_extent_empty",
+   "detail": "glued region size 3; no downstream pointwise members",
+   "suffix_len": 0,
+   "untaken_branches": [],
+   "extent_source": "section_sheaf",
+   "region_size": 3,
+   "boundary_obstructions": {
+    "type": 2
+   }
+  },
+  {
+   "site": "timm.models.starnet:StarNet.forward_head@264",
+   "formed": false,
+   "reason_code": "section_extent_empty",
+   "detail": "glued region size 7; no downstream pointwise members",
+   "suffix_len": 0,
+   "untaken_branches": [],
+   "extent_source": "section_sheaf",
+   "region_size": 7,
+   "boundary_obstructions": {
+    "type": 2
+   }
+  }
+ ],
+ "excluded": [],
+ "plan": [
+  {
+   "site": "timm.layers.linear:Linear.forward@16",
+   "statement": "self.bias.to(dtype=input.dtype)",
+   "linear_attr": null,
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap at [if_expression:method:to@16]",
+   "basis": {
+    "tier": "pred_tir",
+    "value": "T_Linear"
+   }
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@17",
+   "statement": "F.linear(input, self.weight.to(dtype=input.dtype), bias=bias)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 19",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@17",
+   "statement": "self.weight.to(dtype=input.dtype)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 19",
+   "basis": {
+    "tier": "pred_tir",
+    "value": "T_Linear"
+   }
+  },
+  {
+   "site": "timm.layers.linear:Linear.forward@19",
+   "statement": "F.linear(input, self.weight, self.bias)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 26",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.starnet:StarNet.forward_head@264",
+   "statement": "self.head(x)",
+   "linear_attr": "head",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap at [if_expression:method:head@264]",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  }
+ ]
+}

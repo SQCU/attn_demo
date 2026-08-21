@@ -1,0 +1,176 @@
+{
+ "schema": 2,
+ "status": "ok",
+ "sample": "test_mambaout",
+ "produced_unix": 1787335856,
+ "gemm_sites": 5,
+ "rungs": {
+  "bf16": 3,
+  "fp8_e4m3": 2
+ },
+ "fused_chains": [],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.classifier:ClNormMlpClassifierHead.forward@299",
+   "formed": false,
+   "reason_code": "section_extent_empty",
+   "detail": "glued region size 1; no downstream pointwise members",
+   "suffix_len": 0,
+   "untaken_branches": [
+    {
+     "node": 15,
+     "line": 299,
+     "label": "method:fc"
+    }
+   ],
+   "extent_source": "section_sheaf",
+   "region_size": 1,
+   "boundary_obstructions": {
+    "type": 1,
+    "access_pattern": 1
+   }
+  },
+  {
+   "site": "timm.models.mambaout:DownsampleNormFirst.forward@97",
+   "formed": false,
+   "reason_code": "section_extent_empty",
+   "detail": "glued region size 1; no downstream pointwise members",
+   "suffix_len": 0,
+   "untaken_branches": [
+    {
+     "node": 51,
+     "line": 97,
+     "label": "method:conv"
+    }
+   ],
+   "extent_source": "section_sheaf",
+   "region_size": 1,
+   "boundary_obstructions": {
+    "type": 1,
+    "access_pattern": 1
+   }
+  },
+  {
+   "site": "timm.models.mambaout:GatedConvBlock.forward@241",
+   "formed": false,
+   "reason_code": "section_extent_empty",
+   "detail": "glued region size 1; no downstream pointwise members",
+   "suffix_len": 0,
+   "untaken_branches": [
+    {
+     "node": 62,
+     "line": 241,
+     "label": "method:fc1"
+    }
+   ],
+   "extent_source": "section_sheaf",
+   "region_size": 1,
+   "boundary_obstructions": {
+    "type": 1,
+    "access_pattern": 1
+   }
+  },
+  {
+   "site": "timm.models.mambaout:GatedConvBlock.forward@244",
+   "formed": false,
+   "reason_code": "section_extent_empty",
+   "detail": "glued region size 1; no downstream pointwise members",
+   "suffix_len": 0,
+   "untaken_branches": [
+    {
+     "node": 76,
+     "line": 244,
+     "label": "method:conv"
+    }
+   ],
+   "extent_source": "section_sheaf",
+   "region_size": 1,
+   "boundary_obstructions": {
+    "type": 2
+   }
+  },
+  {
+   "site": "timm.models.mambaout:GatedConvBlock.forward@246",
+   "formed": false,
+   "reason_code": "section_extent_empty",
+   "detail": "glued region size 1; no downstream pointwise members",
+   "suffix_len": 0,
+   "untaken_branches": [
+    {
+     "node": 82,
+     "line": 246,
+     "label": "method:fc2"
+    }
+   ],
+   "extent_source": "section_sheaf",
+   "region_size": 1,
+   "boundary_obstructions": {
+    "type": 1,
+    "access_pattern": 1
+   }
+  }
+ ],
+ "excluded": [],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClNormMlpClassifierHead.forward@299",
+   "statement": "self.fc(x)",
+   "linear_attr": "fc",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 18",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.models.mambaout:DownsampleNormFirst.forward@97",
+   "statement": "self.conv(x)",
+   "linear_attr": "conv",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 57",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
+  },
+  {
+   "site": "timm.models.mambaout:GatedConvBlock.forward@241",
+   "statement": "self.fc1(x)",
+   "linear_attr": "fc1",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.models.mambaout:GatedConvBlock.forward@244",
+   "statement": "self.conv(c)",
+   "linear_attr": "conv",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
+  },
+  {
+   "site": "timm.models.mambaout:GatedConvBlock.forward@246",
+   "statement": "self.fc2(self.act(g) * torch.cat((i, c), dim=-1))",
+   "linear_attr": "fc2",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 95",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  }
+ ]
+}

@@ -1,0 +1,11 @@
+paired 97 fragments; 266 py-node attachments
+loops: 2 (Counter({'for': 2}))
+loops with kernel calls: 2
+loops whose iterations are independent (no reassigned local live across the loop): 0
+  CARRY for           timm/models/_manipulate.py:277 depth 1 kernels 6 carried=['l_end', 'p_x'] borrowed=[] compute=['k_op_add_a2', 'k_op_sub_a2', 'k_op_sub_a2', 'k_run_function_a3', 'k_torch_utils_checkpoint_checkpoint_a3']
+  CARRY for           timm/models/repghost.py:73 depth 1 kernels 5 carried=['l_x2'] borrowed=[] compute=['k_conv_a1', 'k_bn_a1', 'k_op_add_a2']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 0
+python locals: 49; forked (read >1): 35; dropped unread: 2
+type conflicts recorded: 91
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/repghostnet_111/callgraph.paired.json

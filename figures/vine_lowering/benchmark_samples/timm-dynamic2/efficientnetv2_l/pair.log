@@ -1,0 +1,11 @@
+paired 85 fragments; 255 py-node attachments
+loops: 1 (Counter({'for': 1}))
+loops with kernel calls: 1
+loops whose iterations are independent (no reassigned local live across the loop): 0
+  CARRY for           timm/models/_manipulate.py:277 depth 1 kernels 6 carried=['l_end', 'p_x'] borrowed=[] compute=['k_op_add_a2', 'k_op_sub_a2', 'k_op_sub_a2', 'k_run_function_a3', 'k_torch_utils_checkpoint_checkpoint_a3']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 1
+    2x k_m_conv_pwl_a2 -> f_BatchNormAct2d_forward -> k_getattr_has_skip_a1
+python locals: 43; forked (read >1): 32; dropped unread: 0
+type conflicts recorded: 106
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/efficientnetv2_l/callgraph.paired.json
