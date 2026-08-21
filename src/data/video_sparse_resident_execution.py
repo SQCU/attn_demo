@@ -20,19 +20,23 @@ from .video_serial_ring import (
 from .video_source_plan import DirectVideoResidentGroup
 from .video_sparse_corpus import DirectVideoCorpus
 from .video_sparse_decode import (
+    AvcSparseSampleWorkspace,
     AvcSparseSampleProgram,
     allocate_avc_sparse_sample_workspace,
     reconstruct_avc_sparse_sample_program_out,
 )
 from .video_sparse_resident_workspace import (
+    VideoResidentQueryWorkspace,
     allocate_video_resident_query_workspace,
 )
 
 
 class VideoResidentSampleGroup(NamedTuple):
     plan: DirectVideoResidentGroup
+    query: VideoResidentQueryWorkspace
     staged_program: StagedAvcSerialProgram
     program: AvcScheduledVideoProgram
+    execution: AvcSparseSampleWorkspace
     samples: AvcSparseSampleProgram
     query_status: torch.Tensor
     direct_prediction_status: torch.Tensor
@@ -58,7 +62,7 @@ def stage_video_resident_sample_group(
     cells_per_brick: int,
     contribution_rows_per_macroblock_scale: int,
 ) -> tuple[VideoResidentSampleGroup, AvcSerialProgramRing]:
-    """Lower and reconstruct one compiled group exactly once."""
+    """Issue one compiled group without waiting for host-visible status."""
 
     media_id = group.media_id
     image_height = int(corpus.image_sizes[media_id, 0])
@@ -98,29 +102,17 @@ def stage_video_resident_sample_group(
         publish_topology=query.publish_topology,
         topology_macroblocks_per_packet=macroblocks_per_packet,
     )
-    while True:
-        staged_program = stage_access_unit_demand(
-            ring,
-            descriptors,
-            corpus.media,
-            group.demand,
-            corpus.device_sequence_values[media_id],
-            corpus.device_picture_values[media_id],
-            corpus.indices[media_id].nal_length_size,
-            publication,
-            ring_slot,
-        )
-        required = required_avc_serial_slot_properties(ring, staged_program)
-        if required is None:
-            break
-        ring = replace_avc_serial_program_ring_slot(
-            ring,
-            reference,
-            ring_slot,
-            properties=required,
-            maximum_macroblock_width=maximum_macroblock_width,
-            topology_macroblocks_per_packet=macroblocks_per_packet,
-        )
+    staged_program = stage_access_unit_demand(
+        ring,
+        descriptors,
+        corpus.media,
+        group.demand,
+        corpus.device_sequence_values[media_id],
+        corpus.device_picture_values[media_id],
+        corpus.indices[media_id].nal_length_size,
+        publication,
+        ring_slot,
+    )
     program = await_avc_serial_program(ring, staged_program, stream)
     execution = allocate_avc_sparse_sample_workspace(
         program,
@@ -141,8 +133,10 @@ def stage_video_resident_sample_group(
     return (
         VideoResidentSampleGroup(
             plan=group,
+            query=query,
             staged_program=staged_program,
             program=program,
+            execution=execution,
             samples=samples,
             query_status=query.queries.relation.status,
             direct_prediction_status=execution.direct_prediction_status,
@@ -150,6 +144,74 @@ def stage_video_resident_sample_group(
         ),
         ring,
     )
+
+
+def resolve_video_resident_sample_group(
+    resident: VideoResidentSampleGroup,
+    *,
+    ring: AvcSerialProgramRing,
+    corpus: DirectVideoCorpus,
+    descriptors: torch.Tensor,
+    stream: torch.cuda.Stream,
+    ring_slot: int,
+    macroblocks_per_packet: int,
+    maximum_macroblock_width: int,
+) -> tuple[VideoResidentSampleGroup, AvcSerialProgramRing]:
+    """Resolve rare physical growth after an asynchronously issued group."""
+
+    required = required_avc_serial_slot_properties(
+        ring, resident.staged_program
+    )
+    while required is not None:
+        stream.synchronize()
+        ring = replace_avc_serial_program_ring_slot(
+            ring,
+            resident.query.sample_ids,
+            ring_slot,
+            properties=required,
+            maximum_macroblock_width=maximum_macroblock_width,
+            topology_macroblocks_per_packet=macroblocks_per_packet,
+        )
+        plan = resident.plan
+        media_id = plan.media_id
+        publication = compile_avc_moment_demand_out(
+            resident.query.queries,
+            image_sizes=resident.query.image_sizes,
+            levels=resident.query.levels,
+            document_packet_ids=resident.query.document_packet_ids,
+            active_document_count=resident.query.active_document_count,
+            active_scale_count=resident.query.active_scale_count,
+            work_group_ids=resident.query.work_group_ids,
+            work_local_units=resident.query.work_local_units,
+            publish_topology=resident.query.publish_topology,
+            topology_macroblocks_per_packet=macroblocks_per_packet,
+        )
+        staged_program = stage_access_unit_demand(
+            ring,
+            descriptors,
+            corpus.media,
+            plan.demand,
+            corpus.device_sequence_values[media_id],
+            corpus.device_picture_values[media_id],
+            corpus.indices[media_id].nal_length_size,
+            publication,
+            ring_slot,
+        )
+        program = await_avc_serial_program(ring, staged_program, stream)
+        samples = reconstruct_avc_sparse_sample_program_out(
+            program,
+            resident.query.queries,
+            resident.query.packet_image_sizes,
+            corpus.device_picture_values[media_id],
+            resident.execution,
+        )
+        resident = resident._replace(
+            staged_program=staged_program,
+            program=program,
+            samples=samples,
+        )
+        required = required_avc_serial_slot_properties(ring, staged_program)
+    return resident, ring
 
 
 def release_video_resident_sample_group(
@@ -163,5 +225,6 @@ def release_video_resident_sample_group(
 __all__ = [
     "VideoResidentSampleGroup",
     "release_video_resident_sample_group",
+    "resolve_video_resident_sample_group",
     "stage_video_resident_sample_group",
 ]

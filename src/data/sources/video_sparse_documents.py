@@ -25,15 +25,17 @@ from src.data.video_serial_ring import (
 )
 from src.data.video_source_plan import (
     compile_direct_video_source_plan,
-    select_direct_video_resident_group,
 )
 from src.data.video_sparse_corpus import open_direct_video_corpus
 from src.data.video_sparse_decode import (
     publish_avc_sparse_coefficients_from_samples_out,
 )
-from src.data.video_sparse_resident_execution import (
-    release_video_resident_sample_group,
-    stage_video_resident_sample_group,
+from src.data.video_sparse_horizon import (
+    VideoSparseHorizon,
+    claim_video_sparse_horizon_group,
+    issue_video_sparse_horizon_group,
+    prime_video_sparse_horizon,
+    release_video_sparse_horizon,
 )
 from src.data.video_sparse_source_workspace import (
     allocate_video_sparse_batch_workspace,
@@ -116,8 +118,7 @@ def open_source(
         rejection_family=rejection_configuration,
         serialization=serialization,
         plan=None,
-        ring=None,
-        resident_group=None,
+        resident_horizon=None,
         stages=(),
         slots=(),
         next_slot=0,
@@ -174,13 +175,9 @@ def plan_sample_ids(
 ) -> None:
     """Compile a future presentation PDF and its bounded resident ring."""
 
-    if source.resident_group is not None:
-        release_video_resident_sample_group(
-            source.resident_group,
-            source.ring,
-            source.stream,
-        )
-        source.resident_group = None
+    if source.resident_horizon is not None:
+        release_video_sparse_horizon(source.resident_horizon)
+        source.resident_horizon = None
     budget = source.rejection_family.budget_bounds
     coefficient_budget = int(budget[1])
     budgets = torch.full_like(sample_ids, coefficient_budget)
@@ -211,7 +208,7 @@ def plan_sample_ids(
         ),
     )
     source.plan = plan
-    source.ring = allocate_avc_serial_program_ring(
+    ring = allocate_avc_serial_program_ring(
         reference,
         slot_properties=(plan.program_storage, plan.program_storage),
         maximum_macroblock_width=source.corpus.maximum_macroblock_width,
@@ -219,6 +216,24 @@ def plan_sample_ids(
             source.corpus.maximum_macroblock_width
             * source.corpus.maximum_macroblock_height
         ),
+    )
+    source.resident_horizon = prime_video_sparse_horizon(
+        VideoSparseHorizon(
+            plan=plan,
+            ring=ring,
+            groups=(None, None),
+            corpus=source.corpus,
+            descriptors=source.corpus.descriptors,
+            stream=source.stream,
+            coefficient_budget=coefficient_budget,
+            scale_count=maximum_scale_count,
+            target_coarsest_dimension=source.target_coarsest_dimension,
+            minimum_levels=source.minimum_levels,
+            cells_per_brick=source.serialization.cells_per_brick,
+            contribution_rows_per_macroblock_scale=(
+                source.contribution_rows_per_macroblock_scale
+            ),
+        )
     )
 
 
@@ -349,48 +364,13 @@ def stage_batch(
     demand_ids = source.plan.decoding.demand.sampled_demand_ids[sample_rows]
     program_slots = source.plan.decoding.demand_slot_ids[demand_ids]
     program_slot = int(program_slots[0])
-    resident = source.resident_group
     slot = source.slots[staged.slot_index]
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        if resident is None or resident.plan.program_slot != program_slot:
-            if resident is not None:
-                release_video_resident_sample_group(
-                    resident,
-                    source.ring,
-                    source.stream,
-                )
-            group = select_direct_video_resident_group(
-                source.plan,
-                program_slot,
+        resident, source.resident_horizon = (
+            claim_video_sparse_horizon_group(
+                source.resident_horizon, program_slot
             )
-            resident, source.ring = stage_video_resident_sample_group(
-                group,
-                ring=source.ring,
-                corpus=source.corpus,
-                descriptors=source.corpus.descriptors,
-                stream=source.stream,
-                ring_slot=program_slot % len(source.ring.slots),
-                packet_capacity=source.plan.program_storage.packet_capacity,
-                macroblocks_per_packet=(
-                    source.corpus.maximum_macroblock_width
-                    * source.corpus.maximum_macroblock_height
-                ),
-                maximum_macroblock_height=(
-                    source.corpus.maximum_macroblock_height
-                ),
-                maximum_macroblock_width=source.corpus.maximum_macroblock_width,
-                coefficient_budget=int(
-                    source.rejection_family.budget_bounds[1]
-                ),
-                scale_count=maximum_scale_count,
-                target_coarsest_dimension=source.target_coarsest_dimension,
-                minimum_levels=source.minimum_levels,
-                cells_per_brick=source.serialization.cells_per_brick,
-                contribution_rows_per_macroblock_scale=(
-                    source.contribution_rows_per_macroblock_scale
-                ),
-            )
-            source.resident_group = resident
+        )
         group_document_rows = torch.searchsorted(
             resident.plan.sample_rows,
             sample_rows,
@@ -456,6 +436,14 @@ def stage_batch(
             result.coefficients.logical_row_count, non_blocking=True
         )
         slot.status_event.record(source.stream)
+        next_program_slot = program_slot + 1
+        program_count = source.plan.decoding.slot_demand_offsets.numel() - 1
+        if next_program_slot < program_count:
+            _resident, source.resident_horizon = (
+                issue_video_sparse_horizon_group(
+                    source.resident_horizon, next_program_slot
+                )
+            )
 
 
 def retire_batch(source: VideoSparseDocumentSource, staged):
@@ -481,13 +469,9 @@ def statistics(source, coefficients, document_row_counts):
 
 
 def close_source(source: VideoSparseDocumentSource) -> None:
-    if source.resident_group is not None:
-        release_video_resident_sample_group(
-            source.resident_group,
-            source.ring,
-            source.stream,
-        )
-        source.resident_group = None
+    if source.resident_horizon is not None:
+        release_video_sparse_horizon(source.resident_horizon)
+        source.resident_horizon = None
     close_video_packet_descriptors(source.corpus.descriptors)
 
 

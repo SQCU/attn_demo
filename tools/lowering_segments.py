@@ -29,40 +29,56 @@ from lowering_semantics import (
     trace_semantics,
 )
 
-ALIAS_TARGETS = {"view", "reshape", "flatten", "contiguous", "clone", "detach"}
+ALIAS_TARGETS = {"view", "reshape", "flatten", "contiguous", "clone", "detach",
+                 "permute", "transpose", "getitem", "unsqueeze", "squeeze", "expand"}
 
 
 def _target_name(node) -> str:
     target = node.target
+    if hasattr(target, "overloadpacket"):  # aten OpOverload: aten.gelu.default -> gelu
+        return str(target.overloadpacket).split(".")[-1]
     name = getattr(target, "__name__", None) or str(target)
     return name.split(".")[-1] if "." in name else name
 
 
 def classify_node(node, memo: dict) -> str:
-    """'pointwise' | 'alias' | 'contraction' | 'anchor:<why>' — derived."""
+    """'pointwise' | 'alias' | 'contraction' | 'anchor:<why>' — derived.
+
+    The pointwise probe traces the op WITH THE NODE'S OWN non-tensor
+    arguments (dropout's (p, train=False), clamp_min's scalar, inplace
+    variants via their out-of-place namesake) — one derived rule that
+    retires the whole unclassifiable-family a fixed-arity probe left
+    anchored (reference demo: dropout x97 shattered mixer into 2-node
+    shards). Memo key includes the scalar tail: same op, different
+    constants, honestly re-probed.
+    """
 
     if node.op not in ("call_function", "call_method"):
         return f"anchor:op_{node.op}"
     name = _target_name(node)
     if name in ALIAS_TARGETS:
         return "alias"
-    if name in ("matmul", "mm", "linear"):
+    if name in ("matmul", "mm", "linear", "addmm", "bmm"):
         return "contraction"
-    if name in memo:
-        return memo[name]
-    fn = node.target if callable(node.target) else getattr(torch.Tensor, name, None)
+    scalar_tail = tuple(a for a in node.args if not hasattr(a, "meta"))
+    memo_key = (name, scalar_tail)
+    if memo_key in memo:
+        return memo[memo_key]
+    base = name.rstrip("_") if name.endswith("_") else name  # inplace namesake
+    fn = node.target if callable(node.target) else None
+    if fn is None or name.endswith("_"):
+        fn = (getattr(torch.nn.functional, base, None) or getattr(torch, base, None)
+              or getattr(torch.Tensor, base, None) or fn)
     verdict = f"anchor:unclassifiable_{name}"
     if fn is not None:
-        traced, _reason = trace_semantics(fn)
-        if traced is None:
-            # binary pointwise (operator.mul/add on two tensors): probe
-            # at arity 2 — classification stays derived, never listed.
-            def binary(t):
-                return fn(t, t)
-            traced, _reason = trace_semantics(binary)
-        if traced is not None:
-            verdict = "pointwise"
-    memo[name] = verdict
+        probes = [lambda t: fn(t, *scalar_tail)] if scalar_tail else []
+        probes += [lambda t: fn(t), lambda t: fn(t, t)]
+        for probe in probes:
+            traced, _reason = trace_semantics(probe)
+            if traced is not None:
+                verdict = "pointwise"
+                break
+    memo[memo_key] = verdict
     return verdict
 
 

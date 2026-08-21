@@ -22,7 +22,7 @@
       "unspecified_full_range": false
     },
     "video_sampling_seed": 20260818,
-    "sample_schedule_horizon_batches": 1000,
+    "sample_schedule_horizon_batches": 128,
     "channels": 3,
     "dtype": "float32",
     "input_scale": 0.00392156862745098,
