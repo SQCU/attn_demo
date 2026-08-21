@@ -347,7 +347,7 @@ def _typed_fields(
 
 def _check_pool(
     pool: Mapping[str, Any], pool_path: Path, ledger: ProblemLedger
-) -> tuple[Mapping[str, Any], ...]:
+) -> tuple[tuple[Mapping[str, Any], ...], Mapping[str, Any]]:
     if pool.get("format") != "minimax_h3_gemma4_pool_receipt/v1":
         ledger.add("pool_format", "pool receipt has the wrong format", observed=pool.get("format"))
     spec_json = _canonical(pool.get("calibration_spec", {}))
@@ -371,11 +371,18 @@ def _check_pool(
             expected=expected_receipt_id,
             observed=pool.get("receipt_id"),
         )
+    artifact_inventory: dict[str, Any] = {}
     for path_key, hash_key in (
         ("deployment_path", "deployment_configuration_sha256"),
         ("calibration_parquet", "calibration_parquet_sha256"),
     ):
         target = _path(str(pool.get(path_key, "")))
+        observed_hash = _sha256_file(target) if target.is_file() else ""
+        artifact_inventory[path_key] = {
+            "path": str(target),
+            "exists": target.is_file(),
+            "sha256": observed_hash,
+        }
         if not target.is_file():
             ledger.add(
                 "pool_artifact_missing",
@@ -383,7 +390,7 @@ def _check_pool(
                 field=path_key,
                 path=str(target),
             )
-        elif _sha256_file(target) != pool.get(hash_key):
+        elif observed_hash != pool.get(hash_key):
             ledger.add(
                 "pool_artifact_hash",
                 "pool artifact hash differs",
@@ -414,7 +421,7 @@ def _check_pool(
             )
     if not pool_path.is_file():
         ledger.add("pool_receipt_missing", "configured pool receipt is missing", path=str(pool_path))
-    return replicas
+    return replicas, artifact_inventory
 
 
 def _check_axes(campaign: Mapping[str, Any], ledger: ProblemLedger) -> int:
@@ -472,10 +479,11 @@ def _check_spans(
     artifact_root: Path,
     expected_count: int,
     ledger: ProblemLedger,
-) -> dict[str, dict[str, Any]]:
+) -> tuple[dict[str, dict[str, Any]], Mapping[str, Any]]:
     _check_count(ledger, "span_count", len(rows), expected_count)
     indexed = _index(rows, "span_id", "spans", ledger)
     seen_anchors: set[str] = set()
+    anchor_inventory: list[tuple[str, str, int]] = []
     for span_id, row in indexed.items():
         _typed_fields(
             row,
@@ -535,9 +543,20 @@ def _check_spans(
             elif relative not in seen_anchors:
                 seen_anchors.add(relative)
                 observed_hash = _sha256_file(absolute)
+                anchor_inventory.append(
+                    (relative, observed_hash, absolute.stat().st_size)
+                )
                 if observed_hash != expected_hash:
                     ledger.add("anchor_hash", "anchor bytes differ from their digest", span_id=span_id, path=relative)
-    return indexed
+    digest = hashlib.sha256()
+    for relative, observed_hash, byte_count in sorted(anchor_inventory):
+        digest.update(
+            f"{relative}\0{observed_hash}\0{byte_count}\n".encode("utf-8")
+        )
+    return indexed, {
+        "file_count": len(anchor_inventory),
+        "inventory_sha256": digest.hexdigest(),
+    }
 
 
 def _request_row(value: object) -> dict[str, Any]:
@@ -1442,6 +1461,26 @@ def _atomic_json(destination: Path, payload: Mapping[str, Any]) -> bool:
     return True
 
 
+def _publish_receipt(
+    destination: Path, payload: Mapping[str, Any]
+) -> tuple[Mapping[str, Any], bool]:
+    published = _atomic_json(destination, payload)
+    if published:
+        return payload, True
+    existing = json.loads(destination.read_text())
+    expected_state = payload.get("evidence_state_sha256")
+    if (
+        not isinstance(existing, Mapping)
+        or existing.get("evidence_state_sha256") != expected_state
+        or existing.get("measurement_id") != payload.get("measurement_id")
+    ):
+        raise RuntimeError(
+            "no-clobber receipt collision: the destination contains a "
+            "different evidence state"
+        )
+    return existing, False
+
+
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--configuration", type=Path, required=True)
@@ -1455,7 +1494,7 @@ def main() -> None:
     manifest = _json(manifest_path, ledger, "campaign_manifest")
     pool_path = _path(str(campaign.get("labeler", {}).get("pool_receipt", "")))
     pool = _json(pool_path, ledger, "pool_receipt")
-    replicas = _check_pool(pool, pool_path, ledger)
+    replicas, pool_artifacts = _check_pool(pool, pool_path, ledger)
     per_span = _check_axes(campaign, ledger)
     request_cap = int(campaign["labeler"]["request_shard_rows"])
     result_cap = int(campaign["labeler"]["result_part_rows"])
@@ -1495,7 +1534,9 @@ def main() -> None:
     ):
         if observed != expected:
             ledger.add(code, "manifest cardinality differs from configuration", observed=observed, expected=expected)
-    spans = _check_spans(spans_data.rows, artifact_root, span_count, ledger)
+    spans, anchor_inventory = _check_spans(
+        spans_data.rows, artifact_root, span_count, ledger
+    )
     requests, request_measurements = _check_requests(
         requests_data.rows, spans, campaign, per_span, ledger
     )
@@ -1510,10 +1551,6 @@ def main() -> None:
     ):
         if observed != expected:
             ledger.add("request_part_count", "compiled part count differs from shard geometry", dataset=dataset, observed=observed, expected=expected)
-    input_digest = hashlib.sha256()
-    for dataset in (spans_data, requests_data, results_data):
-        for part in dataset.parts:
-            input_digest.update(f"{part.path}\0{part.sha256}\n".encode("utf-8"))
     evaluator_path = Path(__file__).resolve()
     compiler_path = ROOT / "codec/minimax_h3_query_campaign.py"
     parser_path = ROOT / "codec/minimax_h3_query_results.py"
@@ -1521,20 +1558,64 @@ def main() -> None:
     evaluator_sha = _sha256_file(evaluator_path)
     pool_sha = _sha256_file(pool_path)
     runner_sha = _sha256_file(runner_path)
-    measurement_seed = "\0".join(
-        (
-            configuration_sha,
-            pool_sha,
-            input_digest.hexdigest(),
-            evaluator_sha,
-            _sha256_file(compiler_path),
-            _sha256_file(parser_path),
-            runner_sha,
-        )
+    source_programs = {
+        "evaluator": {"path": str(evaluator_path), "sha256": evaluator_sha},
+        "query_compiler": {
+            "path": str(compiler_path),
+            "sha256": _sha256_file(compiler_path),
+        },
+        "literal_parser": {
+            "path": str(parser_path),
+            "sha256": _sha256_file(parser_path),
+        },
+        "runner": {"path": str(runner_path), "sha256": runner_sha},
+    }
+    dataset_documents = {
+        "spans": _part_document(spans_data, expected_span_parts),
+        "requests": _part_document(requests_data, expected_request_parts),
+        "results": _part_document(results_data),
+    }
+    policy_sha = _sha256_bytes(
+        _canonical(EXPECTED_POLICY_BASE).encode("utf-8")
     )
-    measurement_id = "h3querymeasure-" + hashlib.blake2b(
-        measurement_seed.encode("utf-8"), digest_size=12
-    ).hexdigest()
+    evidence_state = {
+        "identity_version": "minimax_h3_gemma_query_measurement_inputs/v1",
+        "configuration": {
+            "path": str(configuration_path),
+            "sha256": configuration_sha,
+        },
+        "campaign_manifest": {
+            "path": str(manifest_path),
+            "sha256": _sha256_file(manifest_path),
+        },
+        "pool_receipt": {
+            "path": str(pool_path),
+            "sha256": pool_sha,
+            "artifacts": pool_artifacts,
+        },
+        "artifact_root": str(artifact_root),
+        "anchor_inventory": anchor_inventory,
+        "datasets": dataset_documents,
+        "source_programs": source_programs,
+        "policy_base_sha256": policy_sha,
+        "request_population_sha256": request_measurements[
+            "request_population_sha256"
+        ],
+        "result_population_sha256": {
+            name: result_measurements[name]
+            for name in (
+                "route_plan_sha256",
+                "provenance_population_sha256",
+                "policy_population_sha256",
+                "raw_response_population_sha256",
+                "retry_history_population_sha256",
+            )
+        },
+    }
+    evidence_state_sha = _sha256_bytes(
+        _canonical(evidence_state).encode("utf-8")
+    )
+    measurement_id = "h3querymeasure-" + evidence_state_sha[:24]
     output = (
         arguments.output.expanduser().resolve()
         if arguments.output
@@ -1563,12 +1644,7 @@ def main() -> None:
         "pool_receipt_id": pool.get("receipt_id"),
         "pool_receipt_sha256": pool_sha,
         "artifact_root": str(artifact_root),
-        "source_programs": {
-            "evaluator": {"path": str(evaluator_path), "sha256": evaluator_sha},
-            "query_compiler": {"path": str(compiler_path), "sha256": _sha256_file(compiler_path)},
-            "literal_parser": {"path": str(parser_path), "sha256": _sha256_file(parser_path)},
-            "runner": {"path": str(runner_path), "sha256": runner_sha},
-        },
+        "source_programs": source_programs,
         "cardinalities": {
             "configured_spans": span_count,
             "queries_per_span": per_span,
@@ -1579,22 +1655,18 @@ def main() -> None:
                 "retry_history_event_count"
             ],
         },
-        "datasets": {
-            "spans": _part_document(spans_data, expected_span_parts),
-            "requests": _part_document(requests_data, expected_request_parts),
-            "results": _part_document(results_data),
-        },
+        "datasets": dataset_documents,
         "policy": {
             "base": EXPECTED_POLICY_BASE,
-            "base_sha256": _sha256_bytes(_canonical(EXPECTED_POLICY_BASE).encode("utf-8")),
+            "base_sha256": policy_sha,
             "forbidden_keys": sorted(FORBIDDEN_POLICY_KEYS),
         },
         "request_measurements": request_measurements,
         "result_measurements": result_measurements,
-        "input_inventory_sha256": input_digest.hexdigest(),
+        "evidence_state": evidence_state,
+        "evidence_state_sha256": evidence_state_sha,
     }
-    published = _atomic_json(output, receipt)
-    durable = receipt if published else json.loads(output.read_text())
+    durable, published = _publish_receipt(output, receipt)
     print(
         json.dumps(
             {
