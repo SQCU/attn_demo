@@ -21,10 +21,10 @@ for tag in sorted(os.listdir(base)):
             e = json.load(open(path))
             r = e.get("routing", {}).get("decoded_to_target_row_ratio")
             corr = None
-            for k in ("measures", "reconstruction", "image_measures"):
-                obj = e.get(k) or {}
-                if isinstance(obj, dict) and "spatial_correlation" in obj:
-                    corr = obj["spatial_correlation"]
+            scales = e.get("image_statistics_by_complete_content_scales") or {}
+            if isinstance(scales, dict) and scales:
+                deepest = max(scales, key=lambda k: int(k))
+                corr = scales[deepest].get("spatial_correlation")
             pairs.append((r, corr))
         lo = [c for r, c in pairs if r is not None and c is not None and r < 0.6]
         hi = [c for r, c in pairs if r is not None and c is not None and r >= 0.6]
