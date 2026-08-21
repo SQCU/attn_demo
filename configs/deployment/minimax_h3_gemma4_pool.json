@@ -6,6 +6,7 @@
     "media_root": "/data/h3-query-pool",
     "service_root": "/data/h3-query-pool/.gemma4-serving",
     "environment": [
+      ["PATH", "/data/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],
       ["HF_HUB_OFFLINE", "1"],
       ["TRANSFORMERS_OFFLINE", "1"],
       ["VLLM_LOGGING_LEVEL", "WARNING"]
