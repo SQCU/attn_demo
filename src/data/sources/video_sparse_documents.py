@@ -415,11 +415,11 @@ def stage_batch(
         release_avc_serial_program(source.ring, staged_program, source.stream)
         statuses = (
             batch.queries.relation.status,
-            slot.execution.direct_prediction_status,
-            slot.execution.color.status,
-            slot.execution.schedule.status,
-            slot.execution.moments.status,
-            slot.execution.haar.status,
+            slot.execution.sample.direct_prediction_status,
+            slot.execution.publication.color.status,
+            slot.execution.sample.schedule.status,
+            slot.execution.publication.moments.status,
+            slot.execution.publication.haar.status,
         )
         for index, status in enumerate(statuses):
             slot.host_status[index].copy_(status, non_blocking=True)
