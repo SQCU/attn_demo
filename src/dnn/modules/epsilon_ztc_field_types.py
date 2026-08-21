@@ -30,9 +30,34 @@ class ContinuousEpsilonZTCField(NamedTuple):
 
     @classmethod
     def from_vectors(cls, values: torch.Tensor) -> "ContinuousEpsilonZTCField":
+        components = values.shape[-1] // 2
         return cls(
-            log_critical_epsilon=values[:, :4],
-            precision=values[:, 4:].clamp(-8.0, 8.0).exp(),
+            log_critical_epsilon=values[:, :components],
+            precision=values[:, components:].clamp(-8.0, 8.0).exp(),
+        )
+
+    def decision_view(self, children: int = 4) -> "ContinuousEpsilonZTCField":
+        """Per-child decision statistics from component-resolved curves.
+
+        A child crosses at epsilon iff any of its component curves does,
+        so the decision location is the component-max tau per child, with
+        the matched precision gathered at the argmax.  The tree's arity is
+        geometry; the reduction happens only at the decision boundary,
+        never in the statistic.
+        """
+
+        rows = self.log_critical_epsilon.shape[0]
+        components = self.log_critical_epsilon.shape[-1]
+        if components == children:
+            return self
+        groups = components // children
+        tau = self.log_critical_epsilon.reshape(rows, groups, children)
+        best = tau.argmax(dim=1, keepdim=True)
+        return ContinuousEpsilonZTCField(
+            log_critical_epsilon=tau.gather(1, best).squeeze(1),
+            precision=self.precision.reshape(rows, groups, children)
+            .gather(1, best)
+            .squeeze(1),
         )
 
     def logits(self, log_epsilon: torch.Tensor) -> torch.Tensor:

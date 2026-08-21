@@ -12,8 +12,10 @@ from .epsilon_successor import _document_rms
 class EpsilonZTCFieldTargets(NamedTuple):
     """Exact continuous edge thresholds aligned with encoder content rows.
 
-    ``log_critical_epsilon[row, child]`` is the document-relative epsilon at
-    which that successor changes from live to dead.  It is therefore a
+    ``log_critical_epsilon[row, group * 4 + child]`` is the
+    document-relative epsilon at which that (group, successor) component
+    changes from live to dead.  Groups are whatever structure the brick
+    carries; no axis is named or reduced here.  It is therefore a
     literal continuous encoding of every epsilon-indexed ZTC mask for the
     row, rather than a collection of labels at a fixed epsilon grid.
     """
@@ -46,15 +48,23 @@ def prepare_epsilon_ztc_field_targets(
 
     rms = _document_rms(coefficients, normalization_epsilon)
     total_rows = positions.shape[0]
+    # Component-resolved targets: one crossing per (group, child).  The
+    # group axis is whatever structure the brick provides (channels for
+    # trichromatic corpora); NOTHING here names or reduces it.
+    first_cells = cells_per_patch[0]
+    first_groups = (
+        scale_values[0].shape[-1] // first_cells if scale_values else 1
+    )
+    components = first_groups * 4
     target = torch.empty(
         total_rows,
-        4,
+        components,
         dtype=torch.float32,
         device=coefficients.bricks.device,
     )
     validity = torch.zeros(
         total_rows,
-        4,
+        components,
         dtype=torch.bool,
         device=coefficients.bricks.device,
     )
@@ -82,11 +92,12 @@ def prepare_epsilon_ztc_field_targets(
                     values.shape[0], groups, 4, cells // 4
                 )
             )
-            .amax(dim=(1, 3))
+            .amax(dim=3)
+            .reshape(values.shape[0], groups * 4)
         )
         child_validity = valid.reshape(
             values.shape[0], groups, 4, cells // 4
-        ).any(dim=(1, 3))
+        ).any(dim=3).reshape(values.shape[0], groups * 4)
         row_rms = rms.repeat_interleave(
             offsets.diff().to(torch.int64),
             output_size=values.shape[0],

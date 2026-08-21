@@ -38,6 +38,7 @@
       ["--enable-prefix-caching"],
       ["--enable-chunked-prefill"],
       ["--async-scheduling"],
+      ["--disable-hybrid-kv-cache-manager"],
       ["--enforce-eager"],
       ["--performance-mode", "throughput"],
       ["--reasoning-parser", "gemma4"],
