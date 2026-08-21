@@ -105,6 +105,8 @@ class Arrival(NamedTuple):
 class RunContext(NamedTuple):
     campaign: Mapping[str, Any]
     artifact_root: Path
+    request_paths: tuple[Path, ...]
+    campaign_manifest_sha256: str
     replicas: tuple[Replica, ...]
     maximum_new_queries: int | None
     selection_only: bool
@@ -114,6 +116,11 @@ class SelectionReceipt(NamedTuple):
     path: Path
     selection_sha256: str
     request_count: int
+
+
+class CampaignAdmission(NamedTuple):
+    request_paths: tuple[Path, ...]
+    manifest_sha256: str
 
 
 def _configuration_path(value: str | Path, base: Path = ROOT) -> Path:
@@ -151,6 +158,199 @@ def _replicas(
 
 def _artifact_root(campaign: Mapping[str, Any]) -> Path:
     return _configuration_path(str(campaign["artifact_root"]))
+
+
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while content := stream.read(8 << 20):
+            digest.update(content)
+    return digest.hexdigest()
+
+
+def _parquet_metadata(path: Path) -> dict[str, str]:
+    metadata = pq.ParquetFile(path).schema_arrow.metadata or {}
+    return {
+        key.decode("utf-8"): value.decode("utf-8")
+        for key, value in metadata.items()
+    }
+
+
+def _manifest_inventory_paths(
+    artifact_root: Path,
+    entries: object,
+    *,
+    relative_directory: Path,
+    expected_format: str,
+    expected_phase: str,
+    expected_rows: int,
+    row_cap: int,
+) -> tuple[Path, ...]:
+    if not isinstance(entries, list):
+        raise RuntimeError(
+            f"campaign manifest inventory is not a list: {relative_directory}"
+        )
+    expected_part_count = (expected_rows + row_cap - 1) // row_cap
+    if len(entries) != expected_part_count:
+        raise RuntimeError(
+            f"campaign manifest part count mismatch for {relative_directory}: "
+            f"expected {expected_part_count}, found {len(entries)}"
+        )
+    paths: list[Path] = []
+    observed_rows = 0
+    for ordinal, entry in enumerate(entries):
+        if not isinstance(entry, Mapping) or set(entry) != {
+            "path",
+            "sha256",
+            "bytes",
+            "rows",
+            "metadata",
+            "logical_rows_sha256",
+        }:
+            raise RuntimeError(
+                f"campaign manifest part entry has the wrong shape: "
+                f"{relative_directory} part {ordinal}"
+            )
+        expected_relative = (
+            relative_directory / f"part-{ordinal:06d}.parquet"
+        )
+        relative = Path(str(entry["path"]))
+        if (
+            relative.is_absolute()
+            or ".." in relative.parts
+            or relative.as_posix() != expected_relative.as_posix()
+        ):
+            raise RuntimeError(
+                f"campaign manifest part path mismatch: expected "
+                f"{expected_relative.as_posix()}, found {relative.as_posix()}"
+            )
+        path = artifact_root / relative
+        if not path.is_file():
+            raise RuntimeError(f"campaign manifest part is absent: {path}")
+        expected_bytes = int(entry["bytes"])
+        expected_part_rows = int(entry["rows"])
+        if path.stat().st_size != expected_bytes:
+            raise RuntimeError(f"campaign manifest byte count mismatch: {path}")
+        expected_sha256 = str(entry["sha256"])
+        if len(expected_sha256) != 64 or _file_sha256(path) != expected_sha256:
+            raise RuntimeError(f"campaign manifest file digest mismatch: {path}")
+        parquet = pq.ParquetFile(path)
+        if parquet.metadata.num_rows != expected_part_rows:
+            raise RuntimeError(f"campaign manifest row count mismatch: {path}")
+        if expected_part_rows < 1 or expected_part_rows > row_cap:
+            raise RuntimeError(f"campaign manifest row cap mismatch: {path}")
+        if ordinal + 1 < len(entries) and expected_part_rows != row_cap:
+            raise RuntimeError(f"campaign manifest has a short interior part: {path}")
+        manifest_metadata = entry["metadata"]
+        if not isinstance(manifest_metadata, Mapping):
+            raise RuntimeError(f"campaign manifest metadata is not a mapping: {path}")
+        decoded_manifest_metadata = {
+            str(key): str(value) for key, value in manifest_metadata.items()
+        }
+        if _parquet_metadata(path) != decoded_manifest_metadata:
+            raise RuntimeError(f"campaign manifest metadata mismatch: {path}")
+        logical_rows_sha256 = str(entry["logical_rows_sha256"])
+        if (
+            decoded_manifest_metadata.get("format") != expected_format
+            or decoded_manifest_metadata.get("phase") != expected_phase
+            or decoded_manifest_metadata.get("logical_row_count")
+            != str(expected_part_rows)
+            or decoded_manifest_metadata.get("logical_rows_sha256")
+            != logical_rows_sha256
+        ):
+            raise RuntimeError(f"campaign manifest logical metadata mismatch: {path}")
+        paths.append(path)
+        observed_rows += expected_part_rows
+    directory = artifact_root / relative_directory
+    actual_paths = tuple(
+        sorted(path for path in directory.glob("part-*.parquet") if path.is_file())
+    )
+    if tuple(paths) != actual_paths:
+        raise RuntimeError(
+            f"campaign manifest has missing or orphan parts in {directory}"
+        )
+    if observed_rows != expected_rows:
+        raise RuntimeError(
+            f"campaign manifest population mismatch for {relative_directory}: "
+            f"expected {expected_rows}, found {observed_rows}"
+        )
+    return tuple(paths)
+
+
+def _admit_campaign_manifest(
+    configuration_path: Path,
+    campaign: Mapping[str, Any],
+    artifact_root: Path,
+) -> CampaignAdmission:
+    manifest_path = artifact_root / "campaign-manifest.json"
+    manifest = _read_json(manifest_path)
+    expected_manifest_keys = {
+        "format",
+        "configuration",
+        "configuration_sha256",
+        "schedule_identity_sha256",
+        "media_count",
+        "span_count",
+        "query_request_count",
+        "part_inventories",
+    }
+    if set(manifest) != expected_manifest_keys:
+        raise RuntimeError("campaign manifest has the wrong top-level shape")
+    configuration_sha256 = _file_sha256(configuration_path)
+    if (
+        manifest["format"] != "minimax_h3_anime_query_campaign_v3"
+        or Path(str(manifest["configuration"])).resolve()
+        != configuration_path.resolve()
+        or str(manifest["configuration_sha256"]) != configuration_sha256
+    ):
+        raise RuntimeError("campaign manifest does not bind this configuration")
+    schedule_identity_sha256 = str(manifest["schedule_identity_sha256"])
+    if len(schedule_identity_sha256) != 64:
+        raise RuntimeError("campaign manifest has an invalid schedule identity")
+    sampling = campaign["sampling"]
+    design = campaign["query_design"]
+    span_count = int(sampling["span_count"])
+    requests_per_span = (
+        len(design["presentations"])
+        * len(design["directives"])
+        * min(
+            len(design["block_sentence_counts"]),
+            len(design["output_formats"]),
+        )
+    )
+    query_count = span_count * requests_per_span
+    if (
+        int(manifest["media_count"]) < 1
+        or int(manifest["span_count"]) != span_count
+        or int(manifest["query_request_count"]) != query_count
+    ):
+        raise RuntimeError("campaign manifest cardinality does not match config")
+    inventories = manifest["part_inventories"]
+    if not isinstance(inventories, Mapping) or set(inventories) != {
+        "spans",
+        "queries",
+    }:
+        raise RuntimeError("campaign manifest part inventories have the wrong shape")
+    row_cap = int(campaign["labeler"]["request_shard_rows"])
+    _manifest_inventory_paths(
+        artifact_root,
+        inventories["spans"],
+        relative_directory=Path("spans"),
+        expected_format="minimax_h3_reference_spans_v1",
+        expected_phase="spans",
+        expected_rows=span_count,
+        row_cap=row_cap,
+    )
+    request_paths = _manifest_inventory_paths(
+        artifact_root,
+        inventories["queries"],
+        relative_directory=Path("requests/queries"),
+        expected_format="minimax_h3_query_requests_v2",
+        expected_phase="queries",
+        expected_rows=query_count,
+        row_cap=row_cap,
+    )
+    return CampaignAdmission(request_paths, _file_sha256(manifest_path))
 
 
 def _atomic_parquet(
@@ -678,18 +878,18 @@ def _replica_for_row(
     return replicas[_replica_index(str(row["span_id"]), len(replicas))]
 
 
-def _request_rows(request_directory: Path) -> Iterable[dict[str, Any]]:
-    for request_path in sorted(request_directory.glob("part-*.parquet")):
+def _request_rows(request_paths: Sequence[Path]) -> Iterable[dict[str, Any]]:
+    for request_path in request_paths:
         yield from sorted(pq.read_table(request_path).to_pylist(), key=_request_order)
 
 
 def _pending_requests(
-    request_directory: Path,
+    request_paths: Sequence[Path],
     completed: frozenset[CompletionKey],
     replicas: Sequence[Replica],
     labeler: Mapping[str, Any],
 ) -> Iterable[tuple[dict[str, Any], Replica, CompletionKey]]:
-    for row in _request_rows(request_directory):
+    for row in _request_rows(request_paths):
         replica = _replica_for_row(row, replicas)
         identity = _completion_key(row, replica, labeler)
         if identity not in completed:
@@ -786,7 +986,7 @@ def _probe_quotas(
 
 
 def _probe_selection(
-    request_directory: Path,
+    request_paths: Sequence[Path],
     completed: frozenset[CompletionKey],
     replicas: Sequence[Replica],
     labeler: Mapping[str, Any],
@@ -796,7 +996,7 @@ def _probe_selection(
     available: Counter[tuple[str, str]] = Counter(
         (replica.name, str(row["output_format"]))
         for row, replica, _identity in _pending_requests(
-            request_directory,
+            request_paths,
             completed,
             replicas,
             labeler,
@@ -811,7 +1011,7 @@ def _probe_selection(
     selected: set[CompletionKey] = set()
     observed: Counter[tuple[str, str]] = Counter()
     for row, replica, identity in _pending_requests(
-        request_directory,
+        request_paths,
         completed,
         replicas,
         labeler,
@@ -825,7 +1025,7 @@ def _probe_selection(
 
 
 def _selected_requests(
-    request_directory: Path,
+    request_paths: Sequence[Path],
     completed: frozenset[CompletionKey],
     replicas: Sequence[Replica],
     labeler: Mapping[str, Any],
@@ -834,7 +1034,7 @@ def _selected_requests(
     return (
         (row, replica, identity)
         for row, replica, identity in _pending_requests(
-            request_directory,
+            request_paths,
             completed,
             replicas,
             labeler,
@@ -864,11 +1064,14 @@ def _selection_entry(
 
 
 def _selection_basis(
-    replicas: Sequence[Replica], maximum_new_queries: int | None
+    replicas: Sequence[Replica],
+    maximum_new_queries: int | None,
+    campaign_manifest_sha256: str,
 ) -> dict[str, Any]:
     return {
         "format": "minimax_h3_query_selection_v1",
         "maximum_new_queries": maximum_new_queries,
+        "campaign_manifest_sha256": campaign_manifest_sha256,
         "replicas": tuple(
             {
                 "name": replica.name,
@@ -884,21 +1087,24 @@ def _selection_basis(
 
 def _selection_receipt(
     artifact_root: Path,
-    request_directory: Path,
+    request_paths: Sequence[Path],
     completed: frozenset[CompletionKey],
     replicas: Sequence[Replica],
     labeler: Mapping[str, Any],
     selected: frozenset[CompletionKey] | None,
     maximum_new_queries: int | None,
+    campaign_manifest_sha256: str,
 ) -> SelectionReceipt:
-    basis = _selection_basis(replicas, maximum_new_queries)
+    basis = _selection_basis(
+        replicas, maximum_new_queries, campaign_manifest_sha256
+    )
     digest = hashlib.sha256((_canonical_json(basis) + "\n").encode("utf-8"))
     request_count = 0
     replica_counts: Counter[str] = Counter()
     format_counts: Counter[str] = Counter()
     route_counts: Counter[str] = Counter()
     for row, replica, identity in _selected_requests(
-        request_directory,
+        request_paths,
         completed,
         replicas,
         labeler,
@@ -933,7 +1139,7 @@ def _selection_receipt(
                 stream.write(',"requests":[')
                 separator = ""
                 for row, replica, identity in _selected_requests(
-                    request_directory,
+                    request_paths,
                     completed,
                     replicas,
                     labeler,
@@ -993,7 +1199,7 @@ def _queue_put(
 
 def _replica_request_rows(
     replica: Replica,
-    request_directory: Path,
+    request_paths: Sequence[Path],
     completed: frozenset[CompletionKey],
     replicas: Sequence[Replica],
     labeler: Mapping[str, Any],
@@ -1002,7 +1208,7 @@ def _replica_request_rows(
     return (
         row
         for row, routed_replica, _identity in _selected_requests(
-            request_directory,
+            request_paths,
             completed,
             replicas,
             labeler,
@@ -1172,20 +1378,21 @@ def _publish_ready_rows(
 
 def _run_queries(
     artifact_root: Path,
-    request_directory: Path,
+    request_paths: Sequence[Path],
     result_directory: Path,
     replicas: Sequence[Replica],
     labeler: Mapping[str, Any],
     output_formats: Sequence[str],
     maximum_new_queries: int | None,
     selection_only: bool,
+    campaign_manifest_sha256: str,
 ) -> None:
     complete = _completed_query_keys(result_directory)
     selected = (
         None
         if maximum_new_queries is None
         else _probe_selection(
-            request_directory,
+            request_paths,
             complete,
             replicas,
             labeler,
@@ -1195,12 +1402,13 @@ def _run_queries(
     )
     receipt = _selection_receipt(
         artifact_root,
-        request_directory,
+        request_paths,
         complete,
         replicas,
         labeler,
         selected,
         maximum_new_queries,
+        campaign_manifest_sha256,
     )
     if selection_only or receipt.request_count == 0:
         return
@@ -1241,7 +1449,7 @@ def _run_queries(
                 replica,
                 _replica_request_rows(
                     replica,
-                    request_directory,
+                    request_paths,
                     complete,
                     replicas,
                     labeler,
@@ -1314,7 +1522,7 @@ def _run_queries(
 def _query_action(context: RunContext) -> None:
     _run_queries(
         context.artifact_root,
-        context.artifact_root / "requests/queries",
+        context.request_paths,
         context.artifact_root / "results/queries",
         context.replicas,
         context.campaign["labeler"],
@@ -1324,6 +1532,7 @@ def _query_action(context: RunContext) -> None:
         ),
         context.maximum_new_queries,
         context.selection_only,
+        context.campaign_manifest_sha256,
     )
 
 
@@ -1359,12 +1568,18 @@ def main() -> None:
     if arguments.maximum_new_queries is not None and arguments.maximum_new_queries < 0:
         parser.error("--maximum-new-queries must be nonnegative")
     admit_open_file_capacity(4096)
-    campaign = _read_json(arguments.configuration)
+    configuration_path = arguments.configuration.expanduser().resolve()
+    campaign = _read_json(configuration_path)
     artifact_root = _artifact_root(campaign)
+    admission = _admit_campaign_manifest(
+        configuration_path, campaign, artifact_root
+    )
     replicas = _replicas(campaign, arguments.max_in_flight_per_replica)
     context = RunContext(
         campaign,
         artifact_root,
+        admission.request_paths,
+        admission.manifest_sha256,
         replicas,
         arguments.maximum_new_queries,
         arguments.selection_only,
