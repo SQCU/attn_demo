@@ -1,5 +1,5 @@
 {
-  "schema": "minimax_h3_anime_reference_queries/v2",
+  "schema": "minimax_h3_anime_reference_queries/v3",
   "source_root": "/Users/mdot/dox/dl",
   "collections": [
     {
@@ -66,7 +66,9 @@
   },
   "extraction": {
     "anchor_width": 768,
-    "jpeg_qscale": 3
+    "jpeg_qscale": 3,
+    "select_chunk_frames": 64,
+    "max_select_chunks_per_decode": 16
   },
   "query_design": {
     "presentations": [
