@@ -365,3 +365,186 @@ def trace_contraction_program(fn, example_inputs) -> tuple:
                 "out_dtype": out_dtype,
             }, None
     return None, "no_output_node"
+
+
+# ---------------------------------------------------------------------------
+# Row-reduce programs: contraction-free chunks whose only structure is
+# reduction over the LAST dimension (native_layer_norm's decomposed
+# prims surface: var/sum reductions, broadcast_in_dim re-expansions,
+# pointwise arithmetic). Same make_fx decomposition path, same recording
+# discipline as trace_contraction_program. The one new rule class is R5
+# — the last-axis reduction prim — plus a DERIVED broadcast
+# classification read off broadcast_in_dim's own arguments (a shape
+# fact, never a template): re-expanding a per-row scalar across the row
+# is recorded as "row_broadcast" so synthesis can gate the (tm, 1) ->
+# (tm, tn) arithmetic on device evidence by name.
+# ---------------------------------------------------------------------------
+
+# R5 vocabulary: reduction prims with a translation rule. Anything else
+# in the reduction family is a NAMED rejection, never a guess.
+ROWREDUCE_PRIMS = {"sum", "var", "mean"}
+# Reduction-family prim names recognized as reductions at all, so an
+# unsupported one rejects AS a reduction instead of falling through to
+# the pointwise rules and minting a bogus ct namesake.
+_REDUCTION_FAMILY = {"sum", "var", "mean", "var_mean", "std", "std_mean", "prod",
+                     "amax", "amin", "min", "max", "any", "all", "norm"}
+# Layout-changing prims with no bake channel in the row-reduce schema:
+# aliasing them would silently reduce over the wrong axis.
+_ROWREDUCE_LAYOUT_REJECT = {"t", "transpose", "permute", "transpose_copy", "expand"}
+# Byte-preserving regroups: R3's alias claim (the same clause the
+# contraction tracer applies), minus anything layout-changing.
+_ROWREDUCE_ALIAS = set(_IDENTITY_PRIMS) | {"unsqueeze", "squeeze", "reshape",
+                                           "collapse_view", "split_dim"}
+
+
+def translate_rowreduce(name: str, slot: str, correction, row_width) -> tuple:
+    """R5: one last-axis reduction prim -> ``(expr, required, None)`` or
+    ``(None, None, reason)``. mean folds the bake-time row width into a
+    scalar multiply (N is a traced constant, never a runtime read); var
+    follows the traced correction and refuses by name any correction the
+    ct namesake's probed semantics (correction 0) do not cover."""
+
+    if name == "sum":
+        return f"ct.sum({slot}, axis=1)", {"sum"}, None
+    if name == "var":
+        if correction not in (None, 0, 0.0):
+            return None, None, f"var_correction_unsupported: {correction}"
+        return f"ct.var({slot}, axis=1)", {"var"}, None
+    if name == "mean":
+        if not row_width:
+            return None, None, "mean_without_row_width"
+        return f"(ct.sum({slot}, axis=1) * {1.0 / float(row_width)!r})", {"sum"}, None
+    return None, None, f"reduction_unsupported: {name}"
+
+
+def trace_rowreduce_program(fn, example_inputs) -> tuple:
+    """Trace ``fn(*tensors)``: NO contraction, reductions over the LAST
+    dimension only. ``(program, None)`` or ``(None, reason)``.
+
+    ``program`` mirrors trace_contraction_program's record —
+    {placeholders, shapes, dtypes, steps, order, outputs, output_meta,
+    out_dtype} — plus {"kind": "rowreduce", "reductions": [prim...]}.
+    Two rowreduce-only step forms join the shared ones:
+
+    - a last-axis reduction: {"prim": "sum"|"var"|"mean", "args": [src],
+      "axis_last": True, "in_shape": [...], "correction": c|None},
+      recorded ONLY when the traced reduction dims are exactly the last
+      axis (anything else: "non_row_reduction: <detail>");
+    - a per-row re-expansion: {"prim": "row_broadcast", "from": src},
+      classified from broadcast_in_dim's OWN target-shape/preserved-dims
+      arguments; leading-dim broadcasts stay R3 identities (the proven
+      (1, tn) load direction), trailing size-1 growth stays an alias.
+    """
+
+    try:
+        gm = make_fx(fn, decomposition_table=decomposition_table,
+                     tracing_mode="fake")(*example_inputs)
+    except Exception as error:
+        return None, f"untraceable: {error_string(error, 160)}"
+
+    placeholders, steps, order, reductions = [], {}, [], []
+    for node in gm.graph.nodes:
+        if node.op == "placeholder":
+            placeholders.append(node.name)
+        elif node.op == "call_function":
+            name = _prim_name(node.target)
+            if name in CONTRACTION_PRIMS:
+                return None, "contraction_present: use trace_contraction_program"
+            if name in _REDUCTION_FAMILY:
+                source = node.args[0] if node.args else None
+                src_val = source.meta.get("val") if hasattr(source, "meta") else None
+                if src_val is None or not hasattr(src_val, "shape"):
+                    return None, f"non_row_reduction: {name} input meta unavailable"
+                rank = len(src_val.shape)
+                dims = node.args[1] if len(node.args) > 1 else node.kwargs.get("dims")
+                dims = list(dims) if isinstance(dims, (list, tuple)) else dims
+                if not isinstance(dims, list) or dims != [rank - 1]:
+                    return None, f"non_row_reduction: {name} dims={dims} rank={rank} (last axis only)"
+                if name not in ROWREDUCE_PRIMS:
+                    return None, f"non_row_reduction: {name} has no reduction translation rule"
+                correction = node.kwargs.get("correction")
+                if (correction is None and name == "var" and len(node.args) > 2
+                        and isinstance(node.args[2], (int, float))):
+                    correction = float(node.args[2])
+                steps[node.name] = {"prim": name, "args": [source.name],
+                                    "axis_last": True,
+                                    "in_shape": [int(e) for e in src_val.shape],
+                                    "correction": correction}
+                order.append(("reduce", node.name))
+                reductions.append(name)
+                continue
+            if name in _ROWREDUCE_LAYOUT_REJECT:
+                return None, f"layout_prim_unsupported: {name} (row-reduce lowers unpermuted rows only)"
+            if name == "broadcast_in_dim":
+                source = node.args[0]
+                src_val = source.meta.get("val") if hasattr(source, "meta") else None
+                if src_val is None or not hasattr(src_val, "shape"):
+                    return None, f"broadcast_without_meta: {node.name}"
+                target_shape = [int(e) for e in node.args[1]]
+                preserved = [int(d) for d in node.args[2]]
+                last = len(target_shape) - 1
+                if last in preserved:
+                    src_extent = int(src_val.shape[preserved.index(last)])
+                else:
+                    src_extent = None  # the broadcast introduces the last axis
+                expands_last = target_shape[last] != 1 and src_extent != target_shape[last]
+                steps[node.name] = {
+                    "prim": "row_broadcast" if expands_last else "identity",
+                    "from": source.name, "transposed": False}
+                order.append(("step", node.name))
+                continue
+            if name in _ROWREDUCE_ALIAS:
+                source = node.args[0]
+                steps[node.name] = {"prim": "identity",
+                                    "from": source.name if hasattr(source, "name") else source,
+                                    "transposed": False}
+                order.append(("step", node.name))
+                continue
+            if name in _CONSTANT_PRIMS:
+                value = node.args[1] if len(node.args) > 1 else 0.0
+                steps[node.name] = {"prim": "constant",
+                                    "value": float(value) if isinstance(value, (int, float)) else 0.0}
+                order.append(("step", node.name))
+                continue
+            if name == "convert_element_type":
+                # R3: a TYPE fact — astype step with the language dtype map
+                source = node.args[0]
+                target_dtype = str(node.args[1]).replace("torch.", "") if len(node.args) > 1 else "float32"
+                steps[node.name] = {"prim": "astype", "args": [
+                    source.name if hasattr(source, "name") else source], "dtype": target_dtype}
+                order.append(("step", node.name))
+                continue
+            slots = []
+            for arg in node.args:
+                slots.append(arg.name if hasattr(arg, "name") else
+                             (float(arg) if isinstance(arg, (int, float, bool)) else arg))
+            steps[node.name] = {"prim": name, "args": slots}
+            order.append(("step", node.name))
+        elif node.op == "output":
+            results = node.args[0]
+            if not isinstance(results, (tuple, list)):
+                results = (results,)
+            out_names = [r.name for r in results if hasattr(r, "name")]
+            if len(out_names) != len(results):
+                return None, "opaque_output"
+            if not reductions:
+                return None, "no_row_reduction: use trace_semantics for pure pointwise"
+            out_meta = {}
+            for graph_node in gm.graph.nodes:
+                val = graph_node.meta.get("val")
+                if graph_node.name in out_names and val is not None and hasattr(val, "dtype"):
+                    out_meta[graph_node.name] = {
+                        "shape": tuple(val.shape),
+                        "dtype": str(val.dtype).replace("torch.", "")}
+            out_dtype = next((m["dtype"] for n in out_names if (m := out_meta.get(n))), None)
+            return {
+                "kind": "rowreduce",
+                "placeholders": placeholders,
+                "shapes": [tuple(t.shape) for t in example_inputs],
+                "dtypes": [str(t.dtype).replace("torch.", "") for t in example_inputs],
+                "steps": steps, "order": order,
+                "reductions": reductions,
+                "output": out_names[0], "outputs": out_names,
+                "output_meta": out_meta, "out_dtype": out_dtype,
+            }, None
+    return None, "no_output_node"

@@ -6,9 +6,13 @@ graph (torch.export FX, matched through nn_module_stack module paths),
 takes the contiguous interval it spans, replays the interval's REAL ops
 as a closure (lowering_segments.segment_callable — the section defines
 its own semantics), traces it through torch's decompositions, and
-synthesizes ONE kernel via the existing derivation pipeline. Declines
-are named per section (reductions inside the interval, unmapped ops,
-missing metas) — the residue is the work list, never a silence.
+synthesizes ONE kernel via the existing derivation pipeline. A
+contraction-free chunk whose only structure is last-axis reduction
+(structural:layer_norm) routes through the row-reduce derivation
+(trace_rowreduce_program + synthesize_rowreduce_kernel) instead of
+declining. Declines are named per section (non-row reductions inside
+the interval, unmapped ops, missing metas, unproven reduction
+intrinsics) — the residue is the work list, never a silence.
 """
 
 from __future__ import annotations
@@ -21,8 +25,12 @@ import torch
 
 from direct_style import attempt, error_string, write_json_atomic
 from lowering_segments import segment_callable
-from lowering_semantics import trace_contraction_program
-from tile_synthesis import publish_kernel, synthesize_program_kernel
+from lowering_semantics import trace_contraction_program, trace_rowreduce_program
+from tile_synthesis import (
+    publish_kernel,
+    synthesize_program_kernel,
+    synthesize_rowreduce_kernel,
+)
 
 
 def onnx_path_to_module(path: str) -> str:
@@ -253,13 +261,22 @@ def emit_sections(model_name: str, sheaf_plan_path: Path, evidence, min_width: i
                 chunk_rows.append(row)
                 continue
             program, trace_reason = trace_contraction_program(replay, tuple(fakes))
+            if program is None and str(trace_reason).startswith("no_contraction"):
+                # Contraction-free chunk (structural:layer_norm and other
+                # pointwise+row-reduction intervals): the row-reduce
+                # derivation path owns it. Its own named declines replace
+                # the old blanket no_contraction decline.
+                program, trace_reason = trace_rowreduce_program(replay, tuple(fakes))
             if program is None:
                 row["reason"] = f"trace: {trace_reason}"
                 if anchor_node is not None:
                     claimed[anchor_node.name] = row["reason"]
                 chunk_rows.append(row)
                 continue
-            source, sig, synth_reason = synthesize_program_kernel(program, evidence)
+            if program.get("kind") == "rowreduce":
+                source, sig, synth_reason = synthesize_rowreduce_kernel(program, evidence)
+            else:
+                source, sig, synth_reason = synthesize_program_kernel(program, evidence)
             if source is None:
                 row["reason"] = f"synthesis: {synth_reason}"
                 if anchor_node is not None:
