@@ -156,6 +156,27 @@ def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | N
                 head = (nodes[node_id].get("text") or "").split("(")[0].rsplit(".", 1)[-1]
                 if head == simple or head == callee_key.split(":")[-1]:
                     call_sites_of[callee_key].append(node_id)
+    # DESCENT tables (the abnegated half of the absorption walk): at an
+    # in-set call site the value's fate is the CALLEE's treatment of its
+    # tensor parameter — the metadata (manifest params + per-function
+    # dataflow) has carried this since the emitter's first version.
+    callee_at_site = {site: callee for callee, sites in call_sites_of.items() for site in sites}
+    param_entry: dict[str, list[int]] = defaultdict(list)
+    node_function = {node_id: (node.get("function") or "") for node_id, node in nodes.items()}
+    first_tensor_param: dict[str, str] = {}
+    for record in graph.manifest.get("functions", []):
+        for param_name, param_type in record.get("params") or []:
+            if param_name == "self":
+                continue
+            if param_type in ("T_Tensor", "T_Any") or str(param_type).startswith("T_"):
+                first_tensor_param[record["key"]] = param_name
+                break
+    for edge in graph.raw.get("dataflow_edges", []):
+        to_id = graph.canonical.get(edge["to"], edge["to"])
+        fn_key = node_function.get(to_id, "")
+        wanted = first_tensor_param.get(fn_key)
+        if wanted is not None and edge.get("value") == wanted and to_id in nodes:
+            param_entry[fn_key].append(to_id)
 
     def is_absorbing(node_id: int) -> bool:
         node = nodes[node_id]
@@ -182,6 +203,8 @@ def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | N
         queue = deque((successor, 0) for successor in succs.get(gemm_id, ()))
         visited = set()
         unknown = False
+        frontier: list[str] = []
+        descents = [0]
         if not queue:
             return None, "no consumers visible"
         while queue:
@@ -206,14 +229,28 @@ def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | N
                 continue
             if is_sensitive(node_id):
                 return False, f"path reaches sensitive node {node_id} ({operator_label(node)})"
+            callee = callee_at_site.get(node_id)
+            if callee is not None and param_entry.get(callee):
+                # DESCEND: follow the value into the callee's body via its
+                # first tensor parameter (positional heuristic, recorded in
+                # the verdict; the parity gate arbitrates). Downstream of
+                # the call resumes via the existing return-ascension.
+                descents[0] += 1
+                for entry_node in param_entry[callee]:
+                    queue.append((entry_node, depth + 1))
+                continue
             consumers = succs.get(node_id, ())
             if not consumers:
                 unknown = True
+                frontier.append(f"{node['kind']}:{operator_label(node)}@{(node.get('py') or {}).get('line')}")
                 continue
             for successor in consumers:
                 queue.append((successor, depth + 1))
         if unknown:
-            return None, "inconclusive: dataflow gap on some path"
+            return None, ("inconclusive: dataflow gap at [" + "; ".join(frontier[:3]) + "]"
+                          + (f" ({descents[0]} descents)" if descents[0] else ""))
+        if descents[0]:
+            return True, f"all paths absorbed (interprocedural: {descents[0]} descents)"
         return True, "all paths absorbed"
 
     # Resolved divergence (documented, not silent): gemm_pipeline_analysis's

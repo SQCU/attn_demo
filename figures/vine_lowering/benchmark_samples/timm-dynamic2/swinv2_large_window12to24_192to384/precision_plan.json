@@ -1,113 +1,334 @@
 {
+ "schema": 2,
+ "status": "ok",
  "sample": "swinv2_large_window12to24_192to384",
+ "produced_unix": 1787279014,
  "gemm_sites": 13,
  "rungs": {
-  "bf16": 8,
+  "bf16": 9,
   "fp8_e4m3": 3,
-  "bf16_unknown": 2
+  "bf16_unknown": 1
  },
  "fused_chains": [
   {
+   "owner": "ClassifierHead",
+   "linear_attr": "fc",
+   "suffix": [
+    {
+     "name": "flatten",
+     "line": 142
+    },
+    {
+     "name": "flatten",
+     "line": 142
+    }
+   ],
+   "act_line": 142,
+   "rung": "bf16",
+   "site": "timm.layers.classifier:ClassifierHead.forward@141"
+  },
+  {
    "owner": "Mlp",
    "linear_attr": "fc1",
-   "activation": "gelu",
-   "activation_attr": "act",
+   "suffix": [
+    {
+     "name": "gelu",
+     "line": 49
+    },
+    {
+     "name": "gelu",
+     "line": 49
+    }
+   ],
+   "act_line": 49,
    "rung": "fp8_e4m3",
-   "site": "timm.layers.mlp:Mlp.forward@48",
-   "act_line": 49
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  },
+  {
+   "owner": "PatchEmbed",
+   "linear_attr": "proj",
+   "suffix": [
+    {
+     "name": "flatten",
+     "line": 138
+    },
+    {
+     "name": "flatten",
+     "line": 138
+    },
+    {
+     "name": "flatten",
+     "line": 138
+    }
+   ],
+   "act_line": 138,
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136"
   }
  ],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": null,
+   "suffix_len": 2,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "method:drop1",
+   "suffix_len": 2,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:drop2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "kind:call",
+   "suffix_len": 3,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:norm",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@252",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:reshape",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@256",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:leaf",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@259",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:reshape",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@286",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj_drop",
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
  "plan": [
   {
    "site": "timm.layers.classifier:ClassifierHead.forward@141",
    "statement": "self.fc(x)",
+   "linear_attr": "fc",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 30"
+   "certificate": "reaches entry return at 30",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.layers.mlp:Mlp.forward@48",
    "statement": "self.fc1(x)",
+   "linear_attr": "fc1",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.mlp:Mlp.forward@52",
    "statement": "self.fc2(x)",
+   "linear_attr": "fc2",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 57"
+   "certificate": "reaches entry return at 57",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
    "statement": "self.proj(x)",
+   "linear_attr": "proj",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
    "statement": "self.reduction(x)",
+   "linear_attr": "reduction",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.swin_transformer_v2:WindowAttention.forward@252",
    "statement": "self.qkv(x)",
-   "rung": "bf16_unknown",
+   "linear_attr": "qkv",
+   "rung": "bf16",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.swin_transformer_v2:WindowAttention.forward@256",
    "statement": "self.qkv(x)",
+   "linear_attr": "qkv",
    "rung": "bf16_unknown",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "inconclusive: dataflow gap at [leaf:kind:leaf@257]",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.swin_transformer_v2:WindowAttention.forward@259",
    "statement": "F.linear(x, weight=self.qkv.weight, bias=qkv_bias)",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": true,
-   "certificate": "reaches entry return at 386"
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
    "statement": "x = (attn @ v).transpose(1, 2).reshape(B_, N, C)",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 386"
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
    "statement": "(attn @ v).transpose(1, 2).reshape(B_, N, C)",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 386"
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
    "statement": "(attn @ v).transpose(1, 2)",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 386"
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
    "statement": "attn @ v",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 386"
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.swin_transformer_v2:WindowAttention.forward@286",
    "statement": "self.proj(x)",
+   "linear_attr": "proj",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 386"
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   }
  ]
 }

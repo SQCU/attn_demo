@@ -1,5 +1,8 @@
 {
+ "schema": 2,
+ "status": "ok",
  "sample": "legacy_seresnet34",
+ "produced_unix": 1787279013,
  "gemm_sites": 4,
  "rungs": {
   "fp8_e4m3": 4
@@ -8,64 +11,121 @@
   {
    "owner": "SEModule",
    "linear_attr": "fc1",
-   "activation": "relu",
-   "activation_attr": "relu",
+   "suffix": [
+    {
+     "name": "relu",
+     "line": 52
+    },
+    {
+     "name": "relu",
+     "line": 52
+    }
+   ],
+   "act_line": 52,
    "rung": "fp8_e4m3",
    "site": "timm.models.senet:SEModule.forward@51"
   },
   {
    "owner": "SEModule",
    "linear_attr": "fc2",
-   "activation": "sigmoid",
-   "activation_attr": "sigmoid",
+   "suffix": [
+    {
+     "name": "sigmoid",
+     "line": 54
+    },
+    {
+     "name": "sigmoid",
+     "line": 54
+    }
+   ],
+   "act_line": 54,
    "rung": "fp8_e4m3",
    "site": "timm.models.senet:SEModule.forward@53"
-  },
-  {
-   "owner": "SEResNetBlock",
-   "linear_attr": "conv1",
-   "activation": "relu",
-   "activation_attr": "relu",
-   "rung": "fp8_e4m3",
-   "site": "timm.models.senet:SEResNetBlock.forward@220"
-  },
-  {
-   "owner": "SEResNetBlock",
-   "linear_attr": "conv2",
-   "activation": "relu",
-   "activation_attr": "relu",
-   "rung": "fp8_e4m3",
-   "site": "timm.models.senet:SEResNetBlock.forward@224"
   }
  ],
+ "chain_candidates": [
+  {
+   "site": "timm.models.senet:SEModule.forward@51",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "method:fc2",
+   "suffix_len": 2,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.senet:SEModule.forward@53",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "op:mul",
+   "suffix_len": 2,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.senet:SEResNetBlock.forward@220",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:bn1",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.senet:SEResNetBlock.forward@224",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:bn2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
  "plan": [
   {
    "site": "timm.models.senet:SEModule.forward@51",
    "statement": "self.fc1(x)",
+   "linear_attr": "fc1",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.senet:SEModule.forward@53",
    "statement": "self.fc2(x)",
+   "linear_attr": "fc2",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.senet:SEResNetBlock.forward@220",
    "statement": "self.conv1(x)",
+   "linear_attr": "conv1",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.senet:SEResNetBlock.forward@224",
    "statement": "self.conv2(out)",
+   "linear_attr": "conv2",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   }
  ]
 }

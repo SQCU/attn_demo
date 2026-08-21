@@ -1,77 +1,191 @@
 {
+ "schema": 2,
+ "status": "ok",
  "sample": "tiny_vit_21m_224",
+ "produced_unix": 1787279014,
  "gemm_sites": 8,
  "rungs": {
-  "bf16": 6,
-  "bf16_unknown": 1,
+  "bf16": 7,
   "fp8_e4m3": 1
  },
  "fused_chains": [
   {
    "owner": "NormMlp",
    "linear_attr": "fc1",
-   "activation": "gelu",
-   "activation_attr": "act",
+   "suffix": [
+    {
+     "name": "gelu",
+     "line": 207
+    }
+   ],
+   "act_line": 207,
    "rung": "fp8_e4m3",
    "site": "timm.models.tiny_vit:NormMlp.forward@206"
   }
  ],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.classifier:NormMlpClassifierHead.forward@219",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:return",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.tiny_vit:Attention.forward@277",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:view",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.tiny_vit:Attention.forward@286",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.tiny_vit:Attention.forward@292",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:transpose",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.tiny_vit:Attention.forward@292",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:transpose",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.tiny_vit:Attention.forward@294",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:return",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.tiny_vit:NormMlp.forward@206",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "method:act",
+   "suffix_len": 1,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.tiny_vit:NormMlp.forward@209",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:drop2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
  "plan": [
   {
    "site": "timm.layers.classifier:NormMlpClassifierHead.forward@219",
    "statement": "self.fc(x)",
+   "linear_attr": "fc",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 26"
+   "certificate": "reaches entry return at 26",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.tiny_vit:Attention.forward@277",
    "statement": "self.qkv(x)",
+   "linear_attr": "qkv",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 124"
+   "certificate": "reaches entry return at 124",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.tiny_vit:Attention.forward@286",
    "statement": "F.scaled_dot_product_attention(q, k, v, attn_mask=attn_bias)",
-   "rung": "bf16_unknown",
+   "linear_attr": null,
+   "rung": "bf16",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 124",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.tiny_vit:Attention.forward@292",
    "statement": "x = attn @ v",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 124"
+   "certificate": "reaches entry return at 124",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.tiny_vit:Attention.forward@292",
    "statement": "attn @ v",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 124"
+   "certificate": "reaches entry return at 124",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.tiny_vit:Attention.forward@294",
    "statement": "self.proj(x)",
+   "linear_attr": "proj",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 124"
+   "certificate": "reaches entry return at 124",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.tiny_vit:NormMlp.forward@206",
    "statement": "self.fc1(x)",
+   "linear_attr": "fc1",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.tiny_vit:NormMlp.forward@209",
    "statement": "self.fc2(x)",
+   "linear_attr": "fc2",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 173"
+   "certificate": "reaches entry return at 173",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   }
  ]
 }

@@ -1,17 +1,54 @@
 {
+ "schema": 2,
+ "status": "ok",
  "sample": "resnetv2_50d_evos",
+ "produced_unix": 1787279014,
  "gemm_sites": 1,
  "rungs": {
   "bf16": 1
  },
- "fused_chains": [],
+ "fused_chains": [
+  {
+   "owner": "ClassifierHead",
+   "linear_attr": "fc",
+   "suffix": [
+    {
+     "name": "flatten",
+     "line": 142
+    },
+    {
+     "name": "flatten",
+     "line": 142
+    }
+   ],
+   "act_line": 142,
+   "rung": "bf16",
+   "site": "timm.layers.classifier:ClassifierHead.forward@141"
+  }
+ ],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": null,
+   "suffix_len": 2,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
  "plan": [
   {
    "site": "timm.layers.classifier:ClassifierHead.forward@141",
    "statement": "self.fc(x)",
+   "linear_attr": "fc",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 20"
+   "certificate": "reaches entry return at 20",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   }
  ]
 }

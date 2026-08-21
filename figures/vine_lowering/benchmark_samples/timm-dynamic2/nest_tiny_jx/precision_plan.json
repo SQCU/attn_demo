@@ -1,92 +1,252 @@
 {
+ "schema": 2,
+ "status": "ok",
  "sample": "nest_tiny_jx",
+ "produced_unix": 1787279013,
  "gemm_sites": 10,
  "rungs": {
   "fp8_e4m3": 2,
-  "bf16": 7,
-  "bf16_unknown": 1
+  "bf16": 8
  },
  "fused_chains": [
   {
    "owner": "Mlp",
    "linear_attr": "fc1",
-   "activation": "gelu",
-   "activation_attr": "act",
+   "suffix": [
+    {
+     "name": "gelu",
+     "line": 49
+    }
+   ],
+   "act_line": 49,
    "rung": "fp8_e4m3",
-   "site": "timm.layers.mlp:Mlp.forward@48",
-   "act_line": 49
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  },
+  {
+   "owner": "PatchEmbed",
+   "linear_attr": "proj",
+   "suffix": [
+    {
+     "name": "flatten",
+     "line": 138
+    },
+    {
+     "name": "flatten",
+     "line": 138
+    },
+    {
+     "name": "flatten",
+     "line": 138
+    }
+   ],
+   "act_line": 138,
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136"
   }
  ],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "method:act",
+   "suffix_len": 1,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:drop2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "kind:call",
+   "suffix_len": 3,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@89",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:unbind",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@89",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:unbind",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@89",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:unbind",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@93",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:permute",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@99",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:permute",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@99",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:permute",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.nest:Attention.forward@103",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj_drop",
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
  "plan": [
   {
    "site": "timm.layers.mlp:Mlp.forward@48",
    "statement": "self.fc1(x)",
+   "linear_attr": "fc1",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.mlp:Mlp.forward@52",
    "statement": "self.fc2(x)",
+   "linear_attr": "fc2",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 32"
+   "certificate": "reaches entry return at 32",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
    "statement": "self.proj(x)",
+   "linear_attr": "proj",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.nest:Attention.forward@89",
    "statement": "self.qkv(x).reshape(B, T, N, 3, self.num_heads, C // self.num_heads).p",
+   "linear_attr": "qkv",
    "rung": "bf16",
    "weight_static": true,
-   "certificate": "reaches entry return at 221"
+   "certificate": "reaches entry return at 221",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.nest:Attention.forward@89",
    "statement": "self.qkv(x).reshape(B, T, N, 3, self.num_heads, C // self.num_heads)",
+   "linear_attr": "qkv",
    "rung": "bf16",
    "weight_static": true,
-   "certificate": "reaches entry return at 221"
+   "certificate": "reaches entry return at 221",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.nest:Attention.forward@89",
    "statement": "self.qkv(x)",
+   "linear_attr": "qkv",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 221"
+   "certificate": "reaches entry return at 221",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.nest:Attention.forward@93",
    "statement": "F.scaled_dot_product_attention(q, k, v, dropout_p=self.attn_drop.p if ",
-   "rung": "bf16_unknown",
+   "linear_attr": null,
+   "rung": "bf16",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 221",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.nest:Attention.forward@99",
    "statement": "x = attn @ v",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 221"
+   "certificate": "reaches entry return at 221",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.nest:Attention.forward@99",
    "statement": "attn @ v",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 221"
+   "certificate": "reaches entry return at 221",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.nest:Attention.forward@103",
    "statement": "self.proj(x)",
+   "linear_attr": "proj",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 221"
+   "certificate": "reaches entry return at 221",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   }
  ]
 }

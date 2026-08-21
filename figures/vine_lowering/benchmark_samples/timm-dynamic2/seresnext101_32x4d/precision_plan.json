@@ -1,31 +1,94 @@
 {
+ "schema": 2,
+ "status": "ok",
  "sample": "seresnext101_32x4d",
+ "produced_unix": 1787279014,
  "gemm_sites": 3,
  "rungs": {
   "bf16": 3
  },
- "fused_chains": [],
+ "fused_chains": [
+  {
+   "owner": "SEModule",
+   "linear_attr": "fc2",
+   "suffix": [
+    {
+     "name": "sigmoid",
+     "line": 63
+    },
+    {
+     "name": "sigmoid",
+     "line": 63
+    }
+   ],
+   "act_line": 63,
+   "rung": "bf16",
+   "site": "timm.layers.squeeze_excite:SEModule.forward@62"
+  }
+ ],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@60",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:bn",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@62",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "method:gate",
+   "suffix_len": 2,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.resnet:ResNet.forward_features@745",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:bn1",
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
  "plan": [
   {
    "site": "timm.layers.squeeze_excite:SEModule.forward@60",
    "statement": "self.fc1(x_se)",
+   "linear_attr": "fc1",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 38"
+   "certificate": "reaches entry return at 38",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.squeeze_excite:SEModule.forward@62",
    "statement": "self.fc2(x_se)",
+   "linear_attr": "fc2",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 38"
+   "certificate": "reaches entry return at 38",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.resnet:ResNet.forward_features@745",
    "statement": "self.conv1(x)",
+   "linear_attr": "conv1",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 102"
+   "certificate": "reaches entry return at 102",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   }
  ]
 }

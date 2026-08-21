@@ -96,7 +96,7 @@ def _add_constant(tensor: torch.Tensor) -> int:
 
 # The two graph-side layouts a contraction site can arrive in; the int
 # code is what the custom ops take (adapters live inside the op impls).
-LAYOUT_CODE = {"2d": 0, "nchw1x1": 1}
+LAYOUT_CODE = {"2d": 0, "nchw1x1": 1, "patchify": 2}
 
 # The declared lowering preference. Selection is first-applicable in this
 # order; vendor/tile applicability already requires chain certification
@@ -123,13 +123,31 @@ def _rows_nchw(rows, dims, n_features: int):
     return rows.reshape(n, h, w, n_features).permute(0, 3, 1, 2).contiguous()
 
 
-def _contract_fake(x, n_features: int, layout: int):
+def _patch_rows(x, patch: int):
+    """Space-to-depth: stride==kernel conv input -> GEMM rows. The
+    bijection half of the algebra's patchify decomposition — a pure
+    relabeling, never a windowed compute."""
+
+    n, c, h, w = x.shape
+    hp, wp = h // patch, w // patch
+    rows = x.reshape(n, c, hp, patch, wp, patch).permute(0, 2, 4, 1, 3, 5).reshape(n * hp * wp, c * patch * patch)
+    return rows, (n, hp, wp)
+
+
+def _rows_patch(rows, dims, n_features: int):
+    n, hp, wp = dims
+    return rows.reshape(n, hp, wp, n_features).permute(0, 3, 1, 2).contiguous()
+
+
+def _contract_fake(x, n_features: int, layout: int, patch: int = 0):
     """The ONE fake per layout axis (census: eight hand-copied fakes):
     rows keep leading dims and swap the last; nchw1x1 keeps N,H,W and
     swaps the channel count."""
 
     if layout == 1:
         return x.new_empty(x.shape[0], n_features, x.shape[2], x.shape[3])
+    if layout == 2:
+        return x.new_empty(x.shape[0], n_features, x.shape[2] // patch, x.shape[3] // patch)
     return x.new_empty(*x.shape[:-1], n_features)
 
 
@@ -141,32 +159,39 @@ def _ensure_ops() -> None:
 
     @torch.library.custom_op("typed_lowering::fp8_contract", mutates_args=())
     def fp8_contract(x: torch.Tensor, w8: torch.Tensor, wscale: torch.Tensor,
-                     bias: torch.Tensor | None, layout: int) -> torch.Tensor:
+                     bias: torch.Tensor | None, layout: int, patch: int) -> torch.Tensor:
         if layout == 1:
             rows, dims = _nchw_rows(x)
             return _rows_nchw(fp8_rowwise_forward(rows, w8, wscale, bias), dims, w8.shape[0])
+        if layout == 2:
+            rows, dims = _patch_rows(x, patch)
+            return _rows_patch(fp8_rowwise_forward(rows, w8, wscale, bias), dims, w8.shape[0])
         return fp8_rowwise_forward(x, w8, wscale, bias)
 
     @fp8_contract.register_fake
-    def _(x, w8, wscale, bias, layout):
-        return _contract_fake(x, w8.shape[0], layout)
+    def _(x, w8, wscale, bias, layout, patch):
+        return _contract_fake(x, w8.shape[0], layout, patch)
 
     @torch.library.custom_op("typed_lowering::tile_contract", mutates_args=())
     def tile_contract(x: torch.Tensor, weight_t: torch.Tensor, bias2d: torch.Tensor | None,
-                      kernel_index: int, layout: int) -> torch.Tensor:
+                      kernel_index: int, layout: int, patch: int) -> torch.Tensor:
         if layout == 1:
             rows, dims = _nchw_rows(x)
             out = tile_epilogue_forward(rows, weight_t, bias2d, EPILOGUE_KERNELS[kernel_index])
             return _rows_nchw(out, dims, weight_t.shape[1])
+        if layout == 2:
+            rows, dims = _patch_rows(x, patch)
+            out = tile_epilogue_forward(rows, weight_t, bias2d, EPILOGUE_KERNELS[kernel_index])
+            return _rows_patch(out, dims, weight_t.shape[1])
         return tile_epilogue_forward(x, weight_t, bias2d, EPILOGUE_KERNELS[kernel_index])
 
     @tile_contract.register_fake
-    def _(x, weight_t, bias2d, kernel_index, layout):
-        return _contract_fake(x, weight_t.shape[1], layout)
+    def _(x, weight_t, bias2d, kernel_index, layout, patch):
+        return _contract_fake(x, weight_t.shape[1], layout, patch)
 
     @torch.library.custom_op("typed_lowering::vendor_contract", mutates_args=())
     def vendor_contract(x: torch.Tensor, weight_t: torch.Tensor, bias: torch.Tensor,
-                        use_gelu: bool, layout: int) -> torch.Tensor:
+                        use_gelu: bool, layout: int, patch: int) -> torch.Tensor:
         # The intersection choice: cuBLASLt's native GEMM epilogue
         # (vendor-grade mainloop AND closed seam) via torch._addmm_activation.
         # Custom ops are opaque to autocast: normalize dtypes like every
@@ -176,13 +201,17 @@ def _ensure_ops() -> None:
             rows, dims = _nchw_rows(x)
             out = torch._addmm_activation(bias, rows.to(torch.bfloat16), weight_t, use_gelu=use_gelu)
             return _rows_nchw(out, dims, weight_t.shape[1]).to(x.dtype)
+        if layout == 2:
+            rows, dims = _patch_rows(x, patch)
+            out = torch._addmm_activation(bias, rows.to(torch.bfloat16), weight_t, use_gelu=use_gelu)
+            return _rows_patch(out, dims, weight_t.shape[1]).to(x.dtype)
         flat = x.reshape(-1, x.shape[-1]).to(torch.bfloat16)
         out = torch._addmm_activation(bias, flat, weight_t, use_gelu=use_gelu)
         return out.reshape(*x.shape[:-1], weight_t.shape[1]).to(x.dtype)
 
     @vendor_contract.register_fake
-    def _(x, weight_t, bias, use_gelu, layout):
-        return _contract_fake(x, weight_t.shape[1], layout)
+    def _(x, weight_t, bias, use_gelu, layout, patch):
+        return _contract_fake(x, weight_t.shape[1], layout, patch)
 
     @torch.library.custom_op("typed_lowering::fp8_matmul", mutates_args=())
     def fp8_matmul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
@@ -314,6 +343,8 @@ class ContractionSite(NamedTuple):
     layout: str
     fp8_certified: bool
     chain_certified: bool
+    patch: int = 0     # patchify layout: stride==kernel space-to-depth size
+    b: int = 1         # batched layout: leading batch extent
 
 
 def recognize_linear(gm, node, placeholder_values, fp8_certified, chain_certified):
@@ -364,11 +395,34 @@ def recognize_conv1x1(gm, node, placeholder_values, fp8_certified, chain_certifi
         and dilation == (1, 1)
         and groups == 1
     )
-    if not is_gemm:
-        return None, (f"not_pure_contraction: k={tuple(weight.shape[2:])} "
+    kernel_hw = tuple(weight.shape[2:])
+    is_patchify = (
+        not is_gemm
+        and kernel_hw[0] == kernel_hw[1]
+        and stride == kernel_hw
+        and (padding in (0, "valid") or _pair(padding) == (0, 0))
+        and dilation == (1, 1)
+        and groups == 1
+    )
+    if not is_gemm and not is_patchify:
+        return None, (f"not_pure_contraction: k={kernel_hw} "
                       f"s={stride} g={groups}")
     out_channels, in_channels = int(weight.shape[0]), int(weight.shape[1])
     shape = _example_shape(node.args[0]) if node.args else None
+    if is_patchify:
+        # stride==kernel conv = bijection (space-to-depth) ∘ contraction:
+        # the algebra's patchify decomposition — every ViT's front door.
+        patch = kernel_hw[0]
+        k_dim = in_channels * patch * patch
+        m = (shape[0] * (shape[2] // patch) * (shape[3] // patch)
+             if shape is not None and len(shape) == 4 else None)
+        return ContractionSite(
+            node=node, x_arg=node.args[0],
+            weight2d=weight.detach().reshape(out_channels, k_dim),
+            bias=bias, bias_node=bias_node, m=m, k=k_dim, n=out_channels,
+            layout="patchify", fp8_certified=fp8_certified, chain_certified=chain_certified,
+            patch=patch,
+        ), None
     m = shape[0] * shape[2] * shape[3] if shape is not None and len(shape) == 4 else None
     return ContractionSite(
         node=node, x_arg=node.args[0],
@@ -391,6 +445,21 @@ def recognize_matmul2d(gm, node, placeholder_values, fp8_certified, chain_certif
     b_shape = _example_shape(node.args[1])
     if a_shape is None or b_shape is None:
         return None, "matmul_shape_unknown: no example_value on operands"
+    if len(a_shape) == len(b_shape) and len(a_shape) in (3, 4) and a_shape[:-2] == b_shape[:-2]:
+        # Batched contraction (q@k^T / attn@v): RECOGNIZED as a site so the
+        # candidate table counts it — the O(L^2 d) attention surface, 88
+        # certified sites. Lowering requires batched-fp8 device evidence
+        # (probe: ct fp8 tile loads / vendor scaled bmm); until it lands,
+        # every candidate declines with a NAMED reason instead of the old
+        # unrecognized dead-end.
+        batch = 1
+        for extent in a_shape[:-2]:
+            batch *= int(extent)
+        return ContractionSite(
+            node=node, x_arg=node.args[0], weight2d=None, bias=None, bias_node=None,
+            m=int(a_shape[-2]), k=int(a_shape[-1]), n=int(b_shape[-1]), layout="batched",
+            fp8_certified=fp8_certified, chain_certified=chain_certified, b=batch,
+        ), None
     if len(a_shape) != 2 or len(b_shape) != 2:
         return None, f"matmul_not_2d: a_dims={len(a_shape)} b_dims={len(b_shape)}"
     return ContractionSite(
@@ -510,11 +579,27 @@ def _candidate(mechanism, entry, applicable=False, outcome=None, reason_code=Non
             "basis": basis or {}, "build": build}
 
 
+def _batched_guard(mechanism, site, entry):
+    """Batched contractions are RECOGNIZED (the candidate table counts the
+    O(L^2 d) attention surface) but no lowering exists until the batched
+    device evidence lands (probe: ct fp8 tile loads / vendor scaled bmm)."""
+
+    if site.layout == "batched":
+        return _candidate(mechanism, entry, outcome="declined",
+                          reason_code="batched_lowering_pending",
+                          basis={"b": site.b, "m": site.m, "k": site.k, "n": site.n})
+    return None
+
+
 def _candidate_vendor(site: ContractionSite, chain_entry, traced_chain, chain_nodes,
                       boundary, evidence: Evidence, use_cutile, vendor_refs, device):
     """Single-element chain whose one traced op maps into VENDOR_FLAG and
     whose probe row is admitted in ``evidence.vendor``; bias required
     (torch._addmm_activation takes a mandatory bias operand)."""
+
+    guarded = _batched_guard("vendor", site, chain_entry)
+    if guarded is not None:
+        return guarded
 
     if chain_entry is None:
         return _candidate("vendor", None)
@@ -547,7 +632,7 @@ def _candidate_vendor(site: ContractionSite, chain_entry, traced_chain, chain_no
         wt = site.weight2d.detach().t().contiguous().to(torch.bfloat16).to(device)
         bv = site.bias.detach().contiguous().to(torch.bfloat16).to(device)
         _splice(graph, site, torch.ops.typed_lowering.vendor_contract.default,
-                [wt, bv], [use_gelu, LAYOUT_CODE[site.layout]], chain_nodes)
+                [wt, bv], [use_gelu, LAYOUT_CODE[site.layout], site.patch], chain_nodes)
         return None
 
     return _candidate("vendor", chain_entry, applicable=True, basis=basis, build=build)
@@ -560,6 +645,10 @@ def _candidate_tile(site: ContractionSite, chain_entry, traced_chain, chain_node
     displaced tile candidate is a recorded fact, not a never-run
     comparison; the kernel registers into EPILOGUE_KERNELS only when the
     candidate actually builds."""
+
+    guarded = _batched_guard("tile", site, chain_entry)
+    if guarded is not None:
+        return guarded
 
     if chain_entry is None:
         return _candidate("tile", None)
@@ -591,9 +680,9 @@ def _candidate_tile(site: ContractionSite, chain_entry, traced_chain, chain_node
         const_tensors = [wt]
         if site.bias is not None:
             const_tensors.append(site.bias.detach().reshape(1, -1).contiguous().to(torch.bfloat16).to(device))
-            extra_args = [kernel_index, LAYOUT_CODE[site.layout]]
+            extra_args = [kernel_index, LAYOUT_CODE[site.layout], site.patch]
         else:
-            extra_args = [None, kernel_index, LAYOUT_CODE[site.layout]]
+            extra_args = [None, kernel_index, LAYOUT_CODE[site.layout], site.patch]
         _splice(graph, site, torch.ops.typed_lowering.tile_contract.default,
                 const_tensors, extra_args, chain_nodes)
         return {"kernel_index": kernel_index}
@@ -606,6 +695,10 @@ def _candidate_fp8(site: ContractionSite, fp8_entry, device):
     the arithmetic-intensity gate over the recognizer-computed (m, k, n)
     — ``m is None`` (shape evidence missing) stays DISTINCT from an
     economic veto. Same gate set for every recognizer kind."""
+
+    guarded = _batched_guard("fp8", site, fp8_entry)
+    if guarded is not None:
+        return guarded
 
     if fp8_entry is None:
         return _candidate("fp8", None)
@@ -630,7 +723,7 @@ def _candidate_fp8(site: ContractionSite, fp8_entry, device):
             w8, scale = quantize_rowwise_fp8(site.weight2d)
             _splice(graph, site, torch.ops.typed_lowering.fp8_contract.default,
                     [w8.to(device), scale.to(device)],
-                    [site.bias_node, LAYOUT_CODE[site.layout]], [])
+                    [site.bias_node, LAYOUT_CODE[site.layout], site.patch], [])
             return None
 
     return _candidate("fp8", fp8_entry, applicable=True, basis=basis, build=build)

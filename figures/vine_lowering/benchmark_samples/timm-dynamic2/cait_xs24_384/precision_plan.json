@@ -1,225 +1,634 @@
 {
+ "schema": 2,
+ "status": "ok",
  "sample": "cait_xs24_384",
+ "produced_unix": 1787279012,
  "gemm_sites": 29,
  "rungs": {
   "fp8_e4m3": 3,
-  "bf16": 17,
-  "bf16_unknown": 8,
-  "nvfp4": 1
+  "bf16": 24,
+  "nvfp4": 1,
+  "bf16_unknown": 1
  },
  "fused_chains": [
   {
    "owner": "Mlp",
    "linear_attr": "fc1",
-   "activation": "gelu",
-   "activation_attr": "act",
+   "suffix": [
+    {
+     "name": "gelu",
+     "line": 49
+    }
+   ],
+   "act_line": 49,
    "rung": "fp8_e4m3",
    "site": "timm.layers.mlp:Mlp.forward@48"
+  },
+  {
+   "owner": "PatchEmbed",
+   "linear_attr": "proj",
+   "suffix": [
+    {
+     "name": "flatten",
+     "line": 138
+    },
+    {
+     "name": "flatten",
+     "line": 138
+    },
+    {
+     "name": "flatten",
+     "line": 138
+    }
+   ],
+   "act_line": 138,
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136"
   }
  ],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "method:act",
+   "suffix_len": 1,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:drop2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "kind:call",
+   "suffix_len": 3,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@58",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.nn.functional.scaled_dot_product_attention",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@58",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.nn.functional.scaled_dot_product_attention",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@58",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.nn.functional.scaled_dot_product_attention",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@58",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.nn.functional.scaled_dot_product_attention",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@59",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.nn.functional.scaled_dot_product_attention",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@59",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.nn.functional.scaled_dot_product_attention",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@59",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.nn.functional.scaled_dot_product_attention",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@60",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.nn.functional.scaled_dot_product_attention",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@60",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.nn.functional.scaled_dot_product_attention",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@60",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.nn.functional.scaled_dot_product_attention",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@72",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:transpose",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@72",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:transpose",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:ClassAttn.forward@75",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj_drop",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@166",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@166",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@166",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@171",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:softmax",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@171",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:softmax",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@175",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:attn_drop",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@175",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:attn_drop",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@178",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@178",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@178",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@178",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:TalkingHeadAttn.forward@179",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj_drop",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.cait:Cait.forward_head@475",
+   "formed": false,
+   "reason_code": "no_consumers",
+   "detail": null,
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
  "plan": [
   {
    "site": "timm.layers.mlp:Mlp.forward@48",
    "statement": "self.fc1(x)",
+   "linear_attr": "fc1",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.mlp:Mlp.forward@52",
    "statement": "self.fc2(x)",
+   "linear_attr": "fc2",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 18"
+   "certificate": "reaches entry return at 18",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
    "statement": "self.proj(x)",
+   "linear_attr": "proj",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@58",
    "statement": "self.q(x[:, 0]).unsqueeze(1).reshape(B, 1, self.num_heads, C // self.n",
-   "rung": "bf16_unknown",
+   "linear_attr": "q",
+   "rung": "bf16",
    "weight_static": true,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@58",
    "statement": "self.q(x[:, 0]).unsqueeze(1).reshape(B, 1, self.num_heads, C // self.n",
-   "rung": "bf16_unknown",
+   "linear_attr": "q",
+   "rung": "bf16",
    "weight_static": true,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@58",
    "statement": "self.q(x[:, 0]).unsqueeze(1)",
-   "rung": "bf16_unknown",
+   "linear_attr": "q",
+   "rung": "bf16",
    "weight_static": true,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@58",
    "statement": "self.q(x[:, 0])",
-   "rung": "bf16_unknown",
+   "linear_attr": "q",
+   "rung": "bf16",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@59",
    "statement": "self.k(x).reshape(B, N, self.num_heads, C // self.num_heads).permute(0",
-   "rung": "bf16_unknown",
+   "linear_attr": "k",
+   "rung": "bf16",
    "weight_static": true,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@59",
    "statement": "self.k(x).reshape(B, N, self.num_heads, C // self.num_heads)",
-   "rung": "bf16_unknown",
+   "linear_attr": "k",
+   "rung": "bf16",
    "weight_static": true,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@59",
    "statement": "self.k(x)",
-   "rung": "bf16_unknown",
+   "linear_attr": "k",
+   "rung": "bf16",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@60",
    "statement": "self.v(x).reshape(B, N, self.num_heads, C // self.num_heads).permute(0",
+   "linear_attr": "v",
    "rung": "bf16",
    "weight_static": true,
-   "certificate": "reaches entry return at 196"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@60",
    "statement": "self.v(x).reshape(B, N, self.num_heads, C // self.num_heads)",
+   "linear_attr": "v",
    "rung": "bf16",
    "weight_static": true,
-   "certificate": "reaches entry return at 196"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@60",
    "statement": "self.v(x)",
+   "linear_attr": "v",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 196"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@72",
    "statement": "x_cls = attn @ v",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 196"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@72",
    "statement": "attn @ v",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 196"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.cait:ClassAttn.forward@75",
    "statement": "self.proj(x_cls)",
+   "linear_attr": "proj",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 196"
+   "certificate": "reaches entry return at 196",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@166",
    "statement": "self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads).perm",
+   "linear_attr": "qkv",
    "rung": "bf16",
    "weight_static": true,
-   "certificate": "reaches entry return at 297"
+   "certificate": "reaches entry return at 297",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@166",
    "statement": "self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads)",
+   "linear_attr": "qkv",
    "rung": "bf16",
    "weight_static": true,
-   "certificate": "reaches entry return at 297"
+   "certificate": "reaches entry return at 297",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@166",
    "statement": "self.qkv(x)",
+   "linear_attr": "qkv",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 297"
+   "certificate": "reaches entry return at 297",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@171",
    "statement": "self.proj_l(attn.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)",
+   "linear_attr": "proj_l",
    "rung": "nvfp4",
    "weight_static": true,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@171",
    "statement": "self.proj_l(attn.permute(0, 2, 3, 1))",
+   "linear_attr": "proj_l",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@175",
    "statement": "self.proj_w(attn.permute(0, 2, 3, 1)).permute(0, 3, 1, 2)",
+   "linear_attr": "proj_w",
    "rung": "bf16",
    "weight_static": true,
-   "certificate": "reaches entry return at 297"
+   "certificate": "reaches entry return at 297",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@175",
    "statement": "self.proj_w(attn.permute(0, 2, 3, 1))",
+   "linear_attr": "proj_w",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 297"
+   "certificate": "reaches entry return at 297",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@178",
    "statement": "x = (attn @ v).transpose(1, 2).reshape(B, N, C)",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 297"
+   "certificate": "reaches entry return at 297",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@178",
    "statement": "(attn @ v).transpose(1, 2).reshape(B, N, C)",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 297"
+   "certificate": "reaches entry return at 297",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@178",
    "statement": "(attn @ v).transpose(1, 2)",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 297"
+   "certificate": "reaches entry return at 297",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@178",
    "statement": "attn @ v",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 297"
+   "certificate": "reaches entry return at 297",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.cait:TalkingHeadAttn.forward@179",
    "statement": "self.proj(x)",
+   "linear_attr": "proj",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 297"
+   "certificate": "reaches entry return at 297",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.cait:Cait.forward_head@475",
    "statement": "self.head(x)",
+   "linear_attr": "head",
    "rung": "bf16_unknown",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "inconclusive: dataflow gap at [if_expression:method:head@475]",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   }
  ]
 }

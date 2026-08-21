@@ -1,5 +1,8 @@
 {
+ "schema": 2,
+ "status": "ok",
  "sample": "focalnet_small_lrf",
+ "produced_unix": 1787279013,
  "gemm_sites": 7,
  "rungs": {
   "bf16": 3,
@@ -7,63 +10,179 @@
  },
  "fused_chains": [
   {
+   "owner": "ClassifierHead",
+   "linear_attr": "fc",
+   "suffix": [
+    {
+     "name": "flatten",
+     "line": 142
+    },
+    {
+     "name": "flatten",
+     "line": 142
+    }
+   ],
+   "act_line": 142,
+   "rung": "bf16",
+   "site": "timm.layers.classifier:ClassifierHead.forward@141"
+  },
+  {
    "owner": "Mlp",
    "linear_attr": "fc1",
-   "activation": "gelu",
-   "activation_attr": "act",
+   "suffix": [
+    {
+     "name": "gelu",
+     "line": 49
+    }
+   ],
+   "act_line": 49,
    "rung": "fp8_e4m3",
    "site": "timm.layers.mlp:Mlp.forward@48"
   }
  ],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": null,
+   "suffix_len": 2,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "method:act",
+   "suffix_len": 1,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:drop2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.focalnet:Downsample.forward@330",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:norm",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.focalnet:FocalModulation.forward@91",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.split",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.focalnet:FocalModulation.forward@107",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:norm",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.focalnet:FocalModulation.forward@111",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj_drop",
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
  "plan": [
   {
    "site": "timm.layers.classifier:ClassifierHead.forward@141",
    "statement": "self.fc(x)",
+   "linear_attr": "fc",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 20"
+   "certificate": "reaches entry return at 20",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.layers.mlp:Mlp.forward@48",
    "statement": "self.fc1(x)",
+   "linear_attr": "fc1",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.mlp:Mlp.forward@52",
    "statement": "self.fc2(x)",
+   "linear_attr": "fc2",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 48"
+   "certificate": "reaches entry return at 48",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.focalnet:Downsample.forward@330",
    "statement": "self.proj(x)",
+   "linear_attr": "proj",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.focalnet:FocalModulation.forward@91",
    "statement": "self.f(x)",
+   "linear_attr": "f",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.focalnet:FocalModulation.forward@107",
    "statement": "self.h(ctx_all)",
+   "linear_attr": "h",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.focalnet:FocalModulation.forward@111",
    "statement": "self.proj(x_out)",
+   "linear_attr": "proj",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 134"
+   "certificate": "reaches entry return at 134",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   }
  ]
 }

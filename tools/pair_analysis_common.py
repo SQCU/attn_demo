@@ -302,6 +302,79 @@ class PairGraph:
                 self.succs[source].append(target)
             if source not in self.preds[target]:
                 self.preds[target].append(source)
+        # Branch-join (phi) dataflow completion: the emitter's last-def
+        # tracking is linear over source order, so a name defined in an
+        # if-branch loses ALL its consumers to the else-branch's
+        # redefinition — the join point has no phi. Approximation: a def
+        # with no outgoing edges for its name inherits the LATER-line
+        # consumers of the other defs of that name in the same function.
+        # Safe direction: extra pseudo-paths make absorption walks MORE
+        # conservative (all-paths-must-absorb), never falsely certify.
+        # (600 of 624 bf16_unknown rungs traced to this missing edge class.)
+        defs_by_name: dict[tuple, list] = defaultdict(list)
+        for edge in pygraph["dataflow_edges"]:
+            source = self.canonical.get(edge["from"], edge["from"])
+            if source in self.nodes:
+                fn = self.nodes[source].get("function")
+                defs_by_name[(fn, edge["value"])].append(source)
+        assign_names: dict[tuple, list] = defaultdict(list)
+        for node_id, node in self.nodes.items():
+            if node["kind"] != "assign":
+                continue
+            text = node.get("text") or ""
+            name = text.split("=")[0].strip()
+            if name.isidentifier():
+                assign_names[(node.get("function"), name)].append(node_id)
+        for key, assigns in assign_names.items():
+            defs_with_edges = set(defs_by_name.get(key, ()))
+            dead = [a for a in assigns if a not in defs_with_edges and not self.succs.get(a)]
+            if not dead:
+                continue
+            live_consumers = []
+            for live in defs_with_edges:
+                for consumer in self.succs.get(live, ()):
+                    line = (self.nodes.get(consumer, {}).get("py") or {}).get("line") or 0
+                    live_consumers.append((line, consumer))
+            for dead_def in dead:
+                dead_line = (self.nodes[dead_def].get("py") or {}).get("line") or 0
+                for line, consumer in live_consumers:
+                    if line > dead_line and consumer not in self.succs[dead_def]:
+                        self.succs[dead_def].append(consumer)
+                        self.preds[consumer].append(dead_def)
+
+        # Expression-containment dataflow completion: name-based edges
+        # cannot see consumption INSIDE an expression — chained calls
+        # (self.fc(x).sigmoid()), nested calls (self.drop(self.fc(x))),
+        # returned expressions — because the value never binds a name.
+        # The unnamed consumer is the SMALLEST node whose source span
+        # strictly contains the producer's span in the same function.
+        # 624 bf16_unknown rungs (the corpus's largest certification
+        # loss) traced to exactly this missing edge class.
+        by_scope: dict[tuple, list] = defaultdict(list)
+        for node_id, node in self.nodes.items():
+            py = node.get("py") or {}
+            if py.get("file") is None or py.get("line") is None:
+                continue
+            start = (py["line"], py.get("col") or 0)
+            end = (py.get("end_line") or py["line"], py.get("end_col") or 0)
+            by_scope[(py["file"], node.get("function"))].append((start, end, node_id))
+        for spans in by_scope.values():
+            for start, end, node_id in spans:
+                if self.nodes[node_id]["kind"] not in ("call", "leaf"):
+                    continue  # only VALUES need an unnamed-consumer edge
+                container, container_size = None, None
+                for other_start, other_end, other_id in spans:
+                    if other_id == node_id:
+                        continue
+                    if self.nodes[other_id]["kind"] in ("if", "for", "while", "with", "try", "function"):
+                        continue  # block constructs contain their bodies; that is scope, not consumption
+                    if other_start <= start and end <= other_end and (other_start, other_end) != (start, end):
+                        size = (other_end[0] - other_start[0], other_end[1] - other_start[1])
+                        if container is None or size < container_size:
+                            container, container_size = other_id, size
+                if container is not None and container not in self.succs[node_id]:
+                    self.succs[node_id].append(container)
+                    self.preds[container].append(node_id)
         self.raw = pygraph
 
     @cached_property

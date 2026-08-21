@@ -2,44 +2,79 @@
  "schema": 2,
  "status": "ok",
  "sample": "beit_large_patch16_384",
- "produced_unix": 1787274687,
- "gemm_sites": 11,
+ "produced_unix": 1787279012,
+ "gemm_sites": 12,
  "rungs": {
   "fp8_e4m3": 2,
-  "bf16": 5,
-  "bf16_unknown": 4
+  "bf16": 7,
+  "bf16_unknown": 3
  },
- "fused_chains": [],
+ "fused_chains": [
+  {
+   "owner": "Mlp",
+   "linear_attr": "fc1",
+   "suffix": [
+    {
+     "name": "gelu",
+     "line": 49
+    }
+   ],
+   "act_line": 49,
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  },
+  {
+   "owner": "PatchEmbed",
+   "linear_attr": "proj",
+   "suffix": [
+    {
+     "name": "flatten",
+     "line": 138
+    },
+    {
+     "name": "flatten",
+     "line": 138
+    },
+    {
+     "name": "flatten",
+     "line": 138
+    }
+   ],
+   "act_line": 138,
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136"
+  }
+ ],
  "chain_candidates": [
   {
    "site": "timm.layers.mlp:Mlp.forward@48",
-   "formed": false,
-   "reason_code": "non_pointwise_frontier",
-   "detail": "method:fc1",
-   "suffix_len": 0,
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "method:act",
+   "suffix_len": 1,
    "untaken_branches": []
   },
   {
    "site": "timm.layers.mlp:Mlp.forward@52",
    "formed": false,
    "reason_code": "non_pointwise_frontier",
-   "detail": "method:fc2",
+   "detail": "method:drop2",
    "suffix_len": 0,
    "untaken_branches": []
   },
   {
    "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
-   "formed": false,
-   "reason_code": "non_pointwise_frontier",
-   "detail": "method:proj",
-   "suffix_len": 0,
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "kind:call",
+   "suffix_len": 3,
    "untaken_branches": []
   },
   {
    "site": "timm.models.beit:Attention.forward@211",
    "formed": false,
    "reason_code": "non_pointwise_frontier",
-   "detail": "method:qkv",
+   "detail": "method:unbind",
    "suffix_len": 0,
    "untaken_branches": []
   },
@@ -47,7 +82,7 @@
    "site": "timm.models.beit:Attention.forward@215",
    "formed": false,
    "reason_code": "non_pointwise_frontier",
-   "detail": "method:qkv",
+   "detail": "kind:leaf",
    "suffix_len": 0,
    "untaken_branches": []
   },
@@ -55,7 +90,7 @@
    "site": "timm.models.beit:Attention.forward@218",
    "formed": false,
    "reason_code": "non_pointwise_frontier",
-   "detail": "method:linear",
+   "detail": "method:reshape",
    "suffix_len": 0,
    "untaken_branches": []
   },
@@ -63,7 +98,7 @@
    "site": "timm.models.beit:Attention.forward@231",
    "formed": false,
    "reason_code": "non_pointwise_frontier",
-   "detail": "method:scaled_dot_product_attention",
+   "detail": "method:proj",
    "suffix_len": 0,
    "untaken_branches": []
   },
@@ -79,7 +114,7 @@
    "site": "timm.models.beit:Attention.forward@247",
    "formed": false,
    "reason_code": "non_pointwise_frontier",
-   "detail": "op:matmul",
+   "detail": "method:transpose",
    "suffix_len": 0,
    "untaken_branches": []
   },
@@ -87,15 +122,23 @@
    "site": "timm.models.beit:Attention.forward@250",
    "formed": false,
    "reason_code": "non_pointwise_frontier",
-   "detail": "method:proj",
+   "detail": "method:proj_drop",
    "suffix_len": 0,
    "untaken_branches": []
   },
   {
    "site": "timm.models.beit:Beit.forward_head@815",
    "formed": false,
-   "reason_code": "non_pointwise_frontier",
-   "detail": "method:head",
+   "reason_code": "no_consumers",
+   "detail": null,
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.drop:drop_path@174",
+   "formed": false,
+   "reason_code": "no_consumers",
+   "detail": null,
    "suffix_len": 0,
    "untaken_branches": []
   }
@@ -142,9 +185,9 @@
    "site": "timm.models.beit:Attention.forward@211",
    "statement": "self.qkv(x)",
    "linear_attr": "qkv",
-   "rung": "bf16_unknown",
+   "rung": "bf16",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path",
+   "certificate": "reaches entry return at 235",
    "basis": {
     "tier": "nominal",
     "value": "Linear"
@@ -156,7 +199,7 @@
    "linear_attr": "qkv",
    "rung": "bf16_unknown",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path",
+   "certificate": "inconclusive: dataflow gap at [leaf:kind:leaf@216]",
    "basis": {
     "tier": "nominal",
     "value": "Linear"
@@ -178,9 +221,9 @@
    "site": "timm.models.beit:Attention.forward@231",
    "statement": "F.scaled_dot_product_attention(q, k, v, attn_mask=rel_pos_bias, dropou",
    "linear_attr": null,
-   "rung": "bf16_unknown",
+   "rung": "bf16",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path",
+   "certificate": "reaches entry return at 235",
    "basis": {
     "tier": "tir_classify",
     "value": "gemm"
@@ -228,10 +271,22 @@
    "linear_attr": "head",
    "rung": "bf16_unknown",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path",
+   "certificate": "inconclusive: dataflow gap at [if_expression:method:head@815]",
    "basis": {
     "tier": "nominal",
     "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.layers.drop:drop_path@174",
+   "statement": "random_tensor.div_(keep_prob)",
+   "linear_attr": null,
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "no consumers visible",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
    }
   }
  ]

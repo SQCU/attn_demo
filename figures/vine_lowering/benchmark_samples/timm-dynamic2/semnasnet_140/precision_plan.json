@@ -1,24 +1,56 @@
 {
+ "schema": 2,
+ "status": "ok",
  "sample": "semnasnet_140",
+ "produced_unix": 1787279014,
  "gemm_sites": 2,
  "rungs": {
   "bf16": 2
  },
  "fused_chains": [],
+ "chain_candidates": [
+  {
+   "site": "timm.models._efficientnet_blocks:SqueezeExcite.forward@80",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:act1",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models._efficientnet_blocks:SqueezeExcite.forward@82",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:gate",
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
  "plan": [
   {
    "site": "timm.models._efficientnet_blocks:SqueezeExcite.forward@80",
    "statement": "self.conv_reduce(x_se)",
+   "linear_attr": "conv_reduce",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 160"
+   "certificate": "reaches entry return at 160",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models._efficientnet_blocks:SqueezeExcite.forward@82",
    "statement": "self.conv_expand(x_se)",
+   "linear_attr": "conv_expand",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 160"
+   "certificate": "reaches entry return at 160",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   }
  ]
 }

@@ -1,103 +1,313 @@
 {
+ "schema": 2,
+ "status": "ok",
  "sample": "rexnet_100",
+ "produced_unix": 1787279014,
  "gemm_sites": 13,
  "rungs": {
   "bf16": 11,
   "fp8_e4m3": 1,
   "bf16_unknown": 1
  },
- "fused_chains": [],
+ "fused_chains": [
+  {
+   "owner": "ClassifierHead",
+   "linear_attr": "fc",
+   "suffix": [
+    {
+     "name": "flatten",
+     "line": 142
+    },
+    {
+     "name": "flatten",
+     "line": 142
+    }
+   ],
+   "act_line": 142,
+   "rung": "bf16",
+   "site": "timm.layers.classifier:ClassifierHead.forward@141"
+  },
+  {
+   "owner": "SEModule",
+   "linear_attr": "fc2",
+   "suffix": [
+    {
+     "name": "sigmoid",
+     "line": 63
+    },
+    {
+     "name": "sigmoid",
+     "line": 63
+    }
+   ],
+   "act_line": 63,
+   "rung": "bf16",
+   "site": "timm.layers.squeeze_excite:SEModule.forward@62"
+  }
+ ],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": null,
+   "suffix_len": 2,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:bn",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:leaf",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:return",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@60",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:bn",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@62",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "method:gate",
+   "suffix_len": 2,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.rexnet:LinearBottleneck.forward@123",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:conv_dw",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.rexnet:LinearBottleneck.forward@124",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:se",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.rexnet:LinearBottleneck.forward@127",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:conv_pwl",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.rexnet:LinearBottleneck.forward@128",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:drop_path",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.rexnet:LinearBottleneck.forward@131",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.rexnet:RexNet.forward_features@448",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:call",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.rexnet:RexNet.forward_features@452",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:return",
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
  "plan": [
   {
    "site": "timm.layers.classifier:ClassifierHead.forward@141",
    "statement": "self.fc(x)",
+   "linear_attr": "fc",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 28"
+   "certificate": "reaches entry return at 28",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
    "statement": "self.conv(x)",
+   "linear_attr": "conv",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
    "statement": "getattr(self, 'aa', None)",
+   "linear_attr": null,
    "rung": "bf16_unknown",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "inconclusive: dataflow gap at [if:method:aa@96]",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
    "statement": "self.aa(x)",
+   "linear_attr": "aa",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 45"
+   "certificate": "reaches entry return at 45",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.layers.squeeze_excite:SEModule.forward@60",
    "statement": "self.fc1(x_se)",
+   "linear_attr": "fc1",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 139"
+   "certificate": "reaches entry return at 139",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.squeeze_excite:SEModule.forward@62",
    "statement": "self.fc2(x_se)",
+   "linear_attr": "fc2",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 139"
+   "certificate": "reaches entry return at 139",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.rexnet:LinearBottleneck.forward@123",
    "statement": "self.conv_exp(x)",
+   "linear_attr": "conv_exp",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 178"
+   "certificate": "reaches entry return at 178",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.rexnet:LinearBottleneck.forward@124",
    "statement": "self.conv_dw(x)",
+   "linear_attr": "conv_dw",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 178"
+   "certificate": "reaches entry return at 178",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.rexnet:LinearBottleneck.forward@127",
    "statement": "self.act_dw(x)",
+   "linear_attr": "act_dw",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 178"
+   "certificate": "reaches entry return at 178",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.rexnet:LinearBottleneck.forward@128",
    "statement": "self.conv_pwl(x)",
+   "linear_attr": "conv_pwl",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 178"
+   "certificate": "reaches entry return at 178",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.rexnet:LinearBottleneck.forward@131",
    "statement": "self.drop_path(x)",
+   "linear_attr": "drop_path",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 178"
+   "certificate": "reaches entry return at 178",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.rexnet:RexNet.forward_features@448",
    "statement": "self.stem(x)",
+   "linear_attr": "stem",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 185"
+   "certificate": "reaches entry return at 185",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.rexnet:RexNet.forward_features@452",
    "statement": "self.features(x)",
+   "linear_attr": "features",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 185"
+   "certificate": "reaches entry return at 185",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   }
  ]
 }

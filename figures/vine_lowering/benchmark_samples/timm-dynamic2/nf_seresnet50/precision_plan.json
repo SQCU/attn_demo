@@ -2,35 +2,70 @@
  "schema": 2,
  "status": "ok",
  "sample": "nf_seresnet50",
- "produced_unix": 1787274802,
+ "produced_unix": 1787279014,
  "gemm_sites": 3,
  "rungs": {
   "bf16": 3
  },
- "fused_chains": [],
+ "fused_chains": [
+  {
+   "owner": "ClassifierHead",
+   "linear_attr": "fc",
+   "suffix": [
+    {
+     "name": "flatten",
+     "line": 142
+    },
+    {
+     "name": "flatten",
+     "line": 142
+    }
+   ],
+   "act_line": 142,
+   "rung": "bf16",
+   "site": "timm.layers.classifier:ClassifierHead.forward@141"
+  },
+  {
+   "owner": "SEModule",
+   "linear_attr": "fc2",
+   "suffix": [
+    {
+     "name": "sigmoid",
+     "line": 63
+    },
+    {
+     "name": "sigmoid",
+     "line": 63
+    }
+   ],
+   "act_line": 63,
+   "rung": "bf16",
+   "site": "timm.layers.squeeze_excite:SEModule.forward@62"
+  }
+ ],
  "chain_candidates": [
   {
    "site": "timm.layers.classifier:ClassifierHead.forward@141",
-   "formed": false,
-   "reason_code": "non_pointwise_frontier",
-   "detail": "method:fc",
-   "suffix_len": 0,
+   "formed": true,
+   "reason_code": "ok",
+   "detail": null,
+   "suffix_len": 2,
    "untaken_branches": []
   },
   {
    "site": "timm.layers.squeeze_excite:SEModule.forward@60",
    "formed": false,
    "reason_code": "non_pointwise_frontier",
-   "detail": "method:fc1",
+   "detail": "method:bn",
    "suffix_len": 0,
    "untaken_branches": []
   },
   {
    "site": "timm.layers.squeeze_excite:SEModule.forward@62",
-   "formed": false,
-   "reason_code": "non_pointwise_frontier",
-   "detail": "method:fc2",
-   "suffix_len": 0,
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "method:gate",
+   "suffix_len": 2,
    "untaken_branches": []
   }
  ],

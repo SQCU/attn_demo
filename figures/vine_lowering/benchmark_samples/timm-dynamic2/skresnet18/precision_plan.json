@@ -1,70 +1,158 @@
 {
+ "schema": 2,
+ "status": "ok",
  "sample": "skresnet18",
+ "produced_unix": 1787279014,
  "gemm_sites": 7,
  "rungs": {
   "fp8_e4m3": 4,
   "bf16_unknown": 1,
   "bf16": 2
  },
- "fused_chains": [
+ "fused_chains": [],
+ "chain_candidates": [
   {
-   "owner": "SelectiveKernelAttn",
-   "linear_attr": "fc_reduce",
-   "activation": "relu",
-   "activation_attr": "act",
-   "rung": "fp8_e4m3",
-   "site": "timm.layers.selective_kernel:SelectiveKernelAttn.forward@51"
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:bn",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:leaf",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:return",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.selective_kernel:SelectiveKernelAttn.forward@51",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:bn",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.selective_kernel:SelectiveKernelAttn.forward@54",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:shape",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.sknet:SelectiveKernelBasic.forward@88",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:se",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.resnet:ResNet.forward_features@745",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:bn1",
+   "suffix_len": 0,
+   "untaken_branches": []
   }
  ],
+ "excluded": [],
  "plan": [
   {
    "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
    "statement": "self.conv(x)",
+   "linear_attr": "conv",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
    "statement": "getattr(self, 'aa', None)",
+   "linear_attr": null,
    "rung": "bf16_unknown",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "inconclusive: dataflow gap at [if:method:aa@96]",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
    "statement": "self.aa(x)",
+   "linear_attr": "aa",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 21"
+   "certificate": "reaches entry return at 21",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.layers.selective_kernel:SelectiveKernelAttn.forward@51",
    "statement": "self.fc_reduce(x)",
+   "linear_attr": "fc_reduce",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.selective_kernel:SelectiveKernelAttn.forward@54",
    "statement": "self.fc_select(x)",
+   "linear_attr": "fc_select",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.sknet:SelectiveKernelBasic.forward@88",
    "statement": "self.conv2(x)",
+   "linear_attr": "conv2",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.resnet:ResNet.forward_features@745",
    "statement": "self.conv1(x)",
+   "linear_attr": "conv1",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 174"
+   "certificate": "reaches entry return at 174",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   }
  ]
 }

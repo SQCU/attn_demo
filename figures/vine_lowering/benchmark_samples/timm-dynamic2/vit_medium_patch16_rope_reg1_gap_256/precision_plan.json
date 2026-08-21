@@ -1,212 +1,1114 @@
 {
+ "schema": 2,
+ "status": "ok",
  "sample": "vit_medium_patch16_rope_reg1_gap_256",
- "gemm_sites": 27,
+ "produced_unix": 1787279015,
+ "gemm_sites": 53,
  "rungs": {
   "fp8_e4m3": 2,
-  "bf16": 8,
-  "bf16_unknown": 15,
-  "nvfp4": 2
+  "bf16": 33,
+  "bf16_unknown": 14,
+  "nvfp4": 4
  },
  "fused_chains": [
   {
    "owner": "Mlp",
    "linear_attr": "fc1",
-   "activation": "gelu",
-   "activation_attr": "act",
+   "suffix": [
+    {
+     "name": "gelu",
+     "line": 49
+    }
+   ],
+   "act_line": 49,
    "rung": "fp8_e4m3",
-   "site": "timm.layers.mlp:Mlp.forward@48",
-   "act_line": 49
+   "site": "timm.layers.mlp:Mlp.forward@48"
+  },
+  {
+   "owner": "PatchEmbed",
+   "linear_attr": "proj",
+   "suffix": [
+    {
+     "name": "flatten",
+     "line": 138
+    },
+    {
+     "name": "flatten",
+     "line": 138
+    },
+    {
+     "name": "flatten",
+     "line": 138
+    }
+   ],
+   "act_line": 138,
+   "rung": "fp8_e4m3",
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136"
   }
  ],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "method:act",
+   "suffix_len": 1,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:drop2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "formed": true,
+   "reason_code": "ok",
+   "detail": "kind:call",
+   "suffix_len": 3,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@218",
+   "formed": false,
+   "reason_code": "no_consumers",
+   "detail": null,
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@218",
+   "formed": false,
+   "reason_code": "no_consumers",
+   "detail": null,
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@218",
+   "formed": false,
+   "reason_code": "no_consumers",
+   "detail": null,
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@222",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:leaf",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@226",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:leaf",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@229",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:reshape",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@233",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:q_norm",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@233",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:q_norm",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@233",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:q_norm",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@234",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:k_norm",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@234",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:k_norm",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@234",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:k_norm",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@235",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.cat",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@235",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.cat",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@235",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.cat",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@246",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "op:mul",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@259",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:transpose",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@259",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:transpose",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaAttention.forward@265",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj_drop",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:EvaBlock.forward@401",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:drop_path1",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention:resolve_self_attn_mask@37",
+   "formed": false,
+   "reason_code": "no_consumers",
+   "detail": null,
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention:resolve_self_attn_mask@37",
+   "formed": false,
+   "reason_code": "no_consumers",
+   "detail": null,
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.fast_norm:fast_layer_norm@110",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:assign",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.mlp:GluMlp.forward@102",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:chunk",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.mlp:GluMlp.forward@107",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:drop2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:Eva.forward_features@1048",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:leaf",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:Eva.forward_features@1050",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:call",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:Eva.forward_head@1075",
+   "formed": false,
+   "reason_code": "no_consumers",
+   "detail": null,
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.drop:drop_path@171",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:new_empty",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.drop:drop_path@172",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:div_",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.drop:drop_path@172",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:div_",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.pos_embed_sincos:build_rotary_pos_embed@388",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:return",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.eva:Eva._pos_embed@870",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:leaf",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@107",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:kv",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@107",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:kv",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@110",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:q_norm",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@110",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:q_norm",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@110",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:q_norm",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@112",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:unbind",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@112",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:unbind",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@112",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:unbind",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@118",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:mean",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@124",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:transpose",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@124",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:transpose",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.pool1d:global_pool_nlc@31",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:amax",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.pool1d:global_pool_nlc@31",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:amax",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.pos_embed_sincos:apply_keep_indices_nlc@322",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:unsqueeze",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.pos_embed_sincos:apply_keep_indices_nlc@322",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:unsqueeze",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.patch_dropout:patch_dropout_forward@37",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.argsort",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.patch_dropout:patch_dropout_forward@37",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "torch.argsort",
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
  "plan": [
   {
    "site": "timm.layers.mlp:Mlp.forward@48",
    "statement": "self.fc1(x)",
+   "linear_attr": "fc1",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.mlp:Mlp.forward@52",
    "statement": "self.fc2(x)",
+   "linear_attr": "fc2",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 18"
+   "certificate": "reaches entry return at 18",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
    "statement": "self.proj(x)",
+   "linear_attr": "proj",
    "rung": "fp8_e4m3",
    "weight_static": false,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@218",
    "statement": "self.gate(x).sigmoid() if self.gate is not None else None",
+   "linear_attr": "gate",
    "rung": "bf16_unknown",
    "weight_static": true,
-   "certificate": "no consumers visible"
+   "certificate": "no consumers visible",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@218",
    "statement": "self.gate(x).sigmoid()",
+   "linear_attr": "gate",
    "rung": "bf16_unknown",
    "weight_static": true,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "inconclusive: dataflow gap at [if_expression:method:gate@218]",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@218",
    "statement": "self.gate(x)",
+   "linear_attr": "gate",
    "rung": "bf16_unknown",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "inconclusive: dataflow gap at [if_expression:method:gate@218]",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@222",
    "statement": "self.qkv(x)",
+   "linear_attr": "qkv",
    "rung": "bf16_unknown",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "inconclusive: dataflow gap at [leaf:kind:leaf@227; assign:method:unbind@231]",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@226",
    "statement": "self.qkv(x)",
+   "linear_attr": "qkv",
    "rung": "bf16_unknown",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "inconclusive: dataflow gap at [leaf:kind:leaf@227]",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@229",
    "statement": "F.linear(x, weight=self.qkv.weight, bias=qkv_bias)",
+   "linear_attr": null,
    "rung": "bf16_unknown",
    "weight_static": true,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "inconclusive: dataflow gap at [assign:method:unbind@231]",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@233",
    "statement": "self.q_proj(x).reshape(B, N, self.num_heads, -1).transpose(1, 2)",
-   "rung": "bf16_unknown",
+   "linear_attr": "q_proj",
+   "rung": "bf16",
    "weight_static": true,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 303",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@233",
    "statement": "self.q_proj(x).reshape(B, N, self.num_heads, -1)",
-   "rung": "bf16_unknown",
+   "linear_attr": "q_proj",
+   "rung": "bf16",
    "weight_static": true,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 303",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@233",
    "statement": "self.q_proj(x)",
-   "rung": "bf16_unknown",
+   "linear_attr": "q_proj",
+   "rung": "bf16",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 303",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@234",
    "statement": "self.k_proj(x).reshape(B, N, self.num_heads, -1).transpose(1, 2)",
-   "rung": "bf16_unknown",
+   "linear_attr": "k_proj",
+   "rung": "bf16",
    "weight_static": true,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 303",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@234",
    "statement": "self.k_proj(x).reshape(B, N, self.num_heads, -1)",
-   "rung": "bf16_unknown",
+   "linear_attr": "k_proj",
+   "rung": "bf16",
    "weight_static": true,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 303",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@234",
    "statement": "self.k_proj(x)",
-   "rung": "bf16_unknown",
+   "linear_attr": "k_proj",
+   "rung": "bf16",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 303",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@235",
    "statement": "self.v_proj(x).reshape(B, N, self.num_heads, -1).transpose(1, 2)",
+   "linear_attr": "v_proj",
    "rung": "bf16",
    "weight_static": true,
-   "certificate": "path reaches sensitive node 292 (method:norm)"
+   "certificate": "reaches entry return at 303",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@235",
    "statement": "self.v_proj(x).reshape(B, N, self.num_heads, -1)",
+   "linear_attr": "v_proj",
    "rung": "bf16",
    "weight_static": true,
-   "certificate": "path reaches sensitive node 292 (method:norm)"
+   "certificate": "reaches entry return at 303",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@235",
    "statement": "self.v_proj(x)",
+   "linear_attr": "v_proj",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "path reaches sensitive node 292 (method:norm)"
+   "certificate": "reaches entry return at 303",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@246",
    "statement": "F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask, dropout_p",
-   "rung": "bf16_unknown",
+   "linear_attr": null,
+   "rung": "bf16",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "reaches entry return at 303",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@259",
    "statement": "x = attn @ v",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "path reaches sensitive node 292 (method:norm)"
+   "certificate": "path reaches sensitive node 292 (method:norm)",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@259",
    "statement": "attn @ v",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "path reaches sensitive node 292 (method:norm)"
+   "certificate": "path reaches sensitive node 292 (method:norm)",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.eva:EvaAttention.forward@265",
    "statement": "self.proj(x)",
+   "linear_attr": "proj",
    "rung": "bf16",
    "weight_static": false,
-   "certificate": "reaches entry return at 303"
+   "certificate": "reaches entry return at 303",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:EvaBlock.forward@401",
    "statement": "x + self.drop_path2(self.mlp(self.norm2(x)))",
+   "linear_attr": null,
    "rung": "bf16",
    "weight_static": true,
-   "certificate": "reaches entry return at 332"
+   "certificate": "reaches entry return at 332",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.attention:resolve_self_attn_mask@37",
+   "statement": "attn_bias.masked_fill_(~attn_mask, float('-inf'))",
+   "linear_attr": null,
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "no consumers visible",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.attention:resolve_self_attn_mask@37",
+   "statement": "float('-inf')",
+   "linear_attr": null,
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap at [leaf:method:masked_fill_@37]",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.fast_norm:fast_layer_norm@110",
+   "statement": "x.to(dt)",
+   "linear_attr": null,
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap at [with:method:autocast@115]",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.mlp:GluMlp.forward@102",
+   "statement": "self.fc1(x)",
+   "linear_attr": "fc1",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap at [if_expression:method:act@104]",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.layers.mlp:GluMlp.forward@107",
+   "statement": "self.fc2(x)",
+   "linear_attr": "fc2",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 460",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
   },
   {
    "site": "timm.models.eva:Eva.forward_features@1048",
    "statement": "checkpoint(blk, x, rope=rot_pos_embed[i], attn_mask=attn_mask, is_caus",
+   "linear_attr": null,
    "rung": "nvfp4",
    "weight_static": true,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "pred_tir",
+    "value": "T_Linear"
+   }
   },
   {
    "site": "timm.models.eva:Eva.forward_features@1050",
    "statement": "blk(x, rope=rot_pos_embed[i], attn_mask=attn_mask, is_causal=is_causal",
+   "linear_attr": null,
    "rung": "nvfp4",
    "weight_static": true,
-   "certificate": "all paths absorbed"
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "pred_tir",
+    "value": "T_Linear"
+   }
   },
   {
    "site": "timm.models.eva:Eva.forward_head@1075",
    "statement": "self.head(x)",
+   "linear_attr": "head",
    "rung": "bf16_unknown",
    "weight_static": false,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "inconclusive: dataflow gap at [if_expression:method:head@1075]",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.layers.drop:drop_path@171",
+   "statement": "(x.shape[0],) + (1,) * (x.ndim - 1)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 366",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.drop:drop_path@172",
+   "statement": "x.new_empty(shape).bernoulli_(keep_prob)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 366",
+   "basis": {
+    "tier": "pred_tir",
+    "value": "T_Linear"
+   }
+  },
+  {
+   "site": "timm.layers.drop:drop_path@172",
+   "statement": "x.new_empty(shape)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 366",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.pos_embed_sincos:build_rotary_pos_embed@388",
+   "statement": "sin_emb.reshape(num_spatial_dim, -1).repeat_interleave(2, -1)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 135",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   },
   {
    "site": "timm.models.eva:Eva._pos_embed@870",
    "statement": "resample_abs_pos_embed(self.pos_embed, new_size=(H, W), old_size=prev_",
+   "linear_attr": null,
    "rung": "bf16_unknown",
    "weight_static": true,
-   "certificate": "inconclusive: dataflow gap on some path"
+   "certificate": "inconclusive: dataflow gap at [if:op:add@892; if:op:add@900; short_circuit:kind:short_circuit@908]",
+   "basis": {
+    "tier": "pred_tir",
+    "value": "T_Linear"
+   }
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@107",
+   "statement": "x + self.pos_embed.unsqueeze(0).to(x.dtype)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 910",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@107",
+   "statement": "self.pos_embed.unsqueeze(0).to(x.dtype)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 910",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@110",
+   "statement": "self.q(q_latent).reshape(B, self.latent_len, self.num_heads, self.head",
+   "linear_attr": "q",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 910",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@110",
+   "statement": "self.q(q_latent).reshape(B, self.latent_len, self.num_heads, self.head",
+   "linear_attr": "q",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 910",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@110",
+   "statement": "self.q(q_latent)",
+   "linear_attr": "q",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 910",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@112",
+   "statement": "self.kv(x).reshape(B, N, 2, self.num_heads, self.head_dim).permute(2, ",
+   "linear_attr": "kv",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 910",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@112",
+   "statement": "self.kv(x).reshape(B, N, 2, self.num_heads, self.head_dim)",
+   "linear_attr": "kv",
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 910",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@112",
+   "statement": "self.kv(x)",
+   "linear_attr": "kv",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 910",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@118",
+   "statement": "F.scaled_dot_product_attention(q, k, v, attn_mask=attn_mask)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 910",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@124",
+   "statement": "x = attn @ v",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 898 (method:norm)",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.attention_pool:AttentionPoolLatent.forward@124",
+   "statement": "attn @ v",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "path reaches sensitive node 898 (method:norm)",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.pool1d:global_pool_nlc@31",
+   "statement": "0.5 * (x.amax(dim=1) + x.mean(dim=1))",
+   "linear_attr": null,
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "pred_tir",
+    "value": "T_Linear"
+   }
+  },
+  {
+   "site": "timm.layers.pool1d:global_pool_nlc@31",
+   "statement": "x.amax(dim=1) + x.mean(dim=1)",
+   "linear_attr": null,
+   "rung": "nvfp4",
+   "weight_static": true,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.pos_embed_sincos:apply_keep_indices_nlc@322",
+   "statement": "(x.shape[0],) + (-1,) * pos_embed.ndim",
+   "linear_attr": null,
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap at [assign:kind:assign@331; short_circuit:kind:short_circuit@1043]",
+   "basis": {
+    "tier": "pred_tir",
+    "value": "T_Linear"
+   }
+  },
+  {
+   "site": "timm.layers.pos_embed_sincos:apply_keep_indices_nlc@322",
+   "statement": "(-1,) * pos_embed.ndim",
+   "linear_attr": null,
+   "rung": "bf16_unknown",
+   "weight_static": true,
+   "certificate": "inconclusive: dataflow gap at [assign:kind:assign@331; short_circuit:kind:short_circuit@1043]",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.patch_dropout:patch_dropout_forward@37",
+   "statement": "int(L * (1.0 - prob))",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 914",
+   "basis": {
+    "tier": "pred_tir",
+    "value": "T_Linear"
+   }
+  },
+  {
+   "site": "timm.layers.patch_dropout:patch_dropout_forward@37",
+   "statement": "L * (1.0 - prob)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 914",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
   }
  ]
 }
