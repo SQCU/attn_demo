@@ -15,18 +15,18 @@
     ],
     "server_arguments": [
       ["--host", "0.0.0.0"],
-      ["--tensor-parallel-size", "2"],
+      ["--tensor-parallel-size", "1"],
       ["--distributed-executor-backend", "mp"],
       ["--disable-custom-all-reduce"],
       ["--dtype", "auto"],
       ["--quantization", "compressed-tensors"],
       ["--kv-cache-dtype", "bfloat16"],
       ["--model-impl", "vllm"],
-      ["--max-model-len", "16384"],
+      ["--max-model-len", "32768"],
       ["--gpu-memory-utilization", "0.94"],
       ["--max-num-seqs", "128"],
-      ["--max-num-batched-tokens", "16384"],
-      ["--max-num-scheduled-tokens", "15488"],
+      ["--max-num-batched-tokens", "32768"],
+      ["--max-num-scheduled-tokens", "31872"],
       ["--speculative-config", "{\"method\":\"dspark\",\"model\":\"/data/models/deepseek-ai/dspark_gemma4_12b_block7\",\"num_speculative_tokens\":7,\"draft_tensor_parallel_size\":1,\"rejection_sample_method\":\"standard\",\"draft_sample_method\":\"probabilistic\"}"],
       ["--kv-transfer-config", "{\"kv_connector\":\"MooncakeConnector\",\"kv_role\":\"kv_both\",\"kv_connector_extra_config\":{\"mooncake_protocol\":\"tcp\",\"device_name\":\"enp12s0\",\"num_workers\":4},\"kv_load_failure_policy\":\"recompute\"}"],
       ["--limit-mm-per-prompt", "{\"image\":3,\"video\":0,\"audio\":0}"],
@@ -62,17 +62,9 @@
     ]
   },
   "replicas": [
-    {
-      "name": "ws-1-nvfp4-dspark",
-      "host": "ws-1",
-      "gpus": [0, 1],
-      "port": 8100
-    },
-    {
-      "name": "ws-2-nvfp4-dspark",
-      "host": "ws-2",
-      "gpus": [0, 1],
-      "port": 8100
-    }
+    {"name": "ws-1-nvfp4-dspark-gpu0", "host": "ws-1", "gpus": [0], "port": 8100},
+    {"name": "ws-1-nvfp4-dspark-gpu1", "host": "ws-1", "gpus": [1], "port": 8101},
+    {"name": "ws-2-nvfp4-dspark-gpu0", "host": "ws-2", "gpus": [0], "port": 8100},
+    {"name": "ws-2-nvfp4-dspark-gpu1", "host": "ws-2", "gpus": [1], "port": 8101}
   ]
 }
