@@ -515,7 +515,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
     def _document_latents(
         self,
         source: torch.Tensor,
-        features: torch.Tensor,
         document_ids: torch.Tensor,
         document_lengths: torch.Tensor,
     ) -> torch.Tensor:
@@ -529,7 +528,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
 
         moment = self._document_moment_sums(
             source,
-            features,
             document_ids,
             document_lengths.shape[0],
         )
@@ -545,16 +543,17 @@ class EpsilonZTCFieldRVQ(nn.Module):
     def _document_moment_sums(
         self,
         source: torch.Tensor,
-        features: torch.Tensor,
         document_ids: torch.Tensor,
         document_count: int,
     ) -> torch.Tensor:
         """Reduce field rows to the additive statistic used by the RVQ."""
 
+        # Pooling is position-free: the FSQ-quantized latent may not carry
+        # any component of the positional basis (docs/positional-mechanisms.md).
         projected_source = self.document_source_projection(
             source.to(self.position_embeddings.weight.dtype)
         )
-        row_moments = projected_source.float() * features.float()
+        row_moments = projected_source.float()
         return torch.zeros(
             document_count,
             row_moments.shape[-1],
@@ -565,7 +564,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
     def _document_latents_counted(
         self,
         source: torch.Tensor,
-        features: torch.Tensor,
         document_ids: torch.Tensor,
         document_offsets: torch.Tensor,
         logical_row_count: torch.Tensor,
@@ -587,7 +585,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         document_count = document_offsets.shape[0] - 1
         moment = counted_epsilon_ztc_document_moments(
             projected_source,
-            features,
+            torch.ones_like(projected_source, dtype=torch.float32),
             document_ids,
             logical_row_count,
             workspace,
@@ -1048,7 +1046,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
         features = self._position_features(positions)
         document_latents = self._document_latents(
             source,
-            features,
             document_ids,
             document_offsets.diff(),
         )
@@ -1166,7 +1163,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
         )
         document_latents = self._document_latents_counted(
             source,
-            features,
             document_ids,
             bounded_offsets,
             logical_row_count,
