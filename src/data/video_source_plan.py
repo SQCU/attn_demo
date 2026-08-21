@@ -142,6 +142,20 @@ def select_avc_program_storage(
     )
 
 
+def compile_avc_double_buffer_storage(
+    relation: torch.Tensor,
+) -> tuple[AvcSerialSlotCompiledProperties, AvcSerialSlotCompiledProperties]:
+    """Reduce the exact future plan to one high-water row per ring parity."""
+
+    even = relation[0::2].amax(dim=0)
+    odd = relation[1::2].amax(dim=0) if relation.shape[0] > 1 else even
+    envelopes = torch.stack((even, odd), dim=0)
+    return (
+        select_avc_program_storage(envelopes, 0),
+        select_avc_program_storage(envelopes, 1),
+    )
+
+
 def compile_direct_video_source_plan(
     sample_ids: torch.Tensor,
     corpus: DirectVideoCorpus,
@@ -223,6 +237,7 @@ __all__ = [
     "DirectVideoSourcePlan",
     "DirectVideoResidentGroup",
     "compile_avc_program_storage_relation",
+    "compile_avc_double_buffer_storage",
     "compile_direct_video_source_plan",
     "select_avc_program_storage",
     "select_direct_video_resident_group",

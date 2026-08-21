@@ -39,6 +39,8 @@ def stage_video_sparse_sample_superwindow(
     target_coarsest_dimension: int,
     minimum_levels: int,
     cells_per_brick: int,
+    packet_capacity: int,
+    prior: VideoSparseSampleSuperwindow | None = None,
 ) -> VideoSparseSampleSuperwindow:
     """Reconstruct the union demanded by every document in one program slot."""
 
@@ -46,19 +48,22 @@ def stage_video_sparse_sample_superwindow(
     image_height = int(corpus.image_sizes[media_id, 0])
     image_width = int(corpus.image_sizes[media_id, 1])
     document_count = resident.plan.sample_ids.numel()
-    packet_count = resident.staged_program.packet_count
     reference = resident.program.decoded.topology.macroblocks
-    query = allocate_video_sparse_sample_demand_workspace(
-        reference,
-        document_count=document_count,
-        packet_count=packet_count,
-        image_height=image_height,
-        image_width=image_width,
-        coefficient_budget=coefficient_budget,
-        scale_count=scale_count,
-        target_coarsest_dimension=target_coarsest_dimension,
-        minimum_levels=minimum_levels,
-        cells_per_brick=cells_per_brick,
+    query = (
+        allocate_video_sparse_sample_demand_workspace(
+            reference,
+            document_count=document_count,
+            packet_count=packet_capacity,
+            image_height=image_height,
+            image_width=image_width,
+            coefficient_budget=coefficient_budget,
+            scale_count=scale_count,
+            target_coarsest_dimension=target_coarsest_dimension,
+            minimum_levels=minimum_levels,
+            cells_per_brick=cells_per_brick,
+        )
+        if prior is None
+        else prior.query
     )
     query.sample_ids.copy_(resident.plan.sample_ids, non_blocking=True)
     query.document_packet_ids.copy_(
@@ -81,19 +86,21 @@ def stage_video_sparse_sample_superwindow(
             * corpus.maximum_macroblock_height
         ),
     )
-    workspace = allocate_avc_sparse_sample_workspace(
-        resident.program,
-        query.queries,
-        packet_capacity=packet_count,
-        macroblocks_per_packet=(
-            corpus.maximum_macroblock_width
-            * corpus.maximum_macroblock_height
-        ),
-        maximum_macroblock_height=corpus.maximum_macroblock_height,
-        maximum_macroblock_width=corpus.maximum_macroblock_width,
-        demand_capacity=(
-            resident.program.demand_access_unit_offsets.shape[0] - 1
-        ),
+    workspace = (
+        allocate_avc_sparse_sample_workspace(
+            resident.program,
+            query.queries,
+            packet_capacity=packet_capacity,
+            macroblocks_per_packet=(
+                corpus.maximum_macroblock_width
+                * corpus.maximum_macroblock_height
+            ),
+            maximum_macroblock_height=corpus.maximum_macroblock_height,
+            maximum_macroblock_width=corpus.maximum_macroblock_width,
+            demand_capacity=packet_capacity,
+        )
+        if prior is None
+        else prior.workspace
     )
     samples = reconstruct_avc_sparse_sample_program_out(
         resident.program,

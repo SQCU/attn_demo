@@ -21,8 +21,8 @@ from src.data.video_serial_cuda import (
     allocate_complete_avc_publication_operand,
 )
 from src.data.video_source_plan import (
+    compile_avc_double_buffer_storage,
     compile_direct_video_source_plan,
-    select_avc_program_storage,
 )
 from src.data.video_sparse_corpus import open_direct_video_corpus
 from src.data.video_sparse_horizon import (
@@ -34,6 +34,10 @@ from src.data.video_sparse_horizon import (
 from src.data.video_sparse_prepared_window import (
     VideoSparsePreparedSuperwindow,
     prepare_video_sparse_superwindow,
+    video_sparse_prepared_superwindow_signature,
+)
+from src.data.video_sparse_publication_program import (
+    compile_video_sparse_publication_program,
 )
 from src.data.video_sparse_superwindow import (
     stage_video_sparse_sample_superwindow,
@@ -113,6 +117,7 @@ def open_source(
         plan=None,
         resident_horizon=None,
         sample_superwindows=(None, None),
+        publication_program=None,
         stages=(),
         slots=(),
         next_slot=0,
@@ -199,19 +204,11 @@ def plan_sample_ids(
     )
     source.plan = plan
     source.next_presentation_row = 0
-    first_program_storage = select_avc_program_storage(
-        plan.program_storage, 0
-    )
-    initial_program_storage = (
-        first_program_storage,
-        select_avc_program_storage(
-            plan.program_storage,
-            min(1, plan.program_storage.shape[0] - 1),
-        ),
-    )
     ring = allocate_avc_serial_program_ring(
         reference,
-        slot_properties=initial_program_storage,
+        slot_properties=compile_avc_double_buffer_storage(
+            plan.program_storage
+        ),
         maximum_macroblock_width=source.corpus.maximum_macroblock_width,
         topology_macroblocks_per_packet=(
             source.corpus.maximum_macroblock_width
@@ -250,7 +247,32 @@ def _issue_sample_superwindow(
     resident, source.resident_horizon = claim_video_sparse_horizon_group(
         source.resident_horizon, program_slot
     )
+    packet_capacity = source.resident_horizon.ring.slots[
+        physical
+    ].properties.packet_capacity
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+        physical_signature = video_sparse_prepared_superwindow_signature(
+            resident,
+            source.plan.decoding,
+            source.corpus,
+            coefficient_budget=int(
+                source.rejection_family.budget_bounds[1]
+            ),
+            scale_count=maximum_scale_count,
+            target_coarsest_dimension=source.target_coarsest_dimension,
+            minimum_levels=source.minimum_levels,
+            cells_per_brick=source.serialization.cells_per_brick,
+            contribution_rows_per_macroblock_scale=(
+                source.contribution_rows_per_macroblock_scale
+            ),
+            packet_capacity=packet_capacity,
+        )
+        reusable = (
+            existing
+            if existing is not None
+            and existing.physical_signature == physical_signature
+            else None
+        )
         sample_window = stage_video_sparse_sample_superwindow(
             resident,
             source.corpus,
@@ -261,7 +283,18 @@ def _issue_sample_superwindow(
             target_coarsest_dimension=source.target_coarsest_dimension,
             minimum_levels=source.minimum_levels,
             cells_per_brick=source.serialization.cells_per_brick,
+            packet_capacity=packet_capacity,
+            prior=None if reusable is None else reusable.sample,
         )
+        publication_count = physical_signature[4]
+        if (
+            source.publication_program is None
+            or source.publication_program.publication_count
+            != publication_count
+        ):
+            source.publication_program = (
+                compile_video_sparse_publication_program(publication_count)
+            )
         window = prepare_video_sparse_superwindow(
             resident,
             sample_window,
@@ -288,6 +321,9 @@ def _issue_sample_superwindow(
             epsilon_minimum_log2=source.epsilon_minimum_log2,
             epsilon_maximum_log2=source.epsilon_maximum_log2,
             rejection=source.rejection_family,
+            publication_program=source.publication_program,
+            prior=reusable,
+            packet_capacity=packet_capacity,
         )
     source.sample_superwindows = (
         (window, source.sample_superwindows[1])
