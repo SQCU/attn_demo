@@ -31,9 +31,10 @@ _CORE_DECOMP = core_aten_decompositions()
 
 from direct_style import error_string
 
-SEMANTICS_VERSION = 3  # v3: prims-level regroups (collapse_view/split_dim) join R3's
-# alias claim; synthesis records wrapper obligations (collapse contracts, alias
-# tails). Bump REQUIRED on any PRIM_TILE expr change.
+SEMANTICS_VERSION = 4  # v4: chain slot resolution discards consumed transpose
+# parity (v3 emitted poison text at unchanged payloads — the bump IS the fix's
+# deployment: sigs are semantics-addressed, so codegen changes must version).
+# Bump REQUIRED on any PRIM_TILE expr change.
 
 # TRANSLATION RULES, not an op table (maintainer budget: rule classes,
 # never per-op fragments). Residual hand content is limited to

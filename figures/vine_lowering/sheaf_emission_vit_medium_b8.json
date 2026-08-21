@@ -1,16 +1,17 @@
 {
  "model": "vit_medium_patch16_reg1_gap_256",
  "example_batch": 8,
+ "example_dtype": "float32",
  "traced_dtype": "fp32_export_meta (TRT leg was fp16 \u2014 recorded, not reconciled)",
  "sections_considered": 38,
  "emitted": 12,
  "excluded": 13,
  "subsumed": 0,
  "kernels": [
-  "4473a75730fa",
-  "c3dda47ce5ec",
-  "cc75e2ec87cf",
-  "e222c93a2677"
+  "4a2e1917e13e",
+  "6afc2fc24c52",
+  "adb6dd83cdfa",
+  "b2a488658ca2"
  ],
  "sites_emitted": 48,
  "sites_duplicate": 70,
@@ -59,7 +60,7 @@
      "anchor": "linear",
      "nodes": 7,
      "anchor_node": "linear",
-     "sig": "4473a75730fa",
+     "sig": "6afc2fc24c52",
      "externals": [
       {
        "name": "layer_norm",
@@ -124,7 +125,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_4473a75730fa.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_6afc2fc24c52.py"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -136,7 +137,7 @@
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_1",
-     "sig": "c3dda47ce5ec",
+     "sig": "adb6dd83cdfa",
      "externals": [
       {
        "name": "reshape_1",
@@ -200,7 +201,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_c3dda47ce5ec.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_adb6dd83cdfa.py"
     },
     {
      "anchor": "structural:layer_norm",
@@ -211,7 +212,7 @@
      "anchor": "linear",
      "nodes": 3,
      "anchor_node": "linear_2",
-     "sig": "cc75e2ec87cf",
+     "sig": "4a2e1917e13e",
      "externals": [
       {
        "name": "layer_norm_1",
@@ -255,13 +256,13 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_cc75e2ec87cf.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_4a2e1917e13e.py"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_3",
-     "sig": "e222c93a2677",
+     "sig": "b2a488658ca2",
      "externals": [
       {
        "name": "dropout_2",
@@ -325,7 +326,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_e222c93a2677.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_b2a488658ca2.py"
     }
    ],
    "contractions": 8,
@@ -355,7 +356,7 @@
      "nodes": 7,
      "anchor_node": "linear",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -369,7 +370,7 @@
      "nodes": 4,
      "anchor_node": "linear_1",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -381,14 +382,14 @@
      "nodes": 3,
      "anchor_node": "linear_2",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_3",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     },
     {
      "anchor": "structural:layer_norm",
@@ -399,7 +400,7 @@
      "anchor": "linear",
      "nodes": 7,
      "anchor_node": "linear_4",
-     "sig": "4473a75730fa",
+     "sig": "6afc2fc24c52",
      "externals": [
       {
        "name": "layer_norm_2",
@@ -464,7 +465,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_4473a75730fa.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_6afc2fc24c52.py"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -476,7 +477,7 @@
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_5",
-     "sig": "c3dda47ce5ec",
+     "sig": "adb6dd83cdfa",
      "externals": [
       {
        "name": "reshape_3",
@@ -540,7 +541,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_c3dda47ce5ec.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_adb6dd83cdfa.py"
     },
     {
      "anchor": "structural:layer_norm",
@@ -551,7 +552,7 @@
      "anchor": "linear",
      "nodes": 3,
      "anchor_node": "linear_6",
-     "sig": "cc75e2ec87cf",
+     "sig": "4a2e1917e13e",
      "externals": [
       {
        "name": "layer_norm_3",
@@ -595,13 +596,13 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_cc75e2ec87cf.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_4a2e1917e13e.py"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_7",
-     "sig": "e222c93a2677",
+     "sig": "b2a488658ca2",
      "externals": [
       {
        "name": "dropout_5",
@@ -665,7 +666,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_e222c93a2677.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_b2a488658ca2.py"
     }
    ],
    "contractions": 9,
@@ -689,7 +690,7 @@
      "nodes": 7,
      "anchor_node": "linear_4",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -703,7 +704,7 @@
      "nodes": 4,
      "anchor_node": "linear_5",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -715,14 +716,14 @@
      "nodes": 3,
      "anchor_node": "linear_6",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_7",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     }
    ],
    "contractions": 1,
@@ -753,7 +754,7 @@
      "nodes": 7,
      "anchor_node": "linear_4",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -767,7 +768,7 @@
      "nodes": 4,
      "anchor_node": "linear_5",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -779,14 +780,14 @@
      "nodes": 3,
      "anchor_node": "linear_6",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_7",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     }
    ],
    "contractions": 2,
@@ -819,7 +820,7 @@
      "anchor": "linear",
      "nodes": 7,
      "anchor_node": "linear_8",
-     "sig": "4473a75730fa",
+     "sig": "6afc2fc24c52",
      "externals": [
       {
        "name": "layer_norm_4",
@@ -884,7 +885,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_4473a75730fa.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_6afc2fc24c52.py"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -896,7 +897,7 @@
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_9",
-     "sig": "c3dda47ce5ec",
+     "sig": "adb6dd83cdfa",
      "externals": [
       {
        "name": "reshape_5",
@@ -960,7 +961,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_c3dda47ce5ec.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_adb6dd83cdfa.py"
     },
     {
      "anchor": "structural:layer_norm",
@@ -971,7 +972,7 @@
      "anchor": "linear",
      "nodes": 3,
      "anchor_node": "linear_10",
-     "sig": "cc75e2ec87cf",
+     "sig": "4a2e1917e13e",
      "externals": [
       {
        "name": "layer_norm_5",
@@ -1015,13 +1016,13 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_cc75e2ec87cf.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_4a2e1917e13e.py"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_11",
-     "sig": "e222c93a2677",
+     "sig": "b2a488658ca2",
      "externals": [
       {
        "name": "dropout_8",
@@ -1085,7 +1086,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_e222c93a2677.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_b2a488658ca2.py"
     }
    ],
    "contractions": 6,
@@ -1115,7 +1116,7 @@
      "nodes": 7,
      "anchor_node": "linear_8",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -1129,7 +1130,7 @@
      "nodes": 4,
      "anchor_node": "linear_9",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -1141,14 +1142,14 @@
      "nodes": 3,
      "anchor_node": "linear_10",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_11",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     }
    ],
    "contractions": 2,
@@ -1181,7 +1182,7 @@
      "anchor": "linear",
      "nodes": 7,
      "anchor_node": "linear_12",
-     "sig": "4473a75730fa",
+     "sig": "6afc2fc24c52",
      "externals": [
       {
        "name": "layer_norm_6",
@@ -1246,7 +1247,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_4473a75730fa.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_6afc2fc24c52.py"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -1258,7 +1259,7 @@
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_13",
-     "sig": "c3dda47ce5ec",
+     "sig": "adb6dd83cdfa",
      "externals": [
       {
        "name": "reshape_7",
@@ -1322,7 +1323,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_c3dda47ce5ec.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_adb6dd83cdfa.py"
     },
     {
      "anchor": "structural:layer_norm",
@@ -1333,7 +1334,7 @@
      "anchor": "linear",
      "nodes": 3,
      "anchor_node": "linear_14",
-     "sig": "cc75e2ec87cf",
+     "sig": "4a2e1917e13e",
      "externals": [
       {
        "name": "layer_norm_7",
@@ -1377,13 +1378,13 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_cc75e2ec87cf.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_4a2e1917e13e.py"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_15",
-     "sig": "e222c93a2677",
+     "sig": "b2a488658ca2",
      "externals": [
       {
        "name": "dropout_11",
@@ -1447,7 +1448,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_e222c93a2677.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_b2a488658ca2.py"
     }
    ],
    "contractions": 6,
@@ -1477,7 +1478,7 @@
      "nodes": 7,
      "anchor_node": "linear_12",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -1491,7 +1492,7 @@
      "nodes": 4,
      "anchor_node": "linear_13",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -1503,14 +1504,14 @@
      "nodes": 3,
      "anchor_node": "linear_14",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_15",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     }
    ],
    "contractions": 2,
@@ -1543,7 +1544,7 @@
      "anchor": "linear",
      "nodes": 7,
      "anchor_node": "linear_16",
-     "sig": "4473a75730fa",
+     "sig": "6afc2fc24c52",
      "externals": [
       {
        "name": "layer_norm_8",
@@ -1608,7 +1609,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_4473a75730fa.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_6afc2fc24c52.py"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -1620,7 +1621,7 @@
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_17",
-     "sig": "c3dda47ce5ec",
+     "sig": "adb6dd83cdfa",
      "externals": [
       {
        "name": "reshape_9",
@@ -1684,7 +1685,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_c3dda47ce5ec.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_adb6dd83cdfa.py"
     },
     {
      "anchor": "structural:layer_norm",
@@ -1695,7 +1696,7 @@
      "anchor": "linear",
      "nodes": 3,
      "anchor_node": "linear_18",
-     "sig": "cc75e2ec87cf",
+     "sig": "4a2e1917e13e",
      "externals": [
       {
        "name": "layer_norm_9",
@@ -1739,13 +1740,13 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_cc75e2ec87cf.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_4a2e1917e13e.py"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_19",
-     "sig": "e222c93a2677",
+     "sig": "b2a488658ca2",
      "externals": [
       {
        "name": "dropout_14",
@@ -1809,7 +1810,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_e222c93a2677.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_b2a488658ca2.py"
     }
    ],
    "contractions": 6,
@@ -1839,7 +1840,7 @@
      "nodes": 7,
      "anchor_node": "linear_16",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -1853,7 +1854,7 @@
      "nodes": 4,
      "anchor_node": "linear_17",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -1865,14 +1866,14 @@
      "nodes": 3,
      "anchor_node": "linear_18",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_19",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     }
    ],
    "contractions": 2,
@@ -1905,7 +1906,7 @@
      "anchor": "linear",
      "nodes": 7,
      "anchor_node": "linear_20",
-     "sig": "4473a75730fa",
+     "sig": "6afc2fc24c52",
      "externals": [
       {
        "name": "layer_norm_10",
@@ -1970,7 +1971,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_4473a75730fa.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_6afc2fc24c52.py"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -1982,7 +1983,7 @@
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_21",
-     "sig": "c3dda47ce5ec",
+     "sig": "adb6dd83cdfa",
      "externals": [
       {
        "name": "reshape_11",
@@ -2046,7 +2047,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_c3dda47ce5ec.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_adb6dd83cdfa.py"
     },
     {
      "anchor": "structural:layer_norm",
@@ -2057,7 +2058,7 @@
      "anchor": "linear",
      "nodes": 3,
      "anchor_node": "linear_22",
-     "sig": "cc75e2ec87cf",
+     "sig": "4a2e1917e13e",
      "externals": [
       {
        "name": "layer_norm_11",
@@ -2101,13 +2102,13 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_cc75e2ec87cf.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_4a2e1917e13e.py"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_23",
-     "sig": "e222c93a2677",
+     "sig": "b2a488658ca2",
      "externals": [
       {
        "name": "dropout_17",
@@ -2171,7 +2172,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_e222c93a2677.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_b2a488658ca2.py"
     }
    ],
    "contractions": 6,
@@ -2201,7 +2202,7 @@
      "nodes": 7,
      "anchor_node": "linear_20",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -2215,7 +2216,7 @@
      "nodes": 4,
      "anchor_node": "linear_21",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -2227,14 +2228,14 @@
      "nodes": 3,
      "anchor_node": "linear_22",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_23",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     }
    ],
    "contractions": 2,
@@ -2267,7 +2268,7 @@
      "anchor": "linear",
      "nodes": 7,
      "anchor_node": "linear_24",
-     "sig": "4473a75730fa",
+     "sig": "6afc2fc24c52",
      "externals": [
       {
        "name": "layer_norm_12",
@@ -2332,7 +2333,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_4473a75730fa.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_6afc2fc24c52.py"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -2344,7 +2345,7 @@
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_25",
-     "sig": "c3dda47ce5ec",
+     "sig": "adb6dd83cdfa",
      "externals": [
       {
        "name": "reshape_13",
@@ -2408,7 +2409,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_c3dda47ce5ec.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_adb6dd83cdfa.py"
     },
     {
      "anchor": "structural:layer_norm",
@@ -2419,7 +2420,7 @@
      "anchor": "linear",
      "nodes": 3,
      "anchor_node": "linear_26",
-     "sig": "cc75e2ec87cf",
+     "sig": "4a2e1917e13e",
      "externals": [
       {
        "name": "layer_norm_13",
@@ -2463,13 +2464,13 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_cc75e2ec87cf.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_4a2e1917e13e.py"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_27",
-     "sig": "e222c93a2677",
+     "sig": "b2a488658ca2",
      "externals": [
       {
        "name": "dropout_20",
@@ -2533,7 +2534,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_e222c93a2677.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_b2a488658ca2.py"
     }
    ],
    "contractions": 6,
@@ -2563,7 +2564,7 @@
      "nodes": 7,
      "anchor_node": "linear_24",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -2577,7 +2578,7 @@
      "nodes": 4,
      "anchor_node": "linear_25",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -2589,14 +2590,14 @@
      "nodes": 3,
      "anchor_node": "linear_26",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_27",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     }
    ],
    "contractions": 2,
@@ -2629,7 +2630,7 @@
      "anchor": "linear",
      "nodes": 7,
      "anchor_node": "linear_28",
-     "sig": "4473a75730fa",
+     "sig": "6afc2fc24c52",
      "externals": [
       {
        "name": "layer_norm_14",
@@ -2694,7 +2695,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_4473a75730fa.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_6afc2fc24c52.py"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -2706,7 +2707,7 @@
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_29",
-     "sig": "c3dda47ce5ec",
+     "sig": "adb6dd83cdfa",
      "externals": [
       {
        "name": "reshape_15",
@@ -2770,7 +2771,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_c3dda47ce5ec.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_adb6dd83cdfa.py"
     },
     {
      "anchor": "structural:layer_norm",
@@ -2781,7 +2782,7 @@
      "anchor": "linear",
      "nodes": 3,
      "anchor_node": "linear_30",
-     "sig": "cc75e2ec87cf",
+     "sig": "4a2e1917e13e",
      "externals": [
       {
        "name": "layer_norm_15",
@@ -2825,13 +2826,13 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_cc75e2ec87cf.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_4a2e1917e13e.py"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_31",
-     "sig": "e222c93a2677",
+     "sig": "b2a488658ca2",
      "externals": [
       {
        "name": "dropout_23",
@@ -2895,7 +2896,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_e222c93a2677.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_b2a488658ca2.py"
     }
    ],
    "contractions": 6,
@@ -2925,7 +2926,7 @@
      "nodes": 7,
      "anchor_node": "linear_28",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -2939,7 +2940,7 @@
      "nodes": 4,
      "anchor_node": "linear_29",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -2951,14 +2952,14 @@
      "nodes": 3,
      "anchor_node": "linear_30",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_31",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     }
    ],
    "contractions": 2,
@@ -2991,7 +2992,7 @@
      "anchor": "linear",
      "nodes": 7,
      "anchor_node": "linear_32",
-     "sig": "4473a75730fa",
+     "sig": "6afc2fc24c52",
      "externals": [
       {
        "name": "layer_norm_16",
@@ -3056,7 +3057,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_4473a75730fa.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_6afc2fc24c52.py"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -3068,7 +3069,7 @@
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_33",
-     "sig": "c3dda47ce5ec",
+     "sig": "adb6dd83cdfa",
      "externals": [
       {
        "name": "reshape_17",
@@ -3132,7 +3133,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_c3dda47ce5ec.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_adb6dd83cdfa.py"
     },
     {
      "anchor": "structural:layer_norm",
@@ -3143,7 +3144,7 @@
      "anchor": "linear",
      "nodes": 3,
      "anchor_node": "linear_34",
-     "sig": "cc75e2ec87cf",
+     "sig": "4a2e1917e13e",
      "externals": [
       {
        "name": "layer_norm_17",
@@ -3187,13 +3188,13 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_cc75e2ec87cf.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_4a2e1917e13e.py"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_35",
-     "sig": "e222c93a2677",
+     "sig": "b2a488658ca2",
      "externals": [
       {
        "name": "dropout_26",
@@ -3257,7 +3258,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_e222c93a2677.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_b2a488658ca2.py"
     }
    ],
    "contractions": 6,
@@ -3287,7 +3288,7 @@
      "nodes": 7,
      "anchor_node": "linear_32",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -3301,7 +3302,7 @@
      "nodes": 4,
      "anchor_node": "linear_33",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -3313,14 +3314,14 @@
      "nodes": 3,
      "anchor_node": "linear_34",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_35",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     }
    ],
    "contractions": 2,
@@ -3353,7 +3354,7 @@
      "anchor": "linear",
      "nodes": 7,
      "anchor_node": "linear_36",
-     "sig": "4473a75730fa",
+     "sig": "6afc2fc24c52",
      "externals": [
       {
        "name": "layer_norm_18",
@@ -3418,7 +3419,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_4473a75730fa.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_6afc2fc24c52.py"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -3430,7 +3431,7 @@
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_37",
-     "sig": "c3dda47ce5ec",
+     "sig": "adb6dd83cdfa",
      "externals": [
       {
        "name": "reshape_19",
@@ -3494,7 +3495,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_c3dda47ce5ec.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_adb6dd83cdfa.py"
     },
     {
      "anchor": "structural:layer_norm",
@@ -3505,7 +3506,7 @@
      "anchor": "linear",
      "nodes": 3,
      "anchor_node": "linear_38",
-     "sig": "cc75e2ec87cf",
+     "sig": "4a2e1917e13e",
      "externals": [
       {
        "name": "layer_norm_19",
@@ -3549,13 +3550,13 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_cc75e2ec87cf.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_4a2e1917e13e.py"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_39",
-     "sig": "e222c93a2677",
+     "sig": "b2a488658ca2",
      "externals": [
       {
        "name": "dropout_29",
@@ -3619,7 +3620,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_e222c93a2677.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_b2a488658ca2.py"
     }
    ],
    "contractions": 6,
@@ -3649,7 +3650,7 @@
      "nodes": 7,
      "anchor_node": "linear_36",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -3663,7 +3664,7 @@
      "nodes": 4,
      "anchor_node": "linear_37",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -3675,14 +3676,14 @@
      "nodes": 3,
      "anchor_node": "linear_38",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_39",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     }
    ],
    "contractions": 2,
@@ -3715,7 +3716,7 @@
      "anchor": "linear",
      "nodes": 7,
      "anchor_node": "linear_40",
-     "sig": "4473a75730fa",
+     "sig": "6afc2fc24c52",
      "externals": [
       {
        "name": "layer_norm_20",
@@ -3780,7 +3781,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_4473a75730fa.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_6afc2fc24c52.py"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -3792,7 +3793,7 @@
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_41",
-     "sig": "c3dda47ce5ec",
+     "sig": "adb6dd83cdfa",
      "externals": [
       {
        "name": "reshape_21",
@@ -3856,7 +3857,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_c3dda47ce5ec.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_adb6dd83cdfa.py"
     },
     {
      "anchor": "structural:layer_norm",
@@ -3867,7 +3868,7 @@
      "anchor": "linear",
      "nodes": 3,
      "anchor_node": "linear_42",
-     "sig": "cc75e2ec87cf",
+     "sig": "4a2e1917e13e",
      "externals": [
       {
        "name": "layer_norm_21",
@@ -3911,13 +3912,13 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_cc75e2ec87cf.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_4a2e1917e13e.py"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_43",
-     "sig": "e222c93a2677",
+     "sig": "b2a488658ca2",
      "externals": [
       {
        "name": "dropout_32",
@@ -3981,7 +3982,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_e222c93a2677.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_b2a488658ca2.py"
     }
    ],
    "contractions": 6,
@@ -4011,7 +4012,7 @@
      "nodes": 7,
      "anchor_node": "linear_40",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -4025,7 +4026,7 @@
      "nodes": 4,
      "anchor_node": "linear_41",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -4037,14 +4038,14 @@
      "nodes": 3,
      "anchor_node": "linear_42",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_43",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     }
    ],
    "contractions": 2,
@@ -4077,7 +4078,7 @@
      "anchor": "linear",
      "nodes": 7,
      "anchor_node": "linear_44",
-     "sig": "4473a75730fa",
+     "sig": "6afc2fc24c52",
      "externals": [
       {
        "name": "layer_norm_22",
@@ -4142,7 +4143,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_4473a75730fa.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_6afc2fc24c52.py"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -4154,7 +4155,7 @@
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_45",
-     "sig": "c3dda47ce5ec",
+     "sig": "adb6dd83cdfa",
      "externals": [
       {
        "name": "reshape_23",
@@ -4218,7 +4219,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_c3dda47ce5ec.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_adb6dd83cdfa.py"
     },
     {
      "anchor": "structural:layer_norm",
@@ -4229,7 +4230,7 @@
      "anchor": "linear",
      "nodes": 3,
      "anchor_node": "linear_46",
-     "sig": "cc75e2ec87cf",
+     "sig": "4a2e1917e13e",
      "externals": [
       {
        "name": "layer_norm_23",
@@ -4273,13 +4274,13 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_cc75e2ec87cf.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_4a2e1917e13e.py"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_47",
-     "sig": "e222c93a2677",
+     "sig": "b2a488658ca2",
      "externals": [
       {
        "name": "dropout_35",
@@ -4343,7 +4344,7 @@
        "dtype": "float32"
       }
      ],
-     "kernel": "figures/vine_lowering/tile_kernels/k_e222c93a2677.py"
+     "kernel": "figures/vine_lowering/tile_kernels/k_b2a488658ca2.py"
     }
    ],
    "contractions": 6,
@@ -4373,7 +4374,7 @@
      "nodes": 7,
      "anchor_node": "linear_44",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -4387,7 +4388,7 @@
      "nodes": 4,
      "anchor_node": "linear_45",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -4399,14 +4400,14 @@
      "nodes": 3,
      "anchor_node": "linear_46",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 4,
      "anchor_node": "linear_47",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     }
    ],
    "contractions": 2,
@@ -4436,7 +4437,7 @@
      "nodes": 7,
      "anchor_node": "linear_44",
      "outcome": "duplicate",
-     "duplicate_of": "4473a75730fa"
+     "duplicate_of": "6afc2fc24c52"
     },
     {
      "anchor": "scaled_dot_product_attention",
@@ -4450,7 +4451,7 @@
      "nodes": 4,
      "anchor_node": "linear_45",
      "outcome": "duplicate",
-     "duplicate_of": "c3dda47ce5ec"
+     "duplicate_of": "adb6dd83cdfa"
     },
     {
      "anchor": "structural:layer_norm",
@@ -4462,14 +4463,14 @@
      "nodes": 3,
      "anchor_node": "linear_46",
      "outcome": "duplicate",
-     "duplicate_of": "cc75e2ec87cf"
+     "duplicate_of": "4a2e1917e13e"
     },
     {
      "anchor": "linear",
      "nodes": 5,
      "anchor_node": "linear_47",
      "outcome": "duplicate",
-     "duplicate_of": "e222c93a2677"
+     "duplicate_of": "b2a488658ca2"
     },
     {
      "anchor": "structural:mean",
