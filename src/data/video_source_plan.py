@@ -71,9 +71,9 @@ def compile_avc_program_storage(
     )
     structural_rows = (
         queried_macroblocks,
-        queried_macroblocks * 16,
-        queried_macroblocks * 32,
-        queried_macroblocks * 2_048,
+        topology_rows * 16,
+        topology_rows * 32,
+        topology_rows * 2_048,
     )
     row_widths = tuple(
         max(
