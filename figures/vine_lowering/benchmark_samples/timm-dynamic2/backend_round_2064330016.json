@@ -1,0 +1,6940 @@
+[
+ {
+  "row_schema": 2,
+  "model": "eca_nfnet_l1",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "plans/eca_nfnet_l1.json",
+   "sha256": "816e7f2c2e1eb1548509bcb1b213dbb2ec22fa4a76efeef957ece4fd87996290",
+   "verified": true
+  },
+  "evidence": {
+   "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+   "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787268671,
+   "schema": null
+  },
+  "plan_sites": [
+   {
+    "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+    "kind": "fp8",
+    "rung": "nvfp4"
+   },
+   {
+    "site": "timm.layers.classifier:ClassifierHead.forward@141",
+    "kind": "chain"
+   },
+   {
+    "site": "timm.layers.eca:EcaModule.forward@103",
+    "kind": "chain"
+   }
+  ],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 10.49,
+    "ms": 2.656,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "ok",
+    "compile_s": 6.91,
+    "ms": 2.642,
+    "parity_max_rel": 0.0
+   },
+   "typed-graph": {
+    "status": "ok",
+    "compile_s": 0.0,
+    "ms": 2.265,
+    "parity_max_rel": 0.0
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 7.47,
+    "ms": 2.398,
+    "parity_max_rel": 0.0
+   }
+  },
+  "inductor_kernels": 396,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.045688178183894916,
+      "threshold_s": 5e-05
+     }
+    }
+   ],
+   "vetoed": [
+    {
+     "kind": "chain",
+     "site": "timm.layers.classifier:ClassifierHead.forward@141",
+     "code": "seam_below_threshold",
+     "detail": "predicted 15.9us saved below 25.0us (3 open instances, 6162000 bytes)"
+    },
+    {
+     "kind": "chain",
+     "site": "timm.layers.eca:EcaModule.forward@103",
+     "code": "no_kernel_match",
+     "detail": "no inductor kernel matched (site not executed or provenance missing)"
+    }
+   ],
+   "veto_histogram": {
+    "None": 2
+   }
+  },
+  "rewrites": {
+   "evidence": {
+    "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+    "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+    "device": "NVIDIA GeForce RTX 5090",
+    "unix": 1787268671,
+    "schema": null
+   },
+   "kernel_dir": "runs/tile_kernels",
+   "decisions": [
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_1"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_2"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_3"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_5"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_6"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_7"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_8"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_9"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_14"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_15"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_16"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_17"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_22"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_23"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_24"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_25"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_26"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_31"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_32"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_33"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_34"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_39"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_40"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_41"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_42"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_47"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_48"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_49"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_50"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_55"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_56"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_57"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_58"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_59"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_64"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_65"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_66"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_67"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_72"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_73"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_74"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_75"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_80"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_81"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_82"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_83"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_88"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_89"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_90"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_91"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_96"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_97"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_98"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_99"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_104"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_105"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_106"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_107"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_112"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_113"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_114"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_115"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_120"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_121"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_122"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_123"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_128"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_129"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_130"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_131"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_136"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_137"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_138"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_139"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_144"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_145"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_146"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_147"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_152"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_153"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_154"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_155"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_156"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_161"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_162"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_163"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_164"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_169"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_170"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_171"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_172"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_177"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_178"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_179"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_180"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_185"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_186"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_187"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_188"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_193"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_194"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_195"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_196"
+    },
+    {
+     "site": "timm.layers.std_conv:ScaledStdConv2d.forward@164",
+     "plan_rung": "nvfp4",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "mul_200"
+    }
+   ],
+   "counters": {
+    "inapplicable": 105,
+    "none:none:inapplicable": 105,
+    "reason:no_recognizer": 105
+   }
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 2.656,
+    "typed": 2.642,
+    "typed-graph": 2.265,
+    "reduce-overhead": 2.398
+   },
+   "choice": "typed-graph",
+   "gain_vs_inductor": 1.173,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 2.656,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "ok",
+     "ms": 2.642,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "ok",
+     "ms": 2.265,
+     "excluded_reason": null,
+     "chosen": true
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 2.398,
+     "excluded_reason": null,
+     "chosen": false
+    }
+   ]
+  },
+  "draw_seed": "2064330016"
+ },
+ {
+  "row_schema": 2,
+  "model": "fastvit_ma36",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "plans/fastvit_ma36.json",
+   "sha256": "96ed3363f3c0983c4102c5d9c766f13a73e86a0393002f8c838d875e0924406d",
+   "verified": true
+  },
+  "evidence": {
+   "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+   "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787268671,
+   "schema": null
+  },
+  "plan_sites": [
+   {
+    "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.fastvit:ConvMlp.forward@814",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.fastvit:ConvMlp.forward@815",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.layers.classifier:ClassifierHead.forward@141",
+    "kind": "chain"
+   },
+   {
+    "site": "timm.layers.squeeze_excite:SEModule.forward@62",
+    "kind": "chain"
+   },
+   {
+    "site": "timm.models.fastvit:ConvMlp.forward@815",
+    "kind": "chain"
+   }
+  ],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 13.96,
+    "ms": 4.139,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "ok",
+    "compile_s": 10.04,
+    "ms": 4.26,
+    "parity_max_rel": 0.0
+   },
+   "typed-graph": {
+    "status": "ok",
+    "compile_s": 0.0,
+    "ms": 3.78,
+    "parity_max_rel": 0.0
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 11.66,
+    "ms": 4.133,
+    "parity_max_rel": 0.0
+   }
+  },
+  "inductor_kernels": 577,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "open_instances": 72,
+     "fused_instances": 120,
+     "predicted_seam_bytes_saved": 316339968,
+     "predicted_us_saved": 569.5
+    }
+   ],
+   "fp8": [
+    {
+     "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.500011422044546,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 1.055579668760708,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 1.055579668760708,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.05555682467161622,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.500011422044546,
+      "threshold_s": 5e-05
+     }
+    }
+   ],
+   "vetoed": [
+    {
+     "kind": "chain",
+     "site": "timm.layers.classifier:ClassifierHead.forward@141",
+     "code": "seam_below_threshold",
+     "detail": "predicted 11.7us saved below 25.0us (3 open instances, 2450000 bytes)"
+    },
+    {
+     "kind": "chain",
+     "site": "timm.layers.squeeze_excite:SEModule.forward@62",
+     "code": "seam_below_threshold",
+     "detail": "predicted 6.2us saved below 25.0us (2 open instances, 204288 bytes)"
+    }
+   ],
+   "veto_histogram": {
+    "None": 2
+   }
+  },
+  "rewrites": {
+   "evidence": {
+    "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+    "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+    "device": "NVIDIA GeForce RTX 5090",
+    "unix": 1787268671,
+    "schema": null
+   },
+   "kernel_dir": "runs/tile_kernels",
+   "decisions": [
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(2, 2) g=1",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_1"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=1",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_2"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_3"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_1"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(2, 2) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_4"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_5"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_6"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_7"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_3"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 76,
+      "n": 76
+     },
+     "node": "x_8"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_9"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_5"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_10"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_11"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_12"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_13"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_7"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_15"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_16"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_17"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 76,
+      "n": 304
+     },
+     "node": "x_17"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 76,
+      "n": 304
+     },
+     "node": "x_17"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_23"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_24"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_25"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_26"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_10"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_28"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_29"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_30"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 76,
+      "n": 304
+     },
+     "node": "x_30"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 76,
+      "n": 304
+     },
+     "node": "x_30"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_36"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_37"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_38"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_39"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_13"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_41"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_42"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_43"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 76,
+      "n": 304
+     },
+     "node": "x_43"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 76,
+      "n": 304
+     },
+     "node": "x_43"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_49"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_50"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_51"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_52"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_16"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_54"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_55"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_56"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 76,
+      "n": 304
+     },
+     "node": "x_56"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 76,
+      "n": 304
+     },
+     "node": "x_56"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_62"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_63"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_64"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_65"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_19"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_67"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_68"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_69"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 76,
+      "n": 304
+     },
+     "node": "x_69"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 76,
+      "n": 304
+     },
+     "node": "x_69"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_75"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_76"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_77"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_78"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_22"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_80"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_81"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_82"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 76,
+      "n": 304
+     },
+     "node": "x_82"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 76,
+      "n": 304
+     },
+     "node": "x_82"
+    },
+    {
+     "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(2, 2) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_88"
+    },
+    {
+     "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=76",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_90"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 152,
+      "n": 152
+     },
+     "node": "x_92"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_93"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_26"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_94"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_95"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_96"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_97"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_28"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_99"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_100"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_101"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 152,
+      "n": 608
+     },
+     "node": "x_101"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 152,
+      "n": 608
+     },
+     "node": "x_101"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_107"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_108"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_109"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_110"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_31"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_112"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_113"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_114"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 152,
+      "n": 608
+     },
+     "node": "x_114"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 152,
+      "n": 608
+     },
+     "node": "x_114"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_120"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_121"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_122"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_123"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_34"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_125"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_126"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_127"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 152,
+      "n": 608
+     },
+     "node": "x_127"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 152,
+      "n": 608
+     },
+     "node": "x_127"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_133"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_134"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_135"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_136"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_37"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_138"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_139"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_140"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 152,
+      "n": 608
+     },
+     "node": "x_140"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 152,
+      "n": 608
+     },
+     "node": "x_140"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_146"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_147"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_148"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_149"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_40"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_151"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_152"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_153"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 152,
+      "n": 608
+     },
+     "node": "x_153"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 152,
+      "n": 608
+     },
+     "node": "x_153"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_159"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_160"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_161"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_162"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_43"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_164"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_165"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_166"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 152,
+      "n": 608
+     },
+     "node": "x_166"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 152,
+      "n": 608
+     },
+     "node": "x_166"
+    },
+    {
+     "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(2, 2) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_172"
+    },
+    {
+     "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=152",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_174"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 304
+     },
+     "node": "x_176"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_177"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_47"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_178"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_179"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_180"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_181"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_49"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_183"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_184"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_185"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_185"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_185"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_191"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_192"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_193"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_194"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_52"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_196"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_197"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_198"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_198"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_198"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_204"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_205"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_206"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_207"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_55"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_209"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_210"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_211"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_211"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_211"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_217"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_218"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_219"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_220"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_58"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_222"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_223"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_224"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_224"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_224"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_230"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_231"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_232"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_233"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_61"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_235"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_236"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_237"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_237"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_237"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_243"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_244"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_245"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_246"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_64"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_248"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_249"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_250"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_250"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_250"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_256"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_257"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_258"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_259"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_67"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_261"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_262"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_263"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_263"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_263"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_269"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_270"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_271"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_272"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_70"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_274"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_275"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_276"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_276"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_276"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_282"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_283"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_284"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_285"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_73"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_287"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_288"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_289"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_289"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_289"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_295"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_296"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_297"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_298"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_76"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_300"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_301"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_302"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_302"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_302"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_308"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_309"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_310"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_311"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_79"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_313"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_314"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_315"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_315"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_315"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_321"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_322"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_323"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_324"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_82"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_326"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_327"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_328"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_328"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_328"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_334"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_335"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_336"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_337"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_85"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_339"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_340"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_341"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_341"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_341"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_347"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_348"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_349"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_350"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_88"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_352"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_353"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_354"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_354"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_354"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_360"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_361"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_362"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_363"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_91"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_365"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_366"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_367"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_367"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_367"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_373"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_374"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_375"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_376"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_94"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_378"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_379"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_380"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_380"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_380"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_386"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_387"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_388"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_389"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_97"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_391"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_392"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_393"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_393"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_393"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_399"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_400"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_401"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_402"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_100"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_404"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_405"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_406"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_406"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 304,
+      "n": 1216
+     },
+     "node": "x_406"
+    },
+    {
+     "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(2, 2) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_412"
+    },
+    {
+     "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=304",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_414"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 512,
+      "k": 608,
+      "n": 608
+     },
+     "node": "x_416"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_417"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_104"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=608",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_426"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_427"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_428"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 608,
+      "n": 2432
+     },
+     "node": "x_428"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 512,
+      "k": 608,
+      "n": 2432
+     },
+     "node": "x_428"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=608",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_441"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_442"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_443"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 608,
+      "n": 2432
+     },
+     "node": "x_443"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 512,
+      "k": 608,
+      "n": 2432
+     },
+     "node": "x_443"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=608",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_456"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_457"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_458"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 608,
+      "n": 2432
+     },
+     "node": "x_458"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 512,
+      "k": 608,
+      "n": 2432
+     },
+     "node": "x_458"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=608",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_471"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_472"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_473"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 608,
+      "n": 2432
+     },
+     "node": "x_473"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 512,
+      "k": 608,
+      "n": 2432
+     },
+     "node": "x_473"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=608",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_486"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_487"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_488"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 608,
+      "n": 2432
+     },
+     "node": "x_488"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 512,
+      "k": 608,
+      "n": 2432
+     },
+     "node": "x_488"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(7, 7) s=(1, 1) g=608",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_501"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@814",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_502"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_503"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "tile",
+     "outcome": "declined",
+     "reason_code": "tile_ineligible",
+     "basis": {
+      "k": 608,
+      "n": 2432
+     },
+     "node": "x_503"
+    },
+    {
+     "site": "timm.models.fastvit:ConvMlp.forward@815",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 512,
+      "k": 608,
+      "n": 2432
+     },
+     "node": "x_503"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(1, 1) s=(1, 1) g=608",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_509"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@166",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_510"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=608",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_511"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "batch_norm"
+     },
+     "node": "x_512"
+    },
+    {
+     "site": "timm.models.fastvit:MobileOneBlock.forward@172",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "iadd"
+     },
+     "node": "out_106"
+    }
+   ],
+   "counters": {
+    "inapplicable": 251,
+    "none:conv1x1:inapplicable": 108,
+    "reason:not_pure_contraction": 108,
+    "none:none:inapplicable": 143,
+    "reason:no_recognizer": 143,
+    "declined": 106,
+    "fp8:conv1x1:declined": 34,
+    "reason:not_16_aligned": 14,
+    "vendor:conv1x1:declined": 36,
+    "reason:multi_op_chain": 36,
+    "tile:conv1x1:declined": 36,
+    "reason:tile_ineligible": 36,
+    "reason:ai_veto": 20,
+    "fired": 6,
+    "fp8:conv1x1:fired": 6,
+    "rung_fired:fp8_e4m3": 6
+   }
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 4.139,
+    "typed": 4.26,
+    "typed-graph": 3.78,
+    "reduce-overhead": 4.133
+   },
+   "choice": "typed-graph",
+   "gain_vs_inductor": 1.095,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 4.139,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "ok",
+     "ms": 4.26,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "ok",
+     "ms": 3.78,
+     "excluded_reason": null,
+     "chosen": true
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 4.133,
+     "excluded_reason": null,
+     "chosen": false
+    }
+   ]
+  },
+  "draw_seed": "2064330016"
+ },
+ {
+  "row_schema": 2,
+  "model": "resnet101s",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "plans/resnet101s.json",
+   "sha256": "c6161643a299bfac23624bbaf6d278a1ea8951aec77e384bec47d2677c243f37",
+   "verified": true
+  },
+  "evidence": {
+   "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+   "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787268671,
+   "schema": null
+  },
+  "plan_sites": [],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 6.05,
+    "ms": 1.985,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "skipped",
+    "reason": "no_authorized_interventions (correct null behavior)"
+   },
+   "typed-graph": {
+    "status": "skipped",
+    "reason": "no_typed_survivor"
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 5.13,
+    "ms": 1.989,
+    "parity_max_rel": 0.0
+   }
+  },
+  "inductor_kernels": 319,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [],
+   "vetoed": [],
+   "veto_histogram": {}
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 1.985,
+    "reduce-overhead": 1.989
+   },
+   "choice": "inductor",
+   "gain_vs_inductor": 1.0,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 1.985,
+     "excluded_reason": null,
+     "chosen": true
+    },
+    {
+     "candidate": "typed",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: no_authorized_interventions (correct null behavior)",
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: no_typed_survivor",
+     "chosen": false
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 1.989,
+     "excluded_reason": null,
+     "chosen": false
+    }
+   ]
+  },
+  "draw_seed": "2064330016"
+ },
+ {
+  "row_schema": 2,
+  "model": "mobilenet_edgetpu_v2_xs",
+  "excluded": "plan_missing: no precision plan artifact (static stage failed or no GEMM sites \u2014 indistinguishable here)"
+ },
+ {
+  "row_schema": 2,
+  "model": "ghostnet_130",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "plans/ghostnet_130.json",
+   "sha256": "52cdbbb5eabd07a3c609aa88742f5818b3fd411137e00a9e48e30829b63ea5ac",
+   "verified": true
+  },
+  "evidence": {
+   "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+   "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787268671,
+   "schema": null
+  },
+  "plan_sites": [
+   {
+    "site": "timm.models.ghostnet:GhostBottleneck.forward@435",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.ghostnet:GhostNet.forward_features@821",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.ghostnet:GhostNet.forward_head@832",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.ghostnet:GhostNet.forward_head@832",
+    "kind": "chain"
+   }
+  ],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 10.4,
+    "ms": 1.183,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "ok",
+    "compile_s": 4.51,
+    "ms": 1.165,
+    "parity_max_rel": 0.0
+   },
+   "typed-graph": {
+    "status": "ok",
+    "compile_s": 0.0,
+    "ms": 0.616,
+    "parity_max_rel": 0.0
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 4.99,
+    "ms": 0.808,
+    "parity_max_rel": 0.0
+   }
+  },
+  "inductor_kernels": 292,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.models.ghostnet:GhostBottleneck.forward@435",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.026864648772130212,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.ghostnet:GhostNet.forward_features@821",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.10074243289548827,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.ghostnet:GhostNet.forward_head@832",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.019036740909956218,
+      "threshold_s": 5e-05
+     }
+    }
+   ],
+   "vetoed": [
+    {
+     "kind": "chain",
+     "site": "timm.models.ghostnet:GhostNet.forward_head@832",
+     "code": "seam_below_threshold",
+     "detail": "predicted 9.6us saved below 25.0us (2 open instances, 3215360 bytes)"
+    }
+   ],
+   "veto_histogram": {
+    "None": 1
+   }
+  },
+  "rewrites": {
+   "evidence": {
+    "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+    "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+    "device": "NVIDIA GeForce RTX 5090",
+    "unix": 1787268671,
+    "schema": null
+   },
+   "kernel_dir": "runs/tile_kernels",
+   "decisions": [
+    {
+     "site": "timm.models.ghostnet:GhostNet.forward_features@821",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=1",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x"
+    },
+    {
+     "site": "timm.models.ghostnet:GhostBottleneck.forward@435",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=64",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_7"
+    },
+    {
+     "site": "timm.models.ghostnet:GhostBottleneck.forward@435",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(2, 2) g=92",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_15"
+    },
+    {
+     "site": "timm.models.ghostnet:GhostBottleneck.forward@435",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=312",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_25"
+    },
+    {
+     "site": "timm.models.ghostnet:GhostBottleneck.forward@435",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(2, 2) g=872",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_47"
+    },
+    {
+     "site": "timm.models.ghostnet:GhostNet.forward_head@832",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 8,
+      "k": 1248,
+      "n": 1280
+     },
+     "node": "x_70"
+    }
+   ],
+   "counters": {
+    "inapplicable": 5,
+    "none:conv1x1:inapplicable": 5,
+    "reason:not_pure_contraction": 5,
+    "declined": 1,
+    "fp8:conv1x1:declined": 1,
+    "reason:ai_veto": 1
+   }
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 1.183,
+    "typed": 1.165,
+    "typed-graph": 0.616,
+    "reduce-overhead": 0.808
+   },
+   "choice": "typed-graph",
+   "gain_vs_inductor": 1.92,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 1.183,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "ok",
+     "ms": 1.165,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "ok",
+     "ms": 0.616,
+     "excluded_reason": null,
+     "chosen": true
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 0.808,
+     "excluded_reason": null,
+     "chosen": false
+    }
+   ]
+  },
+  "draw_seed": "2064330016"
+ },
+ {
+  "row_schema": 2,
+  "model": "efficientnet_b2_pruned",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "plans/efficientnet_b2_pruned.json",
+   "sha256": "4f2dd7f6fd6e4f74257894e66835b1c24c271c3d27e7b989423034f6228eacfb",
+   "verified": true
+  },
+  "evidence": {
+   "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+   "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787268671,
+   "schema": null
+  },
+  "plan_sites": [
+   {
+    "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.efficientnet:EfficientNet.forward_features@321",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   }
+  ],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 14.26,
+    "ms": 1.571,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "ok",
+    "compile_s": 5.85,
+    "ms": 1.594,
+    "parity_max_rel": 0.0
+   },
+   "typed-graph": {
+    "status": "ok",
+    "compile_s": 0.0,
+    "ms": 1.093,
+    "parity_max_rel": 0.0
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 7.14,
+    "ms": 1.284,
+    "parity_max_rel": 0.0
+   }
+  },
+  "inductor_kernels": 385,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.05394164644012945,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.efficientnet:EfficientNet.forward_features@321",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.2171616219303255,
+      "threshold_s": 5e-05
+     }
+    }
+   ],
+   "vetoed": [],
+   "veto_histogram": {}
+  },
+  "rewrites": {
+   "evidence": {
+    "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+    "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+    "device": "NVIDIA GeForce RTX 5090",
+    "unix": 1787268671,
+    "schema": null
+   },
+   "kernel_dir": "runs/tile_kernels",
+   "decisions": [
+    {
+     "site": "timm.models.efficientnet:EfficientNet.forward_features@321",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "pad"
+     },
+     "node": "x"
+    },
+    {
+     "site": "timm.models.efficientnet:EfficientNet.forward_features@321",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=1",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_1"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "pad"
+     },
+     "node": "x_20"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=54",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_21"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=69",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_30"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=61",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_40"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "pad"
+     },
+     "node": "x_50"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(2, 2) g=86",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_51"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(1, 1) g=72",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_60"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(1, 1) g=98",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_70"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "pad"
+     },
+     "node": "x_80"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=245",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_81"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=274",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_90"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=254",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_100"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=292",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_110"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(1, 1) g=502",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_120"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(1, 1) g=315",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_129"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(1, 1) g=354",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_139"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(1, 1) g=443",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_149"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "pad"
+     },
+     "node": "x_159"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(2, 2) g=719",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_160"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(1, 1) g=1148",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_169"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(1, 1) g=1160",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_179"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(1, 1) g=1182",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_189"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(5, 5) s=(1, 1) g=1228",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_199"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=1248",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_209"
+    },
+    {
+     "site": "timm.models._efficientnet_blocks:InvertedResidual.forward@331",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=2112",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x_218"
+    }
+   ],
+   "counters": {
+    "inapplicable": 27,
+    "none:none:inapplicable": 5,
+    "reason:no_recognizer": 5,
+    "none:conv1x1:inapplicable": 22,
+    "reason:not_pure_contraction": 22
+   }
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 1.571,
+    "typed": 1.594,
+    "typed-graph": 1.093,
+    "reduce-overhead": 1.284
+   },
+   "choice": "typed-graph",
+   "gain_vs_inductor": 1.437,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 1.571,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "ok",
+     "ms": 1.594,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "ok",
+     "ms": 1.093,
+     "excluded_reason": null,
+     "chosen": true
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 1.284,
+     "excluded_reason": null,
+     "chosen": false
+    }
+   ]
+  },
+  "draw_seed": "2064330016"
+ }
+]
