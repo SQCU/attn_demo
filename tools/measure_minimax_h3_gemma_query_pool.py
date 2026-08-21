@@ -32,6 +32,11 @@ from codec.minimax_h3_query_campaign import (  # noqa: E402
     compile_query_requests,
     construct_query_axes,
 )
+from codec.minimax_h3_campaign_artifacts import (  # noqa: E402
+    REPLICA_ROUTE_ABI,
+    REPLICA_ROUTE_SALT,
+    replica_route_index,
+)
 from codec.minimax_h3_query_results import (  # noqa: E402
     RESULT_SCHEMA,
     parse_blocks,
@@ -1147,8 +1152,7 @@ def _expected_replica(
 ) -> Mapping[str, Any] | None:
     if not replicas:
         return None
-    digest = hashlib.blake2b(span_id.encode("utf-8"), digest_size=8).digest()
-    return replicas[int.from_bytes(digest, "big") % len(replicas)]
+    return replicas[replica_route_index(span_id, len(replicas))]
 
 
 def _request_policy(
@@ -2240,6 +2244,7 @@ def main() -> None:
     parser_path = ROOT / "codec/minimax_h3_query_results.py"
     runner_path = ROOT / "tools/run_minimax_h3_gemma_query_pool.py"
     builder_path = ROOT / "tools/build_minimax_h3_anime_query_pool.py"
+    campaign_artifacts_path = ROOT / "codec/minimax_h3_campaign_artifacts.py"
     evaluator_sha = _sha256_file(evaluator_path)
     pool_sha = _artifact_sha256(pool_path, ledger, "pool_receipt_hash")
     runner_sha = _sha256_file(runner_path)
@@ -2273,6 +2278,10 @@ def main() -> None:
             == builder_source_sha,
         },
         "runner": {"path": str(runner_path), "sha256": runner_sha},
+        "campaign_artifacts": {
+            "path": str(campaign_artifacts_path),
+            "sha256": _sha256_file(campaign_artifacts_path),
+        },
     }
     dataset_documents = {
         "spans": _part_document(spans_data, len(span_rows), expected_span_parts),
@@ -2310,6 +2319,10 @@ def main() -> None:
             "artifacts": pool_artifacts,
         },
         "artifact_root": str(artifact_root),
+        "replica_route": {
+            "abi": REPLICA_ROUTE_ABI,
+            "salt": REPLICA_ROUTE_SALT,
+        },
         "anchor_inventory": anchor_inventory,
         "datasets": dataset_documents,
         "source_programs": source_programs,

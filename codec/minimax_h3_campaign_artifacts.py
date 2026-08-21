@@ -10,6 +10,18 @@ from typing import Any, Mapping, NamedTuple
 import pyarrow.parquet as pq
 
 
+REPLICA_ROUTE_ABI = "blake2b-64be-null-separated-salt-modulo/v1"
+REPLICA_ROUTE_SALT = "17911"
+
+
+def replica_route_index(span_id: str, replica_count: int) -> int:
+    """Route one span through the campaign's literal replica ABI."""
+
+    operand = (REPLICA_ROUTE_SALT + "\0" + span_id).encode("utf-8")
+    digest = hashlib.blake2b(operand, digest_size=8).digest()
+    return int.from_bytes(digest, "big") % replica_count
+
+
 class CampaignAdmission(NamedTuple):
     """Admitted source parts and identities consumed by campaign tools."""
 
@@ -338,4 +350,10 @@ def admit_campaign_manifest(
     )
 
 
-__all__ = ["CampaignAdmission", "admit_campaign_manifest"]
+__all__ = [
+    "CampaignAdmission",
+    "REPLICA_ROUTE_ABI",
+    "REPLICA_ROUTE_SALT",
+    "admit_campaign_manifest",
+    "replica_route_index",
+]

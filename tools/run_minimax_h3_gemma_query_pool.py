@@ -39,7 +39,10 @@ from codec.minimax_h3_query_results import (  # noqa: E402
     result_table,
 )
 from codec.minimax_h3_campaign_artifacts import (  # noqa: E402
+    REPLICA_ROUTE_ABI,
+    REPLICA_ROUTE_SALT,
     admit_campaign_manifest,
+    replica_route_index,
 )
 
 
@@ -92,6 +95,7 @@ class TransportAttempt(NamedTuple):
 
 class CompletionKey(NamedTuple):
     query_id: str
+    replica: str
     prompt_sha256: str
     request_policy_sha256: str
     provenance_sha256: str
@@ -198,6 +202,7 @@ def _atomic_parquet(
 def _completed_query_keys(directory: Path) -> frozenset[CompletionKey]:
     identity_columns = (
         "query_id",
+        "replica",
         "prompt_sha256",
         "request_policy_sha256",
         "provenance_sha256",
@@ -217,6 +222,7 @@ def _completed_query_keys(directory: Path) -> frozenset[CompletionKey]:
             identities.update(
                 CompletionKey(
                     str(row["query_id"]),
+                    str(row["replica"]),
                     str(row["prompt_sha256"]),
                     str(row["request_policy_sha256"]),
                     str(row["provenance_sha256"]),
@@ -278,18 +284,13 @@ def _completion_key(
     policy_sha256 = _text_sha256(_canonical_json(_request_policy(row, labeler)))
     return CompletionKey(
         str(row["query_id"]),
+        replica.name,
         str(row["prompt_sha256"]),
         policy_sha256,
         _provenance_sha256(row),
         replica.deployment_sha256,
         replica.receipt_id,
     )
-
-
-def _replica_index(span_id: str, replica_count: int) -> int:
-    digest = hashlib.blake2b(span_id.encode("utf-8"), digest_size=8).digest()
-    return int.from_bytes(digest, "big") % replica_count
-
 
 def _request_order(
     row: Mapping[str, Any],
@@ -680,7 +681,7 @@ def _run_request(
 def _replica_for_row(
     row: Mapping[str, Any], replicas: Sequence[Replica]
 ) -> Replica:
-    return replicas[_replica_index(str(row["span_id"]), len(replicas))]
+    return replicas[replica_route_index(str(row["span_id"]), len(replicas))]
 
 
 def _request_rows(request_paths: Sequence[Path]) -> Iterable[dict[str, Any]]:
@@ -875,6 +876,8 @@ def _selection_basis(
 ) -> dict[str, Any]:
     return {
         "format": "minimax_h3_query_selection_v1",
+        "replica_route_abi": REPLICA_ROUTE_ABI,
+        "replica_route_salt": REPLICA_ROUTE_SALT,
         "maximum_new_queries": maximum_new_queries,
         "campaign_manifest_sha256": campaign_manifest_sha256,
         "replicas": tuple(
