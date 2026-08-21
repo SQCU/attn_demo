@@ -170,6 +170,29 @@ class EpsilonZTCFieldRVQ(nn.Module):
             device=device,
             dtype=torch.float32,
         ))
+        # EMA cell-mean state for the finite-scalar path (REFERENCE:
+        # SoundStream/VQ-VAE EMA codebooks; adaptive optimizers are
+        # unsuitable cluster-mean estimators, the documented shot-12
+        # pathology).  Non-persistent: re-warms on resume, checkpoint ABI
+        # unchanged.
+        self.register_buffer(
+            "route_code_ema_counts",
+            torch.zeros(
+                stage_count, codebook_size, device=device, dtype=torch.float32
+            ),
+            persistent=False,
+        )
+        self.register_buffer(
+            "route_code_ema_sums",
+            torch.zeros(
+                stage_count,
+                codebook_size,
+                document_latent_dim,
+                device=device,
+                dtype=torch.float32,
+            ),
+            persistent=False,
+        )
         if quantizer not in ("learned_residual_vq", "finite_scalar_residual"):
             raise ValueError(f"unknown epsilon-ZTC field quantizer {quantizer!r}")
         nn.init.normal_(
@@ -496,6 +519,52 @@ class EpsilonZTCFieldRVQ(nn.Module):
         ), dim=1)
         residuals = latents[:, None] - preceding
         scale = latents.detach().square().mean().clamp_min(1.0)
+        if self.quantizer == "finite_scalar_residual" and self.training:
+            with torch.no_grad():
+                # EMA ownership of the route codes: per visited
+                # (stage, id) cell, codes track the running mean of the
+                # residuals assigned to them.  Sign-derived ids never
+                # decode unvisited cells, so no revival pass is needed.
+                decay = 0.99  # REFERENCE: standard VQ-VAE EMA decay.
+                stage_base = torch.arange(
+                    self.stage_count,
+                    dtype=torch.int64,
+                    device=stage_ids.device,
+                )[None] * self.codebook_size
+                flat_ids = (stage_base + stage_ids).reshape(-1)
+                flat_residuals = residuals.detach().reshape(
+                    -1, residuals.shape[-1]
+                )
+                counts = torch.zeros(
+                    self.stage_count * self.codebook_size,
+                    device=flat_ids.device,
+                    dtype=torch.float32,
+                ).index_add_(0, flat_ids, torch.ones_like(
+                    flat_ids, dtype=torch.float32
+                ))
+                sums = torch.zeros(
+                    self.stage_count * self.codebook_size,
+                    residuals.shape[-1],
+                    device=flat_ids.device,
+                    dtype=torch.float32,
+                ).index_add_(0, flat_ids, flat_residuals.float())
+                self.route_code_ema_counts.mul_(decay).add_(
+                    counts.reshape(self.stage_count, self.codebook_size),
+                    alpha=1.0 - decay,
+                )
+                self.route_code_ema_sums.mul_(decay).add_(
+                    sums.reshape(
+                        self.stage_count,
+                        self.codebook_size,
+                        residuals.shape[-1],
+                    ),
+                    alpha=1.0 - decay,
+                )
+                visited = self.route_code_ema_counts > 1.0e-3
+                means = self.route_code_ema_sums / (
+                    self.route_code_ema_counts.clamp_min(1.0e-6)[..., None]
+                )
+                self.route_codes.data[visited] = means[visited]
         active = torch.arange(
             self.stage_count,
             dtype=torch.int32,
@@ -507,7 +576,10 @@ class EpsilonZTCFieldRVQ(nn.Module):
             active_stage_counts=active_stage_counts,
             fit_loss=(
                 (
-                    (selected - residuals.detach()).square()
+                    # EMA owns the codes on the finite-scalar path; the
+                    # code-side gradient is detached so Adam and the EMA
+                    # never write the same parameters.
+                    (selected.detach() - residuals.detach()).square()
                     * active[:, :, None]
                 ).sum() / (active_count * selected.shape[-1])
                 + 0.25

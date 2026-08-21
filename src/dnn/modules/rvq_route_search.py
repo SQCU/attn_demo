@@ -182,6 +182,15 @@ def _finite_scalar_residual_route_kernel(
     rng_seed = tl.load(rng_state + 1).to(tl.uint64)
     for stage in tl.static_range(STAGE_COUNT):
         code = tl.zeros((), tl.int64)
+        # Residual magnitude decays geometrically across stages while the
+        # sampled temperature is a per-document constant, so raw logistic
+        # noise dominates deep-stage sign logits exactly as the code
+        # improves.  Scaling the noise by the stage residual RMS keeps the
+        # flip probability scale-invariant; zero temperature remains exact
+        # greedy.
+        residual_rms = tl.sqrt(
+            tl.sum(residual * residual, axis=0) / LATENT_DIM
+        )
         for bit in tl.static_range(INDEX_BITS):
             coordinate = (stage * INDEX_BITS + bit) % LATENT_DIM
             logit = tl.sum(
@@ -199,7 +208,7 @@ def _finite_scalar_residual_route_kernel(
                 ((mixed >> 40) & 0xFFFFFF).to(tl.float32) + 0.5
             ) * (1.0 / 16777216.0)
             logistic = tl.log(uniform) - tl.log(1.0 - uniform)
-            enabled = (logit + temperature * logistic) >= 0.0
+            enabled = (logit + temperature * residual_rms * logistic) >= 0.0
             code |= enabled.to(tl.int64) << bit
         tl.store(
             route_ids + document * STAGE_COUNT + stage,
