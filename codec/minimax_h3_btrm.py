@@ -54,14 +54,16 @@ class H3ProjectedMaskedTrajectoryRollout(NamedTuple):
 
 
 class H3BTRMArchive(NamedTuple):
-    """Permanent matched-group history under a caller-authored sample measure."""
+    """Capacity-backed matched-group history with one device logical count."""
 
     features: torch.Tensor
     partitions: torch.Tensor
     generations: torch.Tensor
+    logical_count: torch.Tensor
 
     @staticmethod
-    def empty(
+    def allocate(
+        group_capacity: int,
         mask_count: int,
         feature_width: int,
         *,
@@ -69,15 +71,20 @@ class H3BTRMArchive(NamedTuple):
         dtype: torch.dtype,
     ) -> "H3BTRMArchive":
         return H3BTRMArchive(
-            features=torch.empty(
-                0,
+            features=torch.zeros(
+                group_capacity,
                 mask_count,
                 feature_width,
                 device=device,
                 dtype=dtype,
             ),
-            partitions=torch.empty(0, device=device, dtype=torch.int64),
-            generations=torch.empty(0, device=device, dtype=torch.int64),
+            partitions=torch.zeros(
+                group_capacity, device=device, dtype=torch.int64
+            ),
+            generations=torch.zeros(
+                group_capacity, device=device, dtype=torch.int64
+            ),
+            logical_count=torch.zeros(1, device=device, dtype=torch.int64),
         )
 
 
@@ -175,17 +182,20 @@ def run_projected_masked_h3_trajectory(
 
 def append_btrm_archive(
     archive: H3BTRMArchive,
+    archive_slots: torch.Tensor,
     features: torch.Tensor,
     partitions: torch.Tensor,
     generations: torch.Tensor,
 ) -> H3BTRMArchive:
-    """Append every new student mask group without current-policy resampling bias."""
+    """Publish new groups at schedule-authored slots without reallocating."""
 
-    return H3BTRMArchive(
-        features=torch.cat((archive.features, features.detach()), dim=0),
-        partitions=torch.cat((archive.partitions, partitions.detach()), dim=0),
-        generations=torch.cat((archive.generations, generations.detach()), dim=0),
+    archive.features.index_copy_(0, archive_slots, features.detach())
+    archive.partitions.index_copy_(0, archive_slots, partitions.detach())
+    archive.generations.index_copy_(0, archive_slots, generations.detach())
+    archive.logical_count.copy_(
+        torch.maximum(archive.logical_count, archive_slots.amax()[None] + 1)
     )
+    return archive
 
 
 class LinearH3BTRMHeads(torch.nn.Module):
@@ -281,6 +291,7 @@ def online_h3_btrm_objectives(
     current_partitions: torch.Tensor,
     current_generations: torch.Tensor,
     archive_indices: torch.Tensor,
+    archive_slots: torch.Tensor,
     archive: H3BTRMArchive,
     heads: LinearH3BTRMHeads,
     partition_head_weights: torch.Tensor,
@@ -322,6 +333,7 @@ def online_h3_btrm_objectives(
     ).sum() / edge_weights.expand_as(positive_advantage).sum().clamp_min(1.0)
     next_archive = append_btrm_archive(
         archive,
+        archive_slots,
         current_features,
         current_partitions,
         current_generations,

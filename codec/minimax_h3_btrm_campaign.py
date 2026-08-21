@@ -72,26 +72,33 @@ def h3_btrm_archive_probabilities(
 ) -> torch.Tensor:
     """Evaluate the declared, current-policy-independent historical measure."""
 
+    archive_slots = torch.arange(
+        archive.features.shape[0],
+        device=archive.features.device,
+        dtype=torch.int64,
+    )
+    live = archive_slots < archive.logical_count
     cell = (
         archive.partitions * measure.generation_mass.shape[0]
         + archive.generations
     )
     cell_count = torch.bincount(
         cell,
+        weights=live.to(measure.partition_mass.dtype),
         minlength=(
             measure.partition_mass.shape[0]
             * measure.generation_mass.shape[0]
         ),
     )
-    mass = measure.partition_mass.index_select(
+    mass = live * measure.partition_mass.index_select(
         0,
         archive.partitions,
     ) * measure.generation_mass.index_select(
         0,
         archive.generations,
     )
-    mass = mass / cell_count.index_select(0, cell).to(mass.dtype)
-    return mass / mass.sum()
+    mass = mass / cell_count.index_select(0, cell).to(mass.dtype).clamp_min(1.0)
+    return mass / mass.sum().clamp_min(torch.finfo(mass.dtype).tiny)
 
 
 def sample_h3_btrm_archive(
@@ -118,6 +125,7 @@ def run_h3_btrm_training_step(
     generations: torch.Tensor,
     student_anchor: torch.Tensor,
     student_anchor_weight: torch.Tensor,
+    archive_slots: torch.Tensor,
     generator: torch.Generator,
     program: H3BTRMTrainingProgram,
     runtime: H3BTRMRuntime,
@@ -138,6 +146,7 @@ def run_h3_btrm_training_step(
         partitions,
         generations,
         archive_indices,
+        archive_slots,
         program.game,
         runtime,
     )

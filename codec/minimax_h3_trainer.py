@@ -781,6 +781,7 @@ def run_h3_btrm_step(
     partitions: torch.Tensor,
     generations: torch.Tensor,
     archive_indices: torch.Tensor,
+    archive_slots: torch.Tensor,
     program: H3BTRMProgram,
     runtime: H3BTRMRuntime,
 ) -> H3BTRMStep:
@@ -800,6 +801,7 @@ def run_h3_btrm_step(
         partitions,
         generations,
         archive_indices,
+        archive_slots,
         runtime.archive,
         runtime.heads,
         program.partition_head_weights,
