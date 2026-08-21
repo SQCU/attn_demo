@@ -629,7 +629,7 @@ def _reduce_text_document_corrections_kernel(
     tl.store(
         document_energy + document,
         tl.load(document_energy + document, mask=live, other=0.0) + total,
-        mask=live & (lane == 0),
+        mask=live,
     )
 
 
