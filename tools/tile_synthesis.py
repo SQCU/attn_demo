@@ -470,6 +470,13 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
     if store_ct is None:
         return None, None, f"store_dtype_unproven: {out_dtype}"
     program_payload["out_dtype"] = out_dtype
+    # Output identity travels with the kernel: names in traced order and
+    # each one's traced shape — the runtime reproduces THESE, not "the
+    # last tile buffer at whatever shape it fell out".
+    out_names = program.get("outputs") or [program.get("output")]
+    out_meta = program.get("output_meta", {})
+    program_payload["outputs"] = out_names
+    program_payload["output_shapes"] = [list(out_meta.get(n, {}).get("shape", [])) for n in out_names]
     payload = _json.dumps({"v": SEMANTICS_VERSION, "program": program_payload},
                           sort_keys=True, default=str)
     sig = _hashlib.sha1(payload.encode()).hexdigest()[:12]

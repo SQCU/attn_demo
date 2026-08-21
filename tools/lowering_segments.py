@@ -140,9 +140,16 @@ def segment_callable(segment, graph) -> tuple:
             if arg not in in_segment and arg not in external:
                 external.append(arg)
 
+    # The segment's OUTPUTS are its boundary values — every node some
+    # outside consumer reads. Returning only the last node's value
+    # silently dropped siblings (a three-way head split lost two heads).
+    boundary = [n for n in segment
+                if any(user not in in_segment for user in n.users)]
+    if not boundary:
+        boundary = [segment[-1]]
+
     def replay(*tensors):
         env = dict(zip(external, tensors))
-        value = None
         for node in segment:
             args = [env[a] if a in env else a for a in node.args]
             kwargs = {k: (env[v] if v in env else v) for k, v in node.kwargs.items()}
@@ -151,7 +158,8 @@ def segment_callable(segment, graph) -> tuple:
             else:
                 value = node.target(*args, **kwargs)
             env[node] = value
-        return value
+        results = tuple(env[n] for n in boundary)
+        return results[0] if len(results) == 1 else results
 
     return replay, external, None
 

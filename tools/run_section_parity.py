@@ -22,7 +22,7 @@ from pathlib import Path
 import torch
 
 from direct_style import attempt, error_string, write_json_atomic
-from emit_sheaf_sections import fx_index, section_interval, split_at_contractions
+from emit_sheaf_sections import fx_index, split_at_contractions
 from emitted_section_runtime import bind
 from lowering_segments import segment_callable
 
@@ -111,11 +111,17 @@ def main() -> None:
         row = {"sig": sig, "anchor_node": chunk.get("anchor_node"),
                "kernel": chunk.get("kernel")}
         report["rows"].append(row)
-        # Rebuild the chunk's node list from the section's recorded span.
-        nodes, span_error = section_interval(site["section"], index)
-        if nodes is None:
-            row["reason"] = f"span_rebuild: {span_error}"
+        # Rebuild the chunk's node list from the recorded fx_span — the
+        # ledger names the interval's first and last FX nodes directly.
+        span = site["section"].get("fx_span")
+        if not span:
+            row["reason"] = "span_rebuild: section without fx_span"
             continue
+        names = [n.name for n, _m, _k in index]
+        if span[0] not in names or span[1] not in names:
+            row["reason"] = f"span_rebuild: {span[0]}..{span[1]} not in this export"
+            continue
+        nodes = [n for n, _m, _k in index[names.index(span[0]):names.index(span[1]) + 1]]
         chunk_nodes = next((c for c in split_at_contractions(nodes)
                             if any(n.name == chunk.get("anchor_node") for n in c)), None)
         if chunk_nodes is None:
@@ -141,7 +147,15 @@ def main() -> None:
             continue
         if not isinstance(reference, (tuple, list)):
             reference = (reference,)
-        section_call, bind_error = bind(Path(chunk["kernel"]), arguments.device)
+        kernel_path = Path(chunk["kernel"])
+        if not kernel_path.is_absolute() and not kernel_path.exists():
+            # Ledger kernel paths are repo-root-relative; resolve against
+            # the ledger file's ancestors (manifest resolution rule).
+            for ancestor in Path(arguments.emission_ledger).resolve().parents:
+                if (ancestor / kernel_path).exists():
+                    kernel_path = ancestor / kernel_path
+                    break
+        section_call, bind_error = bind(kernel_path, arguments.device)
         if bind_error is not None:
             row["reason"] = f"bind: {bind_error}"
             continue

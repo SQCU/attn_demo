@@ -145,16 +145,16 @@ def bind(kernel_path: Path, device: str = "cuda") -> tuple:
             return None, f"launch: {error_string(error, 200)}"
         result = out[:rows]
 
-        if not alias_tail:
-            return (result,), None
         # Tail replay on STORAGE: valid exactly at the traced leading shape.
         tail_values = {}
         base = result.contiguous()
-        outputs = []
         for step in alias_tail:
             args = step["args"]
-            sizes, strides = args[1], args[2]
-            offset = args[3] if len(args) > 3 else 0
+            # The tracer records scalar slots as float; as_strided geometry
+            # is integral by definition — coerce at this boundary.
+            sizes = [int(v) for v in args[1]]
+            strides = [int(v) for v in args[2]]
+            offset = int(args[3]) if len(args) > 3 else 0
             expected = 1
             for extent, stride in zip(sizes, strides):
                 expected = max(expected, (extent - 1) * stride + 1)
@@ -163,7 +163,37 @@ def bind(kernel_path: Path, device: str = "cuda") -> tuple:
                 return None, (f"alias_tail_shape_bound: traced strides address "
                               f"{expected} elements, output has {base.numel()}")
             tail_values[step["name"]] = torch.as_strided(base, sizes, strides, offset)
-            outputs.append(tail_values[step["name"]])
+
+        # The kernel's outputs ARE the payload's recorded outputs, each at
+        # its traced shape. Resolution: a tail value when the name is a
+        # tail step; identity chains onto tail steps or the store; else
+        # the store buffer itself.
+        def resolve_output(name):
+            seen = set()
+            while name in steps and name not in seen:
+                seen.add(name)
+                if name in tail_values:
+                    return tail_values[name]
+                step = steps[name]
+                if step.get("prim") != "identity":
+                    break
+                name = step["from"]
+            return tail_values.get(name, base)
+
+        outputs = []
+        for name, traced_shape in zip(payload.get("outputs", []), payload.get("output_shapes", [])):
+            value = resolve_output(name)
+            if traced_shape and list(value.shape) != list(traced_shape):
+                numel = 1
+                for extent in traced_shape:
+                    numel *= extent
+                if numel != value.numel():
+                    return None, (f"output_shape_bound: {name} traced {traced_shape}, "
+                                  f"runtime numel {value.numel()}")
+                value = value.reshape(traced_shape)
+            outputs.append(value)
+        if not outputs:
+            outputs = [base]
         return tuple(outputs), None
 
     return section_call, None
