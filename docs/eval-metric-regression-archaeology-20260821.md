@@ -114,3 +114,31 @@ strict renders since and measured the composition of all of it.
    any of this being measured at HEAD and remains the open repair.
 4. `128` needs a provenance tag or deletion per the binding
    resolution.
+
+## Close-out, 2026-08-21
+
+The strict evaluator now completes at HEAD on unbudgeted references.
+Repair chain: scatter dtype cast (ebc1b10e), evaluator training-key
+entitlement wall plus data-config restoration (b4e108c54), histogram
+binning totality (968734e6), and one non-finite resolution at the
+metric-battery entry.  The expansion-path illegal access remains open
+but sits only on the budgeted-evaluation path, which is a named
+experiment, not the default eval.
+
+Honest unbudgeted public evaluation of the stub-trained reference
+checkpoint: spatial correlation 0.0, histogram W1 0.486, coefficient
+MSE non-finite (the checkpoint emits NaN coefficients on rows outside
+its training distribution, and the coefficient ledger now reports that
+truthfully while the image battery resolves it to charged black mass).
+
+Why the models cannot encode images: they never saw one.  Telemetry
+shows 29-30 retained rows per image from tick 5 through tick 897, four
+scales throughout, scale admission never passing ("awaiting
+estimator-authored A and B routes", zero A-estimator-authored documents
+at the reference arm's final tick).  Training bandwidth in honest
+units: about 93,000 rows/second; the nominal 3,123 images/second was
+denominated in 30-row stubs.  No kernel or accelerator regression
+exists: model+loss+backward held a flat 33.4 ms per 128-image update
+(261 microseconds per image, consistent with the shrunken documents),
+zero skipped updates, healthy phase distribution throughout.  The
+machine was fine; the task was fake.
