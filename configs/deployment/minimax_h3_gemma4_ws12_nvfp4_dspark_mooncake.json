@@ -11,7 +11,8 @@
       ["HF_HUB_OFFLINE", "1"],
       ["TRANSFORMERS_OFFLINE", "1"],
       ["VLLM_LOGGING_LEVEL", "WARNING"],
-      ["VLLM_MOONCAKE_BOOTSTRAP_PORT", "18100"]
+      ["VLLM_MOONCAKE_BOOTSTRAP_PORT", "18100"],
+      ["NCCL_P2P_LEVEL", "PHB"]
     ],
     "server_arguments": [
       ["--host", "0.0.0.0"],
