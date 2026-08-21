@@ -1,6 +1,6 @@
 {
   "format": "minimax_h3_gemma4_output_profile/v1",
-  "campaign_root": "/data/h3-profile-campaign",
+  "campaign_root": "/Users/mdot/dox/runs/h3-anime-reference-query-campaign-two-block-v1",
   "request_parts_glob": "requests/queries/part-*.parquet",
   "remote_anchor_root": "/data/h3-query-pool",
   "selection_seed": 2026082195,
