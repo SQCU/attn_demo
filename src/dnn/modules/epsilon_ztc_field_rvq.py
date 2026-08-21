@@ -784,6 +784,45 @@ class EpsilonZTCFieldRVQ(nn.Module):
         with torch.no_grad():
             self.base_field.copy_(field_vector.to(self.base_field))
 
+
+    @staticmethod
+    def _scale_balanced_field_fit(
+        reconstructed: torch.Tensor,
+        source: torch.Tensor,
+        document_ids: torch.Tensor,
+        document_starts: torch.Tensor,
+        row_mask: torch.Tensor | None,
+    ) -> torch.Tensor:
+        """Scale-balanced companion to the row-uniform field fit.
+
+        Coarse rows are few (four-child law: row density grows 4x per
+        scale) but carry the route-critical energy; a row-uniform mean
+        gives them vanishing gradient share, which the overfit probe
+        measured as 19x coarse-prefix damage in program-decoded routes.
+        Harmonic weighting by within-document row index gives each scale
+        octave an approximately equal share (FORCED: the same
+        equal-mass-per-octave principle as the endorsed log-uniform
+        budget law), with no scale-id plumbing.
+        """
+
+        rows = torch.arange(
+            source.shape[0], dtype=torch.int64, device=source.device
+        )
+        within = (rows - document_starts.gather(0, document_ids)).clamp_min(0)
+        weights = 1.0 / (within.to(torch.float32) + 1.0)
+        if row_mask is not None:
+            weights = weights * row_mask.to(weights.dtype)
+        denominator = weights.sum().clamp_min(1.0e-6)
+        source_energy = (
+            (weights * source.detach().square().mean(dim=-1)).sum()
+            / denominator
+        ).clamp_min(1.0)
+        error = (reconstructed - source.detach()).square().mean(dim=-1)
+        commitment = (reconstructed.detach() - source).square().mean(dim=-1)
+        return (
+            (weights * error).sum() + 0.25 * (weights * commitment).sum()
+        ) / (denominator * source_energy)
+
     def forward(
         self,
         field: ContinuousEpsilonZTCField,
@@ -858,6 +897,13 @@ class EpsilonZTCFieldRVQ(nn.Module):
             + 0.25
             * (reconstructed.detach() - source).square().mean()
         ) / scale
+        field_fit_loss = field_fit_loss + self._scale_balanced_field_fit(
+            reconstructed,
+            source,
+            document_ids,
+            document_offsets[:-1],
+            None,
+        )
         # The public field program owns the forward value.  Replace only its
         # gradient with the direct estimator gradient so routing trains the
         # policy that made the mistake, while ``fit_loss`` trains the codec.
@@ -956,6 +1002,16 @@ class EpsilonZTCFieldRVQ(nn.Module):
             reconstructed,
             logical_row_count,
             workspace,
+        )
+        counted_rows = torch.arange(
+            source.shape[0], dtype=torch.int64, device=source.device
+        )
+        field_fit_loss = field_fit_loss + self._scale_balanced_field_fit(
+            reconstructed,
+            source,
+            document_ids,
+            bounded_offsets[:-1],
+            counted_rows < logical_row_count,
         )
         return EpsilonZTCFieldRVQEncoding(
             token_ids=token_ids,
