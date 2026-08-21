@@ -1,250 +1,114 @@
-"""Pointwise-epilogue synthesis: regions -> AOT-dumpable cuTile kernel sources.
+"""Traced-semantics kernel synthesis: derived pointwise chains -> cuTile sources.
 
-The vocabulary below is a TOTAL map over the pointwise op CLASS, never a
-per-benchmark pattern list: any op whose dependency relation is pointwise
-either synthesizes (its tile expression is derivable from the intrinsics
-our kernels already prove: arithmetic, ``ct.tanh``, ``ct.exp``) or is
-rejected WITH A LOGGED REASON (``intrinsic_unavailable`` until the device
-probe enables it). Rejection is a first-class, statistically reviewable
-outcome — never a silent skip.
+Derive, don't declare. This module used to own a hand-authored op
+vocabulary (POINTWISE_CANDIDATES / OP_ALIASES / per-op expression
+alternatives) plus its own ambient probe-dump discovery and caches.
+All of that is gone. Semantics now arrive DERIVED: the caller traces
+each epilogue op through ``lowering_semantics.trace_semantics`` (torch's
+own ``Tag.pointwise`` + decomposition tables, call-site constants folded
+in) and passes the traced records here. We emit straightline SSA tile
+code via ``lowering_semantics.codegen_tile`` per traced element, chained
+so one element's output variable feeds the next element's input — no op
+tables, no aliases, no spelling sensitivity. Ops added to torch after
+this file was written synthesize without edits here.
 
-Synthesized kernels are content-addressed real source files (cuTile JIT
-reads ``inspect.getsource``): ``k_<sig>.py`` under a kernel directory,
-where ``sig`` hashes (bias, epilogue op sequence). The file IS the
-cuTile-level IR dump: reviewable, re-parseable by our tools, and — per
-the campaign's contract — the claim "cuTile can do something useful at
-this boundary" doubles as a type annotation partner programs consume via
-``tile_regions.json`` (see form_tile_regions).
+Evidence is a value: synthesis takes a ``lowering_evidence.Evidence``
+(loaded ONCE at a process boundary) and rejects — with a reason naming
+BOTH the intrinsic gap and the evidence identity — any chain whose
+required intrinsics are not device-proven. Nothing here discovers
+files, reads env vars, or caches evidence.
+
+Kernels are content-addressed by MEANING: the signature hashes the
+traced primitive sequences (``lowering_semantics.semantics_signature``),
+not op-name spellings, so one filename can never hold two hosts'
+different semantics. ``write_kernel`` publishes atomically under
+``evidence.kernel_dir`` and, when the file already exists, VERIFIES the
+embedded SIGNATURE matches before trusting it — a truncated, stale, or
+shadowed file is rewritten, never silently loaded. Kernel files remain
+single-``@ct.kernel`` modules with a SIGNATURE dict (cuTile JIT reads
+``inspect.getsource``), so ``load_kernel`` and the launch path are
+unchanged.
 """
 
 from __future__ import annotations
 
-import hashlib
-import json
+import ast
+import os
+import re
+import tempfile
 from pathlib import Path
 
 from direct_style import error_string
+from lowering_evidence import Evidence
+from lowering_semantics import (
+    PRIM_TILE,
+    SEMANTICS_VERSION,
+    codegen_tile,
+    semantics_signature,
+)
 
-VOCABULARY_VERSION = 2
+# Generated SSA variables are exactly ``v<int>`` tokens; each chain
+# element is renamed into its own ``e<i>_`` namespace so elements cannot
+# clobber one another (an element's own v2 must never shadow the v2 an
+# earlier element handed it as input).
+_VAR_TOKEN = re.compile(r"\bv\d+\b")
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-PROBE_DUMP = PROJECT_ROOT / "figures" / "vine_lowering" / "tile_intrinsic_probe.json"
+
+def _namespaced(text: str, prefix: str) -> str:
+    return _VAR_TOKEN.sub(lambda match: prefix + match.group(0), text)
 
 
-def _find_probe_dump() -> Path | None:
-    """Locate the probe evidence in repo layout OR flattened deploy.
+def _chain_codegen(traced_chain: list) -> tuple:
+    """``(lines, out_var, required)``: chained SSA over ``codegen_tile``.
 
-    Candidates, first hit wins: the canonical repo path, the module's own
-    directory (flat deploy drops the dump beside the tools), and a
-    figures/ subtree under the module directory (flat deploy running the
-    probe with a relative --out).
+    Element ``i``'s output variable is the input variable of element
+    ``i + 1``; the chain starts at ``x`` (the post-bias accumulator).
     """
 
-    module_dir = Path(__file__).resolve().parent
-    candidates = [
-        candidate for candidate in (
-            PROBE_DUMP,
-            module_dir / "tile_intrinsic_probe.json",
-            module_dir / "figures" / "vine_lowering" / "tile_intrinsic_probe.json",
-        ) if candidate.exists()
-    ]
-    if not candidates:
-        return None
-    # NEWEST evidence wins, not first-listed: a fixed candidate order let a
-    # stale sibling copy shadow a fresh probe run (round 213619550: the
-    # vendor rung silently resolved empty on the measure host).
-    return max(candidates, key=lambda candidate: candidate.stat().st_mtime)
-
-# Intrinsics proven by committed, device-measured kernels before any probe.
-PROVEN_BASELINE = {"tanh", "exp"}
-
-# op -> ordered ALTERNATIVES [(expr template over {x}, required intrinsics)].
-# The resolver picks the first alternative whose requirements are proven by
-# the device probe dump (plus the baseline). This is the mapper that makes
-# rejection meaningful: an op is rejected ONLY while no alternative's
-# intrinsics are device-proven, and the probe converts that state — the
-# accepted set is open and grows with evidence, never a hand list.
-POINTWISE_CANDIDATES: dict[str, list] = {
-    "identity": [("{x}", set())],
-    "gelu": [
-        ("0.5 * {x} * (1.0 + ct.erf({x} * 0.7071067811865476))", {"erf"}),  # exact, preferred
-        ("0.5 * {x} * (1.0 + ct.tanh(0.7978845608 * ({x} + 0.044715 * {x} * {x} * {x})))", {"tanh"}),
-    ],
-    "gelu_tanh": [("0.5 * {x} * (1.0 + ct.tanh(0.7978845608 * ({x} + 0.044715 * {x} * {x} * {x})))", {"tanh"})],
-    "quick_gelu": [("{x} * (1.0 / (1.0 + ct.exp(-1.702 * {x})))", {"exp"})],
-    "silu": [("{x} * (1.0 / (1.0 + ct.exp(-{x})))", {"exp"})],
-    "swish": [("{x} * (1.0 / (1.0 + ct.exp(-{x})))", {"exp"})],
-    "sigmoid": [("1.0 / (1.0 + ct.exp(-{x}))", {"exp"})],
-    "tanh": [("ct.tanh({x})", {"tanh"})],
-    "exp": [("ct.exp({x})", {"exp"})],
-    "relu": [
-        ("ct.maximum({x}, 0.0)", {"maximum"}),
-        ("ct.where({x} > 0.0, {x}, 0.0 * {x})", {"where_compare"}),
-    ],
-    "relu6": [("ct.minimum(ct.maximum({x}, 0.0), 6.0)", {"maximum", "minimum"})],
-    "hardtanh": [("ct.minimum(ct.maximum({x}, -1.0), 1.0)", {"maximum", "minimum"})],
-    "hardsigmoid": [("ct.minimum(ct.maximum({x} + 3.0, 0.0), 6.0) * 0.16666666666666666", {"maximum", "minimum"})],
-    "hardswish": [("{x} * ct.minimum(ct.maximum({x} + 3.0, 0.0), 6.0) * 0.16666666666666666", {"maximum", "minimum"})],
-    "leaky_relu": [("ct.maximum({x}, 0.0) + 0.01 * ct.minimum({x}, 0.0)", {"maximum", "minimum"})],
-    "abs": [("ct.abs({x})", {"abs"})],
-    "sqrt": [("ct.sqrt({x})", {"sqrt"})],
-    "erf": [("ct.erf({x})", {"erf"})],
-    "softplus": [("ct.log(1.0 + ct.exp({x}))", {"log", "exp"})],
-    "log_sigmoid": [("0.0 - ct.log(1.0 + ct.exp(-{x}))", {"log", "exp"})],
-    "mish": [("{x} * ct.tanh(ct.log(1.0 + ct.exp({x})))", {"log", "exp", "tanh"})],
-    "elu": [("ct.where({x} > 0.0, {x}, ct.exp({x}) - 1.0)", {"where_compare", "exp"})],
-}
-
-# Name normalization: dynamo/source-level spellings -> vocabulary keys.
-OP_ALIASES = {
-    "silu": "silu", "silu_": "silu", "swish": "swish", "gelu": "gelu",
-    "gelu_tanh": "gelu_tanh", "quick_gelu": "quick_gelu", "quickgelu": "quick_gelu",
-    "sigmoid": "sigmoid", "tanh": "tanh", "exp": "exp", "identity": "identity",
-    "relu": "relu", "relu_": "relu", "relu6": "relu6",
-    "hardswish": "hardswish", "hard_swish": "hardswish",
-    "hardsigmoid": "hardsigmoid", "hard_sigmoid": "hardsigmoid",
-    "hardtanh": "hardtanh", "leaky_relu": "leaky_relu", "elu": "elu",
-    "mish": "mish", "softplus": "softplus", "log_sigmoid": "log_sigmoid",
-    "abs": "abs", "sqrt": "sqrt", "erf": "erf",
-}
-
-_RESOLVED_CACHE: dict = {}
+    lines: list[str] = []
+    required: set[str] = set()
+    current = "x"
+    for index, traced in enumerate(traced_chain):
+        element_lines, out_var, element_requires = codegen_tile(traced, in_var=current)
+        prefix = f"e{index}_"
+        lines.extend(_namespaced(line, prefix) for line in element_lines)
+        current = _namespaced(out_var, prefix)
+        required |= set(element_requires)
+    return lines, current, required
 
 
-def proven_intrinsics(probe: dict | None = None) -> set:
-    """Baseline plus every intrinsic the device probe dump proves."""
-
-    proven = set(PROVEN_BASELINE)
-    if probe is None:
-        found = _find_probe_dump()
-        probe = json.loads(found.read_text()) if found else None
-    for name, row in (probe or {}).get("intrinsics", {}).items():
-        if row.get("available"):
-            proven.add(name)
-    return proven
-
-
-def resolve_vocabulary(proven: set | None = None, probe: dict | None = None) -> dict:
-    """op -> {"expr", "requires"}: first alternative whose intrinsics are proven.
-
-    When the probe dump carries end-to-end op results, an op additionally
-    requires its device numerics to have passed — synthesis only ever
-    emits device-proven expressions.
-    """
-
-    cache_key = tuple(sorted(proven)) if proven is not None else "dump"
-    if cache_key in _RESOLVED_CACHE:
-        return _RESOLVED_CACHE[cache_key]
-    if probe is None:
-        found = _find_probe_dump()
-        probe = json.loads(found.read_text()) if found else None
-    proven_set = proven if proven is not None else proven_intrinsics(probe)
-    op_results = (probe or {}).get("ops", {})
-    resolved = {}
-    for op, alternatives in POINTWISE_CANDIDATES.items():
-        for expr, requires in alternatives:
-            if not (set(requires) <= proven_set):
-                continue
-            device_row = op_results.get(op)
-            if device_row is not None and not device_row.get("passed"):
-                continue  # expressible but device-refuted: stays out
-            resolved[op] = {"expr": expr, "requires": sorted(requires)}
-            break
-    _RESOLVED_CACHE[cache_key] = resolved
-    return resolved
-
-
-_VENDOR_CACHE: dict = {}
-
-
-def vendor_epilogues() -> dict:
-    """Vendor-fused (cuBLASLt) epilogue ops proven by the device probe.
-
-    Admission requires numerics ("passed") AND a measured fused-vs-unfused
-    speed win (speed_ratio > 1.0) AND, when both sides are known, that the
-    probe device matches the running device — vendor speed claims are
-    per-device facts, not software facts (review findings: passed gated
-    numerics only; ws-1 evidence would silently authorize other hosts).
-    Cached per process like resolve_vocabulary.
-    """
-
-    if "rows" in _VENDOR_CACHE:
-        return _VENDOR_CACHE["rows"]
-    found = _find_probe_dump()
-    probe = json.loads(found.read_text()) if found else {}
-    device_ok = True
-    probe_device = probe.get("device")
-    try:
-        import torch
-
-        if probe_device and torch.cuda.is_available():
-            device_ok = torch.cuda.get_device_name(0) == probe_device
-    except Exception:
-        pass
-    rows = {}
-    if device_ok:
-        rows = {
-            op: row for op, row in probe.get("vendor_epilogues", {}).items()
-            if row.get("passed") and (row.get("speed_ratio") or 0) > 1.0
-        }
-    _VENDOR_CACHE["rows"] = rows
-    return rows
-
-
-def missing_intrinsics(op: str, proven: set | None = None) -> list:
-    proven_set = proven if proven is not None else proven_intrinsics()
-    best = None
-    for _expr, requires in POINTWISE_CANDIDATES.get(op, []):
-        gap = sorted(set(requires) - proven_set)
-        if best is None or len(gap) < len(best):
-            best = gap
-    return best or []
-
-
-def classify_op(name: str) -> tuple[str | None, str | None]:
-    """``(vocabulary_key, None)`` when synthesizable NOW, ``(None, reason)`` when not.
-
-    Total on the pointwise class: unknown names are the region boundary
-    (``not_pointwise_or_unknown``); known-but-unproven ops name exactly
-    the intrinsic gap the probe must close. Both are logged, never silent.
-    """
-
-    key = OP_ALIASES.get(name)
-    if key is None:
-        return None, f"not_pointwise_or_unknown: {name}"
-    if key in resolve_vocabulary():
-        return key, None
-    gap = missing_intrinsics(key)
-    return None, f"intrinsic_unavailable: {key} needs {gap or 'device op proof'} (probe dump: {_find_probe_dump() or 'absent'})"
-
-
-def epilogue_signature(ops: tuple, bias: bool) -> str:
-    payload = json.dumps({"v": VOCABULARY_VERSION, "bias": bias, "ops": list(ops)})
-    return hashlib.sha1(payload.encode()).hexdigest()[:10]
-
-
-def synthesize_kernel_source(ops: tuple, bias: bool) -> tuple:
-    """``(source_text, None)`` or ``(None, reject_reason)`` — direct style.
+def synthesize_kernel_source(traced_chain: list, bias: bool, evidence: Evidence) -> tuple:
+    """``(source, sig, None)`` or ``(None, None, reason)`` — direct style.
 
     One ``@ct.kernel`` per file; the mma tile loop is the proven fixed
-    part, the epilogue is compiled from the op sequence. No hand-written
-    per-activation kernels anywhere downstream of this function.
+    part, the epilogue is compiled from the traced chain. Rejection is a
+    first-class outcome: an intrinsic gap names both the missing
+    intrinsics and the identity of the evidence that failed to prove
+    them, so a decline is auditable against the exact dump consulted.
     """
 
-    vocabulary = resolve_vocabulary()
-    exprs = []
-    for op in ops:
-        key, reason = classify_op(op)
-        if key is None:
-            return None, reason
-        exprs.append(vocabulary[key]["expr"])
-    sig = epilogue_signature(ops, bias)
+    for position, traced in enumerate(traced_chain):
+        for step in traced.get("prims", ()):
+            if step["prim"] not in PRIM_TILE:
+                return None, None, (f"primitive_unmapped: {step['prim']} at chain[{position}] "
+                                    "(extend PRIM_TILE, not an op table)")
+    body, out_var, required = _chain_codegen(traced_chain)
+    gap = sorted(required - set(evidence.proven))
+    if gap:
+        identity = evidence.identity
+        return None, None, (f"intrinsic_unavailable: needs {gap}; evidence "
+                            f"sha256={str(identity.get('sha256', '?'))[:12]} "
+                            f"path={identity.get('path')} device={identity.get('device')}")
+    sig = semantics_signature(list(traced_chain), bias)
+    signature = {"sig": sig, "bias": bool(bias),
+                 "semantics_version": SEMANTICS_VERSION,
+                 "evidence": dict(evidence.identity)}
     lines = [
         '"""AOT-synthesized cuTile region kernel — generated by tile_synthesis; do not edit."""',
         "",
         "import cuda.tile as ct",
         "",
-        f"SIGNATURE = {dict(sig=sig, bias=bias, ops=list(ops), vocabulary_version=VOCABULARY_VERSION)!r}",
+        f"SIGNATURE = {signature!r}",
         "",
         "",
         "@ct.kernel",
@@ -266,27 +130,65 @@ def synthesize_kernel_source(ops: tuple, bias: bool) -> tuple:
         lines.append("    x = ct.astype(acc, ct.float32) + ct.astype(ct.load(Bias, index=(0, bj), shape=(1, tn)), ct.float32)")
     else:
         lines.append("    x = ct.astype(acc, ct.float32)")
-    for expr in exprs:
-        lines.append(f"    x = {expr.format(x='x')}")
+    lines += body
     lines += [
-        "    ct.store(C, index=(bi, bj), tile=ct.astype(x, ct.bfloat16))",
+        f"    ct.store(C, index=(bi, bj), tile=ct.astype({out_var}, ct.bfloat16))",
         "",
     ]
-    return "\n".join(lines), None
+    return "\n".join(lines), sig, None
 
 
-def write_kernel(ops: tuple, bias: bool, out_dir: Path) -> tuple:
-    """Content-addressed AOT dump: ``(path, sig, None)`` or ``(None, None, reason)``."""
+_SIGNATURE_LINE = re.compile(r"^SIGNATURE = (.+)$", re.MULTILINE)
 
-    source, reason = synthesize_kernel_source(ops, bias)
+
+def _kernel_file_sig(path: Path):
+    """The ``sig`` recorded in an existing kernel file, or ``None``.
+
+    Read-and-parse only — the file is NEVER imported to inspect it. Any
+    failure (unreadable, truncated by a killed writer, no SIGNATURE
+    line, unparseable literal) returns ``None``, which callers treat as
+    "do not trust these bytes".
+    """
+
+    try:
+        match = _SIGNATURE_LINE.search(Path(path).read_text())
+        if match is None:
+            return None
+        recorded = ast.literal_eval(match.group(1))
+        return recorded.get("sig") if isinstance(recorded, dict) else None
+    except Exception:
+        return None
+
+
+def write_kernel(traced_chain: list, bias: bool, evidence: Evidence) -> tuple:
+    """Content-addressed AOT dump: ``(path, sig, None)`` or ``(None, None, reason)``.
+
+    The store lives under ``evidence.kernel_dir`` — one authority, passed
+    as a value. Existence is NOT validity: an existing file is trusted
+    only when its embedded SIGNATURE carries the requested sig; a
+    mismatch (stale vocabulary-era bytes, a truncated write, a foreign
+    host's shadow copy) is rewritten. Publication is atomic — unique
+    sibling temp file + ``os.replace`` — so a killed writer can never
+    poison the store with a half-written kernel.
+    """
+
+    source, sig, reason = synthesize_kernel_source(traced_chain, bias, evidence)
     if source is None:
         return None, None, reason
-    sig = epilogue_signature(ops, bias)
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    out_dir = Path(evidence.kernel_dir)
     path = out_dir / f"k_{sig}.py"
-    if not path.exists():  # content-addressed: same signature, same bytes
-        path.write_text(source)
+    if path.exists() and _kernel_file_sig(path) == sig:
+        return path, sig, None
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        handle = tempfile.NamedTemporaryFile("w", dir=out_dir, suffix=".tmp", delete=False)
+        try:
+            handle.write(source)
+        finally:
+            handle.close()
+        os.replace(handle.name, path)
+    except Exception as error:
+        return None, None, f"kernel_store_unwritable: {path} ({error_string(error, 160)})"
     return path, sig, None
 
 
