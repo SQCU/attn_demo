@@ -13,14 +13,14 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
-from itertools import groupby
 import json
 from math import lcm
 import os
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Full, Queue
 import socket
 import sys
+from threading import Event
 import time
 from typing import Any, Iterable, Mapping, NamedTuple, Sequence
 import urllib.error
@@ -52,14 +52,6 @@ class Replica(NamedTuple):
     receipt_id: str
 
 
-class RequestGroup(NamedTuple):
-    ordinal: int
-    span_id: str
-    presentation_id: str
-    replica: Replica
-    rows: tuple[dict[str, Any], ...]
-
-
 class TransportResult(NamedTuple):
     raw_response: str
     response_content: str
@@ -82,10 +74,24 @@ class RetryAttempt(NamedTuple):
     delay_seconds: float
 
 
+class TransportAttempt(NamedTuple):
+    ordinal: int
+    delay_seconds: float
+    started_at: str
+    completed_at: str
+    latency_seconds: float
+    http_status: int
+    error_kind: str
+    error: str
+    retryable: bool
+    raw_response: str
+
+
 class CompletionKey(NamedTuple):
     query_id: str
     prompt_sha256: str
     request_policy_sha256: str
+    provenance_sha256: str
     deployment_sha256: str
     receipt_id: str
 
@@ -101,6 +107,13 @@ class RunContext(NamedTuple):
     artifact_root: Path
     replicas: tuple[Replica, ...]
     maximum_new_queries: int | None
+    selection_only: bool
+
+
+class SelectionReceipt(NamedTuple):
+    path: Path
+    selection_sha256: str
+    request_count: int
 
 
 def _configuration_path(value: str | Path, base: Path = ROOT) -> Path:
@@ -178,17 +191,22 @@ def _atomic_parquet(
 
 
 def _completed_query_keys(directory: Path) -> frozenset[CompletionKey]:
-    required = (
+    identity_columns = (
         "query_id",
         "prompt_sha256",
         "request_policy_sha256",
+        "provenance_sha256",
         "deployment_configuration_sha256",
         "pool_receipt_id",
+    )
+    outcome_columns = (
         "durable_outcome",
+        "resume_complete",
     )
     identities: set[CompletionKey] = set()
     for path in sorted(directory.glob("part-*.parquet")):
         names = frozenset(pq.read_schema(path).names)
+        required = (*identity_columns, *outcome_columns)
         if set(required).issubset(names):
             rows = pq.read_table(path, columns=list(required)).to_pylist()
             identities.update(
@@ -196,11 +214,13 @@ def _completed_query_keys(directory: Path) -> frozenset[CompletionKey]:
                     str(row["query_id"]),
                     str(row["prompt_sha256"]),
                     str(row["request_policy_sha256"]),
+                    str(row["provenance_sha256"]),
                     str(row["deployment_configuration_sha256"]),
                     str(row["pool_receipt_id"]),
                 )
                 for row in rows
                 if bool(row["durable_outcome"])
+                and bool(row["resume_complete"])
             )
     return frozenset(identities)
 
@@ -216,6 +236,14 @@ def _canonical_json(value: Any) -> str:
 
 def _text_sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _provenance_json(row: Mapping[str, Any]) -> str:
+    return _canonical_json(dict(row))
+
+
+def _provenance_sha256(row: Mapping[str, Any]) -> str:
+    return _text_sha256(_provenance_json(row))
 
 
 def _request_policy(
@@ -247,6 +275,7 @@ def _completion_key(
         str(row["query_id"]),
         str(row["prompt_sha256"]),
         policy_sha256,
+        _provenance_sha256(row),
         replica.deployment_sha256,
         replica.receipt_id,
     )
@@ -266,31 +295,6 @@ def _request_order(
         str(row["directive_id"]),
         int(row["length_pair_ordinal"]),
         str(row["query_id"]),
-    )
-
-
-def _request_group_key(row: Mapping[str, Any]) -> tuple[str, str]:
-    return str(row["span_id"]), str(row["presentation_id"])
-
-
-def _group_requests(
-    rows: Sequence[dict[str, Any]], replicas: Sequence[Replica]
-) -> tuple[RequestGroup, ...]:
-    grouped_rows = tuple(
-        (key, tuple(group))
-        for key, group in groupby(
-            sorted(rows, key=_request_order), key=_request_group_key
-        )
-    )
-    return tuple(
-        RequestGroup(
-            ordinal=ordinal,
-            span_id=key[0],
-            presentation_id=key[1],
-            replica=replicas[_replica_index(key[0], len(replicas))],
-            rows=group_rows,
-        )
-        for ordinal, (key, group_rows) in enumerate(grouped_rows)
     )
 
 
@@ -492,19 +496,34 @@ def _execute_transport(
     policy: Mapping[str, Any],
     schedule: Sequence[RetryAttempt],
     position: int = 0,
-) -> tuple[TransportResult, int]:
+) -> tuple[TransportResult, tuple[TransportAttempt, ...]]:
     """Execute the fixed attempt program; only this I/O atom short-circuits."""
 
     attempt = schedule[position]
     if attempt.delay_seconds:
         time.sleep(attempt.delay_seconds)
+    started = datetime.now(timezone.utc)
     result = _send_once(row, replica, labeler, policy)
+    completed = datetime.now(timezone.utc)
+    executed = TransportAttempt(
+        ordinal=attempt.ordinal + 1,
+        delay_seconds=attempt.delay_seconds,
+        started_at=started.isoformat(),
+        completed_at=completed.isoformat(),
+        latency_seconds=(completed - started).total_seconds(),
+        http_status=result.http_status,
+        error_kind=result.error_kind,
+        error=result.error,
+        retryable=result.retryable,
+        raw_response=result.raw_response,
+    )
     terminal = not result.retryable or position + 1 == len(schedule)
     if terminal:
-        return result, attempt.ordinal + 1
-    return _execute_transport(
+        return result, (executed,)
+    final, later_attempts = _execute_transport(
         row, replica, labeler, policy, schedule, position=position + 1
     )
+    return final, (executed, *later_attempts)
 
 
 def _run_request(
@@ -514,7 +533,7 @@ def _run_request(
     policy = _request_policy(row, labeler)
     policy_json = _canonical_json(policy)
     policy_sha256 = _text_sha256(policy_json)
-    transport, attempts = _execute_transport(
+    transport, attempt_history = _execute_transport(
         row,
         replica,
         labeler,
@@ -571,7 +590,8 @@ def _run_request(
         if not count_match
         else "success"
     )
-    provenance_json = _canonical_json(dict(row))
+    provenance_json = _provenance_json(row)
+    resume_complete = outcome != "transport_retry_exhausted"
     return {
         "query_id": str(row["query_id"]),
         "span_id": str(row["span_id"]),
@@ -608,7 +628,10 @@ def _run_request(
         "run_max_in_flight": replica.lanes,
         "deployment_configuration_sha256": replica.deployment_sha256,
         "pool_receipt_id": replica.receipt_id,
-        "attempts": attempts,
+        "attempts": len(attempt_history),
+        "attempt_history_json": _canonical_json(
+            [attempt._asdict() for attempt in attempt_history]
+        ),
         "http_status": transport.http_status,
         "transport_error_kind": transport.error_kind,
         "transport_retryable": transport.retryable,
@@ -624,6 +647,7 @@ def _run_request(
         "reasoning_tokens": transport.reasoning_tokens,
         "outcome": outcome,
         "durable_outcome": True,
+        "resume_complete": resume_complete,
         "started_at": started,
         "completed_at": completed,
         "latency_seconds": (completed - started).total_seconds(),
@@ -745,99 +769,292 @@ def _probe_selection(
     return frozenset(selected)
 
 
-def _pending_groups(
+def _selected_requests(
     request_directory: Path,
     completed: frozenset[CompletionKey],
     replicas: Sequence[Replica],
     labeler: Mapping[str, Any],
     selected: frozenset[CompletionKey] | None,
-) -> Iterable[RequestGroup]:
-    for request_path in sorted(request_directory.glob("part-*.parquet")):
-        rows = sorted(pq.read_table(request_path).to_pylist(), key=_request_order)
-        pending = tuple(
-            row
-            for row in rows
-            for replica in (_replica_for_row(row, replicas),)
-            for identity in (_completion_key(row, replica, labeler),)
-            if identity not in completed
-            and (selected is None or identity in selected)
+) -> Iterable[tuple[dict[str, Any], Replica, CompletionKey]]:
+    return (
+        (row, replica, identity)
+        for row, replica, identity in _pending_requests(
+            request_directory,
+            completed,
+            replicas,
+            labeler,
         )
-        yield from _group_requests(pending, replicas)
-
-
-def _lane_for_group(
-    group: RequestGroup,
-    lane_affinity: dict[tuple[str, str, str], int],
-    lane_work_rows: dict[tuple[str, int], int],
-) -> int:
-    affinity_key = (
-        group.replica.name,
-        group.span_id,
-        group.presentation_id,
+        if selected is None or identity in selected
     )
-    assigned = lane_affinity.get(affinity_key)
-    lane = (
-        assigned
-        if assigned is not None
-        else min(
-            range(group.replica.lanes),
-            key=lambda candidate: (
-                lane_work_rows[(group.replica.name, candidate)],
-                candidate,
-            ),
+
+
+def _selection_entry(
+    row: Mapping[str, Any], replica: Replica, identity: CompletionKey
+) -> dict[str, Any]:
+    return {
+        "query_id": identity.query_id,
+        "span_id": str(row["span_id"]),
+        "presentation_id": str(row["presentation_id"]),
+        "output_format": str(row["output_format"]),
+        "replica": replica.name,
+        "prompt_sha256": identity.prompt_sha256,
+        "request_policy_sha256": identity.request_policy_sha256,
+        "provenance_sha256": identity.provenance_sha256,
+        "ordered_anchor_sha256": tuple(
+            str(value) for value in row["anchor_sha256"]
+        ),
+        "deployment_configuration_sha256": identity.deployment_sha256,
+        "pool_receipt_id": identity.receipt_id,
+    }
+
+
+def _selection_basis(
+    replicas: Sequence[Replica], maximum_new_queries: int | None
+) -> dict[str, Any]:
+    return {
+        "format": "minimax_h3_query_selection_v1",
+        "maximum_new_queries": maximum_new_queries,
+        "replicas": tuple(
+            {
+                "name": replica.name,
+                "run_max_in_flight": replica.lanes,
+                "receipt_admitted_max_in_flight": replica.admitted_lanes,
+                "deployment_configuration_sha256": replica.deployment_sha256,
+                "pool_receipt_id": replica.receipt_id,
+            }
+            for replica in replicas
+        ),
+    }
+
+
+def _selection_receipt(
+    artifact_root: Path,
+    request_directory: Path,
+    completed: frozenset[CompletionKey],
+    replicas: Sequence[Replica],
+    labeler: Mapping[str, Any],
+    selected: frozenset[CompletionKey] | None,
+    maximum_new_queries: int | None,
+) -> SelectionReceipt:
+    basis = _selection_basis(replicas, maximum_new_queries)
+    digest = hashlib.sha256((_canonical_json(basis) + "\n").encode("utf-8"))
+    request_count = 0
+    replica_counts: Counter[str] = Counter()
+    format_counts: Counter[str] = Counter()
+    route_counts: Counter[str] = Counter()
+    for row, replica, identity in _selected_requests(
+        request_directory,
+        completed,
+        replicas,
+        labeler,
+        selected,
+    ):
+        entry = _selection_entry(row, replica, identity)
+        digest.update((_canonical_json(entry) + "\n").encode("utf-8"))
+        request_count += 1
+        output_format = str(row["output_format"])
+        replica_counts[replica.name] += 1
+        format_counts[output_format] += 1
+        route_counts[f"{replica.name}/{output_format}"] += 1
+    selection_sha256 = digest.hexdigest()
+    header = {
+        **basis,
+        "selection_sha256": selection_sha256,
+        "request_count": request_count,
+        "replica_counts": dict(sorted(replica_counts.items())),
+        "format_counts": dict(sorted(format_counts.items())),
+        "replica_format_counts": dict(sorted(route_counts.items())),
+    }
+    directory = artifact_root / "receipts/query-selections"
+    directory.mkdir(parents=True, exist_ok=True)
+    destination = directory / f"selection-{selection_sha256}.json"
+    if not destination.exists():
+        temporary = destination.with_name(
+            f".{destination.name}.{os.getpid()}.{time.time_ns()}.tmp"
         )
+        try:
+            with temporary.open("w", encoding="utf-8") as stream:
+                stream.write(_canonical_json(header)[:-1])
+                stream.write(',"requests":[')
+                separator = ""
+                for row, replica, identity in _selected_requests(
+                    request_directory,
+                    completed,
+                    replicas,
+                    labeler,
+                    selected,
+                ):
+                    stream.write(separator)
+                    stream.write(
+                        _canonical_json(_selection_entry(row, replica, identity))
+                    )
+                    separator = ","
+                stream.write("]}")
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(temporary, destination)
+            except FileExistsError:
+                pass
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+        directory_descriptor = os.open(directory, os.O_RDONLY)
+        try:
+            os.fsync(directory_descriptor)
+        finally:
+            os.close(directory_descriptor)
+    print(
+        _canonical_json(
+            {
+                "selection_receipt": str(destination),
+                "selection_sha256": selection_sha256,
+                "request_count": request_count,
+                "replica_counts": header["replica_counts"],
+                "format_counts": header["format_counts"],
+                "replica_format_counts": header["replica_format_counts"],
+            }
+        ),
+        flush=True,
     )
-    lane_affinity[affinity_key] = lane
-    lane_work_rows[(group.replica.name, lane)] += len(group.rows)
-    return lane
+    return SelectionReceipt(destination, selection_sha256, request_count)
 
 
-def _dispatch_groups(
-    groups: Iterable[RequestGroup],
-    lane_queues: Mapping[tuple[str, int], Queue[RequestGroup | None]],
-    arrivals: Queue[Arrival],
-) -> None:
-    lane_affinity: dict[tuple[str, str, str], int] = {}
-    lane_work_rows = {key: 0 for key in lane_queues}
-    try:
-        for group in groups:
-            lane = _lane_for_group(group, lane_affinity, lane_work_rows)
-            lane_queues[(group.replica.name, lane)].put(group)
-    except Exception as error:  # noqa: BLE001 - forwarded to the owner thread
-        arrivals.put(
-            Arrival(
-                "dispatcher_error",
-                None,
-                f"{type(error).__name__}: {error}",
-            )
-        )
-    finally:
-        for lane_queue in lane_queues.values():
-            lane_queue.put(None)
+_NO_REQUEST = object()
 
 
-def _run_lane(
+def _queue_put(
+    queue: Queue[Any], value: Any, cancellation: Event
+) -> bool:
+    admitted = False
+    while not admitted and not cancellation.is_set():
+        try:
+            queue.put(value, timeout=0.25)
+            admitted = True
+        except Full:
+            admitted = False
+    return admitted
+
+
+def _replica_request_rows(
     replica: Replica,
-    lane_queue: Queue[RequestGroup | None],
+    request_directory: Path,
+    completed: frozenset[CompletionKey],
+    replicas: Sequence[Replica],
+    labeler: Mapping[str, Any],
+    selected: frozenset[CompletionKey] | None,
+) -> Iterable[dict[str, Any]]:
+    return (
+        row
+        for row, routed_replica, _identity in _selected_requests(
+            request_directory,
+            completed,
+            replicas,
+            labeler,
+            selected,
+        )
+        if routed_replica.name == replica.name
+    )
+
+
+def _dispatch_replica(
+    replica: Replica,
+    rows: Iterable[dict[str, Any]],
+    request_queue: Queue[dict[str, Any] | None],
+    arrivals: Queue[Arrival],
+    cancellation: Event,
+) -> None:
+    error_message = ""
+    try:
+        for row in rows:
+            if not _queue_put(request_queue, row, cancellation):
+                break
+    except Exception as error:  # noqa: BLE001 - forwarded to the owner thread
+        error_message = f"{replica.name}: {type(error).__name__}: {error}"
+    if error_message:
+        _queue_put(
+            arrivals,
+            Arrival("dispatcher_error", None, error_message),
+            cancellation,
+        )
+    if not cancellation.is_set():
+        for _worker in range(replica.lanes):
+            _queue_put(request_queue, None, cancellation)
+
+
+def _run_replica_worker(
+    replica: Replica,
+    request_queue: Queue[dict[str, Any] | None],
     labeler: Mapping[str, Any],
     arrivals: Queue[Arrival],
+    cancellation: Event,
 ) -> None:
+    error_message = ""
+    finished = False
     try:
-        for group in iter(lane_queue.get, None):
-            for row in group.rows:
-                arrivals.put(
-                    Arrival("result", _run_request(row, replica, labeler), "")
+        while not finished and not cancellation.is_set():
+            try:
+                row: dict[str, Any] | None | object = request_queue.get(
+                    timeout=0.25
+                )
+            except Empty:
+                row = _NO_REQUEST
+            finished = row is None
+            if row is not _NO_REQUEST and row is not None:
+                result = _run_request(row, replica, labeler)
+                finished = not _queue_put(
+                    arrivals,
+                    Arrival("result", result, ""),
+                    cancellation,
                 )
     except Exception as error:  # noqa: BLE001 - forwarded to the owner thread
-        arrivals.put(
-            Arrival(
-                "lane_error",
-                None,
-                f"{replica.name}: {type(error).__name__}: {error}",
-            )
+        error_message = f"{replica.name}: {type(error).__name__}: {error}"
+    if error_message:
+        _queue_put(
+            arrivals,
+            Arrival("worker_error", None, error_message),
+            cancellation,
         )
-    finally:
-        arrivals.put(Arrival("lane_complete", None, replica.name))
+    _queue_put(
+        arrivals,
+        Arrival("worker_complete", None, replica.name),
+        cancellation,
+    )
+
+
+def _accept_arrival(
+    arrival: Arrival,
+    unpublished: list[Mapping[str, Any]],
+    failures: list[str],
+) -> int:
+    is_result = arrival.kind == "result" and arrival.row is not None
+    if is_result:
+        unpublished.append(arrival.row)
+    elif arrival.kind != "worker_complete":
+        failures.append(arrival.message)
+    return int(arrival.kind == "worker_complete")
+
+
+def _drain_arrivals(
+    arrivals: Queue[Arrival],
+    unpublished: list[Mapping[str, Any]],
+    failures: list[str],
+) -> int:
+    completed_workers = 0
+    draining = True
+    while draining:
+        try:
+            arrival = arrivals.get_nowait()
+        except Empty:
+            draining = False
+        else:
+            completed_workers += _accept_arrival(
+                arrival,
+                unpublished,
+                failures,
+            )
+    return completed_workers
+
 
 
 def _publish_result_rows(
@@ -870,13 +1087,52 @@ def _publish_result_rows(
         )
 
 
+def _publish_ready_rows(
+    unpublished: list[Mapping[str, Any]],
+    *,
+    result_directory: Path,
+    part_rows: int,
+    result_part_ordinal: int,
+    flush_remainder: bool,
+) -> int:
+    publishable = len(unpublished) >= part_rows or (
+        flush_remainder and bool(unpublished)
+    )
+    while publishable:
+        width = min(part_rows, len(unpublished))
+        part = tuple(unpublished[:width])
+        _publish_result_rows(
+            part,
+            request_part=f"stream-{result_part_ordinal:08d}",
+            result_directory=result_directory,
+            part_rows=part_rows,
+        )
+        del unpublished[:width]
+        result_part_ordinal += 1
+        publishable = len(unpublished) >= part_rows or (
+            flush_remainder and bool(unpublished)
+        )
+    return result_part_ordinal
+
+
+def _finished_future_error(futures: Sequence[Any]) -> BaseException | None:
+    errors = tuple(
+        future.exception()
+        for future in futures
+        if future.done() and future.exception() is not None
+    )
+    return errors[0] if errors else None
+
+
 def _run_queries(
+    artifact_root: Path,
     request_directory: Path,
     result_directory: Path,
     replicas: Sequence[Replica],
     labeler: Mapping[str, Any],
     output_formats: Sequence[str],
     maximum_new_queries: int | None,
+    selection_only: bool,
 ) -> None:
     complete = _completed_query_keys(result_directory)
     selected = (
@@ -891,72 +1147,119 @@ def _run_queries(
             maximum_new_queries,
         )
     )
-    groups = _pending_groups(
+    receipt = _selection_receipt(
+        artifact_root,
         request_directory,
         complete,
         replicas,
         labeler,
         selected,
+        maximum_new_queries,
     )
-    max_workers = sum(replica.lanes for replica in replicas)
+    if selection_only or receipt.request_count == 0:
+        return
+
+    worker_count = sum(replica.lanes for replica in replicas)
     part_rows = int(labeler["result_part_rows"])
-    lane_queues: dict[tuple[str, int], Queue[RequestGroup | None]] = {
-        (replica.name, lane): Queue(maxsize=2)
+    request_queues: dict[str, Queue[dict[str, Any] | None]] = {
+        replica.name: Queue(maxsize=max(2, replica.lanes * 2))
         for replica in replicas
-        for lane in range(replica.lanes)
     }
-    arrivals: Queue[Arrival] = Queue(maxsize=max(part_rows * 2, max_workers))
+    arrivals: Queue[Arrival] = Queue(maxsize=max(part_rows * 2, worker_count))
+    cancellation = Event()
     unpublished: list[Mapping[str, Any]] = []
-    result_part_ordinal = 0
     failures: list[str] = []
-    with ThreadPoolExecutor(max_workers=max_workers + 1) as executor:
-        lane_futures = tuple(
-            executor.submit(
-                _run_lane,
-                replica,
-                lane_queues[(replica.name, lane)],
-                labeler,
-                arrivals,
-            )
-            for replica in replicas
-            for lane in range(replica.lanes)
-        )
-        dispatcher = executor.submit(
-            _dispatch_groups,
-            groups,
-            lane_queues,
+    result_part_ordinal = 0
+    completed_workers = 0
+    fatal_error: BaseException | None = None
+    executor = ThreadPoolExecutor(max_workers=worker_count + len(replicas))
+    worker_futures = tuple(
+        executor.submit(
+            _run_replica_worker,
+            replica,
+            request_queues[replica.name],
+            labeler,
             arrivals,
+            cancellation,
         )
-        completed_lanes = 0
-        while completed_lanes < max_workers:
-            arrival = arrivals.get()
-            is_result = arrival.kind == "result" and arrival.row is not None
-            if is_result:
-                unpublished.append(arrival.row)
-                if len(unpublished) == part_rows:
-                    _publish_result_rows(
-                        unpublished,
-                        request_part=f"stream-{result_part_ordinal:08d}",
-                        result_directory=result_directory,
-                        part_rows=part_rows,
-                    )
-                    unpublished.clear()
-                    result_part_ordinal += 1
-            elif arrival.kind == "lane_complete":
-                completed_lanes += 1
+        for replica in replicas
+        for _worker in range(replica.lanes)
+    )
+    dispatcher_futures = tuple(
+        executor.submit(
+            _dispatch_replica,
+            replica,
+            _replica_request_rows(
+                replica,
+                request_directory,
+                complete,
+                replicas,
+                labeler,
+                selected,
+            ),
+            request_queues[replica.name],
+            arrivals,
+            cancellation,
+        )
+        for replica in replicas
+    )
+    try:
+        while completed_workers < worker_count and not failures:
+            try:
+                arrival = arrivals.get(timeout=0.25)
+            except Empty:
+                future_error = _finished_future_error(
+                    (*worker_futures, *dispatcher_futures)
+                )
+                if future_error is not None:
+                    raise future_error
+                completed_workers += _drain_arrivals(
++                    arrivals,
++                    unpublished,
++                    failures,
++                )
             else:
-                failures.append(arrival.message)
-        dispatcher.result()
-        tuple(future.result() for future in lane_futures)
-    if unpublished:
-        _publish_result_rows(
-            unpublished,
-            request_part=f"stream-{result_part_ordinal:08d}",
-            result_directory=result_directory,
-            part_rows=part_rows,
-        )
+                completed_workers += _accept_arrival(
+                    arrival,
+                    unpublished,
+                    failures,
+                )
+            result_part_ordinal = _publish_ready_rows(
+                unpublished,
+                result_directory=result_directory,
+                part_rows=part_rows,
+                result_part_ordinal=result_part_ordinal,
+                flush_remainder=False,
+            )
+        if not failures:
+            tuple(future.result() for future in dispatcher_futures)
+            tuple(future.result() for future in worker_futures)
+    except BaseException as error:  # owner coordinates cancellation and flush
+        fatal_error = error
+    finally:
+        cancellation.set()
+        executor.shutdown(wait=False, cancel_futures=True)
+        _drain_arrivals(arrivals, unpublished, failures)
+        try:
+            _publish_ready_rows(
+                unpublished,
+                result_directory=result_directory,
+                part_rows=part_rows,
+                result_part_ordinal=result_part_ordinal,
+                flush_remainder=True,
+            )
+        except BaseException as error:  # preserve the first owner failure
+            if fatal_error is None:
+                fatal_error = error
+            else:
+                failures.append(
+                    f"final publication: {type(error).__name__}: {error}"
+                )
+    if fatal_error is not None:
+        raise fatal_error
     if failures:
         raise RuntimeError("; ".join(failures))
+
 
 
 def _query_action(context: RunContext) -> None:

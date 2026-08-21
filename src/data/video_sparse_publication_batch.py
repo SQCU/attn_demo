@@ -38,18 +38,22 @@ def stage_video_sparse_publication_operands_out(
     """Fill only scheduled document, epsilon, rejection, and provenance rows."""
 
     query = batch.query
-    query.sample_ids.copy_(sample_ids, non_blocking=True)
-    query.document_packet_ids.copy_(
+    documents = sample_ids.numel()
+    query.active_document_count.fill_(documents)
+    query.sample_ids[:documents].copy_(sample_ids, non_blocking=True)
+    query.document_packet_ids[:documents].copy_(
         document_packet_ids, non_blocking=True
     )
     query.packet_image_sizes[:, 0].fill_(image_height)
     query.packet_image_sizes[:, 1].fill_(image_width)
-    batch.analysis_relative_epsilon.fill_(2.0**epsilon_minimum_log2)
+    batch.analysis_relative_epsilon[:documents].fill_(
+        2.0**epsilon_minimum_log2
+    )
     fill_source_epsilon_schedule(
-        query.sample_ids,
+        query.sample_ids[:documents],
         epsilon_anchors,
-        batch.relative_epsilon,
-        batch.log_relative_epsilon,
+        batch.relative_epsilon[:documents],
+        batch.log_relative_epsilon[:documents],
         sampling_seed=epsilon_sampling_seed,
         anchor_probability=epsilon_anchor_probability,
         minimum_log2=epsilon_minimum_log2,
@@ -63,15 +67,20 @@ def stage_video_sparse_publication_operands_out(
         w_concentration_bounds=rejection.w_concentration_bounds,
         budget_bounds=rejection.budget_bounds,
     )
-    batch.rejection_w_own.copy_(rejection_operands[0])
-    batch.rejection_w_sibling_deviation.copy_(rejection_operands[1])
-    batch.rejection_w_concentration.copy_(rejection_operands[2])
-    batch.rejection_budget.copy_(rejection_operands[3])
-    batch.rejection_tiebreak_seed.copy_(rejection_operands[4])
-    batch.provenance_i64[:, 0].copy_(query.sample_ids)
-    batch.provenance_i64[:, 1].fill_(media_id)
-    batch.provenance_i64[:, 2].copy_(sampled_packet_ids)
-    batch.provenance_i64[:, 3].fill_(artifact_id)
+    batch.rejection_w_own[:documents].copy_(rejection_operands[0])
+    batch.rejection_w_sibling_deviation[:documents].copy_(
+        rejection_operands[1]
+    )
+    batch.rejection_w_concentration[:documents].copy_(
+        rejection_operands[2]
+    )
+    batch.rejection_budget[:documents].copy_(rejection_operands[3])
+    batch.rejection_tiebreak_seed[:documents].copy_(rejection_operands[4])
+    provenance = batch.provenance_i64[:documents]
+    provenance[:, 0].copy_(query.sample_ids[:documents])
+    provenance[:, 1].fill_(media_id)
+    provenance[:, 2].copy_(sampled_packet_ids)
+    provenance[:, 3].fill_(artifact_id)
     return batch
 
 

@@ -164,18 +164,36 @@ def compile_video_decode_schedule(
         machine.maximum_reconstruction_cluster_blocks,
     )
     sample_count = schedule.sample_ids.numel()
-    future_window_ids = torch.div(
-        torch.arange(sample_count, dtype=torch.int64),
-        program_window_documents,
-        rounding_mode="floor",
+    decode_order = schedule.decode_order
+    ordered_media = schedule.media_indices[decode_order]
+    ordered_positions = torch.arange(sample_count, dtype=torch.int64)
+    media_starts = torch.where(
+        torch.cat(
+            (
+                torch.ones(1, dtype=torch.bool),
+                ordered_media[1:] != ordered_media[:-1],
+            )
+        ),
+        ordered_positions,
+        torch.zeros_like(ordered_positions),
+    ).cummax(0).values
+    media_local_rows = ordered_positions - media_starts
+    maximum_programs_per_media = (
+        sample_count + program_window_documents - 1
+    ) // program_window_documents
+    ordered_program_keys = (
+        ordered_media * maximum_programs_per_media
+        + torch.div(
+            media_local_rows,
+            program_window_documents,
+            rounding_mode="floor",
+        )
     )
-    program_keys = (
-        schedule.media_indices * (future_window_ids[-1] + 1)
-        + future_window_ids
+    _program_keys, ordered_program_ids = torch.unique(
+        ordered_program_keys, sorted=True, return_inverse=True
     )
-    _program_keys, sample_program_ids = torch.unique(
-        program_keys, sorted=True, return_inverse=True
-    )
+    sample_program_ids = torch.empty_like(ordered_program_ids)
+    sample_program_ids[decode_order] = ordered_program_ids
     demand = compile_access_unit_demand(
         schedule, media, sample_program_ids
     )

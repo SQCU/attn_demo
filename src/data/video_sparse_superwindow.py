@@ -40,6 +40,7 @@ def stage_video_sparse_sample_superwindow(
     minimum_levels: int,
     cells_per_brick: int,
     packet_capacity: int,
+    document_capacity: int,
     prior: VideoSparseSampleSuperwindow | None = None,
 ) -> VideoSparseSampleSuperwindow:
     """Reconstruct the union demanded by every document in one program slot."""
@@ -52,7 +53,7 @@ def stage_video_sparse_sample_superwindow(
     query = (
         allocate_video_sparse_sample_demand_workspace(
             reference,
-            document_count=document_count,
+            document_count=document_capacity,
             packet_count=packet_capacity,
             image_height=image_height,
             image_width=image_width,
@@ -65,8 +66,11 @@ def stage_video_sparse_sample_superwindow(
         if prior is None
         else prior.query
     )
-    query.sample_ids.copy_(resident.plan.sample_ids, non_blocking=True)
-    query.document_packet_ids.copy_(
+    query.active_document_count.fill_(document_count)
+    query.sample_ids[:document_count].copy_(
+        resident.plan.sample_ids, non_blocking=True
+    )
+    query.document_packet_ids[:document_count].copy_(
         resident.plan.document_packet_ids, non_blocking=True
     )
     query.packet_image_sizes[:, 0].fill_(image_height)

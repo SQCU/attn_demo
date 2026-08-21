@@ -35,6 +35,7 @@ from src.data.video_sparse_prepared_window import (
     VideoSparsePreparedSuperwindow,
     prepare_video_sparse_superwindow,
     video_sparse_prepared_superwindow_signature,
+    video_sparse_superwindow_publication_count,
 )
 from src.data.video_sparse_publication_program import (
     compile_video_sparse_publication_program,
@@ -266,6 +267,10 @@ def _issue_sample_superwindow(
                 source.contribution_rows_per_macroblock_scale
             ),
             packet_capacity=packet_capacity,
+            sample_document_capacity=source.program_window_documents,
+            publication_document_capacity=(
+                source.publication_window_documents
+            ),
         )
         reusable = (
             existing
@@ -284,9 +289,12 @@ def _issue_sample_superwindow(
             minimum_levels=source.minimum_levels,
             cells_per_brick=source.serialization.cells_per_brick,
             packet_capacity=packet_capacity,
+            document_capacity=source.program_window_documents,
             prior=None if reusable is None else reusable.sample,
         )
-        publication_count = physical_signature[4]
+        publication_count = video_sparse_superwindow_publication_count(
+            resident, source.plan.decoding
+        )
         if (
             source.publication_program is None
             or source.publication_program.publication_count
@@ -324,6 +332,9 @@ def _issue_sample_superwindow(
             publication_program=source.publication_program,
             prior=reusable,
             packet_capacity=packet_capacity,
+            publication_document_capacity=(
+                source.publication_window_documents
+            ),
         )
     source.sample_superwindows = (
         (window, source.sample_superwindows[1])
