@@ -65,8 +65,13 @@ def _rgb_histograms(
     valid: torch.Tensor,
     bins: int,
 ) -> torch.Tensor:
+    # Non-finite reconstruction values are a measured condition, not an
+    # exception: clamp does not remove NaN, whose int64 cast is undefined
+    # and fired device-side scatter asserts.  They bin to zero (black), so
+    # the black-mass metrics charge them honestly.
+    finite = torch.nan_to_num(values, nan=0.0, posinf=1.0, neginf=0.0)
     indices = (
-        values.clamp(0.0, 1.0) * bins
+        finite.clamp(0.0, 1.0) * bins
     ).to(torch.int64).clamp_max(bins - 1)
     weights = valid[None, :, None].to(torch.float32)
     return _grouped_histogram(indices, weights, bins)
@@ -77,7 +82,9 @@ def _opponent_histograms(
     valid: torch.Tensor,
     bins: int,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    clipped = values.clamp(0.0, 1.0)
+    clipped = torch.nan_to_num(
+        values, nan=0.0, posinf=1.0, neginf=0.0
+    ).clamp(0.0, 1.0)
     red = clipped[:, :, 0]
     green = clipped[:, :, 1]
     blue = clipped[:, :, 2]
