@@ -394,16 +394,12 @@ class EpsilonZTCFieldRVQ(nn.Module):
             return self.atom_codes, self.atom_biases, token_ids
         documents = token_document_offsets.shape[0] - 1
         capacity = token_ids.shape[0]
-        limit = torch.tensor(
-            capacity - 1, dtype=torch.int64, device=token_ids.device
-        )
         stage_index = torch.arange(
             self.stage_count, dtype=torch.int64, device=token_ids.device
         )
-        gather_index = torch.minimum(
-            token_document_offsets[:-1, None] + stage_index[None, :],
-            limit,
-        )
+        gather_index = (
+            token_document_offsets[:-1, None] + stage_index[None, :]
+        ).clamp_max(capacity - 1).clamp_min(0)
         ids_dense = token_ids.gather(0, gather_index.reshape(-1)).reshape(
             documents, self.stage_count
         )

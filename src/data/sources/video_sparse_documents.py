@@ -31,18 +31,21 @@ from src.data.video_source_plan import (
 )
 from src.data.video_sparse_corpus import open_direct_video_corpus
 from src.data.video_sparse_decode import (
-    decode_avc_sparse_coefficients_out,
+    publish_avc_sparse_coefficients_from_samples_out,
 )
 from src.data.video_sparse_horizon import (
     VideoSparseHorizon,
     claim_video_sparse_horizon_group,
-    issue_video_sparse_horizon_group,
     prime_video_sparse_horizon,
     release_video_sparse_horizon,
 )
 from src.data.video_sparse_source_workspace import (
     allocate_video_sparse_batch_workspace,
-    allocate_video_sparse_execution_workspace,
+    allocate_video_sparse_publication_workspace,
+)
+from src.data.video_sparse_superwindow import (
+    VideoSparseSampleSuperwindow,
+    stage_video_sparse_sample_superwindow,
 )
 from src.data.ztc_rejection import RejectionFamilyConfiguration
 
@@ -118,6 +121,7 @@ def open_source(
         serialization=serialization,
         plan=None,
         resident_horizon=None,
+        sample_superwindows=(None, None),
         stages=(),
         slots=(),
         next_slot=0,
@@ -177,6 +181,7 @@ def plan_sample_ids(
     if source.resident_horizon is not None:
         release_video_sparse_horizon(source.resident_horizon)
         source.resident_horizon = None
+        source.sample_superwindows = (None, None)
     budget = source.rejection_family.budget_bounds
     coefficient_budget = int(budget[1])
     budgets = torch.full_like(sample_ids, coefficient_budget)
@@ -233,6 +238,48 @@ def plan_sample_ids(
             publication=allocate_complete_avc_publication_operand(reference),
         )
     )
+    program_count = plan.decoding.slot_demand_offsets.numel() - 1
+    if program_count > 0:
+        _issue_sample_superwindow(source, 0, maximum_scale_count)
+    if program_count > 1:
+        _issue_sample_superwindow(source, 1, maximum_scale_count)
+
+
+def _issue_sample_superwindow(
+    source: VideoSparseDocumentSource,
+    program_slot: int,
+    maximum_scale_count: int,
+) -> VideoSparseSampleSuperwindow:
+    """Stage one compiler-width sample relation before batch presentation."""
+
+    physical = program_slot % 2
+    existing = source.sample_superwindows[physical]
+    if existing is not None and existing.program_slot == program_slot:
+        return existing
+    resident, source.resident_horizon = claim_video_sparse_horizon_group(
+        source.resident_horizon, program_slot
+    )
+    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+        window = stage_video_sparse_sample_superwindow(
+            resident,
+            source.corpus,
+            coefficient_budget=(
+                int(source.rejection_family.budget_bounds[1]) // 2
+            ),
+            scale_count=maximum_scale_count,
+            target_coarsest_dimension=source.target_coarsest_dimension,
+            minimum_levels=source.minimum_levels,
+            cells_per_brick=source.serialization.cells_per_brick,
+            contribution_rows_per_macroblock_scale=(
+                source.contribution_rows_per_macroblock_scale
+            ),
+        )
+    source.sample_superwindows = (
+        (window, source.sample_superwindows[1])
+        if physical == 0
+        else (source.sample_superwindows[0], window)
+    )
+    return window
 
 
 def acquire_batch(
@@ -403,20 +450,9 @@ def stage_batch(
             ),
         )
         if slot.execution is None:
-            slot.execution = allocate_video_sparse_execution_workspace(
-                resident.program,
+            slot.execution = allocate_video_sparse_publication_workspace(
                 batch,
                 packet_capacity=resident.staged_program.packet_count,
-                macroblocks_per_packet=(
-                    source.corpus.maximum_macroblock_width
-                    * source.corpus.maximum_macroblock_height
-                ),
-                maximum_macroblock_height=(
-                    source.corpus.maximum_macroblock_height
-                ),
-                maximum_macroblock_width=(
-                    source.corpus.maximum_macroblock_width
-                ),
                 unspecified_matrix_coefficients=(
                     source.unspecified_matrix_coefficients
                 ),
@@ -424,17 +460,17 @@ def stage_batch(
                 rejection_minimum_threshold_scale=(
                     source.rejection_family.minimum_threshold_scale
                 ),
-                demand_capacity=(
-                    resident.program.demand_access_unit_offsets.shape[0] - 1
-                ),
             )
-        result = decode_avc_sparse_coefficients_out(
+        sample_window = _issue_sample_superwindow(
+            source, program_slot, maximum_scale_count
+        )
+        result = publish_avc_sparse_coefficients_from_samples_out(
             resident.program,
             batch.query.queries,
+            sample_window.samples,
             batch.query.packet_image_sizes,
             batch.query.document_packet_ids,
             batch.query.active_document_count,
-            source.corpus.device_picture_values[resident.plan.media_id],
             slot.execution,
         )
         staged.program = resident.staged_program
@@ -443,10 +479,8 @@ def stage_batch(
         next_program_slot = program_slot + 1
         program_count = source.plan.decoding.slot_demand_offsets.numel() - 1
         if next_program_slot < program_count:
-            _resident, source.resident_horizon = (
-                issue_video_sparse_horizon_group(
-                    source.resident_horizon, next_program_slot
-                )
+            _issue_sample_superwindow(
+                source, next_program_slot, maximum_scale_count
             )
 
 

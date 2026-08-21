@@ -18,6 +18,7 @@ import json
 import os
 from pathlib import Path
 from queue import Queue
+import re
 import sys
 import time
 from typing import Any, Iterable, Mapping, NamedTuple, Sequence
@@ -33,6 +34,7 @@ from direct_style import admit_open_file_capacity
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+
 
 class Replica(NamedTuple):
     name: str
@@ -58,6 +60,11 @@ class TransportResult(NamedTuple):
     response_content: str
     response_reasoning: str
     response_reasoning_content: str
+    finish_reason: str
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    total_tokens: int | None
+    reasoning_tokens: int | None
     error: str
     http_status: int
     retryable: bool
@@ -68,6 +75,8 @@ class ParsedBlocks(NamedTuple):
     requesting: str
     descriptive_sentences: tuple[str, ...]
     requesting_sentences: tuple[str, ...]
+    response_envelope: str
+    wrapper_status: str
     parse_status: str
     error: str
 
@@ -265,131 +274,214 @@ def _message_text(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+def _optional_int(value: Any) -> int | None:
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _sequence_pair(document: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
     if not isinstance(document, Mapping):
         raise ValueError("the envelope is not a mapping")
-    if tuple(document.keys()) != ("descriptive", "requesting"):
-        raise ValueError("the envelope does not contain the two ordered keys")
+    if len(document) != 2 or set(document) != {"descriptive", "requesting"}:
+        raise ValueError("the envelope does not contain exactly the two blocks")
     descriptive = document["descriptive"]
     requesting = document["requesting"]
     if not isinstance(descriptive, list) or not isinstance(requesting, list):
         raise ValueError("both blocks must be lists")
-    if any(not isinstance(value, str) for value in (*descriptive, *requesting)):
-        raise ValueError("every list item must be a string")
+    if any(
+        not isinstance(value, str) or not value.strip()
+        for value in (*descriptive, *requesting)
+    ):
+        raise ValueError("every list item must be a nonempty string")
     return tuple(descriptive), tuple(requesting)
 
 
-def _yaml_sequence_pair(content: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def _yaml_candidates(content: str) -> tuple[str, ...]:
     stripped = content.strip()
-    if stripped.startswith("---") or "```" in stripped:
-        raise ValueError("YAML preambles and Markdown fences are not admitted")
-    node = yaml.compose(stripped, Loader=yaml.SafeLoader)
-    if not isinstance(node, yaml.nodes.MappingNode):
-        raise ValueError("the YAML root is not a mapping")
-    key_nodes = tuple(key for key, _value in node.value)
-    value_nodes = tuple(value for _key, value in node.value)
-    keys = tuple(
-        key.value if isinstance(key, yaml.nodes.ScalarNode) else None
-        for key in key_nodes
+    lines = content.splitlines()
+    key_line = re.compile(
+        r"^\s*(?:descriptive|requesting|['\"]descriptive['\"]|"
+        r"['\"]requesting['\"])\s*:"
     )
-    if keys != ("descriptive", "requesting"):
-        raise ValueError("the YAML mapping does not contain the two ordered keys")
-    if any(not isinstance(value, yaml.nodes.SequenceNode) for value in value_nodes):
-        raise ValueError("both YAML blocks must be sequences")
-    sentence_nodes = tuple(
-        item
-        for value in value_nodes
-        for item in value.value
+    suffixes = tuple(
+        "\n".join(lines[index:]).strip()
+        for index in range(len(lines) - 1, -1, -1)
+        if key_line.match(lines[index])
     )
-    if any(
-        not isinstance(item, yaml.nodes.ScalarNode) or item.style != '"'
-        for item in sentence_nodes
-    ):
-        raise ValueError("YAML sentence items must be double-quoted scalars")
-    return _sequence_pair(yaml.safe_load(stripped))
+    return tuple(dict.fromkeys((stripped, *suffixes)))
 
 
-def _json_sequence_pair(content: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def _yaml_sequence_pair(
+    content: str,
+) -> tuple[tuple[str, ...], tuple[str, ...], str]:
+    last_error: Exception = ValueError("no YAML mapping candidate was found")
+    for candidate in _yaml_candidates(content):
+        try:
+            descriptive, requesting = _sequence_pair(yaml.safe_load(candidate))
+            return descriptive, requesting, candidate
+        except Exception as error:  # noqa: BLE001 - continue across candidates
+            last_error = error
+    raise ValueError(str(last_error)) from last_error
+
+
+def _json_sequence_pair(
+    content: str,
+) -> tuple[tuple[str, ...], tuple[str, ...], str]:
     stripped = content.strip()
-    if "```" in stripped:
-        raise ValueError("Markdown fences are not admitted around JSON")
-    return _sequence_pair(json.loads(stripped))
+    decoder = json.JSONDecoder()
+    candidates: list[str] = [stripped]
+    starts = tuple(match.start() for match in re.finditer(r"\{", content))
+    for start in reversed(starts):
+        try:
+            _document, end = decoder.raw_decode(content[start:])
+            candidates.append(content[start : start + end])
+        except json.JSONDecodeError:
+            continue
+    last_error: Exception = ValueError("no JSON object candidate was found")
+    for candidate in dict.fromkeys(candidates):
+        try:
+            descriptive, requesting = _sequence_pair(json.loads(candidate))
+            return descriptive, requesting, candidate.strip()
+        except Exception as error:  # noqa: BLE001 - continue across candidates
+            last_error = error
+    raise ValueError(str(last_error)) from last_error
 
 
-def _xml_sequence_pair(content: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    stripped = content.strip()
-    if (
-        not stripped.startswith("<response>")
-        or not stripped.endswith("</response>")
-        or "<?xml" in stripped
-        or "<!--" in stripped
-        or "```" in stripped
-    ):
-        raise ValueError("the XML wrapper is not the exact response envelope")
-    root = element_tree.fromstring(stripped)
-    if root.tag != "response" or root.attrib:
-        raise ValueError("the XML root must be an attribute-free response element")
+def _xml_document_pair(
+    candidate: str,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    root = element_tree.fromstring(candidate)
+    if root.tag != "response":
+        raise ValueError("the XML root is not response")
     blocks = tuple(root)
-    if tuple(block.tag for block in blocks) != ("descriptive", "requesting"):
-        raise ValueError("the XML blocks are missing or out of order")
-    if any(block.attrib for block in blocks):
-        raise ValueError("XML block attributes are not admitted")
+    block_names = tuple(block.tag for block in blocks)
+    if len(blocks) != 2 or set(block_names) != {"descriptive", "requesting"}:
+        raise ValueError("the XML response does not contain exactly the two blocks")
     if root.text and root.text.strip():
         raise ValueError("text outside the XML blocks is not admitted")
-    sentences: list[tuple[str, ...]] = []
+    sentences: dict[str, tuple[str, ...]] = {}
     for block in blocks:
         if block.text and block.text.strip():
             raise ValueError("text outside XML sentence elements is not admitted")
         elements = tuple(block)
-        if any(
-            sentence.tag != "sentence"
-            or sentence.attrib
-            or len(sentence)
-            or (sentence.tail and sentence.tail.strip())
-            for sentence in elements
-        ):
+        if any(sentence.tag != "sentence" for sentence in elements):
             raise ValueError("XML blocks may contain only sentence elements")
+        values = tuple(
+            "".join(sentence.itertext()).strip() for sentence in elements
+        )
+        if any(not value for value in values):
+            raise ValueError("every XML sentence must contain nonempty text")
+        if any(sentence.tail and sentence.tail.strip() for sentence in elements):
+            raise ValueError("text between XML sentence elements is not admitted")
         if block.tail and block.tail.strip():
             raise ValueError("text between XML blocks is not admitted")
-        sentences.append(tuple(sentence.text or "" for sentence in elements))
-    return sentences[0], sentences[1]
+        sentences[block.tag] = values
+    return sentences["descriptive"], sentences["requesting"]
+
+
+def _xml_sequence_pair(
+    content: str,
+) -> tuple[tuple[str, ...], tuple[str, ...], str]:
+    stripped = content.strip()
+    candidates: list[str] = [stripped]
+    closing = "</response>"
+    for match in reversed(tuple(re.finditer(r"<response(?:\s|>)", content))):
+        end = content.find(closing, match.start())
+        if end >= 0:
+            candidates.append(content[match.start() : end + len(closing)])
+    last_error: Exception = ValueError("no XML response candidate was found")
+    for candidate in dict.fromkeys(candidates):
+        try:
+            descriptive, requesting = _xml_document_pair(candidate)
+            return descriptive, requesting, candidate.strip()
+        except Exception as error:  # noqa: BLE001 - continue across candidates
+            last_error = error
+    raise ValueError(str(last_error)) from last_error
+
+
+_MARKDOWN_HEADING = re.compile(
+    r"^[ \t]{0,3}##[ \t]+(Descriptive|Requesting)[ \t]*#*[ \t]*$",
+    re.IGNORECASE,
+)
+_MARKDOWN_LIST_ITEM = re.compile(
+    r"^[ \t]{0,3}(?:[-*][ \t]+|\d+[.)][ \t]+)(.+)$"
+)
+
+
+def _markdown_document_pair(
+    candidate: str,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    lines = tuple(line for line in candidate.strip().splitlines() if line.strip())
+    heading_rows = tuple(
+        (index, match.group(1).casefold())
+        for index, line in enumerate(lines)
+        if (match := _MARKDOWN_HEADING.fullmatch(line)) is not None
+    )
+    if (
+        len(heading_rows) != 2
+        or {heading for _index, heading in heading_rows}
+        != {"descriptive", "requesting"}
+    ):
+        raise ValueError("the two Markdown headings are missing or repeated")
+    if heading_rows[0][0] != 0:
+        raise ValueError("text precedes the first Markdown block")
+    sections: dict[str, tuple[str, ...]] = {}
+    for ordinal, (begin, heading) in enumerate(heading_rows):
+        end = (
+            heading_rows[ordinal + 1][0]
+            if ordinal + 1 < len(heading_rows)
+            else len(lines)
+        )
+        item_lines = lines[begin + 1 : end]
+        matches = tuple(_MARKDOWN_LIST_ITEM.fullmatch(line) for line in item_lines)
+        if any(match is None for match in matches):
+            raise ValueError("Markdown blocks may contain only list items")
+        values = tuple(match.group(1) for match in matches if match is not None)
+        if any(not value.strip() for value in values):
+            raise ValueError("every Markdown list item must be nonempty")
+        sections[heading] = values
+    return sections["descriptive"], sections["requesting"]
 
 
 def _markdown_sequence_pair(
     content: str,
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    if "```" in content:
-        raise ValueError("Markdown code fences are not admitted")
-    lines = tuple(line for line in content.strip().splitlines() if line.strip())
-    if not lines or lines[0] != "## Descriptive":
-        raise ValueError("the descriptive Markdown heading is missing")
-    requesting_headings = tuple(
-        index for index, line in enumerate(lines) if line == "## Requesting"
+) -> tuple[tuple[str, ...], tuple[str, ...], str]:
+    stripped = content.strip()
+    candidates: list[str] = [stripped]
+    heading_positions = tuple(
+        match.start()
+        for match in re.finditer(
+            r"(?im)^[ \t]{0,3}##[ \t]+(?:Descriptive|Requesting)"
+            r"[ \t]*#*[ \t]*$",
+            content,
+        )
     )
-    if len(requesting_headings) != 1:
-        raise ValueError("the requesting Markdown heading is missing or repeated")
-    boundary = requesting_headings[0]
-    if any(line.startswith("#") for line in lines[1:boundary]):
-        raise ValueError("another Markdown heading appears in the descriptive block")
-    if any(line.startswith("#") for line in lines[boundary + 1 :]):
-        raise ValueError("another Markdown heading appears in the requesting block")
-    descriptive_lines = lines[1:boundary]
-    requesting_lines = lines[boundary + 1 :]
-    if any(
-        not line.startswith("- ")
-        for line in (*descriptive_lines, *requesting_lines)
-    ):
-        raise ValueError("every Markdown sentence must be one '- ' list item")
-    return (
-        tuple(line[2:] for line in descriptive_lines),
-        tuple(line[2:] for line in requesting_lines),
+    candidates.extend(
+        content[position:].strip() for position in reversed(heading_positions)
     )
+    last_error: Exception = ValueError("no Markdown block candidate was found")
+    for candidate in dict.fromkeys(candidates):
+        try:
+            descriptive, requesting = _markdown_document_pair(candidate)
+            return descriptive, requesting, candidate
+        except Exception as error:  # noqa: BLE001 - continue across candidates
+            last_error = error
+    raise ValueError(str(last_error)) from last_error
 
 
 def _tagged_text_sequence_pair(
     content: str,
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    lines = tuple(content.strip().splitlines())
+) -> tuple[tuple[str, ...], tuple[str, ...], str]:
+    start = content.rfind("[DESCRIPTIVE]")
+    end = content.find("[/REQUESTING]", max(start, 0))
+    candidate = (
+        content[start : end + len("[/REQUESTING]")].strip()
+        if start >= 0 and end >= 0
+        else content.strip()
+    )
+    lines = tuple(candidate.splitlines())
     if not lines or lines[0] != "[DESCRIPTIVE]":
         raise ValueError("the opening descriptive tag is missing")
     try:
@@ -403,13 +495,14 @@ def _tagged_text_sequence_pair(
     descriptive_lines = lines[1:descriptive_end]
     requesting_lines = lines[requesting_start + 1 : requesting_end]
     if any(
-        not line.startswith("- ")
+        not line.startswith("- ") or not line[2:].strip()
         for line in (*descriptive_lines, *requesting_lines)
     ):
-        raise ValueError("every tagged-text sentence must be one '- ' list item")
+        raise ValueError("every tagged-text sentence must be a nonempty '- ' item")
     return (
         tuple(line[2:] for line in descriptive_lines),
         tuple(line[2:] for line in requesting_lines),
+        candidate,
     )
 
 
@@ -423,15 +516,19 @@ def _parse_blocks(content: str, output_format: str) -> ParsedBlocks:
     }
     parser = parsers.get(output_format)
     if parser is None:
-        return ParsedBlocks("", "", (), (), "unknown_format", output_format)
+        return ParsedBlocks(
+            "", "", (), (), "", "unavailable", "unknown_format", output_format
+        )
     try:
-        descriptive, requesting = parser(content)
+        descriptive, requesting, envelope = parser(content)
     except Exception as error:  # noqa: BLE001 - parse failure is result data
         return ParsedBlocks(
             "",
             "",
             (),
             (),
+            "",
+            "unavailable",
             f"invalid_{output_format}",
             f"{type(error).__name__}: {error}",
         )
@@ -440,6 +537,8 @@ def _parse_blocks(content: str, output_format: str) -> ParsedBlocks:
         " ".join(requesting),
         descriptive,
         requesting,
+        envelope,
+        "whole_final" if envelope.strip() == content.strip() else "extracted",
         "parsed",
         "",
     )
@@ -463,12 +562,20 @@ def _send_once(
             raw = response.read().decode("utf-8", errors="replace")
             status = int(response.status)
         parsed = json.loads(raw)
-        message = parsed["choices"][0]["message"]
+        choice = parsed["choices"][0]
+        message = choice["message"]
+        usage = parsed.get("usage") or {}
+        completion_details = usage.get("completion_tokens_details") or {}
         return TransportResult(
             raw,
             _message_text(message.get("content")),
             _message_text(message.get("reasoning")),
             _message_text(message.get("reasoning_content")),
+            _message_text(choice.get("finish_reason")),
+            _optional_int(usage.get("prompt_tokens")),
+            _optional_int(usage.get("completion_tokens")),
+            _optional_int(usage.get("total_tokens")),
+            _optional_int(completion_details.get("reasoning_tokens")),
             "",
             status,
             False,
@@ -481,6 +588,11 @@ def _send_once(
             "",
             "",
             "",
+            "",
+            None,
+            None,
+            None,
+            None,
             f"http_{status}: {error.reason}",
             status,
             status == 429 or status >= 500,
@@ -491,6 +603,11 @@ def _send_once(
             "",
             "",
             "",
+            "",
+            None,
+            None,
+            None,
+            None,
             f"{type(error).__name__}: {error}",
             0,
             True,
@@ -543,7 +660,16 @@ def _run_request(
     parsed = (
         _parse_blocks(transport.response_content, str(row["output_format"]))
         if not transport.error
-        else ParsedBlocks("", "", (), (), "transport_error", transport.error)
+        else ParsedBlocks(
+            "",
+            "",
+            (),
+            (),
+            "",
+            "unavailable",
+            "transport_error",
+            transport.error,
+        )
     )
     parameters = {
         "temperature": float(labeler["temperature"]),
@@ -569,6 +695,11 @@ def _run_request(
     requesting_count = len(parsed.requesting_sentences)
     descriptive_expected = int(row["descriptive_sentence_count"])
     requesting_expected = int(row["requesting_sentence_count"])
+    reasoning_text = (
+        transport.response_reasoning
+        if transport.response_reasoning.strip()
+        else transport.response_reasoning_content
+    )
     return {
         "query_id": str(row["query_id"]),
         "span_id": str(row["span_id"]),
@@ -600,6 +731,11 @@ def _run_request(
         "pool_receipt_id": replica.receipt_id,
         "attempts": attempts,
         "http_status": transport.http_status,
+        "finish_reason": transport.finish_reason,
+        "prompt_tokens": transport.prompt_tokens,
+        "completion_tokens": transport.completion_tokens,
+        "total_tokens": transport.total_tokens,
+        "reasoning_tokens": transport.reasoning_tokens,
         "status": status,
         "started_at": started.isoformat(),
         "completed_at": completed.isoformat(),
@@ -611,6 +747,9 @@ def _run_request(
         "response_final": transport.response_content,
         "response_reasoning": transport.response_reasoning,
         "response_reasoning_content": transport.response_reasoning_content,
+        "reasoning_text": reasoning_text,
+        "response_envelope": parsed.response_envelope,
+        "wrapper_status": parsed.wrapper_status,
         "descriptive_sentences_json": json.dumps(
             parsed.descriptive_sentences, ensure_ascii=False
         ),
@@ -710,7 +849,7 @@ def _publish_result_rows(
             destination,
             part,
             metadata={
-                "format": "minimax_h3_two_block_query_results_v1",
+                "format": "minimax_h3_query_results_v2",
                 "phase": "queries",
             },
         )

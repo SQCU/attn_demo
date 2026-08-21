@@ -28,8 +28,11 @@ __global__ void accumulate_avc_query_child_moments_kernel(
     const std::int64_t* contribution_unique_rows,
     const std::int64_t* contribution_count,
     std::int64_t contribution_capacity,
-    const std::int64_t* unique_keys,
-    std::int64_t unique_capacity,
+    const std::int64_t* query_unique_keys,
+    std::int64_t query_unique_capacity,
+    const std::int64_t* sample_hash_keys,
+    const std::int64_t* sample_hash_rows,
+    std::int64_t sample_hash_capacity,
     const std::int64_t* image_sizes,
     std::int64_t packet_capacity,
     const std::uint8_t* sample_values,
@@ -53,9 +56,10 @@ __global__ void accumulate_avc_query_child_moments_kernel(
        contribution +=
            static_cast<std::int64_t>(gridDim.x) * kAvcMomentWarps) {
     const std::int64_t query = contribution_query_ids[contribution];
-    const std::int64_t unique = contribution_unique_rows[contribution];
+    const std::int64_t query_unique =
+        contribution_unique_rows[contribution];
     if (query < 0 || query >= query_capacity ||
-        unique < 0 || unique >= unique_capacity) {
+        query_unique < 0 || query_unique >= query_unique_capacity) {
       if (lane == 0) atomicCAS(status,0,2);
       continue;
     }
@@ -67,10 +71,11 @@ __global__ void accumulate_avc_query_child_moments_kernel(
       if (lane == 0) atomicCAS(status,0,3);
       continue;
     }
-    const std::int64_t key = unique_keys[unique];
+    const std::int64_t key = query_unique_keys[query_unique];
+    const std::int64_t sample = avc_sparse_demand_find(
+        key,sample_hash_keys,sample_hash_rows,sample_hash_capacity);
     const std::int64_t packet = key >> 32;
     const int address = static_cast<int>(key & 0xffffffffll);
-    const std::int64_t sample = unique;
     if (sample < 0 || sample >= sample_capacity ||
         sample_states[sample] < 2) {
       if (lane == 0) atomicCAS(status,0,2);
@@ -239,7 +244,9 @@ void avc_query_child_moments_cuda_out(
     const at::Tensor& contribution_query_ids,
     const at::Tensor& contribution_unique_rows,
     const at::Tensor& contribution_count,
-    const at::Tensor& unique_keys,
+    const at::Tensor& query_unique_keys,
+    const at::Tensor& sample_hash_keys,
+    const at::Tensor& sample_hash_rows,
     const at::Tensor& image_sizes,
     const at::Tensor& sample_values,
     const at::Tensor& sample_states,
@@ -279,8 +286,14 @@ void avc_query_child_moments_cuda_out(
           contribution_unique_rows.numel() == contribution_query_ids.numel() &&
           contribution_count.is_cuda() &&
           contribution_count.scalar_type() == at::kLong &&
-      contribution_count.numel() == 1 && unique_keys.is_cuda() &&
-          unique_keys.scalar_type() == at::kLong && image_sizes.is_cuda() &&
+      contribution_count.numel() == 1 && query_unique_keys.is_cuda() &&
+          query_unique_keys.scalar_type() == at::kLong &&
+          sample_hash_keys.is_cuda() &&
+          sample_hash_keys.scalar_type() == at::kLong &&
+          sample_hash_rows.is_cuda() &&
+          sample_hash_rows.scalar_type() == at::kLong &&
+          sample_hash_rows.numel() == sample_hash_keys.numel() &&
+          image_sizes.is_cuda() &&
           image_sizes.scalar_type() == at::kLong && image_sizes.dim() == 2 &&
           image_sizes.size(1) == 2,
       "AVC child moment contribution relation is invalid");
@@ -354,8 +367,11 @@ void avc_query_child_moments_cuda_out(
       contribution_query_ids.data_ptr<std::int64_t>(),
       contribution_unique_rows.data_ptr<std::int64_t>(),
       contribution_count.data_ptr<std::int64_t>(),
-      contribution_unique_rows.numel(),unique_keys.data_ptr<std::int64_t>(),
-      unique_keys.numel(),image_sizes.data_ptr<std::int64_t>(),
+      contribution_unique_rows.numel(),
+      query_unique_keys.data_ptr<std::int64_t>(),query_unique_keys.numel(),
+      sample_hash_keys.data_ptr<std::int64_t>(),
+      sample_hash_rows.data_ptr<std::int64_t>(),sample_hash_keys.numel(),
+      image_sizes.data_ptr<std::int64_t>(),
       image_sizes.size(0),sample_values.data_ptr<std::uint8_t>(),
       sample_states.data_ptr<std::uint8_t>(),sample_values.size(0),
       color_transform.data_ptr<float>(),
@@ -401,7 +417,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor query_bounds, Tensor query_normalization_spans, "
       "Tensor query_valid, Tensor contribution_query_ids, "
       "Tensor contribution_unique_rows, Tensor contribution_count, "
-      "Tensor unique_keys, Tensor image_sizes, "
+      "Tensor query_unique_keys, Tensor sample_hash_keys, "
+      "Tensor sample_hash_rows, Tensor image_sizes, "
       "Tensor sample_values, Tensor sample_states, "
       "Tensor work_group_ids, Tensor active_scale_count, "
       "Tensor color_transform, int document_capacity, "

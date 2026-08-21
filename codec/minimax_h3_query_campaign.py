@@ -134,33 +134,49 @@ _OUTPUT_FORMAT_INSTRUCTIONS = {
         "Emit one valid YAML mapping with exactly two keys in this order: "
         "descriptive, then requesting. Each value is a YAML sequence of "
         "double-quoted sentence strings. Do not use a document preamble, tags, "
-        "comments, or a Markdown code fence."
+        "comments, or a Markdown code fence. Repeat each list-item line to the "
+        "requested count, using this literal envelope:\n"
+        'descriptive:\n  - "<complete sentence>"\n'
+        'requesting:\n  - "<complete sentence>"'
     ),
     "xml": (
         "Emit one valid XML <response> element containing exactly one "
         "<descriptive> element followed by exactly one <requesting> element. "
         "Each block contains only <sentence> elements, one complete sentence "
         "per element. Escape XML text and emit no declaration, attributes, "
-        "comments, or Markdown code fence."
+        "comments, or Markdown code fence. Repeat the sentence element to the "
+        "requested count, using this literal envelope:\n"
+        "<response>\n<descriptive>\n<sentence>complete sentence</sentence>\n"
+        "</descriptive>\n<requesting>\n<sentence>complete sentence</sentence>\n"
+        "</requesting>\n</response>"
     ),
     "markdown": (
         "Emit Markdown with exactly the heading ## Descriptive, its unordered "
         "list of sentence strings, then the heading ## Requesting and its "
         "unordered list of sentence strings. Every list item begins with '- ' "
         "and contains one complete sentence. Emit no other headings, prose, "
-        "metadata, or code fence."
+        "metadata, or code fence. Repeat each list-item line to the requested "
+        "count, using this literal envelope:\n"
+        "## Descriptive\n- <complete sentence>\n"
+        "## Requesting\n- <complete sentence>"
     ),
     "json": (
         "Emit one valid JSON object with exactly two keys in this order: "
         '"descriptive", then "requesting". Each value is an array of JSON '
         "strings with one complete sentence per element. Emit no Markdown code "
-        "fence or surrounding commentary."
+        "fence or surrounding commentary. Repeat the array element to the "
+        "requested count, using this literal envelope:\n"
+        '{"descriptive":["<complete sentence>"],'
+        '"requesting":["<complete sentence>"]}'
     ),
     "tagged_text": (
         "Emit exactly [DESCRIPTIVE] on its own line, then one '- ' list item "
         "per descriptive sentence, then [/DESCRIPTIVE] on its own line, then "
         "[REQUESTING] on its own line, one '- ' list item per requesting "
-        "sentence, and [/REQUESTING] on its own line. Emit nothing else."
+        "sentence, and [/REQUESTING] on its own line. Repeat each list-item "
+        "line to the requested count and emit nothing else, using this literal "
+        "envelope:\n[DESCRIPTIVE]\n- <complete sentence>\n[/DESCRIPTIVE]\n"
+        "[REQUESTING]\n- <complete sentence>\n[/REQUESTING]"
     ),
 }
 
@@ -619,7 +635,8 @@ def _query_prompt(
         "to that interpretation. Write exactly "
         f"{requesting_sentence_count} complete sentence strings that together "
         "form concrete video-synthesis guidance. Apply this semantic relation "
-        f"between the interpreted input and requested output: {directive.instruction}\n\n"
+        "between the interpreted input and requested output: "
+        f"{directive.instruction}\n\n"
         "Privately reason back and forth between the visual interpretation and "
         "the counterfactual request for as long as useful before emitting the "
         "final blocks. Do not expose scratch work as a third block. The final "
