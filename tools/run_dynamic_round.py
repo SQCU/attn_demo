@@ -103,10 +103,11 @@ def stage_plan(record: dict) -> dict:
     # summarizing, so the returned dict is the artifact — written unchanged.
     owners = {site_owner(c) for c in record["instance_classes"]}
     plan = infer_numeric_refinements.analyze(sample_dir, owners=owners)
-    if not plan:
-        return {"plan_rungs": None, "gemm_sites": 0}
-    write_json_atomic(sample_dir / PLAN_FILENAME, plan)
-    return {"plan_rungs": plan["rungs"], "gemm_sites": plan["gemm_sites"]}
+    if plan is None:  # missing static evidence — distinct from analyzed-empty
+        return {"plan_rungs": None, "gemm_sites": 0, "plan_status": "static_evidence_missing"}
+    written = infer_numeric_refinements.write_plan(sample_dir, plan)  # ONE writer, one condition
+    return {"plan_rungs": plan.get("rungs"), "gemm_sites": plan.get("gemm_sites", 0),
+            "plan_written": written}
 
 
 DYNAMIC_SAMPLE_STAGES = (

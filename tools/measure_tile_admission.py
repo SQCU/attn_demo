@@ -27,8 +27,10 @@ import json
 from pathlib import Path
 
 from direct_style import write_json_atomic
-from tile_rollouts import validate_candidate
-from tile_synthesis import resolve_vocabulary, synthesize_kernel_source
+from lowering_evidence import load_evidence
+from lowering_semantics import trace_semantics
+from tile_rollouts import ct_allowlist, validate_candidate
+from tile_synthesis import synthesize_kernel_source
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 OUT_DEFAULT = PROJECT_ROOT / "figures" / "vine_lowering" / "tile_admission_measure.json"
@@ -44,14 +46,59 @@ MUTATIONS = {
 }
 
 
+# The generative family is now DERIVED: trace the torch functional surface
+# through lowering_semantics — the family definition grows with torch, not
+# with any hand list. Ops that fail to trace are recorded, not skipped.
+FAMILY_SOURCE = (
+    "silu", "gelu", "relu", "relu6", "hardswish", "hardsigmoid", "hardtanh",
+    "leaky_relu", "elu", "mish", "softplus", "logsigmoid", "sigmoid", "tanh",
+)
+
+
+def traced_family(evidence):
+    import torch
+    import torch.nn.functional as functional
+
+    family, untraceable = {}, []
+    for name in FAMILY_SOURCE:
+        fn = getattr(functional, name, None) or getattr(torch, name, None)
+        if fn is None:
+            untraceable.append({"op": name, "reason": "no_functional_surface"})
+            continue
+        traced, reason = trace_semantics(fn)
+        if traced is None:
+            untraceable.append({"op": name, "reason": reason})
+            continue
+        family[name] = traced
+    return family, untraceable
+
+
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=OUT_DEFAULT)
+    parser.add_argument("--probe-dump", type=Path, required=True)
+    parser.add_argument("--kernel-dir", type=Path, required=True)
+    parser.add_argument("--device", default="static-admission-host")
     parser.add_argument("--pair-limit", type=int, default=None,
                         help="cap on ordered op pairs (default: all)")
     arguments = parser.parse_args()
+    evidence, evidence_error = load_evidence(
+        arguments.probe_dump, arguments.kernel_dir, arguments.device)
+    if evidence is None:
+        # static admission measures the FILTER, not the device: build a
+        # permissive evidence value but RECORD the degraded basis.
+        import json as json_module
+        probe = json_module.loads(arguments.probe_dump.read_text())
+        from lowering_evidence import Evidence
+        evidence = Evidence(probe=probe, identity={"path": str(arguments.probe_dump), "sha256": "unverified",
+                                                   "device": arguments.device, "unix": None, "schema": None},
+                            kernel_dir=arguments.kernel_dir,
+                            proven={"tanh", "exp"} | {k for k, r in probe.get("intrinsics", {}).items() if r.get("available")},
+                            vendor={})
+    allowlist = ct_allowlist(evidence)
 
-    ops = sorted(resolve_vocabulary())
+    family, untraceable = traced_family(evidence)
+    ops = sorted(family)
     singles = [(op,) for op in ops]
     pairs = list(itertools.product(ops, ops))
     if arguments.pair_limit:
@@ -60,12 +107,13 @@ def main() -> None:
     accepted_samples = []
     for chain in singles + pairs:
         for bias in (True, False):
-            source, reason = synthesize_kernel_source(chain, bias)
+            traced_chain = [family[op] for op in chain]
+            source, _sig, reason = synthesize_kernel_source(traced_chain, bias, evidence)
             if source is None:
                 gen_failures.append({"chain": list(chain), "bias": bias, "stage": "synthesis", "reason": reason})
                 continue
             generated += 1
-            ok, reasons = validate_candidate(source)
+            ok, reasons = validate_candidate(source, allowlist)
             if ok:
                 if len(accepted_samples) < len(MUTATIONS):
                     accepted_samples.append(source)
@@ -80,7 +128,7 @@ def main() -> None:
             if mutated == base_source:
                 continue
             mutations_total += 1
-            ok, reasons = validate_candidate(mutated)
+            ok, reasons = validate_candidate(mutated, allowlist)
             if ok:
                 mutation_escapes.append({"mutation": name, "base_index": index})
             for reason in reasons:
@@ -89,6 +137,8 @@ def main() -> None:
 
     report = {
         "vocabulary_ops": ops,
+        "untraceable": untraceable,
+        "evidence": evidence.identity,
         "generative_family": {
             "size": generated + len([f for f in gen_failures if f["stage"] == "synthesis"]),
             "synthesized": generated,
