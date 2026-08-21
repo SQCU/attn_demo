@@ -13,7 +13,7 @@
     "configuration": "configs/data/dragon_sparse_multilod_overfit_point.json"
   },
   "training": {
-    "maximum_training_seconds": 120.0
+    "maximum_training_seconds": 360
   },
   "evaluation": {
     "output_directory": "figures/training_evidence/sit_sparse_multilod_rvq_overfit_2min",
