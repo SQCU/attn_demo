@@ -192,9 +192,14 @@ def main() -> None:
               "sites_composed": None, "rows": {}}
 
     torch.manual_seed(arguments.seed)
-    model = timm.create_model(model_name, pretrained=False).eval().to(arguments.device)
+    model = timm.create_model(model_name, pretrained=False).eval()
+    ledger_dtype = ledger.get("example_dtype", "float32")
+    if ledger_dtype != "float32":
+        model = model.to(getattr(torch, ledger_dtype))
+    model = model.to(arguments.device)
+    report["dtype"] = ledger_dtype
     example = torch.randn(arguments.batch, *model.default_cfg["input_size"],
-                          device=arguments.device)
+                          device=arguments.device, dtype=getattr(torch, ledger_dtype))
     exported, export_error = attempt(lambda: torch.export.export(
         model, (example,)))
     if export_error is not None:

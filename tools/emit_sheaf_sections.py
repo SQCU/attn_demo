@@ -140,12 +140,18 @@ def section_interval(section: dict, index: list) -> tuple:
 
 
 def emit_sections(model_name: str, sheaf_plan_path: Path, evidence, min_width: int = 3,
-                  batch: int = 2) -> dict:
+                  batch: int = 2, dtype: str = "float32") -> dict:
     import timm
 
     model = timm.create_model(model_name, pretrained=False).eval()
+    if dtype != "float32":
+        # The planned rung: traces carry the lowered dtype so derived
+        # kernels load/mma at it (fp32 traces produced CUDA-core fp32
+        # mma — 240x off tensor-core rate; the plans say bf16).
+        model = model.to(getattr(torch, dtype))
     size = model.default_cfg["input_size"]
-    example = torch.randn(batch, *size)
+    example = torch.randn(batch, *size, dtype=model.patch_embed.proj.weight.dtype
+                          if hasattr(model, "patch_embed") else getattr(torch, dtype))
     exported = torch.export.export(model, (example,))
     gm = exported.graph_module
     index = fx_index(gm)
@@ -294,6 +300,7 @@ def emit_sections(model_name: str, sheaf_plan_path: Path, evidence, min_width: i
     kernels = sorted({c["sig"] for r in ledger for c in r.get("chunks", []) if "sig" in c})
     all_chunks = [c for r in ledger for c in r.get("chunks", [])]
     return {"model": model_name, "example_batch": int(example.shape[0]),
+            "example_dtype": str(example.dtype).replace("torch.", ""),
             "traced_dtype": "fp32_export_meta (TRT leg was fp16 — recorded, not reconciled)",
             "sections_considered": len(ledger),
             "emitted": len(emitted),
@@ -321,6 +328,8 @@ def main() -> None:
     parser.add_argument("--batch", type=int, default=2,
                         help="example batch for export/trace; alias tails and collapse "
                              "contracts are shape-bound, so emit at the measurement batch")
+    parser.add_argument("--dtype", default="float32", choices=("float32", "bfloat16", "float16"),
+                        help="cast model+example before export so traces carry the planned rung")
     parser.add_argument("--device-name", default=None,
                         help="expected device identity for the evidence loader; "
                              "default reads the dump's own recorded device")
@@ -334,7 +343,7 @@ def main() -> None:
         print(f"evidence refused: {evidence_error}")
         raise SystemExit(2)
     result = emit_sections(arguments.model, Path(arguments.sheaf_plan), evidence,
-                           batch=arguments.batch)
+                           batch=arguments.batch, dtype=arguments.dtype)
     from direct_style import write_json_atomic
     write_json_atomic(arguments.out_ledger, result)
     print(f"{result['model']}: {result['emitted']} emitted / {result['excluded']} excluded / "
