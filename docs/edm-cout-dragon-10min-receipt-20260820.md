@@ -56,11 +56,19 @@ evaluation (`ebc1b10e`) both blocked startup and are fixed on main.
 
 ## Strict evaluation battery: blocked by a HEAD regression
 
-The public-route checkpoint evaluation crashes with an asynchronous
-CUDA illegal memory access inside `decode_sit_with_capacity_growth` on
-BOTH arms, including the reference with the ablation disabled (its
-c_out path is inert), so the regression pre-exists this change and sits
-in the public decode kernels of current main.  Periodic live
-evaluations fail identically.  The strict MSE/correlation/histogram/KL
-comparison is therefore pending that repair; training-side reference
-metrics above are complete.
+The public-route checkpoint evaluation crashes on BOTH arms, including
+the reference whose c_out path is inert, so the regression pre-exists
+this change.  CUDA_LAUNCH_BLOCKING localization: the illegal memory
+access fires during CUDA graph replay in
+`publish_counted_epsilon_ztc_program`
+(`src/dnn/modules/counted_epsilon_ztc_publication.py:327`), the
+workspace-owned public-route publication graph — the same
+grown-arena/stale-captured-pointer failure class as the August
+HumanSand replay incident, and adjacent to the current arena-residency
+commits ("Keep video execution arenas resident across demand counts",
+"Bound live video slots by publication batch").  Periodic live
+evaluations fail identically.  The strict
+MSE/correlation/histogram/KL comparison is pending that repair;
+training-side reference metrics above are complete, and both arms'
+telemetry is mirrored to
+`figures/training_evidence/edm_cout_ablation_ws1/` locally.
