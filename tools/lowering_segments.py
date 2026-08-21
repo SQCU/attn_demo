@@ -168,3 +168,49 @@ def derive_segment(segment, graph, example_values: dict) -> dict:
     return {"nodes": [n.name for n in segment], "external": [n.name for n in external],
             "kind": "pointwise_segment" if traced else "declined",
             "traced": [traced] if traced else None, "reason": reason}
+
+
+def partition_free_cutset(graph, example_values: dict, capacity_bytes: float,
+                          include_anchors: bool = True) -> dict:
+    """Free-cut-set segmentation of an FX graph via the boring k-cut DP.
+
+    Edge weight = crossing tensor's bytes converted to microseconds at
+    device bandwidth; cut overhead = one kernel boundary (device_model.
+    BOUNDARY_US); node footprint = output bytes (residency proxy);
+    anchors = the v1 grammar's forced boundaries. The DP then CHOOSES
+    the remaining cuts — capacity-forced cuts land on thin tensors
+    instead of wherever a greedy sweep happened to stop.
+    """
+
+    from boring_kcut import boring_kcut
+    from device_model import BOUNDARY_US, HBM_BW_BYTES_PER_US
+
+    memo: dict = {}
+    nodes, edges = [], []
+    fx_nodes = [n for n in graph.nodes if n.op not in ("placeholder", "output", "get_attr")]
+    in_set = set(fx_nodes)
+
+    def nbytes(name):
+        meta = example_values.get(name)
+        if meta is None:
+            return None
+        numel = 1
+        for d in meta.shape:
+            numel *= int(d)
+        return numel * meta.dtype.itemsize if hasattr(meta.dtype, "itemsize") else numel * 2
+
+    skipped = []
+    for node in fx_nodes:
+        size = nbytes(node.name)
+        if size is None:
+            skipped.append(node.name)
+            continue
+        kind = classify_node(node, memo)
+        nodes.append((node.name, float(size), kind.startswith("anchor") and include_anchors))
+        for consumer in node.users:
+            if consumer in in_set:
+                edges.append((node.name, consumer.name, size / HBM_BW_BYTES_PER_US))
+    result = boring_kcut(nodes, edges, capacity=capacity_bytes, cut_overhead=BOUNDARY_US)
+    result["skipped_no_meta"] = skipped
+    result["units"] = "cut costs in microseconds (bytes/BW + boundary)"
+    return result
