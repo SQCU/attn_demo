@@ -381,7 +381,12 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
             slots = []
             for slot in step.get("args", []):
                 if isinstance(slot, str):
-                    resolved = resolve(slot)
+                    # Inside an operand chain the transpose parity of every
+                    # reachable identity was ALREADY consumed by side_chain
+                    # (same traversal) into the bake decision — resolution
+                    # here needs value identity only, so parity discards
+                    # into a throwaway box rather than double-counting.
+                    resolved = resolve(slot, [False])
                     slots.append(rename.get(resolved, tile_var if resolved in (a_root, b_root) else resolved))
                 else:
                     slots.append(repr(slot))
@@ -432,7 +437,10 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
         slots = []
         for slot in step.get("args", []):
             if isinstance(slot, str):
-                slots.append(rename.get(resolve(slot), str(resolve(slot))))
+                resolved = resolve(slot)
+                if resolved == "__transposed_value_in_scalar_position__":
+                    return None, None, f"transposed_value_in_scalar_position: {name}"
+                slots.append(rename.get(resolved, str(resolved)))
             else:
                 slots.append(repr(slot))
         if step["prim"] == "astype":
