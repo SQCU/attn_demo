@@ -24,5 +24,8 @@
   },
   "evaluation": {
     "output_directory": "figures/training_evidence/sit_sparse_multilod_logu_edm_cout_bf16_10min"
+  },
+  "optimizer": {
+    "fused": false
   }
 }
