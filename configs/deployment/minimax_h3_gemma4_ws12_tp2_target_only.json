@@ -10,15 +10,13 @@
       ["PATH", "/data/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"],
       ["HF_HUB_OFFLINE", "1"],
       ["TRANSFORMERS_OFFLINE", "1"],
-      ["CPATH", "/data/venv/lib/python3.12/site-packages/nvidia/cu13/include"],
-      ["LIBRARY_PATH", "/data/venv/lib/python3.12/site-packages/nvidia/cu13/lib:/usr/local/cuda/lib64"],
-      ["LD_LIBRARY_PATH", "/data/venv/lib/python3.12/site-packages/nvidia/cu13/lib:/usr/local/cuda/lib64"],
       ["VLLM_LOGGING_LEVEL", "WARNING"]
     ],
     "server_arguments": [
       ["--host", "0.0.0.0"],
       ["--tensor-parallel-size", "2"],
       ["--distributed-executor-backend", "mp"],
+      ["--disable-custom-all-reduce"],
       ["--dtype", "bfloat16"],
       ["--model-impl", "vllm"],
       ["--max-model-len", "32768"],
