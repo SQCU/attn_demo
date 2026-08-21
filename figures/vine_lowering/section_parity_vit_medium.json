@@ -1,0 +1,100 @@
+{
+ "model": "vit_medium_patch16_reg1_gap_256",
+ "device": "NVIDIA GeForce RTX 5090",
+ "seed": 0,
+ "rows": [
+  {
+   "sig": "62f6cb14075e",
+   "anchor_node": "linear",
+   "kernel": "figures/vine_lowering/tile_kernels/k_62f6cb14075e.py",
+   "reference_outputs": 3,
+   "kernel_outputs": 3,
+   "outputs": [
+    {
+     "max_abs": 9.08970832824707e-07,
+     "max_rel": 0.0078125,
+     "shape": [
+      2,
+      8,
+      257,
+      64
+     ]
+    },
+    {
+     "max_abs": 9.5367431640625e-07,
+     "max_rel": 0.08888889104127884,
+     "shape": [
+      2,
+      8,
+      257,
+      64
+     ]
+    },
+    {
+     "max_abs": 9.5367431640625e-07,
+     "max_rel": 0.20116567611694336,
+     "shape": [
+      2,
+      8,
+      257,
+      64
+     ]
+    }
+   ]
+  },
+  {
+   "sig": "60e76c07aa8a",
+   "anchor_node": "linear_1",
+   "kernel": "figures/vine_lowering/tile_kernels/k_60e76c07aa8a.py",
+   "reference_outputs": 1,
+   "kernel_outputs": 1,
+   "outputs": [
+    {
+     "max_abs": 1.862645149230957e-09,
+     "max_rel": 2.1383964110555098e-07,
+     "shape": [
+      2,
+      257,
+      512
+     ]
+    }
+   ]
+  },
+  {
+   "sig": "9986bbb40f56",
+   "anchor_node": "linear_2",
+   "kernel": "figures/vine_lowering/tile_kernels/k_9986bbb40f56.py",
+   "reference_outputs": 1,
+   "kernel_outputs": 1,
+   "outputs": [
+    {
+     "max_abs": 0.0003762245178222656,
+     "max_rel": 0.1229342371225357,
+     "shape": [
+      2,
+      257,
+      2048
+     ]
+    }
+   ]
+  },
+  {
+   "sig": "4ce9318cbe5a",
+   "anchor_node": "linear_3",
+   "kernel": "figures/vine_lowering/tile_kernels/k_4ce9318cbe5a.py",
+   "reference_outputs": 1,
+   "kernel_outputs": 1,
+   "outputs": [
+    {
+     "max_abs": 2.9802322387695312e-08,
+     "max_rel": 1.1858375614792749e-07,
+     "shape": [
+      2,
+      257,
+      512
+     ]
+    }
+   ]
+  }
+ ]
+}
