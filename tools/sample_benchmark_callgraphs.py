@@ -203,7 +203,15 @@ def pipeline(entry: str, suite: str, out_dir: Path, extra_entries: list[str] | N
     directory.mkdir(parents=True, exist_ok=True)
     name = "callgraph"
     record: dict[str, object] = {"suite": suite, "entry": entry, "dir": str(directory)}
-    source_root = str(site_packages() / (entry.split(".")[0]))
+    # Entry packages resolve from the REPO ROOT first (generated
+    # sourcegraphs — e.g. TRT's restructured programs — are local
+    # packages), then site-packages (timm/transformers populations).
+    top_package = entry.split(".")[0]
+    local_package = PROJECT_ROOT / top_package
+    if local_package.exists():
+        source_root = str(local_package)
+    else:
+        source_root = str(site_packages() / top_package)
     stages = record["stages"] = {}
     emit_command = [PYTHON, "tools/emit_encoder_callgraph_vine.py", "--entry", entry,
                     "--source-root", source_root, "--out-dir", str(directory), "--name", name]

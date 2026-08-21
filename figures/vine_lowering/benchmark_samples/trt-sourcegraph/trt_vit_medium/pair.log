@@ -1,0 +1,19 @@
+paired 36 fragments; 437 py-node attachments
+loops: 0 (Counter())
+loops with kernel calls: 0
+loops whose iterations are independent (no reassigned local live across the loop): 0
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 14
+   12x f_trt_gemm_matmul_add -> f_trt_kgen_add -> f_trt_kgen_add_mul_sqrt_cast_div
+   12x f_trt_kgen_add -> f_trt_kgen_add_mul_sqrt_cast_div -> f_trt_kgen_kgen
+   12x f_trt_kgen_add_mul_sqrt_cast_div -> f_trt_kgen_kgen -> f_trt_kgen_add_mul_sqrt_cast_div
+   12x f_trt_kgen_kgen -> f_trt_kgen_add_mul_sqrt_cast_div -> f_trt_kgen_matmul_softmax
+   11x f_trt_kgen_add_mul_sqrt_cast_div -> f_trt_kgen_matmul_softmax -> f_trt_gemm_matmul_add
+   11x f_trt_kgen_matmul_softmax -> f_trt_gemm_matmul_add -> f_trt_kgen_mul_add_layernormalization
+   11x f_trt_gemm_matmul_add -> f_trt_kgen_mul_add_layernormalization -> f_trt_fusion_matmul_mul_add_div_erf
+   11x f_trt_kgen_mul_add_layernormalization -> f_trt_fusion_matmul_mul_add_div_erf -> f_trt_gemm_matmul_add
+   10x f_trt_fusion_matmul_mul_add_div_erf -> f_trt_gemm_matmul_add -> f_trt_kgen_mul_add_layernormalization
+   10x f_trt_gemm_matmul_add -> f_trt_kgen_mul_add_layernormalization -> f_trt_gemm_matmul_add
+python locals: 176; forked (read >1): 31; dropped unread: 39
+type conflicts recorded: 10
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/trt-sourcegraph/trt_vit_medium/callgraph.paired.json

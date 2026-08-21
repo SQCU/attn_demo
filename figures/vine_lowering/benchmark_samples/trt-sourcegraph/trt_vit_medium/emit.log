@@ -1,0 +1,3 @@
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/trt-sourcegraph/trt_vit_medium/callgraph.vi (18 fns, 17 leaf kernels, 475 py nodes, 493 dataflow edges, 2 structs); 0 holes at type conflicts, 10 unification conflicts
+constructs: call=141, leaf_call=61
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/trt-sourcegraph/trt_vit_medium/callgraph.manifest.json and /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/trt-sourcegraph/trt_vit_medium/callgraph.pygraph.json

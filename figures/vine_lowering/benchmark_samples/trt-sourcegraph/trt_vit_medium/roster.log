@@ -1,0 +1,3 @@
+leaf surfaces: {'python_plumbing': 6, 'torch_functional': 11}
+roster counts: {}
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/trt-sourcegraph/trt_vit_medium/callgraph.transform_roster.json
