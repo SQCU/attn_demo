@@ -10,18 +10,25 @@ residency from the authoritative 160-routed-plus-two-shared architecture.
 from __future__ import annotations
 
 import json
+import math
 import time
 
 import torch
 
 from codec.minimax_h3_attention_compiler import (
     compile_h3_attention_support_homotopy,
-    dense_attention_far_field_targets,
-    h3_attention_flex_mask,
 )
 from codec.minimax_h3_humansand import (
+    ArtifactHumanSandH3InferenceSwiGLU,
+    ArtifactHumanSandH3MeasuredSwiGLU,
     ArtifactHumanSandH3SparseSwiGLU,
     construct_h3_humansand_ffn_artifact,
+)
+from codec.minimax_h3_measurement import (
+    allocate_h3_canonical_measurement_workspace,
+    capture_h3_canonical_measurement,
+    construct_h3_canonical_measurement_program,
+    execute_h3_canonical_measurement,
 )
 from codec.minimax_h3_sparse_compiler import (
     H3AtomSignatures,
@@ -33,50 +40,18 @@ from codec.minimax_h3_sparse_compiler import (
 from src.dnn.modules.minimax_h3_sparse_ffn import reference_selected_h3_swiglu
 
 
-def _attention_support_metrics(device: torch.device) -> tuple[dict, ...]:
-    sequence = 256
-    positions = torch.arange(sequence, device=device)
-    distance = (positions[:, None] - positions[None, :]).abs()
-    local = distance <= 8
-    mandatory = torch.eye(sequence, dtype=torch.bool, device=device)
-    probabilities = torch.softmax(
-        torch.randn(2, 4, sequence, sequence, device=device),
-        dim=-1,
-    )
+def _attention_support_schedule(device: torch.device) -> tuple[dict, ...]:
+    """Publish the authored homotopy without constructing a dense S-by-S field."""
+
     homotopy = compile_h3_attention_support_homotopy(
         torch.tensor((0.0, 0.5, 1.0), device=device)
     )
-    supports = tuple(
-        dense_attention_far_field_targets(
-            probabilities,
-            local,
-            mandatory,
-            fraction,
-        )
-        for fraction in homotopy.retained_fractions
-    )
     return tuple(
         {
-            "retained_fraction": float(support.retained_fraction),
-            "minimum_index_count": int(support.selected_counts.amin()),
-            "mean_index_count": float(support.selected_counts.float().mean()),
-            "maximum_index_count": int(support.selected_counts.amax()),
-            "flex_mask_density": float(
-                h3_attention_flex_mask(support).float().mean()
-            ),
-            "far_field_mass_regret": float(
-                torch.where(
-                    support.far_field_mass > 0,
-                    1.0
-                    - support.selected_mass
-                    / support.far_field_mass.clamp_min(
-                        torch.finfo(support.far_field_mass.dtype).tiny
-                    ),
-                    torch.zeros_like(support.far_field_mass),
-                ).mean()
-            ),
+            "retained_fraction": float(fraction),
+            "measurement": "native measured indexer sparse tape",
         }
-        for support in supports
+        for fraction in homotopy.retained_fractions
     )
 
 
@@ -143,6 +118,26 @@ def _elapsed_milliseconds(call, repetitions: int) -> float:
     begin.record()
     for _ in range(repetitions):
         call()
+    end.record()
+    torch.cuda.synchronize()
+    return float(begin.elapsed_time(end)) / repetitions
+
+
+def _captured_milliseconds(call, repetitions: int) -> float:
+    """Capture one already-constructed static call and time graph replay."""
+
+    for _ in range(2):
+        call()
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph, capture_error_mode="thread_local"):
+        call()
+    graph.replay()
+    torch.cuda.synchronize()
+    begin = torch.cuda.Event(enable_timing=True)
+    end = torch.cuda.Event(enable_timing=True)
+    begin.record()
+    for _ in range(repetitions):
+        graph.replay()
     end.record()
     torch.cuda.synchronize()
     return float(begin.elapsed_time(end)) / repetitions
@@ -232,8 +227,19 @@ def main() -> None:
         device=device,
     )
     amplitudes = torch.ones(tokens, 16, device=device)
+    inference_module = ArtifactHumanSandH3InferenceSwiGLU(
+        module,
+        tokens * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.expert_counts.active,
+    )
+    measured_module = ArtifactHumanSandH3MeasuredSwiGLU(
+        module,
+        tokens * MINIMAX_H3_SPARSE_FFN_TOPOLOGY.expert_counts.active,
+    )
 
     native = module(hidden, logits, amplitudes)
+    with torch.no_grad():
+        inference = inference_module(hidden, logits, amplitudes)
+        measured = measured_module(hidden, logits, amplitudes)
     reference_hidden = hidden.detach().clone().requires_grad_(True)
     reference_routing = module.router(reference_hidden, logits, amplitudes)
     reference = reference_selected_h3_swiglu(
@@ -254,9 +260,61 @@ def main() -> None:
         reference_hidden.grad.flatten().float(),
         dim=0,
     )
-    latency_ms = _elapsed_milliseconds(
+    training_latency_ms = _elapsed_milliseconds(
         lambda: module(hidden.detach(), logits, amplitudes).hidden,
         20,
+    )
+    inference_latency_ms = _captured_milliseconds(
+        lambda: inference_module(hidden.detach(), logits, amplitudes).hidden,
+        20,
+    )
+    measured_latency_ms = _captured_milliseconds(
+        lambda: measured_module(hidden.detach(), logits, amplitudes).hidden,
+        20,
+    )
+
+    metric_sqrt = torch.full(
+        (hidden.shape[1],),
+        1.0 / math.sqrt(hidden.shape[1]),
+        dtype=torch.float32,
+        device=device,
+    )
+    metric_program = construct_h3_canonical_measurement_program(
+        metric_sqrt,
+        64,
+        20260820,
+    )
+    metric_workspace = allocate_h3_canonical_measurement_workspace(
+        hidden,
+        point_capacity=tokens,
+        output_width=hidden.shape[1],
+        sketch_width=64,
+    )
+    zero = torch.zeros_like(reference, dtype=torch.float32)
+    unit = torch.ones_like(reference, dtype=torch.float32)
+    paired = execute_h3_canonical_measurement(
+        zero,
+        unit,
+        reference.detach(),
+        zero,
+        unit,
+        measured.hidden.detach(),
+        metric_program,
+        metric_workspace,
+    )
+    capture_h3_canonical_measurement(
+        zero,
+        unit,
+        reference.detach(),
+        zero,
+        unit,
+        measured.hidden.detach(),
+        metric_program,
+        metric_workspace,
+    )
+    metric_latency_ms = _elapsed_milliseconds(
+        metric_workspace.executable.graph.replay,
+        100,
     )
     route_count = int(native.routing.selected_experts.shape[1])
     active_flops = (
@@ -288,11 +346,35 @@ def main() -> None:
             hidden_gradient_cosine,
             module,
         ),
-        "performance": {
-            "latency_ms": latency_ms,
-            "active_tflops": active_flops / (latency_ms * 1.0e9),
+        "fused_settlement": {
+            "ordinary_max_abs_from_training_settlement": float(
+                (inference.hidden.float() - native.hidden.float()).abs().amax()
+            ),
+            "measured_max_abs_from_training_settlement": float(
+                (measured.hidden.float() - native.hidden.float()).abs().amax()
+            ),
+            "route_energy_mean": float(
+                measured_module.route_energy[:tokens].mean()
+            ),
+            "dense_router_logits_retained": "logits" in native.routing._fields,
         },
-        "attention_support_homotopy": _attention_support_metrics(device),
+        "common_output_frame": {
+            "sketch_width": paired.teacher_sketch.shape[1],
+            "tape_bytes": (
+                paired.teacher_sketch.numel() * paired.teacher_sketch.element_size()
+                + paired.student_sketch.numel() * paired.student_sketch.element_size()
+                + paired.moments.numel() * paired.moments.element_size()
+            ),
+            "mean_squared_pair_error": float(paired.moments[:, 0].mean()),
+            "graph_latency_ms": metric_latency_ms,
+        },
+        "performance": {
+            "training_settlement_latency_ms": training_latency_ms,
+            "fused_inference_graph_latency_ms": inference_latency_ms,
+            "fused_measured_graph_latency_ms": measured_latency_ms,
+            "active_tflops": active_flops / (inference_latency_ms * 1.0e9),
+        },
+        "attention_indexer_homotopy": _attention_support_schedule(device),
     }
     print(json.dumps(report, indent=2, sort_keys=True))
 
