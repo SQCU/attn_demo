@@ -391,6 +391,14 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
                 else:
                     slots.append(repr(slot))
             if step["prim"] == "astype":
+                if step.get("dtype", "float32") == "float32":
+                    # The decomposition's operand upcast-to-fp32 IS the
+                    # accumulate-in-fp32 claim — our schema's fp32 acc
+                    # already states it (and the eager comparator runs
+                    # tensor-core multiply + fp32 acc, not fp32 multiply).
+                    # Emitting it as a tile cast forced CUDA-core fp32 mma.
+                    rename[name] = tile_var
+                    continue
                 target = DTYPE_NAME.get(step.get("dtype", "float32"))
                 if target is None:
                     return f"astype_to_unproven_dtype: {step.get('dtype')}"
