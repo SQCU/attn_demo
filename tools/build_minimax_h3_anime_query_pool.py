@@ -352,8 +352,13 @@ def _extract_media_anchors(
     by_frame: dict[int, list[AnchorTarget]] = {}
     for target in targets:
         by_frame.setdefault(target.frame_index, []).append(target)
+    selected_frames = tuple(sorted(by_frame))
+    selection = "+".join(
+        f"eq(n\\,{frame_index})" for frame_index in selected_frames
+    )
     filter_graph = (
         f"fps={float(sampling['analysis_fps'])},"
+        f"select={selection},"
         f"scale={int(extraction['anchor_width'])}:-2:flags=lanczos"
     )
     process = subprocess.Popen(
@@ -372,6 +377,8 @@ def _extract_media_anchors(
             filter_graph,
             "-q:v",
             str(int(extraction["jpeg_qscale"])),
+            "-fps_mode",
+            "passthrough",
             "-f",
             "image2pipe",
             "-vcodec",
@@ -384,18 +391,20 @@ def _extract_media_anchors(
     if process.stdout is None:
         raise RuntimeError("ffmpeg did not open its JPEG output pipe")
     published: dict[tuple[str, str], tuple[str, str]] = {}
-    final_frame = max(by_frame)
-    for frame_index, jpeg in enumerate(_jpeg_frames(process.stdout)):
-        for target in by_frame.get(frame_index, ()):
+    for frame_index, jpeg in zip(selected_frames, _jpeg_frames(process.stdout)):
+        for target in by_frame[frame_index]:
             digest = _atomic_bytes(artifact_root / target.relative_path, jpeg)
             published[(target.span_id, target.position)] = (
                 target.relative_path,
                 digest,
             )
-        if frame_index >= final_frame:
-            process.terminate()
-            break
-    process.wait()
+    stderr = process.stderr.read().decode("utf-8", errors="replace")
+    returncode = process.wait()
+    if returncode != 0:
+        raise RuntimeError(
+            f"ffmpeg anchor extraction failed ({returncode}) for "
+            f"{source_path}: {stderr}"
+        )
     return published
 
 

@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
 import hashlib
+from itertools import groupby
 import json
 import os
 from pathlib import Path
@@ -143,11 +144,6 @@ def _atomic_parquet(
     return True
 
 
-def _parquet_rows(directory: Path) -> Iterable[dict[str, Any]]:
-    for path in sorted(directory.glob("part-*.parquet")):
-        yield from pq.read_table(path).to_pylist()
-
-
 def _completed_query_ids(directory: Path) -> frozenset[str]:
     identifiers: set[str] = set()
     for path in sorted(directory.glob("part-*.parquet")):
@@ -158,55 +154,54 @@ def _completed_query_ids(directory: Path) -> frozenset[str]:
     return frozenset(identifiers)
 
 
+def _successful_observation_results(directory: Path) -> tuple[dict[str, Any], ...]:
+    columns = ("query_id", "status", "parsed_text", "completed_at")
+    return tuple(
+        row
+        for path in sorted(directory.glob("part-*.parquet"))
+        for row in pq.read_table(path, columns=columns).to_pylist()
+        if row["status"] == "success"
+    )
+
+
 def _replica_index(span_id: str, replica_count: int) -> int:
     digest = hashlib.blake2b(span_id.encode("utf-8"), digest_size=8).digest()
     return int.from_bytes(digest, "big") % replica_count
 
 
+def _request_order(row: Mapping[str, Any]) -> tuple[str, str, str, int, str]:
+    return (
+        str(row["span_id"]),
+        str(row["presentation_id"]),
+        str(row["directive_id"]),
+        int(row["sentence_count"]),
+        str(row["query_id"]),
+    )
+
+
+def _request_group_key(row: Mapping[str, Any]) -> tuple[str, str]:
+    return str(row["span_id"]), str(row["presentation_id"])
+
+
 def _group_requests(
     rows: Sequence[dict[str, Any]], replicas: Sequence[Replica]
 ) -> tuple[RequestGroup, ...]:
-    ordered = sorted(
-        rows,
-        key=lambda row: (
-            str(row["span_id"]),
-            str(row["presentation_id"]),
-            str(row["directive_id"]),
-            int(row["sentence_count"]),
-            str(row["query_id"]),
-        ),
-    )
-    grouped: list[RequestGroup] = []
-    current_key: tuple[str, str] | None = None
-    current_rows: list[dict[str, Any]] = []
-    for row in ordered:
-        key = (str(row["span_id"]), str(row["presentation_id"]))
-        if current_key is not None and key != current_key:
-            replica = replicas[_replica_index(current_key[0], len(replicas))]
-            grouped.append(
-                RequestGroup(
-                    ordinal=len(grouped),
-                    span_id=current_key[0],
-                    presentation_id=current_key[1],
-                    replica=replica,
-                    rows=tuple(current_rows),
-                )
-            )
-            current_rows = []
-        current_key = key
-        current_rows.append(row)
-    if current_key is not None:
-        replica = replicas[_replica_index(current_key[0], len(replicas))]
-        grouped.append(
-            RequestGroup(
-                ordinal=len(grouped),
-                span_id=current_key[0],
-                presentation_id=current_key[1],
-                replica=replica,
-                rows=tuple(current_rows),
-            )
+    grouped_rows = tuple(
+        (key, tuple(group))
+        for key, group in groupby(
+            sorted(rows, key=_request_order), key=_request_group_key
         )
-    return tuple(grouped)
+    )
+    return tuple(
+        RequestGroup(
+            ordinal=ordinal,
+            span_id=key[0],
+            presentation_id=key[1],
+            replica=replicas[_replica_index(key[0], len(replicas))],
+            rows=group_rows,
+        )
+        for ordinal, (key, group_rows) in enumerate(grouped_rows)
+    )
 
 
 def _remote_file_url(replica: Replica, anchor_path: str) -> str:
@@ -512,10 +507,9 @@ def _write_continuation_requests(
     artifact_root: Path,
     campaign: Mapping[str, Any],
 ) -> None:
-    successful_results: dict[str, dict[str, Any]] = {}
-    for result in _parquet_rows(artifact_root / "results/observations"):
-        if result["status"] == "success":
-            successful_results[str(result["query_id"])] = result
+    successful_results = _successful_observation_results(
+        artifact_root / "results/observations"
+    )
     shard_rows = int(campaign["labeler"]["request_shard_rows"])
     directory = artifact_root / "requests/continuations"
     observation_directory = artifact_root / "requests/observations"
@@ -523,7 +517,7 @@ def _write_continuation_requests(
         observation_requests = tuple(pq.read_table(observation_path).to_pylist())
         compilation = compile_continuation_requests(
             observation_requests=observation_requests,
-            observation_results=tuple(successful_results.values()),
+            observation_results=successful_results,
             query_axes=campaign["query_design"],
             campaign_seed=int(campaign["sampling"]["seed"]),
         )
@@ -547,19 +541,21 @@ def _write_continuation_requests(
                     "format": "minimax_h3_unresolved_observation_parents_v1"
                 },
             )
-        for ordinal, start in enumerate(range(0, len(requests), shard_rows)):
-            rows = tuple(
-                dict(row._asdict()) for row in requests[start : start + shard_rows]
-            )
-            _atomic_parquet(
-                directory
-                / f"part-{observation_path.stem.removeprefix('part-')}-{ordinal:04d}.parquet",
-                rows,
-                metadata={
-                    "format": "minimax_h3_query_requests_v1",
-                    "phase": "continuations",
-                },
-            )
+        if not unresolved:
+            for ordinal, start in enumerate(range(0, len(requests), shard_rows)):
+                rows = tuple(
+                    dict(row._asdict())
+                    for row in requests[start : start + shard_rows]
+                )
+                _atomic_parquet(
+                    directory
+                    / f"part-{observation_path.stem.removeprefix('part-')}-{ordinal:04d}.parquet",
+                    rows,
+                    metadata={
+                        "format": "minimax_h3_query_requests_v1",
+                        "phase": "continuations",
+                    },
+                )
 
 
 def _observation_action(context: RunContext) -> None:
