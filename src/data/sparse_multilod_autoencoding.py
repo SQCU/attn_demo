@@ -589,8 +589,11 @@ def open_sparse_multilod_autoencoding_data_module(
 ) -> SparseMultiLODDataModule:
     """Construct the sole open-depth source-to-model preparation path."""
 
-    source_configuration = load_data_source_configuration(
-        str(data_configuration["configuration"])
+    reference = data_configuration["configuration"]
+    source_configuration = (
+        dict(cast(Mapping[str, object], reference))
+        if isinstance(reference, Mapping)
+        else load_data_source_configuration(str(reference))
     )
     metadata_configuration = cast(
         Mapping[str, object],

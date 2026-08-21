@@ -37,6 +37,9 @@ from codec.sparse_coefficient_evaluation import (
 from codec.text_ocr_metrics import (
     paired_evidence_ocr_distribution,
 )
+from src.data.configuration import (
+    load_data_source_configuration,
+)
 from src.data import (
     LinearSchedule,
     allocate_sparse_coefficient_token_workspace,
@@ -271,6 +274,37 @@ def _execute_public_codec(
     return forward, decoding
 
 
+def _evaluation_source_configuration(reference: str) -> dict:
+    """Load a source configuration with training-only rate keys removed.
+
+    The rejection budget is a training-curriculum operand.  The evaluator
+    is not entitled to read or interpret that training key: evaluation
+    references and routes are unbudgeted unless an evaluation-owned rate
+    operand is explicitly declared in the evaluation section.  Removal is
+    recursive so mixture members cannot carry one in either.  Provenance:
+    docs/eval-metric-regression-archaeology-20260821.md.
+    """
+
+    configuration = load_data_source_configuration(reference)
+
+    def strip(node: object) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if (
+                    key == "rejection"
+                    and isinstance(value, dict)
+                    and "budget" in value
+                ):
+                    value["budget"] = None
+                strip(value)
+        elif isinstance(node, list):
+            for item in node:
+                strip(item)
+
+    strip(configuration)
+    return configuration
+
+
 def evaluate_checkpoint_envelope(
     path: Path,
     envelope: Mapping[str, object],
@@ -321,6 +355,11 @@ def evaluate_checkpoint_envelope(
             data_configuration["configuration"] = str(
                 evaluation["data_configuration"]
             )
+        data_configuration["configuration"] = (
+            _evaluation_source_configuration(
+                str(data_configuration["configuration"])
+            )
+        )
         data_module = open_sparse_multilod_autoencoding_data_module(
             model_configuration=model_values,
             data_configuration=data_configuration,
