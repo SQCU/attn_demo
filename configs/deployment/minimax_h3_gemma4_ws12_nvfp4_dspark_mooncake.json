@@ -22,7 +22,7 @@
       ["--quantization", "compressed-tensors"],
       ["--kv-cache-dtype", "bfloat16"],
       ["--model-impl", "vllm"],
-      ["--max-model-len", "32768"],
+      ["--max-model-len", "16384"],
       ["--gpu-memory-utilization", "0.94"],
       ["--max-num-seqs", "128"],
       ["--max-num-batched-tokens", "32768"],
