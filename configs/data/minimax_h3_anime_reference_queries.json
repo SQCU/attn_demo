@@ -1,0 +1,117 @@
+{
+  "schema": "minimax_h3_anime_reference_queries/v1",
+  "source_root": "/Users/mdot/dox/dl",
+  "collections": [
+    {
+      "collection_id": "ghost_in_the_shell_s01e01_e06",
+      "root": ".",
+      "filename_fullmatch": [
+        "(?i)^the\\.ghost\\.in\\.the\\.shell\\.s01e0[1-6](?:[._].*)?\\.mkv$"
+      ],
+      "exact_files": []
+    },
+    {
+      "collection_id": "mawaru_penguindrum_s01",
+      "root": "Mawaru Penguindrum",
+      "filename_fullmatch": [
+        "^\\[DB\\]Mawaru Penguindrum_-_(?:0[1-9]|1[0-9]|2[0-4])_\\(Dual Audio_10bit_BD1080p_x265\\)\\.mkv$"
+      ],
+      "exact_files": []
+    },
+    {
+      "collection_id": "revolutionary_girl_utena_series_and_adolescence",
+      "root": "[Judas] Shoujo Kakumei Utena (Season 1) [BD 1080p][HEVC x265 10bit][Dual-Audio][Eng-Subs]",
+      "filename_fullmatch": [
+        "^\\[Judas\\] Shoujo Kakumei Utena - S01E(?:0[1-9]|[12][0-9]|3[0-9])\\.mkv$"
+      ],
+      "exact_files": [
+        "Revolutionary Girl Utena - Adolescence Of Utena (Shoujo Kakumei Utena Adolescence Mokushiroku) (1999) [BD 720p Hi10P 5.1 AAC dual-audio][kuchikirukia].mkv"
+      ]
+    },
+    {
+      "collection_id": "mononoke_2007",
+      "root": "[Anime Time] Mononoke (2007) [BD] [Dual Audio] [1080p][HEVC 10bit x265][AAC][Eng Sub]",
+      "filename_fullmatch": [
+        "^\\[Anime Time\\] Mononoke - (?:0[1-9]|1[0-2])\\.mkv$"
+      ],
+      "exact_files": []
+    },
+    {
+      "collection_id": "yuri_kuma_arashi_s01",
+      "root": "[smol] Yuri Kuma Arashi (BD 1080p HEVC Opus)",
+      "filename_fullmatch": [
+        "^\\[smol\\] Yuri Kuma Arashi - S01E(?:0[1-9]|1[0-2]) \\(BD 1080p HEVC Opus\\) \\[Dual Audio\\] \\[[0-9A-F]{8}\\]\\.mkv$"
+      ],
+      "exact_files": []
+    },
+    {
+      "collection_id": "the_animatrix",
+      "root": "[AnimeRG] The Animatrix [BD 1918x798 x264 AAC 6 CH] [Dual Audio]",
+      "filename_fullmatch": [
+        "^\\[AnimeRG\\] The Animatrix – 0[1-9] – .+\\.mkv$"
+      ],
+      "exact_files": []
+    }
+  ],
+  "sampling": {
+    "analysis_device": "mps",
+    "window_seconds": 3.0,
+    "analysis_fps": 4.0,
+    "analysis_width": 64,
+    "analysis_height": 36,
+    "candidate_stride_seconds": 0.5,
+    "span_count": 10000,
+    "eligible_quantile": 0.75,
+    "seed": 20260820
+  },
+  "extraction": {
+    "anchor_width": 768,
+    "jpeg_qscale": 3
+  },
+  "query_design": {
+    "presentations": [
+      "start_end",
+      "start_middle_end"
+    ],
+    "sentence_counts": [
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "directives": [
+      {
+        "directive_id": "bitcrush_chromatic_smear",
+        "instruction": "Describe a continuation in which bitcrush and chromatic-aberration smear effects enshroud and replace the expected continuation of the scene."
+      },
+      {
+        "directive_id": "melting_cake_cut",
+        "instruction": "Describe a continuation in which the active background, still life, character, or object of focus continuously shifts in art style toward a greasy, slightly melting cake, which is then cut in half in the manner of a clickbait vertical video."
+      },
+      {
+        "directive_id": "low_budget_animatic",
+        "instruction": "Describe an obvious pastiche at a lower production budget which eventually becomes a badly rigged animatic in the style of an Inferno Cop episode."
+      },
+      {
+        "directive_id": "model_free_continuation",
+        "instruction": "Write whatever you feel like writing about instead of the reference frames and their implied action."
+      }
+    ],
+    "observation_rollout_radix": 65536,
+    "continuation_rollout_radix": 65536,
+    "materialized_continuations_per_span": 40
+  },
+  "artifact_root": "/Users/mdot/dox/runs/h3-anime-reference-query-campaign",
+  "labeler": {
+    "pool_receipt": "/Users/mdot/dox/runs/h3-gemma4-pool-20260821/pool-receipt.json",
+    "request_shard_rows": 1000,
+    "result_part_rows": 400,
+    "timeout_seconds": 180,
+    "max_attempts": 3,
+    "retry_backoff_seconds": 2.0,
+    "temperature": 0.9,
+    "top_p": 0.95,
+    "max_tokens": 768
+  }
+}
