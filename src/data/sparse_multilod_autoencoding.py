@@ -35,6 +35,17 @@ from .sources.sparse_ztc_chain import (
     StagedSparseZTCChainBatch,
     open_source as open_sparse_ztc_chain_source,
 )
+from .sources.video_sparse_documents import (
+    StagedVideoSparseBatch,
+    VideoSparseDocumentSource,
+    acquire_batch as acquire_video_sparse_batch,
+    open_source as open_video_sparse_source,
+    plan_sample_ids as plan_video_sparse_sample_ids,
+    release_batch as release_video_sparse_batch,
+    retire_batch as retire_video_sparse_batch,
+    stage_batch as stage_video_sparse_batch,
+    statistics as video_sparse_statistics,
+)
 from .ztc_rejection import (
     RejectionFamilyConfiguration,
     parse_rejection_family,
@@ -266,7 +277,11 @@ class SparseMultiLODDataModule:
     def __init__(
         self,
         *,
-        source: AnalyticSparseMultiLODSource | SparseZTCChainSource,
+        source: (
+            AnalyticSparseMultiLODSource
+            | SparseZTCChainSource
+            | VideoSparseDocumentSource
+        ),
         source_functionals: SparseCoefficientSourceFunctionals,
         serialization: ImageCoefficientSerialization,
         metadata_descriptor_width: int,
@@ -336,6 +351,7 @@ class SparseMultiLODDataModule:
         document_count: int,
     ) -> (
         StagedAnalyticSparseBatch | StagedSparseZTCChainBatch
+        | StagedVideoSparseBatch
     ):
         """Borrow one source-owned identity and tensor-program slot."""
 
@@ -358,6 +374,7 @@ class SparseMultiLODDataModule:
         self,
         staged: (
             StagedAnalyticSparseBatch | StagedSparseZTCChainBatch
+            | StagedVideoSparseBatch
         ),
         maximum_scale_count: int,
     ) -> None:
@@ -369,6 +386,7 @@ class SparseMultiLODDataModule:
         self,
         staged: (
             StagedAnalyticSparseBatch | StagedSparseZTCChainBatch
+            | StagedVideoSparseBatch
         ),
         *,
         a_estimator_probability: float,
@@ -413,6 +431,7 @@ class SparseMultiLODDataModule:
         self,
         staged: (
             StagedAnalyticSparseBatch | StagedSparseZTCChainBatch
+            | StagedVideoSparseBatch
         ),
     ) -> PackedSparseHaarCoefficients:
         coefficients = self.source_functionals.retire(self.source, staged)
@@ -426,6 +445,7 @@ class SparseMultiLODDataModule:
         self,
         staged: (
             StagedAnalyticSparseBatch | StagedSparseZTCChainBatch
+            | StagedVideoSparseBatch
         ),
     ) -> SparsityOperands:
         """Return the device operands paired with one staged source slot."""
@@ -436,6 +456,7 @@ class SparseMultiLODDataModule:
         self,
         staged: (
             StagedAnalyticSparseBatch | StagedSparseZTCChainBatch
+            | StagedVideoSparseBatch
         ),
         consumer_stream: torch.cuda.Stream,
     ) -> None:
@@ -519,12 +540,21 @@ def open_sparse_multilod_data_module(
         statistics=SparseZTCChainSource.statistics,
         plan=plan_random_access_sample_ids,
     )
+    video = SparseCoefficientSourceFunctionals(
+        acquire=acquire_video_sparse_batch,
+        stage=stage_video_sparse_batch,
+        retire=retire_video_sparse_batch,
+        release=release_video_sparse_batch,
+        statistics=video_sparse_statistics,
+        plan=plan_video_sparse_sample_ids,
+    )
     source_modules = {
         "sparse_ztc_chain": (open_sparse_ztc_chain_source, chain),
         "analytic_sparse_multilod": (open_analytic_sparse_source, analytic),
         "dragon_sdf": (open_analytic_sparse_source, analytic),
         "tinystories_glyph_fields": (open_analytic_sparse_source, analytic),
         "mixture": (open_analytic_sparse_source, analytic),
+        "video_sparse_documents": (open_video_sparse_source, video),
     }
     open_source, source_functionals = source_modules[
         str(values["modality"])

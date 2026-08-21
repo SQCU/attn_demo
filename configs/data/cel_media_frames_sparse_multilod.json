@@ -1,6 +1,6 @@
 {
   "config": {
-    "modality": "frame_sparse_documents",
+    "modality": "video_sparse_documents",
     "video_populations": [
       {
         "manifest": "data/raw/cel_media_videos/utena/manifest.json",
@@ -13,9 +13,17 @@
     ],
     "population_stride": 1099511627776,
     "decode_span": 256,
-    "decoder_cache_size": 8,
-    "decode_worker_count": 6,
-    "decode_batch_group_size": 2,
+    "direct_video": {
+      "maximum_access_units_per_slot": 4096,
+      "maximum_demands_per_slot": 128,
+      "maximum_wave_population": 16,
+      "nal_rows_per_packet": 4,
+      "entropy_lanes_per_packet": 2,
+      "program_rows_per_encoded_byte": [1, 1, 1, 1],
+      "contribution_rows_per_macroblock_scale": 4,
+      "unspecified_matrix_coefficients": 1,
+      "unspecified_full_range": false
+    },
     "video_sampling_seed": 20260818,
     "sample_schedule_horizon_batches": 1000,
     "channels": 3,

@@ -182,9 +182,33 @@ def compile_access_unit_demand(
     )
 
 
+def compile_scheduled_video_batch_demand(
+    schedule: VideoSamplingSchedule,
+    sample_ids: torch.Tensor,
+    media: VideoSerialMediaRelation,
+) -> VideoAccessUnitDemand:
+    """Compile one requested presentation batch from a future schedule."""
+
+    positions = torch.searchsorted(schedule.sample_ids, sample_ids)
+    batch = VideoSamplingSchedule(
+        sample_ids=schedule.sample_ids[positions],
+        media_indices=schedule.media_indices[positions],
+        frame_indices=schedule.frame_indices[positions],
+        span_starts=schedule.span_starts[positions],
+        span_offsets=schedule.span_offsets[positions],
+        decode_order=torch.arange(positions.numel(), dtype=torch.int64),
+        decode_keys=torch.empty(positions.numel(), dtype=torch.int64),
+        batch_offsets=torch.tensor(
+            (0, positions.numel()), dtype=torch.int64
+        ),
+    )
+    return compile_access_unit_demand(batch, media)
+
+
 __all__ = [
     "VideoAccessUnitDemand",
     "VideoSerialMediaRelation",
     "compile_access_unit_demand",
+    "compile_scheduled_video_batch_demand",
     "compile_serial_media_relation",
 ]
