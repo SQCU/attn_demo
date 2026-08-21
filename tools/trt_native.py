@@ -65,6 +65,10 @@ def build_engine(onnx_bytes: bytes) -> tuple:
         return None, {}, f"onnx_parse_failed: {errors}"
     config = builder.create_builder_config()
     config.builder_optimization_level = 5
+    # DETAILED profiling verbosity preserves original ONNX node names and
+    # per-layer precision/tactic in the EngineInspector output — required
+    # for absorption (default verbosity emits myelin-mangled symbols).
+    config.profiling_verbosity = trt.ProfilingVerbosity.DETAILED
     if hasattr(trt.BuilderFlag, "TF32"):
         config.set_flag(trt.BuilderFlag.TF32)
     config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, WORKSPACE_BYTES)

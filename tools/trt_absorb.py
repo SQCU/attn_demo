@@ -54,34 +54,40 @@ def absorb(model, example) -> dict:
         return {"status": "unavailable", "reason": inspect_reason, "config": config}
 
     regions = []
-    precision_histogram: dict = {}
+    type_histogram: dict = {}
     for layer in info.get("Layers", []):
         if isinstance(layer, str):
             layer = {"Name": layer}
-        name = layer.get("Name", "")
-        members = [m.strip() for m in name.split("+")] if "+" in name else [name]
-        precision = layer.get("Precision") or layer.get("LayerType", "?")
-        precision_histogram[str(precision)] = precision_histogram.get(str(precision), 0) + 1
+        # PROVENANCE: Metadata carries the absorbed ONNX node paths
+        # ('[ONNX Layer: /blocks/blocks.0/attn/qkv/MatMul]', \x1f-sep);
+        # ONNX paths encode the module hierarchy = our site grammar.
+        metadata = layer.get("Metadata") or ""
+        origins = []
+        for chunk in metadata.split("\x1f" if "\x1f" in metadata else "\u001f")                 if False else metadata.split(chr(31)):
+            chunk = chunk.strip()
+            if chunk.startswith("[ONNX Layer:"):
+                origins.append(chunk[len("[ONNX Layer:"):].rstrip("]").strip())
+        layer_type = layer.get("LayerType", "?")
+        type_histogram[str(layer_type)] = type_histogram.get(str(layer_type), 0) + 1
         outputs = layer.get("Outputs", [])
         boundary = []
         for out in outputs if isinstance(outputs, list) else []:
             if isinstance(out, dict):
-                boundary.append({"name": out.get("Name"), "dims": out.get("Dimensions"),
-                                 "format": out.get("Format/Datatype")})
+                boundary.append({"name": (out.get("Name") or "")[:60],
+                                 "dims": out.get("Dimensions"),
+                                 "dtype": out.get("Datatype")})
         regions.append({
-            "layer": name[:200],
-            "fused_members": len(members),
-            "members": [m[:120] for m in members[:24]],
-            "type": layer.get("LayerType"),
-            "precision": precision,
-            "tactic": (layer.get("TacticValue") or layer.get("TacticName") or "")[:80],
-            "outputs": boundary[:4],
+            "fused_members": len(origins) if origins else 1,
+            "origins": origins[:32],
+            "type": layer_type,
+            "tactic": (layer.get("TacticName") or "")[:100],
+            "outputs": boundary[:3],
         })
     return {
         "status": "ok", "config": config,
         "layers": len(regions),
         "fused_multi": sum(1 for r in regions if r["fused_members"] > 1),
         "max_fusion": max((r["fused_members"] for r in regions), default=0),
-        "precision_histogram": precision_histogram,
+        "type_histogram": type_histogram,
         "regions": regions,
     }
