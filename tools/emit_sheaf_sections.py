@@ -22,7 +22,7 @@ import torch
 from direct_style import attempt, error_string, write_json_atomic
 from lowering_segments import segment_callable
 from lowering_semantics import trace_contraction_program
-from tile_synthesis import synthesize_program_kernel
+from tile_synthesis import publish_kernel, synthesize_program_kernel
 
 
 def onnx_path_to_module(path: str) -> str:
@@ -125,10 +125,6 @@ def fx_index(gm) -> list:
 def section_interval(section: dict, index: list) -> tuple:
     """Map a glued section's origins to the contiguous FX interval."""
 
-    wanted = set()
-    for origin in section.get("nodes", [None])[1] + section.get("nodes", [None, [], []])[2] \
-            if isinstance(section.get("nodes"), list) and len(section.get("nodes", [])) == 3 else []:
-        pass  # summarized plans carry [count, head, tail]; origins preferred
     origins = section.get("origins") or []
     if not origins:
         return None, "section_without_origins (summarized plan — re-glue with full origins)"
@@ -156,12 +152,28 @@ def emit_sections(model_name: str, sheaf_plan_path: Path, evidence, min_width: i
              if n.meta.get("val") is not None and hasattr(n.meta.get("val"), "shape")}
 
     plan = json.loads(sheaf_plan_path.read_text())
+    # Placeholder identity: exported-program signature binds placeholder
+    # names to parameter/buffer FQNs — the dataflow record uses it so a
+    # wrapper can be built from the ledger alone.
+    input_specs = {}
+    for spec in exported.graph_signature.input_specs:
+        arg_name = getattr(spec.arg, "name", None)
+        if arg_name is not None:
+            input_specs[arg_name] = {"kind": str(spec.kind).split(".")[-1].lower(),
+                                     "target": spec.target}
+
     ledger = []
+    claimed: dict = {}  # anchor-node name -> sig/reason of first claimant
     for section in plan.get("macrokernels", []):
         width = section.get("sections", 0)
-        if width < min_width:
-            continue
         record = {"width": width, "providers": section.get("providers")}
+        if width < min_width:
+            # A sub-width section is a RECORDED exclusion, never a silent
+            # drop (the manifest builder's census law applies here too).
+            record["outcome"] = "excluded"
+            record["reason"] = f"below_min_width: {width} < {min_width}"
+            ledger.append(record)
+            continue
         nodes, reason = section_interval(section, index)
         if nodes is None:
             record["outcome"] = "declined"
@@ -170,24 +182,42 @@ def emit_sections(model_name: str, sheaf_plan_path: Path, evidence, min_width: i
             continue
         record["fx_span"] = [nodes[0].name, nodes[-1].name, len(nodes)]
         chunks = split_at_contractions(nodes)
-        record["contractions"] = len(chunks)
-        record["k_seams_realized_as_boundaries"] = max(0, len(chunks) - 1)
         chunk_rows = []
         for chunk in chunks:
-            anchor = next((node_kind(n) for n in chunk
-                           if n.op == "call_function" and node_kind(n) in CONTRACTION_KINDS),
-                          None)
-            if anchor is None:
-                anchor = next((f"structural:{node_kind(n)}" for n in chunk
-                               if n.op == "call_function" and node_kind(n) in STRUCTURAL_BREAKS),
-                              "pointwise_only")
+            anchor_node = next((n for n in chunk
+                                if n.op == "call_function" and node_kind(n) in CONTRACTION_KINDS),
+                               None)
+            anchor = node_kind(anchor_node) if anchor_node is not None else next(
+                (f"structural:{node_kind(n)}" for n in chunk
+                 if n.op == "call_function" and node_kind(n) in STRUCTURAL_BREAKS),
+                "pointwise_only")
             row = {"anchor": anchor, "nodes": len(chunk)}
+            if anchor_node is not None:
+                row["anchor_node"] = anchor_node.name
+                prior = claimed.get(anchor_node.name)
+                if prior is not None:
+                    # Overlapping section intervals reach the same FX site;
+                    # the site emits ONCE — later arrivals reference the
+                    # first claim instead of inflating the count.
+                    row["outcome"] = "duplicate"
+                    row["duplicate_of"] = prior
+                    chunk_rows.append(row)
+                    continue
             if anchor == "conv2d":
                 # A conv chunk HAS a contraction — what v1 lacks is the
                 # implicit-GEMM tile schema (im2col facts). Say that,
                 # not "no contraction".
                 row["reason"] = ("conv_schema_unavailable: conv2d needs the "
                                  "implicit-GEMM tile schema (im2col shape facts)")
+                claimed[anchor_node.name] = row["reason"]
+                chunk_rows.append(row)
+                continue
+            if anchor == "scaled_dot_product_attention":
+                # The true gap is the 3D tile-load evidence, not the
+                # multiple-contraction surface symptom.
+                row["reason"] = ("intrinsic_unavailable: tile_load_3d "
+                                 "(sdpa core awaits the 3D tile-load probe)")
+                claimed[anchor_node.name] = row["reason"]
                 chunk_rows.append(row)
                 continue
             replay, external, seg_err = segment_callable(chunk, gm.graph)
@@ -197,11 +227,19 @@ def emit_sections(model_name: str, sheaf_plan_path: Path, evidence, min_width: i
                 continue
             fakes = []
             missing = None
+            externals_record = []
             for ext in external:
                 val = metas.get(ext.name)
                 if val is None:
                     missing = ext.name
                     break
+                spec = input_specs.get(ext.name, {})
+                externals_record.append({
+                    "name": ext.name,
+                    "kind": spec.get("kind", "activation"),
+                    "fqn": spec.get("target"),
+                    "shape": list(val.shape),
+                    "dtype": str(val.dtype).replace("torch.", "")})
                 fakes.append(torch.zeros(tuple(val.shape), dtype=val.dtype))
             if missing:
                 row["reason"] = f"external_without_meta: {missing}"
@@ -210,28 +248,95 @@ def emit_sections(model_name: str, sheaf_plan_path: Path, evidence, min_width: i
             program, trace_reason = trace_contraction_program(replay, tuple(fakes))
             if program is None:
                 row["reason"] = f"trace: {trace_reason}"
+                if anchor_node is not None:
+                    claimed[anchor_node.name] = row["reason"]
                 chunk_rows.append(row)
                 continue
             source, sig, synth_reason = synthesize_program_kernel(program, evidence)
             if source is None:
                 row["reason"] = f"synthesis: {synth_reason}"
+                if anchor_node is not None:
+                    claimed[anchor_node.name] = row["reason"]
             else:
                 row["sig"] = sig
-                kernel_path = evidence.kernel_dir / f"k_{sig}.py"
-                kernel_path.parent.mkdir(parents=True, exist_ok=True)
-                kernel_path.write_text(source)
-                row["kernel"] = str(kernel_path)
+                # Dataflow record: ordered externals correspond 1:1 with
+                # the kernel payload's placeholders; outputs carry the
+                # traced meta the wrapper must reproduce.
+                row["externals"] = externals_record
+                row["outputs"] = [{"name": n, **program.get("output_meta", {}).get(n, {})}
+                                  for n in program.get("outputs", [program.get("output")])]
+                kernel_path, publish_err = publish_kernel(source, sig, evidence.kernel_dir)
+                if publish_err is not None:
+                    row.pop("sig")
+                    row["reason"] = f"publish: {publish_err}"
+                else:
+                    row["kernel"] = str(kernel_path)
+                if anchor_node is not None:
+                    claimed[anchor_node.name] = sig
             chunk_rows.append(row)
+        live_rows = [c for c in chunk_rows if c.get("outcome") != "duplicate"]
         record["chunks"] = chunk_rows
+        record["contractions"] = len(live_rows)
+        record["k_seams_realized_as_boundaries"] = max(0, len(live_rows) - 1)
         emitted_chunks = [c for c in chunk_rows if "sig" in c]
-        record["outcome"] = "emitted" if emitted_chunks else "declined"
-        if not emitted_chunks:
-            record["reason"] = "; ".join(sorted({c.get("reason", "?") for c in chunk_rows}))[:200]
+        duplicate_chunks = [c for c in chunk_rows if c.get("outcome") == "duplicate"]
+        if emitted_chunks:
+            record["outcome"] = "emitted"
+        elif duplicate_chunks and len(duplicate_chunks) == len(chunk_rows):
+            record["outcome"] = "subsumed"
+        else:
+            record["outcome"] = "declined"
+            record["reason"] = "; ".join(sorted({c.get("reason", "?") for c in chunk_rows
+                                                 if "reason" in c}))[:200]
         ledger.append(record)
     emitted = [r for r in ledger if r.get("outcome") == "emitted"]
     kernels = sorted({c["sig"] for r in ledger for c in r.get("chunks", []) if "sig" in c})
-    return {"model": model_name, "sections_considered": len(ledger),
-            "emitted": len(emitted), "kernels": kernels,
+    all_chunks = [c for r in ledger for c in r.get("chunks", [])]
+    return {"model": model_name, "example_batch": int(example.shape[0]),
+            "traced_dtype": "fp32_export_meta (TRT leg was fp16 — recorded, not reconciled)",
+            "sections_considered": len(ledger),
+            "emitted": len(emitted),
+            "excluded": sum(1 for r in ledger if r.get("outcome") == "excluded"),
+            "subsumed": sum(1 for r in ledger if r.get("outcome") == "subsumed"),
+            "kernels": kernels,
+            "sites_emitted": sum(1 for c in all_chunks if "sig" in c),
+            "sites_duplicate": sum(1 for c in all_chunks if c.get("outcome") == "duplicate"),
             "k_seams_realized_as_boundaries": sum(r.get("k_seams_realized_as_boundaries", 0)
                                                   for r in ledger),
             "ledger": ledger}
+
+
+def main() -> None:
+    from argparse import ArgumentParser
+
+    from lowering_evidence import load_evidence
+
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("model", help="timm model name the sheaf plan was glued for")
+    parser.add_argument("sheaf_plan", help="glued plan JSON (lowering_sheaf.glue output with origins)")
+    parser.add_argument("out_ledger", help="output path for the emission ledger JSON")
+    parser.add_argument("--probe-dump", default="figures/vine_lowering/tile_intrinsic_probe.json")
+    parser.add_argument("--kernel-dir", default="figures/vine_lowering/tile_kernels")
+    parser.add_argument("--device-name", default=None,
+                        help="expected device identity for the evidence loader; "
+                             "default reads the dump's own recorded device")
+    arguments = parser.parse_args()
+    device_name = arguments.device_name
+    if device_name is None:
+        device_name = json.loads(Path(arguments.probe_dump).read_text()).get("device")
+    evidence, evidence_error = load_evidence(Path(arguments.probe_dump),
+                                             Path(arguments.kernel_dir), device_name)
+    if evidence_error is not None:
+        print(f"evidence refused: {evidence_error}")
+        raise SystemExit(2)
+    result = emit_sections(arguments.model, Path(arguments.sheaf_plan), evidence)
+    from direct_style import write_json_atomic
+    write_json_atomic(arguments.out_ledger, result)
+    print(f"{result['model']}: {result['emitted']} emitted / {result['excluded']} excluded / "
+          f"{result['subsumed']} subsumed of {result['sections_considered']} sections; "
+          f"{result['sites_emitted']} sites -> {len(result['kernels'])} kernels "
+          f"({result['sites_duplicate']} duplicate site refs) -> {arguments.out_ledger}")
+
+
+if __name__ == "__main__":
+    main()

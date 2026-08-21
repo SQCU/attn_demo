@@ -1,0 +1,169 @@
+"""Runtime for emitted section kernels: the recorded obligations, honored.
+
+A kernel file's SIGNATURE now carries its full program payload. This
+module turns that record into an executable call:
+
+* ``bake_transpose_b`` — the B operand's storage is fed in (K, N)
+  orientation (one transpose-contiguous at bind time; the trace already
+  consumed the transpose as parity, so the kernel loads straight).
+* ``wrapper_collapse`` — >2-D operands are VIEWED to the traced 2-D
+  frame with ``.view`` (never reshape: the alias claim is that torch
+  proved viewability; a non-viewable runtime tensor must throw, not
+  copy).
+* row padding — M is padded to the TM multiple with zero rows and the
+  tail sliced off after the launch (cutile_kernels' capacity
+  discipline). N and K must divide TN/TK exactly; a violation is a
+  NAMED refusal, never a wrong launch.
+* ``alias_tail`` — trailing as_strided steps replay on the output's
+  STORAGE (as_strided reads storage + offset, so the traced sizes/
+  strides apply to our contiguous (M, N) buffer exactly). The recorded
+  args are traced-shape-bound: a call at a different leading shape is
+  refused by name.
+* dtypes — every operand is cast to its TRACED dtype before launch and
+  the output buffer takes the traced store dtype. No silent casts.
+
+``bind`` resolves the kernel file + the chunk's dataflow record
+(ordered externals <-> payload placeholders) into a closure; the
+closure returns ``(outputs, None)`` or ``(None, reason)`` — errors are
+values, per the measurement laws.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import torch
+
+from direct_style import error_string
+from tile_synthesis import load_kernel
+
+TM, TN, TK = 128, 128, 64
+
+_DTYPE = {"float32": torch.float32, "bfloat16": torch.bfloat16,
+          "float16": torch.float16, "float8_e4m3fn": torch.float8_e4m3fn}
+
+
+def _signature_of(path: Path):
+    import ast
+
+    for line in path.read_text().splitlines():
+        if line.startswith("SIGNATURE = "):
+            return ast.literal_eval(line[len("SIGNATURE = "):])
+    return None
+
+
+def bind(kernel_path: Path, device: str = "cuda") -> tuple:
+    """Load a self-describing kernel: ``(section_call, None)`` or
+    ``(None, reason)``. ``section_call(*externals)`` takes the chunk's
+    externals in ledger order (identical to placeholder order)."""
+
+    signature = _signature_of(Path(kernel_path))
+    if signature is None or "program" not in signature:
+        return None, f"kernel_not_self_describing: {kernel_path}"
+    payload = signature["program"]
+    kernel, load_error = load_kernel(Path(kernel_path))
+    if load_error is not None:
+        return None, f"kernel_load: {load_error}"
+
+    steps = payload["steps"]
+    a_root, b_root, side_params = payload["roles"]
+    bake_transpose_b = payload.get("bake_transpose_b", False)
+    collapse = payload.get("wrapper_collapse", {})
+    alias_tail = payload.get("alias_tail", [])
+    out_dtype = _DTYPE[payload.get("out_dtype", "bfloat16")]
+    dtypes = payload["dtypes"]
+    # Placeholder order is the trace's placeholder list — recover it from
+    # the contraction/roles ordering recorded in the payload.
+    placeholders = payload.get("placeholders")
+    if placeholders is None:
+        return None, "payload_without_placeholders (re-emit with current synthesis)"
+
+    def section_call(*externals) -> tuple:
+        if len(externals) != len(placeholders):
+            return None, (f"arity_mismatch: {len(externals)} externals for "
+                          f"{len(placeholders)} placeholders")
+        values = {}
+        for name, tensor, dtype_name in zip(placeholders, externals, dtypes):
+            values[name] = tensor.to(device=device, dtype=_DTYPE[dtype_name])
+
+        a = values[a_root]
+        if a_root in collapse:
+            try:
+                a = a.view(-1, a.shape[-1])
+            except Exception as error:
+                return None, f"collapse_contract_violated: {error_string(error, 120)}"
+        if a.dim() != 2:
+            return None, f"a_operand_not_2d_after_collapse: {tuple(a.shape)}"
+
+        b = values[b_root]
+        if bake_transpose_b:
+            b = b.t().contiguous()
+        if b.dim() != 2:
+            return None, f"b_operand_not_2d: {tuple(b.shape)}"
+
+        rows, k_dim = a.shape
+        n_dim = b.shape[1]
+        if b.shape[0] != k_dim:
+            return None, f"contraction_axis_mismatch: A K={k_dim} B K={b.shape[0]}"
+        if k_dim % TK or n_dim % TN:
+            return None, f"tile_divisible_violation: K={k_dim}%{TK} N={n_dim}%{TN}"
+        padded = (rows + TM - 1) // TM * TM
+        if padded != rows:
+            buffer = b.new_zeros((padded, k_dim), dtype=a.dtype)
+            buffer[:rows] = a
+            a = buffer
+
+        launch_args = []
+        for name in placeholders:
+            if name == a_root:
+                launch_args.append(a)
+            elif name == b_root:
+                launch_args.append(b)
+            else:
+                side = values[name]
+                if name in collapse:
+                    try:
+                        side = side.view(-1, side.shape[-1])
+                    except Exception as error:
+                        return None, f"collapse_contract_violated: {error_string(error, 120)}"
+                if side.dim() == 2 and side.shape[0] == rows:  # element operand pads with A
+                    buffer = side.new_zeros((padded, side.shape[1]))
+                    buffer[:rows] = side
+                    side = buffer
+                elif side.dim() == 1:
+                    side = side.view(1, -1)
+                launch_args.append(side)
+
+        out = torch.empty((padded, n_dim), device=a.device, dtype=out_dtype)
+        import cuda.tile as ct_runtime
+
+        grid = (padded // TM, n_dim // TN, 1)
+        try:
+            ct_runtime.launch(torch.cuda.current_stream(), grid, kernel,
+                              tuple(launch_args) + (out, TM, TN, TK))
+        except Exception as error:
+            return None, f"launch: {error_string(error, 200)}"
+        result = out[:rows]
+
+        if not alias_tail:
+            return (result,), None
+        # Tail replay on STORAGE: valid exactly at the traced leading shape.
+        tail_values = {}
+        base = result.contiguous()
+        outputs = []
+        for step in alias_tail:
+            args = step["args"]
+            sizes, strides = args[1], args[2]
+            offset = args[3] if len(args) > 3 else 0
+            expected = 1
+            for extent, stride in zip(sizes, strides):
+                expected = max(expected, (extent - 1) * stride + 1)
+            expected += offset
+            if expected > base.numel():
+                return None, (f"alias_tail_shape_bound: traced strides address "
+                              f"{expected} elements, output has {base.numel()}")
+            tail_values[step["name"]] = torch.as_strided(base, sizes, strides, offset)
+            outputs.append(tail_values[step["name"]])
+        return tuple(outputs), None
+
+    return section_call, None

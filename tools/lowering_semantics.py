@@ -334,19 +334,33 @@ def trace_contraction_program(fn, example_inputs) -> tuple:
             steps[node.name] = {"prim": name, "args": slots}
             order.append(("step", node.name))
         elif node.op == "output":
-            result = node.args[0]
-            if isinstance(result, (tuple, list)):
-                result = result[0]
-            out_name = result.name if hasattr(result, "name") else None
-            if out_name is None:
+            results = node.args[0]
+            if not isinstance(results, (tuple, list)):
+                results = (results,)
+            out_names = [r.name for r in results if hasattr(r, "name")]
+            if len(out_names) != len(results):
                 return None, "opaque_output"
             if contraction is None:
                 return None, "no_contraction: use trace_semantics for pure pointwise"
+            # Output identity is recorded from the TRACE, never assumed:
+            # every output name, its meta shape/dtype (the store dtype the
+            # synthesis layer must honor — a hardcoded store dtype was a
+            # silent downcast for fp32 programs).
+            out_meta = {}
+            for graph_node in gm.graph.nodes:
+                val = graph_node.meta.get("val")
+                if graph_node.name in out_names and val is not None and hasattr(val, "dtype"):
+                    out_meta[graph_node.name] = {
+                        "shape": tuple(val.shape),
+                        "dtype": str(val.dtype).replace("torch.", "")}
+            out_dtype = next((m["dtype"] for n in out_names if (m := out_meta.get(n))), None)
             return {
                 "placeholders": placeholders,
                 "shapes": [tuple(t.shape) for t in example_inputs],
                 "dtypes": [str(t.dtype).replace("torch.", "") for t in example_inputs],
                 "steps": steps, "order": order,
-                "contraction": contraction, "output": out_name,
+                "contraction": contraction, "output": out_names[0],
+                "outputs": out_names, "output_meta": out_meta,
+                "out_dtype": out_dtype,
             }, None
     return None, "no_output_node"

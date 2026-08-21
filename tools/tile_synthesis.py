@@ -33,6 +33,7 @@ unchanged.
 from __future__ import annotations
 
 import ast
+import math
 import os
 import re
 import tempfile
@@ -192,6 +193,29 @@ def write_kernel(traced_chain: list, bias: bool, evidence: Evidence) -> tuple:
     return path, sig, None
 
 
+def publish_kernel(source: str, sig: str, kernel_dir) -> tuple:
+    """Publish an already-synthesized kernel with write_kernel's exact
+    discipline: existing file trusted only when its embedded sig matches
+    (mismatch = rewritten, never silently kept), unique temp + os.replace.
+    ``(path, None)`` or ``(None, reason)``."""
+
+    out_dir = Path(kernel_dir)
+    path = out_dir / f"k_{sig}.py"
+    if path.exists() and _kernel_file_sig(path) == sig:
+        return path, None
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        handle = tempfile.NamedTemporaryFile("w", dir=out_dir, suffix=".tmp", delete=False)
+        try:
+            handle.write(source)
+        finally:
+            handle.close()
+        os.replace(handle.name, path)
+    except Exception as error:
+        return None, f"kernel_store_unwritable: {path} ({error_string(error, 160)})"
+    return path, None
+
+
 def load_kernel(path: Path):
     """Import a synthesized kernel file; returns ``(kernel, None)`` or ``(None, error)``."""
 
@@ -331,7 +355,7 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
             side_class[p] = "scalar"
         elif shape[-1] == n_dim and all(e == 1 for e in shape[:-1]):
             side_class[p] = "row"
-        elif len(shape) >= 2 and shape[-1] == n_dim and                 __import__("math").prod(shape[:-1]) == m_dim:
+        elif len(shape) >= 2 and shape[-1] == n_dim and                 math.prod(shape[:-1]) == m_dim:
             side_class[p] = "element"
             if len(shape) != 2:
                 wrapper_collapse[p] = [m_dim, n_dim]
@@ -389,6 +413,21 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
     rename[contraction["out"]] = "acc"
     epilogue_lines: list[str] = []
     out_var = "acc"
+    folded = {}
+    for name, step in list(epilogue):
+        # addmm decomposition residue: (x * 1.0) and (1.0 * x) are the
+        # SSA value itself — fold before hashing so alpha/beta defaults
+        # cannot split signatures of equal programs.
+        if step["prim"] == "mul" and len(step.get("args", [])) == 2:
+            args = step["args"]
+            if args[0] == 1.0 and isinstance(args[1], str):
+                folded[name] = args[1]
+            elif args[1] == 1.0 and isinstance(args[0], str):
+                folded[name] = args[0]
+    if folded:
+        for name, source_name in folded.items():
+            steps[name] = {"prim": "identity", "from": source_name, "transposed": False}
+        epilogue = [(n, st) for n, st in epilogue if n not in folded]
     for name, step in epilogue:
         slots = []
         for slot in step.get("args", []):
@@ -416,6 +455,8 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
                             f"sha256={str(identity.get('sha256', '?'))[:12]}")
 
     program_payload = {
+        "placeholders": list(placeholders),
+        "shapes": [list(shapes[p]) for p in placeholders],
         "steps": {k: {kk: vv for kk, vv in v.items()} for k, v in steps.items()},
         "contraction": contraction, "roles": [a_root, b_root, side_params],
         "bake_transpose_b": bake_transpose_b,
@@ -424,12 +465,22 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
         program_payload["wrapper_collapse"] = wrapper_collapse
     if alias_tail:
         program_payload["alias_tail"] = alias_tail
+    out_dtype = program.get("out_dtype") or "bfloat16"
+    store_ct = DTYPE_NAME.get(out_dtype)
+    if store_ct is None:
+        return None, None, f"store_dtype_unproven: {out_dtype}"
+    program_payload["out_dtype"] = out_dtype
     payload = _json.dumps({"v": SEMANTICS_VERSION, "program": program_payload},
                           sort_keys=True, default=str)
     sig = _hashlib.sha1(payload.encode()).hexdigest()[:12]
     params = ", ".join(p.upper() for p in placeholders)
     signature = {"sig": sig, "derived": "trace_contraction_program",
-                 "semantics_version": SEMANTICS_VERSION, "evidence": dict(evidence.identity)}
+                 "semantics_version": SEMANTICS_VERSION, "evidence": dict(evidence.identity),
+                 # The runtime contract IS the payload: roles, transpose bake,
+                 # collapse contracts, alias tails, dtypes. A hash-only record
+                 # made the obligations unactionable — the file is now
+                 # self-describing.
+                 "program": _json.loads(_json.dumps(program_payload, default=str))}
     lines = [
         '"""DERIVED contraction kernel — assembled from a traced torch program; do not edit."""',
         "",
@@ -445,7 +496,7 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
     ] + invariant_lines + [
         "    acc = ct.zeros((tm, tn), dtype=ct.float32)",
     ] + body + ([] if epilogue_lines else ["    x = ct.astype(acc, ct.float32)"]) + epilogue_lines + [
-        f"    ct.store(C, index=(bi, bj), tile=ct.astype({out_var if epilogue_lines else 'x'}, ct.bfloat16))",
+        f"    ct.store(C, index=(bi, bj), tile=ct.astype({out_var if epilogue_lines else 'x'}, {store_ct}))",
         "",
     ]
     return "\n".join(lines), sig, None
