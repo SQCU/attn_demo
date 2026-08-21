@@ -907,3 +907,40 @@ organization remains as an alternate implementation.  Compiling each
 macroblock's coefficient-support cells once for deblocking is retained because
 it removes repeated transform-program scans without introducing a second
 algorithm, although its current whole-path effect is neutral.
+
+### Production-source review boundary
+
+The useful implementation pattern is one public composition whose operands
+are compiled before execution.  Presentation order and decode order are two
+tensor relations over the same sampled identities.  A small resident ring owns
+storage and CUDA events; media parameters, packet spans, coefficient budgets,
+epsilon operands, and publication rows remain scheduled operands.  Each slot
+calls the six functionals above and returns counted coefficient storage plus
+its continuation without copying or converting through RGB.  Stream-authored
+SPS/PPS/VUI state supplies image geometry and color conversion.  The future
+sampling horizon increases independent entropy and reconstruction width; it
+does not allocate one decoder workspace per future batch.
+
+Several approaches were useful only as evidence of what the production source
+must not do:
+
+- A scalar C++ decoder established neither the production ABI nor the required
+  width.  The required operation is the accelerator composition itself.
+- A benchmark which supplied hand-authored capacities, global parameter sets,
+  or a fixed BT.709 transform did not exercise the source contract.  Those
+  values are compiled from the selected packet relation and encoded stream.
+- An NVDEC/PyNVVideoCodec path which materialized RGB never called the sparse
+  coefficient kernels and was therefore an alternate task, not a slower
+  backend.  It was removed rather than retained as a fallback.
+- A physical arena extent is never a logical document extent.  Publication,
+  retention, model preparation, and statistics consume the device logical row
+  count; unused capacity is neither copied nor embedded.
+- Approximately 10,000 access units/s describes the serial syntax front end.
+  It is not a complete sparse-coefficient-source result.  Only the composed
+  six-functional path may report output documents/s.
+
+This boundary makes later optimization local: a reconstruction kernel may be
+replaced without changing sampling, packet transport, moment publication, or
+Haar/ZTC/rejection semantics.  Conversely, adding a source feature cannot
+inline or replace those leaves merely because it is introduced through a
+dataset configuration.
