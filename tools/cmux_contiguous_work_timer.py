@@ -171,9 +171,18 @@ def _start(args: argparse.Namespace) -> int:
     return 0
 
 
-def _workspace_working(cmux_bin: str, workspace_id: str) -> bool:
+def _surface_working(cmux_bin: str, workspace_id: str, surface_id: str) -> bool:
     completed = subprocess.run(
-        [cmux_bin, "workspace", "status", "--workspace", workspace_id, "--json"],
+        [
+            cmux_bin,
+            "read-screen",
+            "--workspace",
+            workspace_id,
+            "--surface",
+            surface_id,
+            "--lines",
+            "24",
+        ],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -183,12 +192,7 @@ def _workspace_working(cmux_bin: str, workspace_id: str) -> bool:
     )
     if completed.returncode != 0:
         return False
-    try:
-        payload = json.loads(completed.stdout)
-    except json.JSONDecodeError:
-        return False
-    signals = payload.get("signals") if isinstance(payload, dict) else None
-    return bool(isinstance(signals, dict) and signals.get("any_agent_running") is True)
+    return "Working (" in completed.stdout and "esc to interrupt" in completed.stdout
 
 
 def _submit(cmux_bin: str, workspace_id: str, surface_id: str, counter: int) -> bool:
@@ -231,7 +235,7 @@ def _run(args: argparse.Namespace) -> int:
     try:
         while not stopping and _pid_alive(args.owner_pid):
             now = time.monotonic()
-            working = _workspace_working(args.cmux_bin, workspace_id)
+            working = _surface_working(args.cmux_bin, workspace_id, surface_id)
             if working:
                 idle_since = None
                 if active_since is None:
