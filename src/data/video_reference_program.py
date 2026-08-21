@@ -20,6 +20,8 @@ class AvcReferenceProgramRelation(NamedTuple):
 
 def allocate_avc_reference_program(
     program: AvcScheduledVideoProgram,
+    *,
+    demand_capacity: int,
 ) -> AvcReferenceProgramRelation:
     """Allocate one counted lookup relation for a scheduled decode span."""
 
@@ -27,7 +29,6 @@ def allocate_avc_reference_program(
     device = decoded.slices.values.device
     packet_capacity = decoded.nal.packet_counts.shape[0]
     nal_capacity = decoded.slices.values.shape[0]
-    demand_capacity = program.demand_access_unit_offsets.shape[0] - 1
     return AvcReferenceProgramRelation(
         frame_poc=torch.empty(
             packet_capacity, dtype=torch.int32, device=device
@@ -58,6 +59,7 @@ def resolve_avc_reference_program_out(
 
     decoded = program.decoded
     metadata = decoded.prediction_metadata
+    demand_count = program.demand_access_unit_offsets.shape[0] - 1
     torch.ops.attn_demo_video_cuda.resolve_avc_reference_program_out(
         program.demand_access_unit_offsets,
         decoded.nal.packet_offsets,
@@ -77,7 +79,7 @@ def resolve_avc_reference_program_out(
         output.frame_long_term,
         output.slice_reference_ids,
         output.slice_reference_counts,
-        output.demand_status,
+        output.demand_status[:demand_count],
     )
     return output
 

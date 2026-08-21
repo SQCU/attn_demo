@@ -98,10 +98,13 @@ def allocate_avc_sparse_decode_workspace(
     maximum_macroblock_width: int,
     unspecified_matrix_coefficients: int,
     unspecified_full_range: bool,
+    demand_capacity: int,
 ) -> AvcSparseDecodeWorkspace:
     """Allocate the one caller-owned workspace used by all six leaves."""
 
-    references = allocate_avc_reference_program(program)
+    references = allocate_avc_reference_program(
+        program, demand_capacity=demand_capacity
+    )
     return AvcSparseDecodeWorkspace(
         references=references,
         direct_prediction_status=torch.empty(
@@ -126,7 +129,7 @@ def allocate_avc_sparse_decode_workspace(
         ),
         residuals=allocate_avc_macroblock_residual_relation(queries.relation),
         samples=allocate_avc_macroblock_sample_relation(
-            queries, program.demand_access_unit_offsets
+            queries, demand_capacity=demand_capacity
         ),
         moments=allocate_avc_query_child_moment_workspace(queries),
         publication=publication,

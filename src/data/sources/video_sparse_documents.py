@@ -374,10 +374,7 @@ def stage_batch(
         program = await_avc_serial_program(
             source.ring, staged_program, source.stream
         )
-        execution_signature = (
-            demand.demand_access_unit_offsets.numel() - 1,
-            program.demand_access_unit_offsets.data_ptr(),
-        )
+        execution_signature = program.demand_access_unit_offsets.data_ptr()
         if slot.execution_signature != execution_signature:
             slot.execution = allocate_video_sparse_execution_workspace(
                 program,
@@ -397,6 +394,9 @@ def stage_batch(
                 unspecified_full_range=source.unspecified_full_range,
                 rejection_minimum_threshold_scale=(
                     source.rejection_family.minimum_threshold_scale
+                ),
+                demand_capacity=int(
+                    source.plan.decoding.program_properties.demand_counts.max()
                 ),
             )
             slot.execution_signature = execution_signature

@@ -267,6 +267,7 @@ def allocate_video_sparse_execution_workspace(
     unspecified_matrix_coefficients: int,
     unspecified_full_range: bool,
     rejection_minimum_threshold_scale: int,
+    demand_capacity: int,
 ) -> AvcSparseDecodeWorkspace:
     """Bind post-lowering storage without changing the batch operands."""
 
@@ -296,6 +297,7 @@ def allocate_video_sparse_execution_workspace(
         maximum_macroblock_width=maximum_macroblock_width,
         unspecified_matrix_coefficients=unspecified_matrix_coefficients,
         unspecified_full_range=unspecified_full_range,
+        demand_capacity=demand_capacity,
     )
 
 
