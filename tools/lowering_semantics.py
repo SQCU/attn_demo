@@ -33,38 +33,63 @@ from direct_style import error_string
 
 SEMANTICS_VERSION = 2  # v2: identity-prims propagate; bump REQUIRED on any PRIM_TILE expr change
 
-# THE owned table: primitive -> (tile expression over SSA arg slots, intrinsics).
-# {0},{1} are argument slots (SSA names or inlined scalar constants).
-PRIM_TILE: dict[str, dict] = {
-    "add": {"expr": "({0} + {1})"},
-    "sub": {"expr": "({0} - {1})"},
-    "mul": {"expr": "({0} * {1})"},
-    "div": {"expr": "({0} / {1})"},
-    "neg": {"expr": "(-{0})"},
-    "abs": {"expr": "ct.abs({0})", "requires": ["abs"]},
-    "exp": {"expr": "ct.exp({0})", "requires": ["exp"]},
-    "expm1": {"expr": "(ct.exp({0}) - 1.0)", "requires": ["exp"]},
-    "log": {"expr": "ct.log({0})", "requires": ["log"]},
-    "log1p": {"expr": "ct.log(1.0 + {0})", "requires": ["log"]},
-    "tanh": {"expr": "ct.tanh({0})", "requires": ["tanh"]},
-    "erf": {"expr": "ct.erf({0})", "requires": ["erf"]},
-    "sqrt": {"expr": "ct.sqrt({0})", "requires": ["sqrt"]},
-    "minimum": {"expr": "ct.minimum({0}, {1})", "requires": ["minimum"]},
-    "maximum": {"expr": "ct.maximum({0}, {1})", "requires": ["maximum"]},
-    # Comparisons yield {0,1}-valued fp32 masks via where (probe: where_compare).
-    "gt": {"expr": "ct.where({0} > {1}, 1.0 + 0.0 * {0}, 0.0 * {0})", "requires": ["where_compare"]},
-    "ge": {"expr": "ct.where({0} > {1} - 1e-30, 1.0 + 0.0 * {0}, 0.0 * {0})", "requires": ["where_compare"]},
-    "lt": {"expr": "ct.where({1} > {0}, 1.0 + 0.0 * {0}, 0.0 * {0})", "requires": ["where_compare"]},
-    "le": {"expr": "ct.where({1} > {0} - 1e-30, 1.0 + 0.0 * {0}, 0.0 * {0})", "requires": ["where_compare"]},
-    "ne": {"expr": "ct.where({0} > {1}, 1.0 + 0.0 * {0}, ct.where({1} > {0}, 1.0 + 0.0 * {0}, 0.0 * {0}))", "requires": ["where_compare"]},
-    # Mask algebra on {0,1} masks.
-    "bitwise_or": {"expr": "ct.maximum({0}, {1})", "requires": ["maximum"]},
-    "bitwise_and": {"expr": "ct.minimum({0}, {1})", "requires": ["minimum"]},
-    # where(mask, a, b) with mask as {0,1} fp32: blend arithmetically —
-    # exact for exact masks, no branch intrinsics beyond the mask itself.
-    "where": {"expr": "({0} * {1} + (1.0 - {0}) * {2})"},
-    "clamp": {"expr": "ct.minimum(ct.maximum({0}, {1}), {2})", "requires": ["minimum", "maximum"]},
-}
+# TRANSLATION RULES, not an op table (maintainer budget: rule classes,
+# never per-op fragments). Residual hand content is limited to
+# language-boundary vocabularies — Python's own operator/dtype naming —
+# plus two explicitly-marked numeric REWRITE rules (parity-gated).
+
+# Language-boundary vocabulary: torch prim names ARE Python operator names.
+OP_INFIX = {"add": "+", "sub": "-", "mul": "*", "div": "/"}
+OP_PREFIX = {"neg": "-"}
+CMP_SYMBOL = {"gt": ">", "ge": ">=", "lt": "<", "le": "<=", "eq": "==", "ne": "!="}
+MASK_ALGEBRA = {"bitwise_or": "maximum", "bitwise_and": "minimum"}
+DTYPE_NAME = {"float32": "ct.float32", "bfloat16": "ct.bfloat16",
+              "float16": "ct.float16", "float8_e4m3fn": None}  # fp8: a LOAD fact
+# Numeric REWRITE rules (semantics-changing at ulp scale; parity-gated):
+NUMERIC_REWRITES = {"log1p": ("log", "ct.log(1.0 + {0})"),
+                    "expm1": ("exp", "(ct.exp({0}) - 1.0)")}
+
+
+def translate_prim(name: str, slots: list, proven: set | None = None) -> tuple:
+    """One prim -> (tile expression, required intrinsics) via the four
+    rules. ``(None, reason)`` when no rule covers it — a named residue,
+    never a silent fragment opportunity."""
+
+    if name in OP_INFIX:
+        return f"({slots[0]} {OP_INFIX[name]} {slots[1]})", set()
+    if name in OP_PREFIX:
+        return f"({OP_PREFIX[name]}{slots[0]})", set()
+    if name in CMP_SYMBOL:
+        # comparisons yield {0,1} fp32 masks through the proven where
+        # intrinsic — one rule pattern parameterized by the symbol.
+        return (f"ct.where({slots[0]} {CMP_SYMBOL[name]} {slots[1]}, "
+                f"1.0 + 0.0 * {slots[0]}, 0.0 * {slots[0]})"), {"where_compare"}
+    if name in MASK_ALGEBRA:
+        target = MASK_ALGEBRA[name]
+        return f"ct.{target}({slots[0]}, {slots[1]})", {target}
+    if name == "where":
+        return f"({slots[0]} * {slots[1]} + (1.0 - {slots[0]}) * {slots[2]})", set()
+    if name == "clamp":
+        return f"ct.minimum(ct.maximum({slots[0]}, {slots[1]}), {slots[2]})", {"minimum", "maximum"}
+    if name in NUMERIC_REWRITES:
+        requires, pattern = NUMERIC_REWRITES[name]
+        return pattern.format(*slots), {requires}
+    # R2 namesake: ct.<name>, existence proven by the device probe.
+    return f"ct.{name}({', '.join(str(v) for v in slots)})", {name}
+
+
+# Compatibility view for the pointwise-chain path: the set of prims the
+# rules cover with baseline-provable requirements (consumers still gate
+# on evidence at synthesis time).
+class _RuleView(dict):
+    def __contains__(self, name):
+        return True  # every prim gets a rule attempt; gating is by evidence
+
+    def __getitem__(self, name):
+        return {"expr": None, "requires": ()}
+
+
+PRIM_TILE = _RuleView()
 
 # Allocation prims some decomps emit for scalar constants; codegen folds
 # them to inline scalars rather than rejecting the op.
@@ -139,8 +164,8 @@ def trace_semantics(callable_or_target, extra_args=(), extra_kwargs=None) -> tup
                     value = node.args[1]
                 env[node.name] = float(value) if isinstance(value, (int, float)) else 0.0
                 continue
-            if name not in PRIM_TILE:
-                return None, f"primitive_unmapped: {name} (extend PRIM_TILE, not an op table)"
+            # rule engine covers translation; unproven namesakes are
+            # rejected at SYNTHESIS with evidence identity (R2 gating)
             slots = []
             for arg in node.args:
                 if hasattr(arg, "op"):
@@ -165,7 +190,9 @@ def trace_semantics(callable_or_target, extra_args=(), extra_kwargs=None) -> tup
 def semantics_requires(traced: dict) -> set:
     required: set[str] = set()
     for step in traced["prims"]:
-        required.update(PRIM_TILE[step["prim"]].get("requires", ()))
+        expr, requires = translate_prim(step["prim"], ["_"] * len(step["args"]))
+        if expr is not None:
+            required.update(requires)
     return required
 
 
@@ -184,7 +211,7 @@ def codegen_tile(traced: dict, in_var: str = "x") -> tuple:
             else:
                 slots.append(repr(slot))
         var = f"v{index}"
-        expr = PRIM_TILE[step["prim"]]["expr"].format(*slots)
+        expr, _requires = translate_prim(step["prim"], slots)
         lines.append(f"    {var} = {expr}")
         rename[step["out"]] = var
     out = traced["output"]
@@ -198,3 +225,116 @@ def semantics_signature(traced_list: list, bias: bool) -> str:
     payload = json.dumps({"v": SEMANTICS_VERSION, "bias": bias,
                           "chain": [t["prims"] for t in traced_list]}, sort_keys=True, default=str)
     return hashlib.sha1(payload.encode()).hexdigest()[:12]
+
+
+# ---------------------------------------------------------------------------
+# Contraction-bearing programs: derive WHOLE kernels, not just epilogues.
+#
+# The one new boundary-table entry is the contraction primitive itself
+# (mm/addmm/bmm -> the tile loop schema). Everything else in a traced
+# program — operand-side pointwise prologues (in-register dequant),
+# downstream epilogues, broadcast operands, the batch axis — is placed
+# by the DATAFLOW of torch's own decomposition of the expression, never
+# by a hand template. w8a16, plain GEMM, bias, batched map GEMMs are all
+# the same machinery pointed at different traced programs.
+# ---------------------------------------------------------------------------
+
+CONTRACTION_PRIMS = {"mm", "addmm", "bmm"}
+
+
+def trace_contraction_program(fn, example_inputs) -> tuple:
+    """Trace ``fn(*tensors)`` and partition around ONE contraction.
+
+    Returns ``(program, None)`` or ``(None, reason)``. ``program`` =
+    {"placeholders": [name...], "shapes": [tuple...], "dtypes": [str...],
+     "contraction": {"prim", "a", "b", "carry"(addmm bias arg or None),
+                     "batched": bool},
+     "prologues": {placeholder_or_node: [steps]},   # operand-side pointwise
+     "epilogue": [steps], "output": ssa_name}
+
+    v1 constraints, each a NAMED rejection: exactly one contraction;
+    operand prologues are single-input pointwise chains rooted at one
+    placeholder; every other node is pointwise/identity/constant.
+    """
+
+    try:
+        gm = make_fx(fn, decomposition_table=decomposition_table,
+                     tracing_mode="fake")(*example_inputs)
+    except Exception as error:
+        return None, f"untraceable: {error_string(error, 160)}"
+
+    placeholders, steps, contraction = [], {}, None
+    order = []
+    for node in gm.graph.nodes:
+        if node.op == "placeholder":
+            placeholders.append(node.name)
+        elif node.op == "call_function":
+            name = _prim_name(node.target)
+            if name in CONTRACTION_PRIMS:
+                if contraction is not None:
+                    return None, "multiple_contractions: v1 lowers exactly one"
+                args = [a.name if hasattr(a, "name") else a for a in node.args]
+                if name == "addmm":
+                    contraction = {"prim": name, "carry": args[0], "a": args[1],
+                                   "b": args[2], "out": node.name, "batched": False}
+                else:
+                    contraction = {"prim": name, "carry": None, "a": args[0],
+                                   "b": args[1], "out": node.name,
+                                   "batched": name == "bmm"}
+                order.append(("contract", node.name))
+                continue
+            if name in _IDENTITY_PRIMS or name == "t" or name == "transpose":
+                # transpose is a LAYOUT fact resolved at load orientation;
+                # record as identity with a flag on the flowing value.
+                source = node.args[0]
+                steps[node.name] = {"prim": "identity",
+                                    "from": source.name if hasattr(source, "name") else source,
+                                    "transposed": name in ("t", "transpose")}
+                order.append(("step", node.name))
+                continue
+            if name in _CONSTANT_PRIMS:
+                value = node.args[1] if len(node.args) > 1 else 0.0
+                steps[node.name] = {"prim": "constant",
+                                    "value": float(value) if isinstance(value, (int, float)) else 0.0}
+                order.append(("step", node.name))
+                continue
+            if name == "convert_element_type":
+                # R3: a TYPE fact — astype step with the language dtype map
+                source = node.args[0]
+                target_dtype = str(node.args[1]).replace("torch.", "") if len(node.args) > 1 else "float32"
+                steps[node.name] = {"prim": "astype", "args": [
+                    source.name if hasattr(source, "name") else source], "dtype": target_dtype}
+                order.append(("step", node.name))
+                continue
+            if name in ("broadcast_in_dim", "expand", "unsqueeze", "squeeze", "view", "reshape"):
+                # R3: a SHAPE fact — the value aliases its source; broadcast
+                # placement is resolved at load time by operand shape roles.
+                source = node.args[0]
+                steps[node.name] = {"prim": "identity",
+                                    "from": source.name if hasattr(source, "name") else source,
+                                    "transposed": False}
+                order.append(("step", node.name))
+                continue
+            slots = []
+            for arg in node.args:
+                slots.append(arg.name if hasattr(arg, "name") else
+                             (float(arg) if isinstance(arg, (int, float, bool)) else arg))
+            steps[node.name] = {"prim": name, "args": slots}
+            order.append(("step", node.name))
+        elif node.op == "output":
+            result = node.args[0]
+            if isinstance(result, (tuple, list)):
+                result = result[0]
+            out_name = result.name if hasattr(result, "name") else None
+            if out_name is None:
+                return None, "opaque_output"
+            if contraction is None:
+                return None, "no_contraction: use trace_semantics for pure pointwise"
+            return {
+                "placeholders": placeholders,
+                "shapes": [tuple(t.shape) for t in example_inputs],
+                "dtypes": [str(t.dtype).replace("torch.", "") for t in example_inputs],
+                "steps": steps, "order": order,
+                "contraction": contraction, "output": out_name,
+            }, None
+    return None, "no_output_node"

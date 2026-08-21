@@ -204,3 +204,181 @@ def load_kernel(path: Path):
         return module.kernel, None
     except Exception as error:
         return None, error_string(error)
+
+
+def synthesize_program_kernel(program: dict, evidence) -> tuple:
+    """Traced contraction program -> derived kernel source.
+
+    ``(source, sig, None)`` or ``(None, None, reason)``. NOTHING here is
+    authored: operand prologues (e.g. in-register dequant), epilogues,
+    broadcast placement, and loop-invariant hoisting are all read off
+    the traced graph's dataflow; the only structural contribution is the
+    contraction-primitive translation rule (mm/addmm -> the tile K-loop;
+    bmm additionally requires the unprobed 3D-load evidence and rejects
+    itself by name until the probe proves it).
+    """
+
+    from lowering_semantics import (
+        DTYPE_NAME, SEMANTICS_VERSION, translate_prim,
+    )
+    import hashlib as _hashlib
+    import json as _json
+
+    steps, order = program["steps"], program["order"]
+    contraction = program["contraction"]
+    placeholders = program["placeholders"]
+    shapes = dict(zip(placeholders, program["shapes"]))
+    dtypes = dict(zip(placeholders, program["dtypes"]))
+
+    if contraction["batched"]:
+        return None, None, "intrinsic_unavailable: tile_load_3d (bmm schema needs the 3D tile-load probe)"
+
+    # Resolve identity/alias chains to producing values.
+    def resolve(name):
+        seen = set()
+        while name in steps and steps[name]["prim"] in ("identity", "constant") and name not in seen:
+            seen.add(name)
+            if steps[name]["prim"] == "constant":
+                return steps[name]["value"]
+            name = steps[name]["from"]
+        return name
+
+    # Root each contraction operand at a placeholder through its prologue.
+    def side_chain(arg):
+        chain = []
+        current = resolve(arg)
+        while current in steps:
+            step = steps[current]
+            chain.append((current, step))
+            inputs = [a for a in step.get("args", []) if isinstance(a, str)]
+            primary = next((resolve(a) for a in inputs), None)
+            if primary is None:
+                return None, None, f"prologue_rooted_at_constant: {current}"
+            current = primary
+        if current not in placeholders:
+            return None, None, f"prologue_unrooted: {current}"
+        chain.reverse()
+        return current, chain, None
+
+    a_root, a_chain, a_err = side_chain(contraction["a"])
+    if a_err:
+        return None, None, a_err
+    b_root, b_chain, b_err = side_chain(contraction["b"])
+    if b_err:
+        return None, None, b_err
+
+    # Epilogue = steps ordered after the contraction node.
+    contract_position = next(i for i, (kind, n) in enumerate(order) if kind == "contract")
+    epilogue = [(n, steps[n]) for kind, n in order[contract_position + 1:]
+                if kind == "step" and steps[n]["prim"] not in ("identity", "constant")]
+
+    required: set = set()
+    if dtypes.get(a_root) == "float8_e4m3fn" or dtypes.get(b_root) == "float8_e4m3fn":
+        required.add("fp8_load")
+
+    # Broadcast/side operands: placeholders that are not A/B roots.
+    side_params = [p for p in placeholders if p not in (a_root, b_root)]
+    for p in side_params:
+        shape = shapes[p]
+        if len(shape) > 2 or (len(shape) == 2 and shape[0] != 1):
+            return None, None, f"operand_role_unsupported: {p} shape={shape}"
+
+    rename: dict[str, str] = {}
+    invariant_lines: list[str] = []
+    for p in side_params:  # loop-invariant by construction: not k-indexed
+        var = f"s_{p}"
+        load = f"ct.load({p.upper()}, index=(0, bj), shape=(1, tn))" if shapes[p] else p.upper()
+        invariant_lines.append(f"    {var} = ct.astype({load}, ct.float32)")
+        rename[p] = var
+
+    def emit_chain(chain, tile_var, lines, indent):
+        rename[chain and chain[0][1].get("root") or ""] = tile_var
+        for name, step in chain:
+            slots = []
+            for slot in step.get("args", []):
+                if isinstance(slot, str):
+                    resolved = resolve(slot)
+                    slots.append(rename.get(resolved, tile_var if resolved in (a_root, b_root) else resolved))
+                else:
+                    slots.append(repr(slot))
+            if step["prim"] == "astype":
+                target = DTYPE_NAME.get(step.get("dtype", "float32"))
+                if target is None:
+                    return f"astype_to_unproven_dtype: {step.get('dtype')}"
+                expr = f"ct.astype({slots[0] if slots else tile_var}, {target})"
+            else:
+                expr, requires = translate_prim(step["prim"], slots or [tile_var])
+                required.update(requires)
+            lines.append(f"{indent}{tile_var} = {expr}")
+            rename[name] = tile_var
+        return None
+
+    body = [
+        f"    for k in range(ct.num_tiles({a_root.upper()}, axis=1, shape=(tm, tk))):",
+        f"        a = ct.load({a_root.upper()}, index=(bi, k), shape=(tm, tk))",
+    ]
+    chain_err = emit_chain(a_chain, "a", body, "        ")
+    if chain_err:
+        return None, None, chain_err
+    body.append(f"        b = ct.load({b_root.upper()}, index=(k, bj), shape=(tk, tn))")
+    chain_err = emit_chain(b_chain, "b", body, "        ")
+    if chain_err:
+        return None, None, chain_err
+    body.append("        acc = ct.mma(a, b, acc)")
+
+    rename[contraction["out"]] = "acc"
+    epilogue_lines: list[str] = []
+    out_var = "acc"
+    for name, step in epilogue:
+        slots = []
+        for slot in step.get("args", []):
+            if isinstance(slot, str):
+                slots.append(rename.get(resolve(slot), str(resolve(slot))))
+            else:
+                slots.append(repr(slot))
+        if step["prim"] == "astype":
+            target = DTYPE_NAME.get(step.get("dtype", "float32"))
+            if target is None:
+                return None, None, f"astype_to_unproven_dtype: {step.get('dtype')}"
+            expr = f"ct.astype({slots[0]}, {target})"
+        else:
+            expr, requires = translate_prim(step["prim"], slots)
+            required.update(requires)
+        var = f"e_{name}"
+        epilogue_lines.append(f"    {var} = {expr}")
+        rename[name] = var
+        out_var = var
+
+    gap = sorted(required - set(evidence.proven))
+    if gap:
+        identity = evidence.identity
+        return None, None, (f"intrinsic_unavailable: needs {gap}; evidence "
+                            f"sha256={str(identity.get('sha256', '?'))[:12]}")
+
+    payload = _json.dumps({"v": SEMANTICS_VERSION, "program": {
+        "steps": {k: {kk: vv for kk, vv in v.items()} for k, v in steps.items()},
+        "contraction": contraction, "roles": [a_root, b_root, side_params],
+        "dtypes": program["dtypes"]}}, sort_keys=True, default=str)
+    sig = _hashlib.sha1(payload.encode()).hexdigest()[:12]
+    params = ", ".join(p.upper() for p in placeholders)
+    signature = {"sig": sig, "derived": "trace_contraction_program",
+                 "semantics_version": SEMANTICS_VERSION, "evidence": dict(evidence.identity)}
+    lines = [
+        '"""DERIVED contraction kernel — assembled from a traced torch program; do not edit."""',
+        "",
+        "import cuda.tile as ct",
+        "",
+        f"SIGNATURE = {signature!r}",
+        "",
+        "",
+        "@ct.kernel",
+        f"def kernel({params}, C, tm: ct.Constant, tn: ct.Constant, tk: ct.Constant):",
+        "    bi = ct.bid(0)",
+        "    bj = ct.bid(1)",
+    ] + invariant_lines + [
+        "    acc = ct.zeros((tm, tn), dtype=ct.float32)",
+    ] + body + ([] if epilogue_lines else ["    x = ct.astype(acc, ct.float32)"]) + epilogue_lines + [
+        f"    ct.store(C, index=(bi, bj), tile=ct.astype({out_var if epilogue_lines else 'x'}, ct.bfloat16))",
+        "",
+    ]
+    return "\n".join(lines), sig, None

@@ -60,9 +60,14 @@ INTRINSIC_PROBES = {
     "sqrt": ("ct.sqrt(x)", "positive"),
     "log": ("ct.log(x)", "positive"),
     "erf": ("ct.erf(x)", "any"),
+    # fp8 tile load + in-register convert: the enabling evidence for
+    # w8a16 (weight-only) synthesized GEMMs and batched fp8 map GEMMs.
+    # torch's op bindings are irrelevant here — we launch what we prove.
+    "fp8_load": ("x", "fp8"),
 }
 
 TORCH_INTRINSIC_REFERENCE = {
+    "fp8_load": lambda x: x,
     "tanh": torch.tanh,
     "exp": torch.exp,
     "maximum": lambda x: torch.clamp(x, min=0.0),
@@ -113,7 +118,10 @@ def probe_expression(expr: str, domain: str, work_dir: Path, tag: str) -> dict:
         a = (torch.randn(TM, TN, device="cuda") * 3.0)
         if domain == "positive":
             a = a.abs() + 0.5
-        a = a.to(torch.bfloat16)
+        if domain == "fp8":
+            a = a.to(torch.float8_e4m3fn)
+        else:
+            a = a.to(torch.bfloat16)
         out = torch.empty(TM, TN, device="cuda", dtype=torch.bfloat16)
         ct.launch(torch.cuda.current_stream(), (1, 1, 1), module.kernel, (a, out, TM, TN))
         torch.cuda.synchronize()
@@ -167,7 +175,11 @@ def main() -> None:
     for name, (expr, domain) in INTRINSIC_PROBES.items():
         x = (base.abs() + 0.5) if domain == "positive" else base
         row = probe_expression(expr, domain, work_dir, name)
-        row = judge(row, TORCH_INTRINSIC_REFERENCE[name](x.to(torch.bfloat16).float()))
+        if domain == "fp8":
+            reference = TORCH_INTRINSIC_REFERENCE[name](x.to(torch.float8_e4m3fn).float())
+        else:
+            reference = TORCH_INTRINSIC_REFERENCE[name](x.to(torch.bfloat16).float())
+        row = judge(row, reference)
         intrinsics[name] = row
         print(json.dumps({"intrinsic": name, "available": row["available"],
                           "max_rel": row.get("max_rel"), "error": row.get("error")}), flush=True)
