@@ -1177,16 +1177,22 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 b = self.base_field.float()[None, :]
                 sc = s - s.mean(0, keepdim=True)
                 rc = r - r.mean(0, keepdim=True)
-                corr = (sc * rc).sum() / (
-                    sc.norm() * rc.norm()
-                ).clamp_min(1.0e-6)
+                def _corr(a_, b_):
+                    return (
+                        (a_ * b_).sum()
+                        / (a_.norm() * b_.norm()).clamp_min(1.0e-6)
+                    ).item()
                 print(
                     "RVQ_FIT_DEBUG "
-                    f"rows={live} corr={corr.item():.4f} "
+                    f"rows={live} corr={_corr(sc, rc):.4f} "
+                    f"eps_corr={_corr(sc[:, :4], rc[:, :4]):.4f} "
+                    f"prec_corr={_corr(sc[:, 4:], rc[:, 4:]):.4f} "
+                    f"eps_var={sc[:, :4].square().mean().item():.4f} "
+                    f"prec_var={sc[:, 4:].square().mean().item():.4f} "
+                    f"eps_mse={(s - r)[:, :4].square().mean().item():.4f} "
+                    f"prec_mse={(s - r)[:, 4:].square().mean().item():.4f} "
                     f"base_mse={(s - b).square().mean().item():.4f} "
-                    f"decode_mse={(s - r).square().mean().item():.4f} "
-                    f"src_ms={s.square().mean().item():.4f} "
-                    f"contrib_ms={(r - b).square().mean().item():.4f}",
+                    f"decode_mse={(s - r).square().mean().item():.4f}",
                     flush=True,
                 )
         counted_rows = torch.arange(
