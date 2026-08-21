@@ -182,6 +182,14 @@ def _schema_metadata(table: pa.Table) -> dict[str, str]:
     }
 
 
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        while content := stream.read(8 << 20):
+            digest.update(content)
+    return digest.hexdigest()
+
+
 def _atomic_parquet(
     destination: Path,
     rows: Sequence[Mapping[str, Any]],
@@ -344,11 +352,7 @@ def _source_sha256(
         if not re.fullmatch(r"[0-9a-f]{64}", source_sha256):
             raise RuntimeError(f"invalid source hash receipt: {receipt}")
         return source_sha256
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        while content := stream.read(8 << 20):
-            digest.update(content)
-    source_sha256 = digest.hexdigest()
+    source_sha256 = _file_sha256(path)
     _atomic_json(
         receipt,
         {
@@ -411,6 +415,16 @@ def _read_frame_batch(stream: BinaryIO, byte_count: int) -> bytes:
     return stream.read(byte_count)
 
 
+def _analysis_filter_graph(sampling: Mapping[str, Any]) -> str:
+    width = int(sampling["analysis_width"])
+    height = int(sampling["analysis_height"])
+    return (
+        f"fps={float(sampling['analysis_fps'])},"
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+    )
+
+
 def _analysis_frames(
     media: MediaProbe,
     sampling: Mapping[str, Any],
@@ -419,11 +433,7 @@ def _analysis_frames(
     width = int(sampling["analysis_width"])
     height = int(sampling["analysis_height"])
     frame_bytes = width * height * 3
-    filter_graph = (
-        f"fps={float(sampling['analysis_fps'])},"
-        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
-        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
-    )
+    filter_graph = _analysis_filter_graph(sampling)
     process = subprocess.Popen(
         (
             "ffmpeg",
@@ -513,6 +523,7 @@ def _canonical_json(payload: Mapping[str, Any]) -> bytes:
 def _analysis_identity(
     media: MediaProbe,
     sampling: Mapping[str, Any],
+    ffmpeg_version: str,
 ) -> tuple[str, str]:
     source = Path(media.source_path)
     payload = {
@@ -530,6 +541,27 @@ def _analysis_identity(
             "candidate_stride_seconds": float(
                 sampling["candidate_stride_seconds"]
             ),
+        },
+        "implementation": {
+            "codec_source_sha256": hashlib.sha256(
+                (ROOT / "codec/minimax_h3_query_campaign.py").read_bytes()
+            ).hexdigest(),
+            "ffmpeg_version": ffmpeg_version,
+            "ffmpeg_version_sha256": hashlib.sha256(
+                ffmpeg_version.encode("utf-8")
+            ).hexdigest(),
+            "decode_abi": {
+                "input": "first-video-stream",
+                "disabled_streams": ("audio", "subtitles", "data"),
+                "filter_graph": _analysis_filter_graph(sampling),
+                "pixel_format": "rgb24",
+                "container": "rawvideo",
+                "transport": "stdout-pipe",
+            },
+            "analysis_batch_frames": ANALYSIS_BATCH_FRAMES,
+            "metric_batch_windows": METRIC_BATCH_WINDOWS,
+            "torch_version": torch.__version__,
+            "device": str(sampling["analysis_device"]),
         },
     }
     encoded = _canonical_json(payload)
@@ -644,8 +676,11 @@ def _measure_media_cached(
     sampling: Mapping[str, Any],
     device: torch.device,
     artifact_root: Path,
+    ffmpeg_version: str,
 ) -> CachedReferenceMeasure:
-    identity_sha256, identity_json = _analysis_identity(media, sampling)
+    identity_sha256, identity_json = _analysis_identity(
+        media, sampling, ffmpeg_version
+    )
     destination = (
         artifact_root
         / "analysis/reference-measures"
@@ -834,7 +869,7 @@ def _ffmpeg_version() -> str:
     completed = subprocess.run(
         ("ffmpeg", "-version"), check=True, capture_output=True, text=True
     )
-    return completed.stdout.splitlines()[0]
+    return completed.stdout.strip()
 
 
 def _bounded_chunks(
@@ -899,6 +934,9 @@ def _anchor_extraction_identity(
         },
         "filter_semantics": "fps,setpts=N,split,bounded-select,scale,image2-frame_pts",
         "ffmpeg_version": ffmpeg_version,
+        "ffmpeg_version_sha256": hashlib.sha256(
+            ffmpeg_version.encode("utf-8")
+        ).hexdigest(),
         "targets": target_rows,
     }
     return hashlib.sha256(_canonical_json(payload)).hexdigest(), payload
@@ -1214,15 +1252,61 @@ def _write_shards(
     rows: Sequence[Mapping[str, Any]],
     directory: Path,
     shard_rows: int,
+    artifact_root: Path,
     *,
     format_name: str,
     phase: str,
-) -> None:
+) -> tuple[dict[str, Any], ...]:
+    destinations: list[Path] = []
     for ordinal, start in enumerate(range(0, len(rows), shard_rows)):
+        destination = directory / f"part-{ordinal:06d}.parquet"
         _atomic_parquet(
-            directory / f"part-{ordinal:06d}.parquet",
+            destination,
             rows[start : start + shard_rows],
             metadata={"format": format_name, "phase": phase},
+        )
+        destinations.append(destination)
+    _reject_unexpected_parts(directory, destinations)
+    return tuple(
+        _parquet_part_inventory(destination, artifact_root)
+        for destination in destinations
+    )
+
+
+def _parquet_part_inventory(
+    destination: Path,
+    artifact_root: Path,
+) -> dict[str, Any]:
+    table = pq.read_table(destination)
+    metadata = _schema_metadata(table)
+    logical_rows_sha256 = _logical_rows_sha256(table)
+    if metadata.get("logical_row_count") != str(table.num_rows):
+        raise RuntimeError(f"Parquet inventory row-count mismatch: {destination}")
+    if metadata.get("logical_rows_sha256") != logical_rows_sha256:
+        raise RuntimeError(f"Parquet inventory row digest mismatch: {destination}")
+    return {
+        "path": destination.relative_to(artifact_root).as_posix(),
+        "sha256": _file_sha256(destination),
+        "bytes": destination.stat().st_size,
+        "rows": table.num_rows,
+        "metadata": metadata,
+        "logical_rows_sha256": logical_rows_sha256,
+    }
+
+
+def _reject_unexpected_parts(
+    directory: Path,
+    expected: Sequence[Path],
+) -> None:
+    expected_names = {path.name for path in expected}
+    actual_names = {
+        path.name for path in directory.glob("part-*.parquet") if path.is_file()
+    }
+    if actual_names != expected_names:
+        raise RuntimeError(
+            f"Parquet part inventory mismatch in {directory}: "
+            f"missing={sorted(expected_names - actual_names)}, "
+            f"unexpected={sorted(actual_names - expected_names)}"
         )
 
 
@@ -1232,10 +1316,12 @@ def _write_query_shards(
     campaign_seed: int,
     directory: Path,
     shard_rows: int,
-) -> int:
+    artifact_root: Path,
+) -> tuple[int, tuple[dict[str, Any], ...]]:
     buffered: list[dict[str, Any]] = []
     shard_ordinal = 0
     query_count = 0
+    destinations: list[Path] = []
     for span in spans:
         span_requests = compile_query_requests(
             spans=(span,),
@@ -1245,26 +1331,37 @@ def _write_query_shards(
         query_count += len(span_requests)
         buffered.extend(_row(request) for request in span_requests)
         while len(buffered) >= shard_rows:
+            destination = directory / f"part-{shard_ordinal:06d}.parquet"
             _atomic_parquet(
-                directory / f"part-{shard_ordinal:06d}.parquet",
+                destination,
                 buffered[:shard_rows],
                 metadata={
                     "format": "minimax_h3_query_requests_v2",
                     "phase": "queries",
                 },
             )
+            destinations.append(destination)
             del buffered[:shard_rows]
             shard_ordinal += 1
     if buffered:
+        destination = directory / f"part-{shard_ordinal:06d}.parquet"
         _atomic_parquet(
-            directory / f"part-{shard_ordinal:06d}.parquet",
+            destination,
             buffered,
             metadata={
                 "format": "minimax_h3_query_requests_v2",
                 "phase": "queries",
             },
         )
-    return query_count
+        destinations.append(destination)
+    _reject_unexpected_parts(directory, destinations)
+    return (
+        query_count,
+        tuple(
+            _parquet_part_inventory(destination, artifact_root)
+            for destination in destinations
+        ),
+    )
 
 
 def _atomic_json(destination: Path, payload: Mapping[str, Any]) -> None:
@@ -1293,7 +1390,9 @@ def main() -> None:
         for path in paths
     )
     cached_measures = tuple(
-        _measure_media_cached(probe, sampling, device, artifact_root)
+        _measure_media_cached(
+            probe, sampling, device, artifact_root, ffmpeg_version
+        )
         for probe in probes
     )
     schedules, schedule_identity_sha256 = _span_schedule_cached(
@@ -1311,31 +1410,37 @@ def main() -> None:
         {probe.source_path: probe.source_sha256 for probe in probes},
     )
     shard_rows = int(campaign["labeler"]["request_shard_rows"])
-    _write_shards(
+    span_part_inventory = _write_shards(
         spans,
         artifact_root / "spans",
         shard_rows,
+        artifact_root,
         format_name="minimax_h3_reference_spans_v1",
         phase="spans",
     )
     axes = construct_query_axes(campaign["query_design"])
-    query_request_count = _write_query_shards(
+    query_request_count, query_part_inventory = _write_query_shards(
         spans=spans,
         query_axes=axes,
         campaign_seed=int(sampling["seed"]),
         directory=artifact_root / "requests/queries",
         shard_rows=shard_rows,
+        artifact_root=artifact_root,
     )
     _atomic_json(
         artifact_root / "campaign-manifest.json",
         {
-            "format": "minimax_h3_anime_query_campaign_v2",
+            "format": "minimax_h3_anime_query_campaign_v3",
             "configuration": str(campaign_path),
             "configuration_sha256": configuration_sha256,
             "schedule_identity_sha256": schedule_identity_sha256,
             "media_count": len(probes),
             "span_count": len(spans),
             "query_request_count": query_request_count,
+            "part_inventories": {
+                "spans": span_part_inventory,
+                "queries": query_part_inventory,
+            },
         },
     )
 
