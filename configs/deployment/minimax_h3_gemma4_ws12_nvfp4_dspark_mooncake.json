@@ -13,6 +13,7 @@
       ["VLLM_LOGGING_LEVEL", "WARNING"],
       ["VLLM_MOONCAKE_BOOTSTRAP_PORT", "18100"],
       ["NCCL_P2P_LEVEL", "PHB"]
+      ,["VLLM_DSPARK_MODEL_ARCHITECTURE", "Gemma4DSparkForCausalLM"]
     ],
     "server_arguments": [
       ["--host", "0.0.0.0"],
