@@ -791,7 +791,7 @@ def _span_schedule_cached(
     sampling: Mapping[str, Any],
     configuration_sha256: str,
     artifact_root: Path,
-) -> tuple[tuple[dict[str, Any], ...], str]:
+) -> tuple[tuple[dict[str, Any], ...], str, Path]:
     identity_sha256, identity_json = _span_schedule_identity(
         cached_measures, sampling, configuration_sha256
     )
@@ -825,6 +825,7 @@ def _span_schedule_cached(
             int(sampling["span_count"]),
         ),
         identity_sha256,
+        destination,
     )
 
 
@@ -1375,6 +1376,7 @@ def main() -> None:
     arguments = parser.parse_args()
     campaign_path = arguments.configuration.resolve()
     campaign = _read_configuration(campaign_path)
+    builder_source_sha256 = _file_sha256(Path(__file__).resolve())
     source_root = _configuration_path(str(campaign["source_root"]))
     artifact_root = _configuration_path(str(campaign["artifact_root"]))
     sampling = campaign["sampling"]
@@ -1395,11 +1397,14 @@ def main() -> None:
         )
         for probe in probes
     )
-    schedules, schedule_identity_sha256 = _span_schedule_cached(
+    schedules, schedule_identity_sha256, schedule_path = _span_schedule_cached(
         cached_measures,
         sampling,
         configuration_sha256,
         artifact_root,
+    )
+    schedule_part_inventory = _parquet_part_inventory(
+        schedule_path, artifact_root
     )
     spans = _attach_anchors(
         schedules,
@@ -1433,7 +1438,9 @@ def main() -> None:
             "format": "minimax_h3_anime_query_campaign_v3",
             "configuration": str(campaign_path),
             "configuration_sha256": configuration_sha256,
+            "builder_source_sha256": builder_source_sha256,
             "schedule_identity_sha256": schedule_identity_sha256,
+            "schedule_part_inventory": schedule_part_inventory,
             "media_count": len(probes),
             "span_count": len(spans),
             "query_request_count": query_request_count,
