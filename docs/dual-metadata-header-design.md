@@ -68,3 +68,42 @@ substitute for metadata_img doing its job in-context.
    RoPE on Q/K; SWA-dominant attention schedule per the Gemma pattern.
 5. Dropout curriculum concentrated in sparse regions, with the
    context's dual descriptions as the interpretive teacher.
+
+## Mask algebra, uniformity, and the two-address-pathway failure
+
+Segment-wise rotary on one causal band: body->header attention uses
+UNROTATED (NoPE) keys — registers are position-invariant; body->body is
+RoPE'd causal under SWA windows (Morton order makes |i-j| a spatial
+neighborhood); header->header causal. One banded mask, invariant
+intact. Equivalence to 2D-RoPE: rotations are block-diagonal operators
+on Q/K; a depth<=1 gather (selection matrix) recovers (x,y) from the
+in-context map, after which learned Q/K functions of in-stream
+coordinates span the same bilinear class — with the map as data, so
+any aspect ratio or geometry is exact.
+
+Length generalization: no absolute tables anywhere; SWA bounds the
+relative distances that matter (exact extrapolation); closure makes any
+truncation a legal sequence.
+
+Modality uniformity: one code path parameterized by (arity, basis
+dictionary, brick geometry): audio arity-2, images arity-4, motion
+arity-8; the eps/ZTC statistic is basis-agnostic; chirplet parameters
+(rate/shear/rotation) are per-region metadata in the tokenized header,
+never features in latents. Hard 2/3-D RoPE would fork per modality;
+the register design needs zero variants.
+
+Five-minute optimization rule: every parameter must receive dense,
+pooled, label-parallel gradient from step 0. Fast: shared dense maps,
+FSQ chains, parallel NLL, register retrieval, SWA. Never: per-id
+tables under Adam trust region, learned separation of superposed
+signals, credit through resampled draws, usage-balancing codebook
+dynamics.
+
+All-black renders, explained: the additive hand-featurized subspace is
+a SECOND addressing system beside the authoritative index arrays. Black
+render = the shadow pathway loses (reorderings break learned
+shortcuts; joins empty; scatters miss). Checkerboard/lattice = the
+shadow pathway wins (positional basis rendered as content). A correct
+image required both pathways to agree — hence the fragility. With
+position out of the payload there is exactly one pathway, exact,
+depth<=1, quantization-proof; both failure modes lose their mechanism.
