@@ -85,7 +85,7 @@ def compile_avc_program_storage(
         * corpus.maximum_macroblock_height
     )
     structural_rows = (
-        queried_macroblocks,
+        packet_count,
         topology_rows,
         topology_rows,
         topology_rows,
