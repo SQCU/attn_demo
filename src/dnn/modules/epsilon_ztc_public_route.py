@@ -31,14 +31,6 @@ def decode_counted_epsilon_ztc_public_route(
     rejection_budget_minimum_scale: int,
     scale_count: int,
 ) -> CountedEpsilonZTCRoute:
-    """Publish topology omitted from the compact field/RNG representation.
-
-    Training A and B filter an existing carrier.  Public decoding instead
-    elaborates the transmitted RVQ field program on-device and therefore owns
-    the sole parent-to-child frontier dependency.  The estimator, sampler, and
-    frontier operations themselves are the same public modules training uses.
-    """
-
     publish_counted_epsilon_ztc_program(
         workspace=workspace,
         field_decode_workspace=field_decode_workspace,
