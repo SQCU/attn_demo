@@ -379,64 +379,101 @@ def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | N
     # gate, no activation vocabulary): walk consumers to the maximal
     # traced-pointwise frontier. Every entry yields a candidate record;
     # a chain exists iff the suffix is nonempty.
+    # Function A of the dyad: the chain EXTENT comes from the section
+    # sheaf over this sample's paired graphs — gluing by term unification
+    # (graph_sheaf), bounded by computed obstructions — instead of the
+    # greedy one-consumer walk. Grammar of the artifact is unchanged, so
+    # the runtime application (function B) applies extents as before.
+    from vir_section_sheaf import build_sections
+    from graph_sheaf import sheafify
+
+    sheaf_sections, sheaf_edges = build_sections(Path(sample_dir))
+    edge_pairs = {(e["from"], e["to"]) for e in sheaf_edges}
+
+    def _adjacent(a_section, b_section):
+        if a_section.region & b_section.region:
+            return True
+        return any((x, y) in edge_pairs or (y, x) in edge_pairs
+                   for x in a_section.region for y in b_section.region)
+
+    def _classify(value, path, left, right, a_section, b_section):
+        if path and path[0] == 2:
+            return "loop_carry"
+        if path and path[0] == 1:
+            return "access_pattern"
+        return "type"
+
+    glued_sections, sheaf_obstructions = sheafify(sheaf_sections, _adjacent, _classify)
+    section_of_node: dict[int, frozenset] = {}
+    for glued in glued_sections:
+        for member in glued.region:
+            section_of_node[member] = glued.region
+    obstruction_at: dict[str, str] = {}
+    for obstruction in sheaf_obstructions:
+        obstruction_at.setdefault(obstruction.value, obstruction.kind)
+
     fused_chains = []
     chain_candidates = []
     for index, entry in enumerate(plan):
         suffix = []
         untaken = []
         stop = None
-        visited = {site_node[index]}
-        current = site_node[index]
+        seed = site_node[index]
         seed_line = None
         if "@" in entry["site"]:
             tail = entry["site"].rsplit("@", 1)[1]
             seed_line = int(tail) if tail.isdigit() else None
-        for _hop in range(CHAIN_HORIZON):
-            consumers = [c for c in succs.get(current, ()) if c not in visited]
-            if not consumers:
-                stop = ("no_consumers", None)
-                break
-            chosen = None
-            passthrough = None
-            for consumer in consumers:
-                line = (nodes[consumer].get("py") or {}).get("line")
-                # Same-line consumers are the seed expression's own call/leaf
-                # twin, never a frontier: pass through them transparently.
-                # (Restructure regression caught by the waterfall: the
-                # classifying walk stopped at 'method:fc1' — the twin.)
-                if seed_line is not None and line == seed_line:
-                    passthrough = consumer
+        region = section_of_node.get(seed, frozenset([seed]))
+        # Downstream members of the glued section, in dataflow (BFS) order
+        # from the seed; same-line twins traverse transparently as before.
+        visited = {seed}
+        frontier = deque([seed])
+        ordered_members = []
+        while frontier:
+            current = frontier.popleft()
+            for consumer in succs.get(current, ()):
+                if consumer in visited:
                     continue
-                name = pointwise_name(consumer)
-                if name is not None and chosen is None:
-                    chosen = (consumer, name)
-                elif chosen is not None:
+                visited.add(consumer)
+                if consumer in region:
+                    ordered_members.append(consumer)
+                    frontier.append(consumer)
+                else:
+                    # The section boundary crossing, recorded as before.
                     untaken.append({
                         "node": consumer,
-                        "line": line,
+                        "line": (nodes[consumer].get("py") or {}).get("line"),
                         "label": operator_label(nodes[consumer]),
                     })
-            if chosen is None and passthrough is not None:
-                visited.add(passthrough)
-                current = passthrough
-                continue
-            if chosen is None:
-                stop = ("non_pointwise_frontier",
-                        operator_label(nodes[consumers[0]]))
-                break
-            current, name = chosen
-            visited.add(current)
-            suffix.append({"name": name,
-                           "line": (nodes[current].get("py") or {}).get("line")})
-        else:
-            stop = ("horizon", f"walk capped at {CHAIN_HORIZON} hops")
+        capped = ordered_members[:CHAIN_HORIZON]
+        for member in capped:
+            line = (nodes[member].get("py") or {}).get("line")
+            if seed_line is not None and line == seed_line:
+                continue  # the seed expression's own twin
+            name = pointwise_name(member)
+            if name is not None:
+                suffix.append({"name": name, "line": line})
+        if not suffix:
+            stop = ("section_extent_empty",
+                    f"glued region size {len(region)}; no downstream pointwise members")
+        elif len(ordered_members) > CHAIN_HORIZON:
+            stop = ("horizon", f"section extent capped at {CHAIN_HORIZON} members")
+        crossing_kinds: dict[str, int] = {}
+        for edge in sheaf_edges:
+            if (edge["from"] in region) != (edge["to"] in region):
+                kind = obstruction_at.get(edge["value"])
+                if kind is not None:
+                    crossing_kinds[kind] = crossing_kinds.get(kind, 0) + 1
         candidate = {
             "site": entry["site"],
             "formed": bool(suffix),
-            "reason_code": "ok" if suffix else stop[0],
-            "detail": stop[1],
+            "reason_code": "ok" if suffix else (stop[0] if stop else "ok"),
+            "detail": stop[1] if stop else None,
             "suffix_len": len(suffix),
             "untaken_branches": untaken,
+            "extent_source": "section_sheaf",
+            "region_size": len(region),
+            "boundary_obstructions": crossing_kinds,
         }
         chain_candidates.append(candidate)
         if suffix:
