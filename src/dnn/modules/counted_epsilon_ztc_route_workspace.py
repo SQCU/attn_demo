@@ -204,6 +204,7 @@ def allocate_counted_epsilon_ztc_route_workspace(
             reference,
             document_capacity=document_capacity,
             stage_count=stage_count,
+            row_capacity=row_capacity,
         ),
         status=torch.zeros((), dtype=torch.int32, device=device),
         required_row_capacity=torch.zeros(

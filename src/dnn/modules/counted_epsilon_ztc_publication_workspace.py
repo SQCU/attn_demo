@@ -39,6 +39,13 @@ class CountedEpsilonZTCPublicationWorkspace(NamedTuple):
     graph_predicate: torch.Tensor
     route_base: torch.Tensor
     zero: torch.Tensor
+    lattice_document_ids: torch.Tensor
+    lattice_scale_ids: torch.Tensor
+    lattice_ordinals: torch.Tensor
+    lattice_valid_masks: torch.Tensor
+    lattice_budgets: torch.Tensor
+    lattice_count: torch.Tensor
+    identity_sequence: torch.Tensor
     graph_program: CountedEpsilonZTCPublicationGraph
 
 
@@ -47,6 +54,7 @@ def allocate_counted_epsilon_ztc_publication_workspace(
     *,
     document_capacity: int,
     stage_count: int,
+    row_capacity: int,
 ) -> CountedEpsilonZTCPublicationWorkspace:
     """Allocate stable graph inputs without allocating any tree-domain mask."""
 
@@ -106,6 +114,23 @@ def allocate_counted_epsilon_ztc_publication_workspace(
         graph_predicate=torch.zeros(1, dtype=torch.bool, device=device),
         route_base=scalar_integer(),
         zero=torch.zeros(1, dtype=torch.int64, device=device),
+        lattice_document_ids=torch.zeros(
+            row_capacity, dtype=torch.int64, device=device
+        ),
+        lattice_scale_ids=torch.full(
+            (row_capacity,), -1, dtype=torch.int64, device=device
+        ),
+        lattice_ordinals=torch.zeros(
+            row_capacity, dtype=torch.int64, device=device
+        ),
+        lattice_valid_masks=torch.zeros(
+            row_capacity, dtype=torch.uint8, device=device
+        ),
+        lattice_budgets=document_integer(),
+        lattice_count=scalar_integer(),
+        identity_sequence=torch.arange(
+            row_capacity, dtype=torch.int64, device=device
+        ),
         graph_program=CountedEpsilonZTCPublicationGraph(),
     )
 
