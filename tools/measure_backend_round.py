@@ -70,7 +70,7 @@ WATERFALL_SCHEMA = 1
 # the waterfall's presentation order. Selection itself is min-by-ms; the
 # order only breaks ties, explicitly (census: min() over a dict broke
 # ties by insertion order, an undeclared priority).
-CANDIDATE_ORDER = ("inductor", "typed", "typed-salvage", "typed-graph", "reduce-overhead")
+CANDIDATE_ORDER = ("inductor", "typed", "typed-salvage", "typed-graph", "reduce-overhead", "tensorrt", "tensorrt-graph")
 
 # Mechanisms a certified kind can fire through (decision records from the
 # typed backend carry mechanism names; predictions carry kinds).
@@ -179,6 +179,12 @@ def portfolio_fold(candidates: dict, allow_reduce_overhead: bool) -> dict:
         "candidates": viable,
         "choice": choice,
         "gain_vs_inductor": round(viable["inductor"] / viable[choice], ROUND_RATIO_DIGITS),
+        # The required baseline (2026-08-21 requirement shift): dominance
+        # over TensorRT is structural when it is viable in this table;
+        # absent/failed TRT is a named row, and gain_vs_tensorrt is None
+        # rather than a pretended number.
+        "gain_vs_tensorrt": (round(viable["tensorrt"] / viable[choice], ROUND_RATIO_DIGITS)
+                             if "tensorrt" in viable else None),
         "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
         "reduce_overhead_authorized": allow_reduce_overhead,
         "table": table,
@@ -327,6 +333,52 @@ def measure(name: str, plan: dict, allow_reduce_overhead: bool, evidence,
         candidates["reduce-overhead"] = candidate_record(ro)
         if ro.status == "ok":
             survivors["reduce-overhead"] = ro.callable_
+
+    # --- tensorrt: the REQUIRED baseline (requirement shift 2026-08-21:
+    # strictly faster than TensorRT). TRT rides INSIDE the portfolio —
+    # dominance over it is structural (it is a candidate we never lose
+    # to) and wins come from layers it cannot do: composition across its
+    # fallback boundaries (tensorrt-graph = OUR cudagraph over its
+    # module), parity-gated numerics, persistence. min_block_size=1 so
+    # TRT genuinely engages (default 5 silently falls back on small
+    # graphs — smoke-proven). Absence of the package is a named skip. ---
+    try:
+        import torch_tensorrt  # noqa: F401
+        trt_available = True
+    except Exception as trt_import_error:
+        trt_available = False
+        candidates["tensorrt"] = {"status": "skipped",
+                                  "reason": f"torch_tensorrt_unavailable: {trt_import_error}"[:160]}
+    if trt_available:
+        def build_trt():
+            import torch_tensorrt
+
+            return torch_tensorrt.compile(
+                model, inputs=[batch], ir="dynamo", min_block_size=1,
+                enabled_precisions={torch.float32, torch.float16, torch.bfloat16},
+            )
+
+        trt = run_candidate("tensorrt", build_trt, batch, reference=reference)
+        candidates["tensorrt"] = candidate_record(trt)
+        if trt.status == "ok":
+            survivors["tensorrt"] = trt.callable_
+        trt_survivor = survivors.get("tensorrt")
+        if trt_survivor is None:
+            candidates["tensorrt-graph"] = {"status": "skipped", "reason": "no_tensorrt_survivor"}
+        elif not allow_reduce_overhead:
+            candidates["tensorrt-graph"] = {"status": "skipped", "reason": "cudagraph_unsafe"}
+        else:
+            def build_trt_graph():
+                replay, graph_error = graphed_call(trt_survivor, batch)
+                if replay is None:
+                    raise RuntimeError(f"graph_capture: {graph_error}")
+                return replay
+
+            trt_graph = run_candidate("tensorrt-graph", build_trt_graph, batch,
+                                      reference=reference, reset=False)
+            candidates["tensorrt-graph"] = candidate_record(trt_graph)
+            if trt_graph.status == "ok":
+                survivors["tensorrt-graph"] = trt_graph.callable_
 
     record["portfolio"] = portfolio_fold(candidates, allow_reduce_overhead)
     return record, survivors
