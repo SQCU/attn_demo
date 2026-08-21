@@ -56,9 +56,44 @@ evaluation (`ebc1b10e`) both blocked startup and are fixed on main.
 
 ## Strict evaluation battery: blocked by a HEAD regression
 
-The public-route checkpoint evaluation crashes on BOTH arms, including
-the reference whose c_out path is inert, so the regression pre-exists
-this change.  CUDA_LAUNCH_BLOCKING localization: the illegal memory
+UPDATE: the battery is no longer blocked.  Empirical narrowing proved
+the eval-only publication path good at 04aaf97d5 (2026-08-17) once the
+scatter dtype fix is overlaid, and good WITH the c_out change
+cherry-picked on top — so the c_out ablation is fully exonerated and
+the replay crash arises strictly inside (04aaf97d5, HEAD], among the
+video/AVC arena and kernel-profiling commits.  Both arms' strict
+public-route evaluations were completed on that known-good overlay
+(identical eval code for both), and an automated bisect is narrowing
+the exact culprit.
+
+## Strict public-route battery (8 draws, means across draws)
+
+| metric (scale 4) | reference | EDM c_out |
+| --- | ---: | ---: |
+| mse | 0.1315 | 0.2265 |
+| spatial correlation | 0.1654 | 0.1821 |
+| color histogram W1 | 0.2675 | 0.3071 |
+| color-support KL | 25.14 | 22.95 |
+
+The pattern holds at every complete-content-scales level: structural
+and distributional metrics favor c_out (spatial correlation +8 to +10
+percent, color-support KL 3 to 9 percent better), while point metrics
+favor the reference (MSE +72 percent, W1 +15 percent under c_out).
+This is coherent with the training telemetry: the c_out arm's far
+better field estimator selects better public routes (structure), while
+its coarse-band raw values are noisier because normalized-space output
+error at the coarsest scale is multiplied by the largest sigma
+(values).  At ten minutes both arms remain in the early public-route
+regime — evidence panels show near-dark reconstructions for both — so
+neither direction is an admission argument; the receipt records a
+mixed, mechanism-consistent result.  Comparison figure:
+`figures/training_evidence/edm_cout_ablation_ws1/edm_vs_reference_scale4_views01.png`;
+aggregated numbers in `strict_comparison.json` beside it.
+
+The original blocked-state note follows for the record.  The
+public-route checkpoint evaluation crashes at HEAD on BOTH arms,
+including the reference whose c_out path is inert, so the regression
+pre-exists this change.  CUDA_LAUNCH_BLOCKING localization: the illegal memory
 access fires during CUDA graph replay in
 `publish_counted_epsilon_ztc_program`
 (`src/dnn/modules/counted_epsilon_ztc_publication.py:327`), the
