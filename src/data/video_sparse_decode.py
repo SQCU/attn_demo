@@ -15,6 +15,11 @@ from .sparse_coefficient_rejection_kernels import (
     SampledEpsilonPublicationArena,
 )
 from .video_direct_prediction import resolve_avc_direct_predictions_out
+from .video_document_color import (
+    AvcDocumentColorWorkspace,
+    allocate_avc_document_color_workspace,
+    compile_avc_document_color_transforms_out,
+)
 from .video_macroblock_residual import (
     AvcMacroblockResidualRelation,
     allocate_avc_macroblock_residual_relation,
@@ -62,6 +67,7 @@ class AvcSparseDecodeWorkspace(NamedTuple):
 
     references: AvcReferenceProgramRelation
     direct_prediction_status: torch.Tensor
+    color: AvcDocumentColorWorkspace
     dependencies: AvcPredictionDependencyState
     schedule: AvcSampleScheduleRelation
     residuals: AvcMacroblockResidualRelation
@@ -90,6 +96,8 @@ def allocate_avc_sparse_decode_workspace(
     macroblocks_per_packet: int,
     maximum_macroblock_height: int,
     maximum_macroblock_width: int,
+    unspecified_matrix_coefficients: int,
+    unspecified_full_range: bool,
 ) -> AvcSparseDecodeWorkspace:
     """Allocate the one caller-owned workspace used by all six leaves."""
 
@@ -98,6 +106,15 @@ def allocate_avc_sparse_decode_workspace(
         references=references,
         direct_prediction_status=torch.empty(
             (), dtype=torch.int32, device=queries.relation.status.device
+        ),
+        color=allocate_avc_document_color_workspace(
+            queries.relation.status,
+            packet_capacity=packet_capacity,
+            document_capacity=queries.document_capacity,
+            unspecified_matrix_coefficients=(
+                unspecified_matrix_coefficients
+            ),
+            unspecified_full_range=unspecified_full_range,
         ),
         dependencies=allocate_avc_prediction_dependency_state(queries),
         schedule=allocate_avc_sample_schedule_relation(
@@ -123,8 +140,9 @@ def decode_avc_sparse_coefficients_out(
     program: AvcScheduledVideoProgram,
     queries: AvcMomentQueryWorkspace,
     packet_image_sizes: torch.Tensor,
+    document_packet_ids: torch.Tensor,
+    active_document_count: torch.Tensor,
     picture_parameter_sets: torch.Tensor,
-    color_transform: torch.Tensor,
     workspace: AvcSparseDecodeWorkspace,
 ) -> AvcSparseDecodeResult:
     """Execute the singular sparse AVC decode and publication composition."""
@@ -164,6 +182,12 @@ def decode_avc_sparse_coefficients_out(
         packet_image_sizes,
         picture_parameter_sets,
         workspace.samples,
+    )
+    color_transform = compile_avc_document_color_transforms_out(
+        program.decoded,
+        document_packet_ids,
+        active_document_count,
+        workspace.color,
     )
     moments = avc_query_child_moments_out(
         queries,
