@@ -167,3 +167,34 @@ bitrate of transporting the true topology. The non-deviant codec
 transmits the successor masks entropy-coded under the program's logits;
 program quality then buys bitrate, never correctness. Implementing that
 transport is the next design decision.
+
+## Addendum 2: the task retype (user-directed)
+
+The RVQ sequence is the autoencoded sparsity graph of the whole image —
+a k-tree occupancy object (the occlusion-geometry analogy), decodable
+into a thumbnail of where the image is empty. The GPT task — predict
+the ground-truth ZTC decision given an epsilon query, position, and the
+program — is the objective; "no other task definitions train well."
+
+What was running instead: `field_fit` regressed the decode onto the
+HEAD's values (a photocopier objective), while `_CountedReconstruction`
+hand-forked the true NLL's gradient away from the codec into the head
+("distinct gradients"). Each half trained on the other's task; the
+program never received one gradient from the task that trains.
+
+Repairs (commits 1206aee7..3e8800c2): public-view gradient now reaches
+contributions + base_field; the causal prefix embeds whole tokens via a
+learned per-stage projection of the dequant (all 63 bits, not one
+byte); SoundStream prefix dropout enabled (mass 0.5) per standing
+instruction; eval transport dumps real token ids;
+tools/rvq_thumbnail_probe.py decodes an empty-where miniature from the
+tokens alone.
+
+First 6-minute run on the true task: fit 321 -> 1.9 (still descending),
+latent 0.05 under active prefix dropout, GT trunk best-ever 0.9881,
+routes now program-dependent for the first time (b/public draw std went
+from +-0.0003 to +-0.15 mid-training). Thumbnail probe renders real
+quadrant-level structure from 12 tokens. Remaining calibration items:
+deterministic (zero-dither) publication ids at eval; fine-scale
+occupancy calibration (B over-sparse at s3, the cause of the degenerate
+b_only comparison in the 6-minute snapshot).
