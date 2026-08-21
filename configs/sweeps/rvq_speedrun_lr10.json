@@ -1,0 +1,16 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_rvq_overfit_2min.json",
+  "name": "sit_sparse_multilod_rvq_overfit_2min",
+  "optimizer": {
+    "learning_rate_multiplier_by_parameter_prefix": {
+      "a_epsilon_ztc_estimator.rvq.atom_": 10.0,
+      "a_epsilon_ztc_estimator.rvq.field_program_": 10.0,
+      "a_epsilon_ztc_estimator.rvq.position_": 10.0,
+      "a_epsilon_ztc_estimator.rvq.fsq_": 10.0,
+      "b_epsilon_ztc_estimator.rvq.atom_": 10.0,
+      "b_epsilon_ztc_estimator.rvq.field_program_": 10.0,
+      "b_epsilon_ztc_estimator.rvq.position_": 10.0,
+      "b_epsilon_ztc_estimator.rvq.fsq_": 10.0
+    }
+  }
+}

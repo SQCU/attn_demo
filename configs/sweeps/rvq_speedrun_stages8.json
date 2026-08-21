@@ -1,0 +1,9 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_rvq_overfit_2min.json",
+  "name": "sit_sparse_multilod_rvq_overfit_2min",
+  "model": {
+    "epsilon_ztc_field": {
+      "rvq_stage_count": 8
+    }
+  }
+}
