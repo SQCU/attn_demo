@@ -187,7 +187,7 @@ def _digest(*parts: object, size: int = 16) -> str:
 
 
 def _seed(campaign_seed: int, *parts: object) -> int:
-    return int(_digest(campaign_seed, *parts, size=8), 16) & 0x7FFF_FFFF
+    return int(_digest(campaign_seed, *parts, size=8), 16) & 0x7FFF_FFFF_FFFF_FFFF
 
 
 def _balanced_counts(

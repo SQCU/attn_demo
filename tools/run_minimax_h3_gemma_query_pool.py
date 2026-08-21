@@ -903,7 +903,9 @@ def _run_queries(
                 lane_affinity,
                 lane_work_rows,
             )
-            arrivals: Queue[dict[str, Any] | None] = Queue()
+            arrivals: Queue[dict[str, Any] | None] = Queue(
+                maxsize=part_rows
+            )
             execute_lane = partial(
                 _run_lane,
                 labeler=labeler,

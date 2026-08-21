@@ -299,6 +299,12 @@ def allocate_video_sparse_batch_workspace(
         image_width=image_width,
         coefficient_budget=coefficient_budget,
         scale_count=scale_count,
+        maximum_morton_bit_count=coefficient_level_for_image(
+            image_height,
+            image_width,
+            target_coarsest_dimension,
+            minimum_levels,
+        ),
         target_coarsest_dimension=target_coarsest_dimension,
         cells_per_brick=cells_per_brick,
         rejection_minimum_threshold_scale=rejection_minimum_threshold_scale,
@@ -314,6 +320,7 @@ def allocate_video_sparse_publication_batch_workspace(
     image_width: int,
     coefficient_budget: int,
     scale_count: int,
+    maximum_morton_bit_count: int,
     target_coarsest_dimension: int,
     cells_per_brick: int,
     rejection_minimum_threshold_scale: int,
@@ -323,12 +330,6 @@ def allocate_video_sparse_publication_batch_workspace(
 
     device = reference.device
     document_count = query.sample_ids.shape[0]
-    level = coefficient_level_for_image(
-        image_height,
-        image_width,
-        target_coarsest_dimension,
-        1,
-    )
     row_capacity = max(document_count * coefficient_budget, 1)
     haar = allocate_sparse_haar_workspace(
         reference,
@@ -381,7 +382,7 @@ def allocate_video_sparse_publication_batch_workspace(
             * 8
         ),
         maximum_scale_count=scale_count,
-        maximum_morton_bit_count=max(level, 1),
+        maximum_morton_bit_count=max(maximum_morton_bit_count, 1),
         maximum_root_row_count=(
             target_coarsest_dimension**2 + cells_per_brick - 1
         ) // cells_per_brick,
