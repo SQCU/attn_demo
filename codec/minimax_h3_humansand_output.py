@@ -60,6 +60,10 @@ class H3MeasuredDenoiserPoint(NamedTuple):
     canonical reconstruction operands.  This immutable product remains owned
     by the caller, so device transfer and in-place graph replay updates cannot
     be hidden inside a module attribute.
+
+    Each flattened modality row count equals its constructed final-projection
+    program count.  A different count is a different captured graph product,
+    not a partially occupied high-water buffer.
     """
 
     video: H3FinalProjectionPoint
@@ -93,10 +97,10 @@ class H3MeasuredSparseDenoiserOutput(NamedTuple):
 
 def _prediction_buffer(
     artifact,
-    point_capacity: int,
+    point_count: int,
 ) -> torch.Tensor:
     return torch.empty(
-        point_capacity,
+        point_count,
         artifact.bias.numel(),
         dtype=torch.bfloat16,
         device=artifact.bias.device,
@@ -104,31 +108,31 @@ def _prediction_buffer(
 
 
 class ArtifactHumanSandH3FinalProjection(torch.nn.Module):
-    """Forward-only video/audio heads with stable publication storage."""
+    """Forward-only heads with exact-count stable publication storage."""
 
     def __init__(
         self,
         artifact: H3HumanSandOutputArtifact,
-        video_point_capacity: int,
-        audio_point_capacity: int,
+        video_point_count: int,
+        audio_point_count: int,
     ) -> None:
         super().__init__()
         self.video_projection = ArtifactHumanSandH3InferenceLinear(
             artifact.video,
-            video_point_capacity,
+            video_point_count,
         )
         self.audio_projection = ArtifactHumanSandH3InferenceLinear(
             artifact.audio,
-            audio_point_capacity,
+            audio_point_count,
         )
         self.register_buffer(
             "video_output",
-            _prediction_buffer(artifact.video, video_point_capacity),
+            _prediction_buffer(artifact.video, video_point_count),
             persistent=False,
         )
         self.register_buffer(
             "audio_output",
-            _prediction_buffer(artifact.audio, audio_point_capacity),
+            _prediction_buffer(artifact.audio, audio_point_count),
             persistent=False,
         )
 
@@ -150,7 +154,7 @@ class ArtifactHumanSandH3FinalProjection(torch.nn.Module):
 
 
 class ArtifactHumanSandH3MeasuredFinalProjection(torch.nn.Module):
-    """Final heads whose publication pass also emits canonical statistics."""
+    """Exact-count heads whose publication emits canonical statistics."""
 
     def __init__(
         self,
@@ -159,26 +163,26 @@ class ArtifactHumanSandH3MeasuredFinalProjection(torch.nn.Module):
         audio_program: H3FinalProjectionMeasurementProgram,
     ) -> None:
         super().__init__()
-        video_capacity = video_program.teacher_state_to_clean.numel()
-        audio_capacity = audio_program.teacher_state_to_clean.numel()
+        video_point_count = video_program.teacher_state_to_clean.numel()
+        audio_point_count = audio_program.teacher_state_to_clean.numel()
         self.video_projection = ArtifactHumanSandH3InferenceLinear(
             artifact.video,
-            video_capacity,
+            video_point_count,
         )
         self.audio_projection = ArtifactHumanSandH3InferenceLinear(
             artifact.audio,
-            audio_capacity,
+            audio_point_count,
         )
         self.video_program = video_program
         self.audio_program = audio_program
         self.register_buffer(
             "video_output",
-            _prediction_buffer(artifact.video, video_capacity),
+            _prediction_buffer(artifact.video, video_point_count),
             persistent=False,
         )
         self.register_buffer(
             "audio_output",
-            _prediction_buffer(artifact.audio, audio_capacity),
+            _prediction_buffer(artifact.audio, audio_point_count),
             persistent=False,
         )
         self.video_workspace = self._measurement_workspace(

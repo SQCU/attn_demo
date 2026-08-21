@@ -750,17 +750,17 @@ def construct_h3_humansand_sparse_student(
 def construct_h3_humansand_inference_denoiser(
     body: AdaLNFreeSparseH3Body,
     artifact: H3HumanSandOutputArtifact,
-    video_point_capacity: int,
-    audio_point_capacity: int,
+    video_point_count: int,
+    audio_point_count: int,
 ) -> ArtifactHumanSandH3InferenceDenoiser:
-    """Bind one trained body to the row-selected ordinary output product."""
+    """Bind one body to an exact-shape row-selected output product."""
 
     return ArtifactHumanSandH3InferenceDenoiser(
         body,
         ArtifactHumanSandH3FinalProjection(
             artifact,
-            video_point_capacity,
-            audio_point_capacity,
+            video_point_count,
+            audio_point_count,
         ),
     )
 
