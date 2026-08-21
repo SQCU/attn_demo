@@ -157,7 +157,7 @@ def _atomic_parquet(
 def _completed_query_ids(directory: Path) -> frozenset[str]:
     identifiers: set[str] = set()
     for path in sorted(directory.glob("part-*.parquet")):
-        rows = pq.read_table(path, columns=("query_id", "status")).to_pylist()
+        rows = pq.read_table(path, columns=["query_id", "status"]).to_pylist()
         identifiers.update(
             str(row["query_id"]) for row in rows if row["status"] == "success"
         )
@@ -165,7 +165,7 @@ def _completed_query_ids(directory: Path) -> frozenset[str]:
 
 
 def _successful_observation_results(directory: Path) -> tuple[dict[str, Any], ...]:
-    columns = ("query_id", "status", "parsed_text", "completed_at")
+    columns = ["query_id", "status", "parsed_text", "completed_at"]
     return tuple(
         row
         for path in sorted(directory.glob("part-*.parquet"))
