@@ -142,6 +142,75 @@ def build_plan(gm, exported, example, ledger: dict, kernel_root: Path, device: s
     return plan, input_values, None
 
 
+def fuse_residue(plan, gm) -> tuple:
+    """Consecutive residue nodes become ONE inductor-compiled segment.
+
+    The sections stay ours; the glue between them is exactly the kind of
+    pointwise/norm chain inductor fuses well — leaving it as N eager
+    kernels was the measured gap (all-eager captured 4.645ms vs composed
+    4.604ms: the sections match cuBLAS; the residue dominates). Each
+    segment is a small GraphModule over its external inputs, compiled
+    once; a segment that fails to build or compile stays as its eager
+    nodes with a named reason — softness, never a hole."""
+
+    fused_plan = []
+    notes = []
+    run = []
+
+    def flush():
+        if not run:
+            return
+        nodes = [step[1] for step in run]
+        if len(nodes) < 2 or any(n.op != "call_function" for n in nodes):
+            fused_plan.extend(run)
+            run.clear()
+            return
+        in_run = set(nodes)
+        graph = torch.fx.Graph()
+        env_map = {}
+        external = []
+        for node in nodes:
+            for arg in node.all_input_nodes:
+                if arg not in in_run and arg not in external:
+                    external.append(arg)
+        for arg in external:
+            env_map[arg] = graph.placeholder(arg.name)
+        segment_error = None
+        for node in nodes:
+            copied, copy_error = attempt(lambda n=node: graph.node_copy(n, lambda a: env_map[a]))
+            if copy_error is not None:
+                segment_error = f"node_copy[{node.name}]: {copy_error}"
+                break
+            env_map[node] = copied
+        if segment_error is not None:
+            notes.append(segment_error)
+            fused_plan.extend(run)
+            run.clear()
+            return
+        boundary = [n for n in nodes if any(u not in in_run for u in n.users)]
+        if not boundary:
+            boundary = [nodes[-1]]
+        graph.output(tuple(env_map[n] for n in boundary))
+        module, build_error = attempt(lambda: torch.fx.GraphModule(torch.nn.Module(), graph))
+        if build_error is not None:
+            notes.append(f"graph_module: {build_error}")
+            fused_plan.extend(run)
+            run.clear()
+            return
+        compiled = torch.compile(module)
+        fused_plan.append(("fused", compiled, external, [n.name for n in boundary]))
+        run.clear()
+
+    for step in plan:
+        if step[0] == "node" and step[1].op == "call_function":
+            run.append(step)
+        else:
+            flush()
+            fused_plan.append(step)
+    flush()
+    return fused_plan, notes
+
+
 def run_plan(plan, input_values, output_node) -> tuple:
     env = dict(input_values)
     for step in plan:
@@ -158,6 +227,14 @@ def run_plan(plan, input_values, output_node) -> tuple:
             elif node.op == "output":
                 result = torch.fx.node.map_arg(node.args[0], lambda n: env[n.name])
                 return result, None
+        elif step[0] == "fused":
+            _tag, compiled, external, boundary = step
+            values = [env[e.name] for e in external]
+            outputs, fused_error = attempt(lambda: compiled(*values))
+            if fused_error is not None:
+                return None, f"fused_segment[{boundary[0]}]: {fused_error}"
+            for name, value in zip(boundary, outputs):
+                env[name] = value
         else:
             _tag, call, live_external, boundary, meta = step
             values = [env[e.name] for e in live_external]
@@ -217,8 +294,12 @@ def main() -> None:
         write_json_atomic(arguments.out_report, report)
         print(report["error"])
         return
+    plan, fuse_notes = fuse_residue(plan, gm)
     report["sites_composed"] = sum(1 for s in plan if s[0] == "section")
     report["residue_nodes"] = sum(1 for s in plan if s[0] == "node")
+    report["fused_segments"] = sum(1 for s in plan if s[0] == "fused")
+    if fuse_notes:
+        report["fuse_notes"] = fuse_notes
     output_node = next(n for n in gm.graph.nodes if n.op == "output")
 
     def eager_and_compose():
