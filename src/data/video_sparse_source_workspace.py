@@ -12,6 +12,7 @@ from .analytic_sparse_haar import (
     allocate_sparse_haar_workspace,
     bind_sparse_haar_producer_arena,
 )
+from .multilod_image_level import coefficient_level_for_image
 from .sparse_coefficient_rejection import (
     compile_ground_truth_epsilon_rejection,
 )
@@ -30,7 +31,9 @@ from .video_sparse_coefficient_publication import (
 )
 from .video_sparse_decode import (
     AvcSparseDecodeWorkspace,
+    AvcSparsePublicationWorkspace,
     allocate_avc_sparse_decode_workspace,
+    allocate_avc_sparse_publication_workspace,
 )
 from .video_serial_ring import AvcScheduledVideoProgram
 
@@ -65,20 +68,6 @@ class VideoSparseBatchWorkspace(NamedTuple):
     publication: AvcSparseCoefficientPublicationOperands
 
 
-def _level_for_image(
-    height: int,
-    width: int,
-    target_coarsest_dimension: int,
-    minimum_levels: int,
-) -> int:
-    ratio = max(
-        (max(height, width) + target_coarsest_dimension - 1)
-        // target_coarsest_dimension,
-        1,
-    )
-    return max((ratio - 1).bit_length(), minimum_levels)
-
-
 def allocate_video_sparse_batch_workspace(
     reference: torch.Tensor,
     *,
@@ -98,7 +87,7 @@ def allocate_video_sparse_batch_workspace(
     """Allocate from document, packet, budget, and geometry operands only."""
 
     device = reference.device
-    level = _level_for_image(
+    level = coefficient_level_for_image(
         image_height,
         image_width,
         target_coarsest_dimension,
@@ -301,9 +290,45 @@ def allocate_video_sparse_execution_workspace(
     )
 
 
+def allocate_video_sparse_publication_workspace(
+    batch: VideoSparseBatchWorkspace,
+    *,
+    packet_capacity: int,
+    unspecified_matrix_coefficients: int,
+    unspecified_full_range: bool,
+    rejection_minimum_threshold_scale: int,
+) -> AvcSparsePublicationWorkspace:
+    """Bind one publication batch to an already resident sample program."""
+
+    row_capacity = batch.haar.row_capacity
+    document_count = batch.sample_ids.shape[0]
+    scale_count = batch.haar.maximum_scale_count
+    return allocate_avc_sparse_publication_workspace(
+        batch.queries,
+        batch.publication,
+        batch.haar,
+        compile_ground_truth_epsilon_rejection(
+            row_count=row_capacity,
+            document_count=document_count,
+            scale_count=scale_count,
+            minimum_threshold_scale=rejection_minimum_threshold_scale,
+        ),
+        allocate_sampled_epsilon_publication_arena(
+            batch.haar.values,
+            row_capacity=row_capacity,
+            scale_capacity=scale_count,
+            document_capacity=document_count,
+        ),
+        packet_capacity=packet_capacity,
+        unspecified_matrix_coefficients=unspecified_matrix_coefficients,
+        unspecified_full_range=unspecified_full_range,
+    )
+
+
 __all__ = [
     "VIDEO_SOURCE_KIND",
     "VideoSparseBatchWorkspace",
     "allocate_video_sparse_batch_workspace",
     "allocate_video_sparse_execution_workspace",
+    "allocate_video_sparse_publication_workspace",
 ]

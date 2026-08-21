@@ -168,6 +168,53 @@ def _compile_publication_batch_ids(
     return batch_ids
 
 
+def _merge_program_slots_across_presentation_batches(
+    sample_slot_ids: torch.Tensor,
+    batch_offsets: torch.Tensor,
+) -> torch.Tensor:
+    """Keep every model batch inside one resident decode program."""
+
+    slot_count = int(sample_slot_ids.max()) + 1
+    batch_counts = torch.diff(batch_offsets)
+    batch_ids = torch.arange(
+        batch_counts.numel(), dtype=torch.int64
+    ).repeat_interleave(batch_counts)
+    batch_minima = torch.full(
+        (batch_counts.numel(),), slot_count, dtype=torch.int64
+    )
+    batch_maxima = torch.zeros(batch_counts.numel(), dtype=torch.int64)
+    batch_minima.scatter_reduce_(
+        0,
+        batch_ids,
+        sample_slot_ids,
+        reduce="amin",
+        include_self=True,
+    )
+    batch_maxima.scatter_reduce_(
+        0,
+        batch_ids,
+        sample_slot_ids,
+        reduce="amax",
+        include_self=True,
+    )
+    interval_delta = torch.zeros(slot_count + 1, dtype=torch.int64)
+    interval_delta.scatter_add_(
+        0, batch_minima, torch.ones_like(batch_minima)
+    )
+    interval_delta.scatter_add_(
+        0, batch_maxima, -torch.ones_like(batch_maxima)
+    )
+    joined_boundaries = torch.cumsum(interval_delta, dim=0)[:-2] > 0
+    slot_mapping = torch.zeros(slot_count, dtype=torch.int64)
+    if slot_count > 1:
+        torch.cumsum(
+            torch.logical_not(joined_boundaries).to(torch.int64),
+            dim=0,
+            out=slot_mapping[1:],
+        )
+    return slot_mapping[sample_slot_ids]
+
+
 def compile_video_decode_schedule(
     schedule: VideoSamplingSchedule,
     media: VideoSerialMediaRelation,
@@ -221,6 +268,10 @@ def compile_video_decode_schedule(
     sample_slot_ids = natural_slot_ids[
         natural_demand.sampled_demand_ids
     ]
+    sample_slot_ids = _merge_program_slots_across_presentation_batches(
+        sample_slot_ids,
+        schedule.batch_offsets,
+    )
     demand = compile_access_unit_demand(schedule,media,sample_slot_ids)
     demand_slot_ids = demand.demand_group_ids
     slot_count = int(demand_slot_ids[-1]) + 1
@@ -301,13 +352,7 @@ def select_video_decode_slot(
     unit_begin = int(schedule.slot_access_unit_offsets[slot])
     unit_terminal = int(schedule.slot_access_unit_offsets[slot + 1])
     demand = schedule.demand
-    sampled_rows = torch.nonzero(
-        torch.logical_and(
-            demand.sampled_demand_ids >= demand_begin,
-            demand.sampled_demand_ids < demand_terminal,
-        ),
-        as_tuple=False,
-    ).flatten()
+    sampled_rows = select_video_decode_slot_sample_rows(schedule, slot)
     return VideoAccessUnitDemand(
         sampled_media_ids=demand.sampled_media_ids[sampled_rows],
         sampled_packet_ids=demand.sampled_packet_ids[sampled_rows],
@@ -341,6 +386,24 @@ def select_video_decode_slot(
     )
 
 
+def select_video_decode_slot_sample_rows(
+    schedule: CompiledVideoDecodeSchedule,
+    slot: int,
+) -> torch.Tensor:
+    """Return future sample rows backed by one resident program slot."""
+
+    demand_begin = int(schedule.slot_demand_offsets[slot])
+    demand_terminal = int(schedule.slot_demand_offsets[slot + 1])
+    demand = schedule.demand
+    return torch.nonzero(
+        torch.logical_and(
+            demand.sampled_demand_ids >= demand_begin,
+            demand.sampled_demand_ids < demand_terminal,
+        ),
+        as_tuple=False,
+    ).flatten()
+
+
 def select_video_publication_batch(
     schedule: CompiledVideoDecodeSchedule,
     batch: int,
@@ -360,5 +423,6 @@ __all__ = [
     "compile_video_decode_schedule",
     "query_video_decode_machine_properties",
     "select_video_decode_slot",
+    "select_video_decode_slot_sample_rows",
     "select_video_publication_batch",
 ]

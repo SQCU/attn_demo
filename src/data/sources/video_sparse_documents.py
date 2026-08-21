@@ -20,24 +20,24 @@ from src.data.video_decode_compiler import (
 from src.data.video_manifest import load_video_population
 from src.data.video_moment_query import compile_avc_moment_demand_out
 from src.data.video_packet_transport import close_video_packet_descriptors
-from src.data.video_serial_pipeline import stage_access_unit_demand
 from src.data.video_serial_ring import (
     allocate_avc_serial_program_ring,
-    await_avc_serial_program,
-    release_avc_serial_program,
-)
-from src.data.video_serial_schedule import (
-    compile_scheduled_video_batch_demand,
 )
 from src.data.video_source_plan import (
-    DirectVideoSourcePlan,
     compile_direct_video_source_plan,
+    select_direct_video_resident_group,
 )
 from src.data.video_sparse_corpus import open_direct_video_corpus
-from src.data.video_sparse_decode import decode_avc_sparse_coefficients_out
+from src.data.video_sparse_decode import (
+    publish_avc_sparse_coefficients_from_samples_out,
+)
+from src.data.video_sparse_resident_execution import (
+    release_video_resident_sample_group,
+    stage_video_resident_sample_group,
+)
 from src.data.video_sparse_source_workspace import (
     allocate_video_sparse_batch_workspace,
-    allocate_video_sparse_execution_workspace,
+    allocate_video_sparse_publication_workspace,
 )
 from src.data.ztc_rejection import RejectionFamilyConfiguration
 
@@ -83,7 +83,6 @@ def _empty_slot(source: VideoSparseDocumentSource) -> SimpleNamespace:
         batch=None,
         execution=None,
         batch_signature=None,
-        execution_signature=None,
         status_event=torch.cuda.Event(blocking=False),
         reuse_event=torch.cuda.Event(blocking=False),
         host_status=torch.empty(8, dtype=torch.int32, pin_memory=True),
@@ -118,6 +117,7 @@ def open_source(
         serialization=serialization,
         plan=None,
         ring=None,
+        resident_group=None,
         stages=(),
         slots=(),
         next_slot=0,
@@ -173,6 +173,13 @@ def plan_sample_ids(
 ) -> None:
     """Compile a future presentation PDF and its bounded resident ring."""
 
+    if source.resident_group is not None:
+        release_video_resident_sample_group(
+            source.resident_group,
+            source.ring,
+            source.stream,
+        )
+        source.resident_group = None
     budget = source.rejection_family.budget_bounds
     coefficient_budget = int(budget[1])
     budgets = torch.full_like(sample_ids, coefficient_budget)
@@ -235,10 +242,11 @@ def acquire_batch(
 def _stage_batch_operands(
     source: VideoSparseDocumentSource,
     staged: StagedVideoSparseBatch,
-    demand,
-    media_id: int,
+    resident,
+    group_document_rows: torch.Tensor,
 ) -> SimpleNamespace:
     slot = source.slots[staged.slot_index]
+    media_id = resident.plan.media_id
     image_height, image_width = (
         int(source.corpus.image_sizes[media_id, 0]),
         int(source.corpus.image_sizes[media_id, 1]),
@@ -276,16 +284,11 @@ def _stage_batch_operands(
         )
         slot.execution = None
         slot.batch_signature = batch_signature
-        slot.execution_signature = None
     batch = slot.batch
     batch.sample_ids.copy_(staged.sample_ids, non_blocking=True)
-    document_packet_ids = (
-        demand.demand_access_unit_offsets[demand.sampled_demand_ids]
-        + demand.sampled_packet_ids
-        - demand.demand_keyframe_packets[demand.sampled_demand_ids]
-    )
     batch.document_packet_ids.copy_(
-        document_packet_ids, non_blocking=True
+        resident.plan.document_packet_ids[group_document_rows],
+        non_blocking=True,
     )
     batch.packet_image_sizes.fill_(0)
     batch.packet_image_sizes[:, 0].fill_(image_height)
@@ -320,7 +323,9 @@ def _stage_batch_operands(
     batch.rejection_tiebreak_seed.copy_(rejection[4])
     batch.provenance_i64[:, 0].copy_(batch.sample_ids)
     batch.provenance_i64[:, 1].fill_(media_id)
-    batch.provenance_i64[:, 2].copy_(demand.sampled_packet_ids)
+    batch.provenance_i64[:, 2].copy_(
+        resident.plan.demand.sampled_packet_ids[group_document_rows]
+    )
     batch.provenance_i64[:, 3].fill_(
         source.corpus.records[media_id].artifact_id
     )
@@ -335,17 +340,67 @@ def stage_batch(
     staged.maximum_scale_count = maximum_scale_count
     if source.plan is None:
         plan_sample_ids(source, staged.sample_ids[None], maximum_scale_count)
-    demand = compile_scheduled_video_batch_demand(
-        source.plan.sampling,
+    sample_rows = torch.searchsorted(
+        source.plan.sampling.sample_ids,
         staged.sample_ids,
-        source.corpus.media,
     )
-    media_id = int(demand.demand_media_ids[0])
+    demand_ids = source.plan.decoding.demand.sampled_demand_ids[sample_rows]
+    program_slots = source.plan.decoding.demand_slot_ids[demand_ids]
+    program_slot = int(program_slots[0])
+    resident = source.resident_group
     slot = source.slots[staged.slot_index]
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
-        slot = _stage_batch_operands(source, staged, demand, media_id)
+        if resident is None or resident.plan.program_slot != program_slot:
+            if resident is not None:
+                release_video_resident_sample_group(
+                    resident,
+                    source.ring,
+                    source.stream,
+                )
+            group = select_direct_video_resident_group(
+                source.plan,
+                program_slot,
+            )
+            resident = stage_video_resident_sample_group(
+                group,
+                ring=source.ring,
+                corpus=source.corpus,
+                descriptors=source.corpus.descriptors,
+                stream=source.stream,
+                ring_slot=program_slot % len(source.ring.slots),
+                packet_capacity=source.plan.program_storage.packet_capacity,
+                macroblocks_per_packet=(
+                    source.corpus.maximum_macroblock_width
+                    * source.corpus.maximum_macroblock_height
+                ),
+                maximum_macroblock_height=(
+                    source.corpus.maximum_macroblock_height
+                ),
+                maximum_macroblock_width=source.corpus.maximum_macroblock_width,
+                coefficient_budget=int(
+                    source.rejection_family.budget_bounds[1]
+                ),
+                scale_count=maximum_scale_count,
+                target_coarsest_dimension=source.target_coarsest_dimension,
+                minimum_levels=source.minimum_levels,
+                cells_per_brick=source.serialization.cells_per_brick,
+                contribution_rows_per_macroblock_scale=(
+                    source.contribution_rows_per_macroblock_scale
+                ),
+            )
+            source.resident_group = resident
+        group_document_rows = torch.searchsorted(
+            resident.plan.sample_rows,
+            sample_rows,
+        )
+        slot = _stage_batch_operands(
+            source,
+            staged,
+            resident,
+            group_document_rows,
+        )
         batch = slot.batch
-        publication = compile_avc_moment_demand_out(
+        compile_avc_moment_demand_out(
             batch.queries,
             image_sizes=batch.image_sizes,
             levels=batch.levels,
@@ -360,34 +415,10 @@ def stage_batch(
                 * source.corpus.maximum_macroblock_height
             ),
         )
-        staged_program = stage_access_unit_demand(
-            source.ring,
-            source.corpus.descriptors,
-            source.corpus.media,
-            demand,
-            source.corpus.device_sequence_values[media_id],
-            source.corpus.device_picture_values[media_id],
-            source.corpus.indices[media_id].nal_length_size,
-            publication,
-            staged.slot_index,
-        )
-        program = await_avc_serial_program(
-            source.ring, staged_program, source.stream
-        )
-        execution_signature = program.demand_access_unit_offsets.data_ptr()
-        if slot.execution_signature != execution_signature:
-            slot.execution = allocate_video_sparse_execution_workspace(
-                program,
+        if slot.execution is None:
+            slot.execution = allocate_video_sparse_publication_workspace(
                 batch,
                 packet_capacity=source.plan.program_storage.packet_capacity,
-                macroblocks_per_packet=(
-                    source.corpus.maximum_macroblock_width
-                    * source.corpus.maximum_macroblock_height
-                ),
-                maximum_macroblock_height=(
-                    source.corpus.maximum_macroblock_height
-                ),
-                maximum_macroblock_width=source.corpus.maximum_macroblock_width,
                 unspecified_matrix_coefficients=(
                     source.unspecified_matrix_coefficients
                 ),
@@ -395,31 +426,26 @@ def stage_batch(
                 rejection_minimum_threshold_scale=(
                     source.rejection_family.minimum_threshold_scale
                 ),
-                demand_capacity=int(
-                    source.plan.decoding.program_properties.demand_counts.max()
-                ),
             )
-            slot.execution_signature = execution_signature
-        result = decode_avc_sparse_coefficients_out(
-            program,
+        result = publish_avc_sparse_coefficients_from_samples_out(
+            resident.program,
             batch.queries,
+            resident.samples,
             batch.packet_image_sizes,
             batch.document_packet_ids,
             batch.active_document_count,
-            source.corpus.device_picture_values[media_id],
             slot.execution,
         )
-        staged.program = staged_program
+        staged.program = resident.staged_program
         staged.execution = slot.execution
         staged.coefficients = result.coefficients
-        release_avc_serial_program(source.ring, staged_program, source.stream)
         statuses = (
             batch.queries.relation.status,
-            slot.execution.sample.direct_prediction_status,
-            slot.execution.publication.color.status,
-            slot.execution.sample.schedule.status,
-            slot.execution.publication.moments.status,
-            slot.execution.publication.haar.status,
+            resident.execution.direct_prediction_status,
+            slot.execution.color.status,
+            resident.execution.schedule.status,
+            slot.execution.moments.status,
+            slot.execution.haar.status,
         )
         for index, status in enumerate(statuses):
             slot.host_status[index].copy_(status, non_blocking=True)
@@ -452,6 +478,13 @@ def statistics(source, coefficients, document_row_counts):
 
 
 def close_source(source: VideoSparseDocumentSource) -> None:
+    if source.resident_group is not None:
+        release_video_resident_sample_group(
+            source.resident_group,
+            source.ring,
+            source.stream,
+        )
+        source.resident_group = None
     close_video_packet_descriptors(source.corpus.descriptors)
 
 

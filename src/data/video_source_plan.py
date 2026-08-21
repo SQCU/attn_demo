@@ -10,6 +10,8 @@ from .video_decode_compiler import (
     CompiledVideoDecodeSchedule,
     VideoDecodeMachineProperties,
     compile_video_decode_schedule,
+    select_video_decode_slot,
+    select_video_decode_slot_sample_rows,
 )
 from .video_sampling_schedule import (
     VideoSamplingSchedule,
@@ -17,7 +19,6 @@ from .video_sampling_schedule import (
 )
 from .video_serial_ring import AvcSerialSlotCompiledProperties
 from .video_serial_schedule import VideoAccessUnitDemand
-from .video_serial_schedule import compile_scheduled_video_batch_demand
 from .video_sparse_corpus import DirectVideoCorpus
 
 
@@ -27,6 +28,17 @@ class DirectVideoSourcePlan(NamedTuple):
     sampling: VideoSamplingSchedule
     decoding: CompiledVideoDecodeSchedule
     program_storage: AvcSerialSlotCompiledProperties
+
+
+class DirectVideoResidentGroup(NamedTuple):
+    """One resident program and every future sample which consumes it."""
+
+    program_slot: int
+    sample_rows: torch.Tensor
+    sample_ids: torch.Tensor
+    demand: VideoAccessUnitDemand
+    document_packet_ids: torch.Tensor
+    media_id: int
 
 
 def _selected_packet_rows(
@@ -152,21 +164,16 @@ def compile_direct_video_source_plan(
         maximum_wave_population=maximum_wave_population,
         coefficient_row_bytes=coefficient_row_bytes,
     )
-    batch_demands = tuple(
-        compile_scheduled_video_batch_demand(
-            sampling, sample_ids[batch], corpus.media
-        )
-        for batch in range(sample_ids.shape[0])
-    )
+    slot_count = int(decoding.slot_demand_offsets.numel() - 1)
     storage = tuple(
         compile_avc_program_storage(
             corpus,
-            demand,
+            select_video_decode_slot(decoding, slot),
             nal_rows_per_packet=nal_rows_per_packet,
             entropy_lanes_per_packet=entropy_lanes_per_packet,
             program_rows_per_encoded_byte=program_rows_per_encoded_byte,
         )
-        for demand in batch_demands
+        for slot in range(slot_count)
     )
     return DirectVideoSourcePlan(
         sampling=sampling,
@@ -175,8 +182,33 @@ def compile_direct_video_source_plan(
     )
 
 
+def select_direct_video_resident_group(
+    plan: DirectVideoSourcePlan,
+    slot: int,
+) -> DirectVideoResidentGroup:
+    """Project one compiled resident slot without rebuilding its demand."""
+
+    sample_rows = select_video_decode_slot_sample_rows(plan.decoding, slot)
+    demand = select_video_decode_slot(plan.decoding, slot)
+    document_packet_ids = (
+        demand.demand_access_unit_offsets[demand.sampled_demand_ids]
+        + demand.sampled_packet_ids
+        - demand.demand_keyframe_packets[demand.sampled_demand_ids]
+    )
+    return DirectVideoResidentGroup(
+        program_slot=slot,
+        sample_rows=sample_rows,
+        sample_ids=plan.sampling.sample_ids[sample_rows],
+        demand=demand,
+        document_packet_ids=document_packet_ids,
+        media_id=int(demand.demand_media_ids[0]),
+    )
+
+
 __all__ = [
     "DirectVideoSourcePlan",
+    "DirectVideoResidentGroup",
     "compile_avc_program_storage",
     "compile_direct_video_source_plan",
+    "select_direct_video_resident_group",
 ]
