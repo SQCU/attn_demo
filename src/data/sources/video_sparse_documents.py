@@ -361,7 +361,7 @@ def stage_batch(
                 source.plan,
                 program_slot,
             )
-            resident = stage_video_resident_sample_group(
+            resident, source.ring = stage_video_resident_sample_group(
                 group,
                 ring=source.ring,
                 corpus=source.corpus,

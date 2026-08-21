@@ -149,6 +149,7 @@ struct AvcProgramDeviceOutput {
   std::int64_t topology_macroblocks_per_packet;
   std::int64_t* logical_counts;
   std::int64_t* page_counts;
+  std::int32_t* overflow_status;
   std::int32_t* macroblock_page_lengths;
   std::int32_t* prediction_page_lengths;
   std::int32_t* transform_page_lengths;
@@ -208,9 +209,9 @@ __device__ inline bool avc_program_require_page(
     AvcProgramDeviceWriter* writer,
     int kind,
     int count) {
-  if (writer->page[kind] >= 0 &&
+  if (writer->page[kind] != -1 &&
       writer->used[kind] + count <= kAvcProgramPageRows) {
-    return true;
+    return writer->page[kind] >= 0;
   }
   if (writer->page[kind] >= 0) {
     avc_program_page_lengths(*writer->output,kind)[writer->page[kind]] =
@@ -224,6 +225,9 @@ __device__ inline bool avc_program_require_page(
       avc_program_capacity(*writer->output,kind) / kAvcProgramPageRows;
   if (page < 0 || page >= page_capacity) {
     *writer->status = -20;
+    atomicCAS(writer->output->overflow_status,0,-20);
+    writer->page[kind] = -2;
+    writer->used[kind] = 0;
     return false;
   }
   writer->page[kind] = page;
@@ -240,11 +244,13 @@ __device__ inline std::int64_t avc_program_reserve(
     *writer->status = -21;
     return -1;
   }
-  if (!avc_program_require_page(writer,kind,count)) return -1;
-  const std::int64_t row =
-      writer->page[kind] * kAvcProgramPageRows + writer->used[kind];
+  const bool resident = avc_program_require_page(writer,kind,count);
+  const std::int64_t row = resident
+      ? writer->page[kind] * kAvcProgramPageRows + writer->used[kind]
+      : -1;
   writer->used[kind] += count;
   writer->count[kind] += count;
+  if (!resident) return -1;
   return row;
 }
 

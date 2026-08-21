@@ -269,7 +269,7 @@ __device__ inline void avc_decode_and_publish_residual(
   } else {
     current->ac_nonzero[block] = count != 0;
   }
-  if (count == 0 || *writer->status != 0) {
+  if (count == 0) {
     return;
   }
   const std::int64_t coefficient_begin = avc_program_reserve(writer,3,count);

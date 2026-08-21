@@ -14,6 +14,8 @@ from .video_serial_ring import (
     StagedAvcSerialProgram,
     await_avc_serial_program,
     release_avc_serial_program,
+    replace_avc_serial_program_ring_slot,
+    required_avc_serial_slot_properties,
 )
 from .video_source_plan import DirectVideoResidentGroup
 from .video_sparse_corpus import DirectVideoCorpus
@@ -55,7 +57,7 @@ def stage_video_resident_sample_group(
     minimum_levels: int,
     cells_per_brick: int,
     contribution_rows_per_macroblock_scale: int,
-) -> VideoResidentSampleGroup:
+) -> tuple[VideoResidentSampleGroup, AvcSerialProgramRing]:
     """Lower and reconstruct one compiled group exactly once."""
 
     media_id = group.media_id
@@ -96,17 +98,29 @@ def stage_video_resident_sample_group(
         publish_topology=query.publish_topology,
         topology_macroblocks_per_packet=macroblocks_per_packet,
     )
-    staged_program = stage_access_unit_demand(
-        ring,
-        descriptors,
-        corpus.media,
-        group.demand,
-        corpus.device_sequence_values[media_id],
-        corpus.device_picture_values[media_id],
-        corpus.indices[media_id].nal_length_size,
-        publication,
-        ring_slot,
-    )
+    while True:
+        staged_program = stage_access_unit_demand(
+            ring,
+            descriptors,
+            corpus.media,
+            group.demand,
+            corpus.device_sequence_values[media_id],
+            corpus.device_picture_values[media_id],
+            corpus.indices[media_id].nal_length_size,
+            publication,
+            ring_slot,
+        )
+        required = required_avc_serial_slot_properties(ring, staged_program)
+        if required is None:
+            break
+        ring = replace_avc_serial_program_ring_slot(
+            ring,
+            reference,
+            ring_slot,
+            properties=required,
+            maximum_macroblock_width=maximum_macroblock_width,
+            topology_macroblocks_per_packet=macroblocks_per_packet,
+        )
     program = await_avc_serial_program(ring, staged_program, stream)
     execution = allocate_avc_sparse_sample_workspace(
         program,
@@ -124,14 +138,17 @@ def stage_video_resident_sample_group(
         corpus.device_picture_values[media_id],
         execution,
     )
-    return VideoResidentSampleGroup(
-        plan=group,
-        staged_program=staged_program,
-        program=program,
-        samples=samples,
-        query_status=query.queries.relation.status,
-        direct_prediction_status=execution.direct_prediction_status,
-        schedule_status=execution.schedule.status,
+    return (
+        VideoResidentSampleGroup(
+            plan=group,
+            staged_program=staged_program,
+            program=program,
+            samples=samples,
+            query_status=query.queries.relation.status,
+            direct_prediction_status=execution.direct_prediction_status,
+            schedule_status=execution.schedule.status,
+        ),
+        ring,
     )
 
 

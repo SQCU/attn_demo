@@ -650,6 +650,9 @@ __global__ void decode_avc_program_kernel(
     lane_error_bits[lane] = decoder.bit;
     lane_error_phases[lane] = decoder.phase;
   }
+  if (*status != 0) {
+    atomicCAS(output.overflow_status,0,*status);
+  }
   finalize_avc_program_writer(&writer);
 }
 
@@ -860,6 +863,7 @@ void decode_avc_program_cuda_out(
       topology_macroblocks_per_packet,
       logical_counts.data_ptr<std::int64_t>(),
       page_counts.data_ptr<std::int64_t>(),
+      overflow_status.data_ptr<std::int32_t>(),
       macroblock_page_lengths.data_ptr<std::int32_t>(),
       prediction_page_lengths.data_ptr<std::int32_t>(),
       transform_page_lengths.data_ptr<std::int32_t>(),
