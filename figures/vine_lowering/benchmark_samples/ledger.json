@@ -8772,6 +8772,425 @@
      "plan_written": true
     }
    ]
+  },
+  {
+   "seed": 2436006821,
+   "kind": "instance-grounded-static+plan",
+   "samples": [
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_large_patch16_dinov3_qkvb"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_medium_patch16_reg1_gap_256"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "pit_ti_distilled_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "vit_base_patch16_rope_mixed_ape_224"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "mobilenetv4_conv_aa_large"
+    },
+    {
+     "suite": "timm-dynamic2",
+     "entry": "ecaresnet101d"
+    }
+   ],
+   "results": [
+    {
+     "model": "vit_large_patch16_dinov3_qkvb",
+     "entry": "timm.models.eva:Eva.forward",
+     "instance_classes": [
+      "timm.layers.mlp:Mlp.forward",
+      "timm.layers.norm:LayerNorm.forward",
+      "timm.layers.patch_embed:PatchEmbed.forward",
+      "timm.layers.pos_embed_sincos:RotaryEmbeddingDinoV3.forward",
+      "timm.models.eva:Eva.forward",
+      "timm.models.eva:EvaAttention.forward",
+      "timm.models.eva:EvaBlock.forward"
+     ],
+     "hints_path": "/tmp/hints_vit_large_patch16_dinov3_qkvb.json",
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.eva:Eva.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 21.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_large_patch16_dinov3_qkvb/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_large_patch16_dinov3_qkvb/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_large_patch16_dinov3_qkvb/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_large_patch16_dinov3_qkvb/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_large_patch16_dinov3_qkvb/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 170,
+       "torch_functional": 20
+      },
+      "roster_counts": {
+       "scalar_structure_leak": 1
+      },
+      "nodes": 1325,
+      "type_conflicts": 498,
+      "locals": 203,
+      "typed_locals_fraction": 0.714
+     },
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_large_patch16_dinov3_qkvb",
+     "plan_rungs": {
+      "fp8_e4m3": 2,
+      "bf16": 17,
+      "bf16_unknown": 8,
+      "nvfp4": 2
+     },
+     "gemm_sites": 29,
+     "plan_written": true
+    },
+    {
+     "model": "vit_medium_patch16_reg1_gap_256",
+     "entry": "timm.models.vision_transformer:VisionTransformer.forward",
+     "instance_classes": [
+      "timm.layers.attention:Attention.forward",
+      "timm.layers.layer_scale:LayerScale.forward",
+      "timm.layers.mlp:Mlp.forward",
+      "timm.layers.norm:LayerNorm.forward",
+      "timm.layers.patch_embed:PatchEmbed.forward",
+      "timm.models.vision_transformer:Block.forward",
+      "timm.models.vision_transformer:VisionTransformer.forward"
+     ],
+     "hints_path": "/tmp/hints_vit_medium_patch16_reg1_gap_256.json",
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.vision_transformer:VisionTransformer.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 21.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_medium_patch16_reg1_gap_256/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_medium_patch16_reg1_gap_256/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_medium_patch16_reg1_gap_256/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_medium_patch16_reg1_gap_256/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_medium_patch16_reg1_gap_256/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 124,
+       "torch_functional": 11
+      },
+      "roster_counts": {
+       "inplace_mutation_on_borrowed": 1,
+       "scalar_structure_leak": 1
+      },
+      "nodes": 770,
+      "type_conflicts": 282,
+      "locals": 115,
+      "typed_locals_fraction": 0.913
+     },
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_medium_patch16_reg1_gap_256",
+     "plan_rungs": {
+      "bf16_unknown": 10,
+      "bf16": 7,
+      "fp8_e4m3": 4
+     },
+     "gemm_sites": 21,
+     "plan_written": true
+    },
+    {
+     "model": "pit_ti_distilled_224",
+     "entry": "timm.models.pit:PoolingVisionTransformer.forward",
+     "instance_classes": [
+      "timm.layers.attention:Attention.forward",
+      "timm.layers.mlp:Mlp.forward",
+      "timm.models.pit:ConvEmbedding.forward",
+      "timm.models.pit:Pooling.forward",
+      "timm.models.pit:PoolingVisionTransformer.forward",
+      "timm.models.pit:SequentialTuple.forward",
+      "timm.models.pit:Transformer.forward",
+      "timm.models.vision_transformer:Block.forward"
+     ],
+     "hints_path": "/tmp/hints_pit_ti_distilled_224.json",
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.pit:PoolingVisionTransformer.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 20.8,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/pit_ti_distilled_224/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/pit_ti_distilled_224/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/pit_ti_distilled_224/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/pit_ti_distilled_224/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/pit_ti_distilled_224/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 76,
+       "torch_functional": 3
+      },
+      "roster_counts": {
+       "inplace_mutation_on_borrowed": 1,
+       "scalar_structure_leak": 1
+      },
+      "nodes": 328,
+      "type_conflicts": 128,
+      "locals": 63,
+      "typed_locals_fraction": 0.762
+     },
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/pit_ti_distilled_224",
+     "plan_rungs": {
+      "bf16_unknown": 3,
+      "bf16": 14,
+      "fp8_e4m3": 3,
+      "nvfp4": 1
+     },
+     "gemm_sites": 21,
+     "plan_written": true
+    },
+    {
+     "model": "vit_base_patch16_rope_mixed_ape_224",
+     "entry": "timm.models.eva:Eva.forward",
+     "instance_classes": [
+      "timm.layers.attention:AttentionRope.forward",
+      "timm.layers.mlp:Mlp.forward",
+      "timm.layers.norm:LayerNorm.forward",
+      "timm.layers.patch_embed:PatchEmbed.forward",
+      "timm.layers.pos_embed_sincos:RotaryEmbeddingMixed.forward",
+      "timm.models.eva:Eva.forward",
+      "timm.models.eva:EvaBlock.forward"
+     ],
+     "hints_path": "/tmp/hints_vit_base_patch16_rope_mixed_ape_224.json",
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.eva:Eva.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 21.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_base_patch16_rope_mixed_ape_224/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_base_patch16_rope_mixed_ape_224/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_base_patch16_rope_mixed_ape_224/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_base_patch16_rope_mixed_ape_224/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.3,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_base_patch16_rope_mixed_ape_224/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 149,
+       "torch_functional": 18
+      },
+      "roster_counts": {
+       "scalar_structure_leak": 1
+      },
+      "nodes": 1176,
+      "type_conflicts": 453,
+      "locals": 177,
+      "typed_locals_fraction": 0.825
+     },
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/vit_base_patch16_rope_mixed_ape_224",
+     "plan_rungs": {
+      "bf16_unknown": 12,
+      "bf16": 15,
+      "fp8_e4m3": 2,
+      "nvfp4": 2
+     },
+     "gemm_sites": 31,
+     "plan_written": true
+    },
+    {
+     "model": "mobilenetv4_conv_aa_large",
+     "entry": "timm.models.mobilenetv3:MobileNetV3.forward",
+     "instance_classes": [
+      "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "timm.layers.conv_bn_act:ConvNormAct.forward",
+      "timm.layers.linear:Linear.forward",
+      "timm.layers.norm_act:BatchNormAct2d.forward",
+      "timm.models._efficientnet_blocks:ConvBnAct.forward",
+      "timm.models._efficientnet_blocks:EdgeResidual.forward",
+      "timm.models._efficientnet_blocks:UniversalInvertedResidual.forward",
+      "timm.models.mobilenetv3:MobileNetV3.forward"
+     ],
+     "hints_path": "/tmp/hints_mobilenetv4_conv_aa_large.json",
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.mobilenetv3:MobileNetV3.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 20.8,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mobilenetv4_conv_aa_large/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mobilenetv4_conv_aa_large/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mobilenetv4_conv_aa_large/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mobilenetv4_conv_aa_large/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mobilenetv4_conv_aa_large/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 65,
+       "torch_functional": 2
+      },
+      "roster_counts": {
+       "inplace_mutation_on_borrowed": 1,
+       "scalar_structure_leak": 1
+      },
+      "nodes": 329,
+      "type_conflicts": 110,
+      "locals": 46,
+      "typed_locals_fraction": 0.674
+     },
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mobilenetv4_conv_aa_large",
+     "plan_rungs": {
+      "fp8_e4m3": 1,
+      "bf16_unknown": 2,
+      "bf16": 9
+     },
+     "gemm_sites": 12,
+     "plan_written": true
+    },
+    {
+     "model": "ecaresnet101d",
+     "entry": "timm.models.resnet:ResNet.forward",
+     "instance_classes": [
+      "timm.layers.activations:Sigmoid.forward",
+      "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+      "timm.layers.eca:EcaModule.forward",
+      "timm.models.resnet:Bottleneck.forward",
+      "timm.models.resnet:ResNet.forward"
+     ],
+     "hints_path": "/tmp/hints_ecaresnet101d.json",
+     "static": {
+      "suite": "timm-dynamic2",
+      "entry": "timm.models.resnet:ResNet.forward",
+      "stages": {
+       "emit": {
+        "ok": true,
+        "seconds": 21.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ecaresnet101d/emit.log"
+       },
+       "lower": {
+        "ok": true,
+        "seconds": 0.2,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ecaresnet101d/lower.log"
+       },
+       "pair": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ecaresnet101d/pair.log"
+       },
+       "roster": {
+        "ok": true,
+        "seconds": 0.0,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ecaresnet101d/roster.log"
+       },
+       "bundle": {
+        "ok": true,
+        "seconds": 0.1,
+        "log": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ecaresnet101d/bundle.log"
+       }
+      },
+      "surfaces": {
+       "python_plumbing": 59,
+       "torch_functional": 2
+      },
+      "roster_counts": {},
+      "nodes": 220,
+      "type_conflicts": 97,
+      "locals": 26,
+      "typed_locals_fraction": 0.731
+     },
+     "dir": "/Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/ecaresnet101d",
+     "plan_rungs": {
+      "bf16": 3,
+      "bf16_unknown": 2
+     },
+     "gemm_sites": 5,
+     "plan_written": true
+    }
+   ]
   }
  ]
 }
