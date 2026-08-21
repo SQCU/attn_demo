@@ -70,7 +70,7 @@ WATERFALL_SCHEMA = 1
 # the waterfall's presentation order. Selection itself is min-by-ms; the
 # order only breaks ties, explicitly (census: min() over a dict broke
 # ties by insertion order, an undeclared priority).
-CANDIDATE_ORDER = ("inductor", "typed", "typed-salvage", "typed-graph", "reduce-overhead", "tensorrt", "tensorrt-graph")
+CANDIDATE_ORDER = ("inductor", "typed", "typed-salvage", "typed-graph", "reduce-overhead", "half", "half-graph", "tensorrt", "tensorrt-graph")
 
 # Mechanisms a certified kind can fire through (decision records from the
 # typed backend carry mechanism names; predictions carry kinds).
@@ -334,6 +334,43 @@ def measure(name: str, plan: dict, allow_reduce_overhead: bool, evidence,
         if ro.status == "ok":
             survivors["reduce-overhead"] = ro.callable_
 
+    # --- half: fp16-TYPED whole-model execution — the configuration the
+    # native-TRT rebaseline showed drives its lead (TRT 11 is strongly
+    # typed; our autocast paths keep fp32 master weights). Inheritance
+    # rule: any configuration that strengthens a baseline joins OUR
+    # candidate set. Parity-gated against the same reference. ---
+    def build_half():
+        import copy
+
+        half_model = copy.deepcopy(model).half().eval()
+
+        def call_half(t):
+            return half_model(t.half())
+
+        return torch.compile(call_half, backend="inductor")
+
+    half = run_candidate("half", build_half, batch, reference=reference)
+    candidates["half"] = candidate_record(half)
+    if half.status == "ok":
+        survivors["half"] = half.callable_
+    half_survivor = survivors.get("half")
+    if half_survivor is None:
+        candidates["half-graph"] = {"status": "skipped", "reason": "no_half_survivor"}
+    elif not allow_reduce_overhead:
+        candidates["half-graph"] = {"status": "skipped", "reason": "cudagraph_unsafe"}
+    else:
+        def build_half_graph():
+            replay, graph_error = graphed_call(half_survivor, batch)
+            if replay is None:
+                raise RuntimeError(f"graph_capture: {graph_error}")
+            return replay
+
+        half_graph = run_candidate("half-graph", build_half_graph, batch,
+                                   reference=reference, reset=False)
+        candidates["half-graph"] = candidate_record(half_graph)
+        if half_graph.status == "ok":
+            survivors["half-graph"] = half_graph.callable_
+
     # --- tensorrt: the REQUIRED baseline (requirement shift 2026-08-21:
     # strictly faster than TensorRT). TRT rides INSIDE the portfolio —
     # dominance over it is structural (it is a candidate we never lose
@@ -351,15 +388,34 @@ def measure(name: str, plan: dict, allow_reduce_overhead: bool, evidence,
                                   "reason": f"torch_tensorrt_unavailable: {trt_import_error}"[:160]}
     if trt_available:
         def build_trt():
+            # WELL-CONFIGURED native engine first (whole-network ONNX,
+            # strongly-typed fp16, opt level 5, timing cache — the honest
+            # comparator per the 2436006821 rebaseline); torch_tensorrt
+            # runtime only as a LABELED fallback when export/build fails.
+            from trt_native import native_trt_callable
+
+            runner, config, reason = native_trt_callable(model, batch)
+            if runner is not None:
+                runner.comparator_config = config
+                return runner
             import torch_tensorrt
 
-            return torch_tensorrt.compile(
+            fallback = torch_tensorrt.compile(
                 model, inputs=[batch], ir="dynamo", min_block_size=1,
                 enabled_precisions={torch.float32, torch.float16, torch.bfloat16},
             )
+            fallback.comparator_config = {"path": "torch_tensorrt_runtime_fallback",
+                                          "native_unavailable": reason}
+            return fallback
 
         trt = run_candidate("tensorrt", build_trt, batch, reference=reference)
+        if trt.status == "ok" and hasattr(trt.callable_, "comparator_config"):
+            candidates_config = getattr(trt.callable_, "comparator_config", None)
+        else:
+            candidates_config = None
         candidates["tensorrt"] = candidate_record(trt)
+        if candidates_config is not None:
+            candidates["tensorrt"]["comparator_config"] = candidates_config
         if trt.status == "ok":
             survivors["tensorrt"] = trt.callable_
         trt_survivor = survivors.get("tensorrt")
