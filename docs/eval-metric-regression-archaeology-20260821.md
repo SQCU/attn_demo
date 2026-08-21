@@ -8,6 +8,25 @@ meanings, plus an evaluation protocol that stopped measuring what the
 endorsed protocol measured, all landed while the quality instrument was
 broken.
 
+## Correction (2026-08-21, user)
+
+The budget was never legitimately a data-configuration key at any
+value.  The endorsed law is a model-side sampling configuration:
+`model.sparse_multilod.sample_weighting` with
+`log_uniform_count_budget` and count bounds (approximately 64 to
+1024), an OOM-normalized distribution in which draws of 64-128
+embeddings carry the same expected mass as draws of 512-1024, with
+epsilon/ZTC-estimation-ordered truncation (which may prune leaf to
+trunk) preferred over scale truncation.  The in-tree witness is
+`configs/sit_sparse_multilod_humansand_log_uniform_64_1024_10min.json`,
+which pairs exactly that sample-weighting law with an UNBUDGETED data
+configuration.  The `rejection.budget` field in the arms data configs
+was inserted without instruction and retained despite repeated
+noncompliance findings; the fixed value 128 was a point-mass collapse
+of the endorsed distribution placed in the wrong layer.  The data
+configs are restored to the inert null; no budget belongs in the data
+layer at any value.
+
 ## The constant: rejection budget 128
 
 - Pre-2026-08-15 the arms data configs carried `"budget": null` — the
