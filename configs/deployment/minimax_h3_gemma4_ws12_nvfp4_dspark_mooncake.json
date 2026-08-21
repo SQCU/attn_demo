@@ -27,7 +27,7 @@
       ["--max-num-seqs", "128"],
       ["--max-num-batched-tokens", "32768"],
       ["--max-num-scheduled-tokens", "31872"],
-      ["--speculative-config", "{\"method\":\"dspark\",\"model\":\"/data/models/deepseek-ai/dspark_gemma4_12b_block7\",\"num_speculative_tokens\":7,\"draft_tensor_parallel_size\":2,\"rejection_sample_method\":\"standard\",\"draft_sample_method\":\"probabilistic\"}"],
+      ["--speculative-config", "{\"method\":\"dspark\",\"model\":\"/data/models/deepseek-ai/dspark_gemma4_12b_block7\",\"num_speculative_tokens\":7,\"draft_tensor_parallel_size\":1,\"rejection_sample_method\":\"standard\",\"draft_sample_method\":\"probabilistic\"}"],
       ["--kv-transfer-config", "{\"kv_connector\":\"MooncakeConnector\",\"kv_role\":\"kv_both\",\"kv_connector_extra_config\":{\"mooncake_protocol\":\"tcp\",\"device_name\":\"enp12s0\",\"num_workers\":4},\"kv_load_failure_policy\":\"recompute\"}"],
       ["--limit-mm-per-prompt", "{\"image\":3,\"video\":0,\"audio\":0}"],
       ["--allowed-local-media-path", "/data/h3-query-pool"],
