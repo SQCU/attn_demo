@@ -130,7 +130,7 @@ def allocate_video_sparse_batch_workspace(
         * contribution_rows_per_macroblock_scale,
         1,
     )
-    unique_capacity = max(document_count * macroblocks, 1)
+    unique_capacity = max(packet_count * macroblocks, 1)
     queries = allocate_avc_moment_query_workspace(
         reference,
         work_capacity=max(work.group_ids.numel(), 1),
