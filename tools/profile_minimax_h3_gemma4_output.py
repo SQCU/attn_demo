@@ -15,12 +15,14 @@ from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
-import heapq
 import json
+import math
 import os
 from pathlib import Path
 import re
-from threading import Event
+import shlex
+import subprocess
+from threading import Condition, Event
 import time
 from typing import Any, Mapping, NamedTuple, Sequence
 import urllib.error
@@ -41,6 +43,7 @@ DEFAULT_DEPLOYMENT = (
 REQUEST_COLUMNS = (
     "query_id",
     "span_id",
+    "collection_id",
     "presentation_id",
     "directive_id",
     "semantic_relation",
@@ -73,15 +76,23 @@ class Endpoint(NamedTuple):
 
 class Stage(NamedTuple):
     name: str
-    concurrency_per_endpoint: int
-    requests_per_endpoint: int
+    aggregate_concurrency: int
+    factorial_blocks: int
+
+
+class SpanInfo(NamedTuple):
+    span_id: str
+    collection_id: str
+    row_count: int
+    joint_counts: tuple[tuple[tuple[str, str], int], ...]
+    rank: int
 
 
 class Work(NamedTuple):
     stage: str
     phase: str
+    block: int
     ordinal: int
-    endpoint: Endpoint
     row: Mapping[str, Any]
 
 
@@ -133,6 +144,72 @@ class StreamResult(NamedTuple):
     response_reasoning: str
     usage_json: str
     raw_response: str
+
+
+class EndpointRouter:
+    def __init__(
+        self,
+        endpoints: Sequence[Endpoint],
+        capacity: int,
+        seed: int,
+        output: Path,
+    ) -> None:
+        self.condition = Condition()
+        self.endpoints = tuple(endpoints)
+        self.capacity = capacity
+        self.seed = seed
+        self.output = output
+        self.outstanding = {value.name: 0 for value in endpoints}
+
+    def acquire(self, work: Work) -> Endpoint:
+        with self.condition:
+            self.condition.wait_for(
+                lambda: any(
+                    self.outstanding[value.name] < self.capacity
+                    for value in self.endpoints
+                )
+            )
+            candidates = tuple(
+                value
+                for value in self.endpoints
+                if self.outstanding[value.name] < self.capacity
+            )
+            minimum = min(self.outstanding[value.name] for value in candidates)
+            tied = tuple(
+                value for value in candidates if self.outstanding[value.name] == minimum
+            )
+            chosen = min(
+                tied,
+                key=lambda value: _selection_rank(
+                    self.seed,
+                    f"{work.stage}\0{work.phase}\0{work.ordinal}\0{value.name}",
+                ),
+            )
+            before = dict(self.outstanding)
+            self.outstanding[chosen.name] += 1
+        _atomic_json(
+            self.output
+            / "routes"
+            / work.stage
+            / work.phase
+            / f"part-{work.ordinal:06d}-{work.row['query_id']}.json",
+            {
+                "format": "minimax_h3_gemma4_route/v1",
+                "stage": work.stage,
+                "phase": work.phase,
+                "ordinal": work.ordinal,
+                "query_id": str(work.row["query_id"]),
+                "candidates": tuple(value.name for value in candidates),
+                "outstanding_before": before,
+                "chosen_endpoint": chosen.name,
+            },
+        )
+        return chosen
+
+    def release(self, endpoint: Endpoint) -> None:
+        with self.condition:
+            self.outstanding[endpoint.name] -= 1
+            self.condition.notify()
 
 
 def _read_json(path: Path) -> dict[str, Any]:
@@ -208,78 +285,141 @@ def _stages(profile: Mapping[str, Any]) -> tuple[Stage, ...]:
     return tuple(
         Stage(
             str(value["name"]),
-            int(value["concurrency_per_endpoint"]),
-            int(value["requests_per_endpoint"]),
+            int(value["aggregate_concurrency"]),
+            int(value["factorial_blocks"]),
         )
         for value in profile["stages"]
     )
 
 
-def _selection_rank(seed: int, query_id: str) -> int:
-    operand = f"{seed}\0{query_id}".encode("utf-8")
+def _selection_rank(seed: int, identity: str) -> int:
+    operand = f"{seed}\0{identity}".encode("utf-8")
     return int.from_bytes(hashlib.blake2b(operand, digest_size=16).digest(), "big")
 
 
-def _select_rows(
+def _campaign_paths(profile: Mapping[str, Any]) -> tuple[Path, ...]:
+    campaign_root = Path(str(profile["campaign_root"]))
+    return tuple(sorted(campaign_root.glob(str(profile["request_parts_glob"]))))
+
+
+def _span_inventory(profile: Mapping[str, Any]) -> tuple[SpanInfo, ...]:
+    row_counts: dict[str, int] = {}
+    collections: dict[str, str] = {}
+    joints: dict[str, dict[tuple[str, str], int]] = {}
+    joint_columns = tuple(str(value) for value in profile["joint_balance_columns"])
+    for path in _campaign_paths(profile):
+        columns = ("span_id", "collection_id", *joint_columns)
+        rows = pq.read_table(path, columns=list(columns)).to_pylist()
+        for row in rows:
+            span = str(row["span_id"])
+            cell = (str(row[joint_columns[0]]), str(row[joint_columns[1]]))
+            row_counts[span] = row_counts.get(span, 0) + 1
+            collections[span] = str(row["collection_id"])
+            span_joints = joints.setdefault(span, {})
+            span_joints[cell] = span_joints.get(cell, 0) + 1
+    seed = int(profile["selection_seed"])
+    expected = int(profile["requests_per_span"])
+    inventory = tuple(
+        SpanInfo(
+            span,
+            collections[span],
+            row_counts[span],
+            tuple(sorted(joints[span].items())),
+            _selection_rank(seed, span),
+        )
+        for span in sorted(joints)
+        if row_counts[span] == expected
+    )
+    if not inventory:
+        raise RuntimeError("campaign has no complete request spans")
+    return inventory
+
+
+def _select_work(
     profile: Mapping[str, Any],
     stages: Sequence[Stage],
-    endpoint_count: int,
-) -> tuple[Mapping[str, Any], ...]:
-    warmup = int(profile["warmup_requests_per_endpoint"])
-    needed = endpoint_count * sum(
-        warmup + stage.requests_per_endpoint for stage in stages
-    )
-    campaign_root = Path(str(profile["campaign_root"]))
-    paths = tuple(
-        sorted(campaign_root.glob(str(profile["request_parts_glob"])))
-    )
-    seed = int(profile["selection_seed"])
-    retained: list[tuple[int, str, Mapping[str, Any]]] = []
-    for path in paths:
-        rows = pq.read_table(path, columns=list(REQUEST_COLUMNS)).to_pylist()
-        for row in rows:
-            query_id = str(row["query_id"])
-            rank = _selection_rank(seed, query_id)
-            item = (-rank, query_id, row)
-            if len(retained) < needed:
-                heapq.heappush(retained, item)
-            elif rank < -retained[0][0]:
-                heapq.heapreplace(retained, item)
-    return tuple(
-        row
-        for _negative_rank, _query_id, row in sorted(
-            retained,
-            key=lambda value: (-value[0], value[1]),
-        )
-    )
-
-
-def _works(
-    rows: Sequence[Mapping[str, Any]],
-    stages: Sequence[Stage],
-    endpoints: Sequence[Endpoint],
-    warmup_per_endpoint: int,
 ) -> tuple[Work, ...]:
+    inventory = _span_inventory(profile)
+    by_id = {value.span_id: value for value in inventory}
+    collections = tuple(sorted({value.collection_id for value in inventory}))
+    joint_cells = tuple(
+        sorted({cell for value in inventory for cell, _count in value.joint_counts})
+    )
+    unused = {value.span_id for value in inventory}
+    block_size = int(profile["measurement_block_spans"])
+    blocks: list[tuple[str, ...]] = []
+    for block_ordinal in range(int(profile["measurement_block_count"])):
+        quotas = {value: block_size // len(collections) for value in collections}
+        for offset in range(block_size % len(collections)):
+            quotas[collections[(block_ordinal + offset) % len(collections)]] += 1
+        chosen: list[str] = []
+        chosen_by_collection = {value: 0 for value in collections}
+        joint: dict[tuple[str, str], int] = {}
+        while len(chosen) < block_size:
+            target = (len(chosen) + 1) * int(profile["requests_per_span"]) / 25.0
+            candidates = tuple(
+                by_id[span]
+                for span in unused
+                if chosen_by_collection[by_id[span].collection_id]
+                < quotas[by_id[span].collection_id]
+            )
+            def score(value: SpanInfo) -> tuple[float, int, str]:
+                additions = dict(value.joint_counts)
+                loss = sum(
+                    (joint.get(cell, 0) + additions.get(cell, 0) - target) ** 2
+                    for cell in joint_cells
+                )
+                return loss, value.rank, value.span_id
+            selected = min(candidates, key=score)
+            chosen.append(selected.span_id)
+            unused.remove(selected.span_id)
+            chosen_by_collection[selected.collection_id] += 1
+            for cell, count in selected.joint_counts:
+                joint[cell] = joint.get(cell, 0) + count
+        blocks.append(tuple(chosen))
+    warmup_spans: dict[str, tuple[str, ...]] = {}
+    maximum = int(profile["maximum_warmup_spans_per_stage"])
+    seed = int(profile["selection_seed"])
+    for stage in stages:
+        ordered = sorted(
+            (by_id[span] for span in unused),
+            key=lambda value: (
+                _selection_rank(seed, f"{stage.name}\0{value.span_id}"),
+                value.span_id,
+            ),
+        )
+        warmup_spans[stage.name] = tuple(value.span_id for value in ordered[:maximum])
+        unused.difference_update(warmup_spans[stage.name])
+    blocks_by_stage: dict[str, tuple[tuple[str, ...], ...]] = {}
     cursor = 0
+    for stage in stages:
+        blocks_by_stage[stage.name] = tuple(blocks[cursor : cursor + stage.factorial_blocks])
+        cursor += stage.factorial_blocks
+    selected_spans = set().union(
+        *(set(value) for value in blocks),
+        *(set(value) for value in warmup_spans.values()),
+    )
+    rows_by_span: dict[str, list[Mapping[str, Any]]] = {
+        span: [] for span in selected_spans
+    }
+    for path in _campaign_paths(profile):
+        for row in pq.read_table(path, columns=list(REQUEST_COLUMNS)).to_pylist():
+            span = str(row["span_id"])
+            if span in rows_by_span:
+                rows_by_span[span].append(row)
     work: list[Work] = []
     for stage in stages:
-        for phase, per_endpoint in (
-            ("warmup", warmup_per_endpoint),
-            ("measure", stage.requests_per_endpoint),
-        ):
-            width = len(endpoints) * per_endpoint
-            selected = rows[cursor : cursor + width]
-            work.extend(
-                Work(
-                    stage.name,
-                    phase,
-                    ordinal,
-                    endpoints[ordinal % len(endpoints)],
-                    row,
-                )
-                for ordinal, row in enumerate(selected)
-            )
-            cursor += width
+        ordinal = 0
+        for span in warmup_spans[stage.name]:
+            for row in sorted(rows_by_span[span], key=lambda value: str(value["query_id"])):
+                work.append(Work(stage.name, "warmup", -1, ordinal, row))
+                ordinal += 1
+        ordinal = 0
+        for block, spans in enumerate(blocks_by_stage[stage.name]):
+            for span in spans:
+                for row in sorted(rows_by_span[span], key=lambda value: str(value["query_id"])):
+                    work.append(Work(stage.name, "measure", block, ordinal, row))
+                    ordinal += 1
     return tuple(work)
 
 
@@ -287,8 +427,8 @@ def _work_document(value: Work) -> dict[str, Any]:
     return {
         "stage": value.stage,
         "phase": value.phase,
+        "block": value.block,
         "ordinal": value.ordinal,
-        "endpoint": value.endpoint.name,
         **dict(value.row),
     }
 
@@ -493,6 +633,7 @@ def _payload(
 
 def _stream_request(
     work: Work,
+    endpoint: Endpoint,
     model: str,
     profile: Mapping[str, Any],
 ) -> StreamResult:
@@ -507,7 +648,7 @@ def _stream_request(
     http_status = 0
     error_text = ""
     request = urllib.request.Request(
-        work.endpoint.continuous_url,
+        endpoint.continuous_url,
         data=_payload(work, model, profile),
         headers={"Content-Type": "application/json"},
         method="POST",
@@ -573,7 +714,7 @@ def _stream_request(
         work.stage,
         work.phase,
         work.ordinal,
-        work.endpoint.name,
+        endpoint.name,
         str(work.row["query_id"]),
         str(work.row["span_id"]),
         str(work.row["prompt_sha256"]),
@@ -614,11 +755,12 @@ def _result_document(value: StreamResult) -> dict[str, Any]:
 
 def _publish_request(
     work: Work,
+    endpoint: Endpoint,
     model: str,
     profile: Mapping[str, Any],
     output: Path,
 ) -> StreamResult:
-    result = _stream_request(work, model, profile)
+    result = _stream_request(work, endpoint, model, profile)
     destination = (
         output
         / "responses"
@@ -630,42 +772,30 @@ def _publish_request(
     return result
 
 
-def _run_endpoint(
-    work: Sequence[Work],
-    concurrency: int,
-    model: str,
-    profile: Mapping[str, Any],
-    output: Path,
-) -> tuple[StreamResult, ...]:
-    operation = lambda value: _publish_request(  # noqa: E731
-        value, model, profile, output
-    )
-    with ThreadPoolExecutor(max_workers=concurrency) as executor:
-        return tuple(executor.map(operation, work))
-
-
 def _run_work(
     work: Sequence[Work],
-    concurrency_per_endpoint: int,
+    aggregate_concurrency: int,
     endpoints: Sequence[Endpoint],
     model: str,
     profile: Mapping[str, Any],
     output: Path,
 ) -> tuple[StreamResult, ...]:
-    partitions = tuple(
-        tuple(item for item in work if item.endpoint.name == endpoint.name)
-        for endpoint in endpoints
-    )
-    operation = lambda values: _run_endpoint(  # noqa: E731
-        values,
-        concurrency_per_endpoint,
-        model,
-        profile,
+    router = EndpointRouter(
+        endpoints,
+        math.ceil(aggregate_concurrency / len(endpoints)),
+        int(profile["routing_seed"]),
         output,
     )
-    with ThreadPoolExecutor(max_workers=len(endpoints)) as executor:
-        products = tuple(executor.map(operation, partitions))
-    return tuple(result for product in products for result in product)
+    def operation(value: Work) -> StreamResult:
+        endpoint = router.acquire(value)
+        try:
+            return _publish_request(value, endpoint, model, profile, output)
+        finally:
+            router.release(endpoint)
+    with ThreadPoolExecutor(
+        max_workers=aggregate_concurrency
+    ) as executor:
+        return tuple(executor.map(operation, work))
 
 
 def _quantile(values: Sequence[float], fraction: float) -> float | None:
@@ -704,11 +834,15 @@ def _counter_delta(samples: Sequence[MetricSample], metric: str) -> float:
             grouped.setdefault(
                 (sample.endpoint, sample.labels_json), []
             ).append(sample)
-    return sum(
-        max(0.0, values[-1].value - values[0].value)
-        for values in grouped.values()
-        if len(values) >= 2
-    )
+    deltas: list[float] = []
+    for values in grouped.values():
+        ordered = sorted(values, key=lambda value: value.captured_monotonic)
+        if len(ordered) < 2:
+            continue
+        if any(current.value < previous.value for previous, current in zip(ordered, ordered[1:])):
+            raise RuntimeError(f"counter reset during stage: {metric}")
+        deltas.append(ordered[-1].value - ordered[0].value)
+    return sum(deltas)
 
 
 def _stage_summary(
@@ -740,9 +874,8 @@ def _stage_summary(
     return {
         "format": "minimax_h3_gemma4_output_profile_stage/v1",
         "stage": stage.name,
-        "concurrency_per_endpoint": stage.concurrency_per_endpoint,
-        "aggregate_client_concurrency": stage.concurrency_per_endpoint
-        * len({value.endpoint for value in measured}),
+        "aggregate_client_concurrency": stage.aggregate_concurrency,
+        "endpoint_count": len({value.endpoint for value in measured}),
         "request_count": len(measured),
         "success_count": len(successful),
         "outcome_counts": {
@@ -821,13 +954,97 @@ def _stage_summary(
     }
 
 
+def _expected_server_argv(
+    deployment: Mapping[str, Any], replica: Mapping[str, Any]
+) -> tuple[str, ...]:
+    runtime = deployment["runtime"]
+    arguments = tuple(
+        str(item)
+        for argument in runtime["server_arguments"]
+        for item in argument
+    )
+    return (
+        str(runtime["executable"]),
+        "serve",
+        str(runtime["model_path"]),
+        "--served-model-name",
+        str(runtime["served_model_name"]),
+        "--port",
+        str(replica["port"]),
+        *arguments,
+    )
+
+
+def _remote_process(
+    deployment: Mapping[str, Any], replica: Mapping[str, Any]
+) -> dict[str, Any]:
+    runtime = deployment["runtime"]
+    pid_path = f"{runtime['service_root']}/{replica['name']}.pid"
+    environment_names = (
+        "CUDA_VISIBLE_DEVICES",
+        "VLLM_CACHE_ROOT",
+        *(str(name) for name, _value in runtime["environment"]),
+    )
+    script = (
+        "import json,os,pathlib;"
+        f"p=pathlib.Path({pid_path!r});"
+        f"names={environment_names!r};"
+        "pid=int(p.read_text().splitlines()[0]);"
+        "root=pathlib.Path('/proc')/str(pid);"
+        "argv=[x.decode(errors='replace') for x in root.joinpath('cmdline').read_bytes().split(b'\\0') if x];"
+        "all_env=dict(x.decode(errors='replace').split('=',1) for x in root.joinpath('environ').read_bytes().split(b'\\0') if b'=' in x);"
+        "env={name:all_env.get(name) for name in names};"
+        "print(json.dumps({'pid':pid,'argv':argv,'environment':env,'exe':os.readlink(root/'exe'),'start_ticks':root.joinpath('stat').read_text().split()[21]}))"
+    )
+    command = (
+        "ssh",
+        *(str(value) for value in runtime["ssh_arguments"]),
+        str(replica["host"]),
+        shlex.join(("python3", "-c", script)),
+    )
+    completed = subprocess.run(command, capture_output=True, text=True)
+    if completed.returncode != 0:
+        return {"error": completed.stderr.strip(), "ssh_argv": command}
+    document = json.loads(completed.stdout)
+    return {**document, "ssh_argv": command}
+
+
 def _observe_endpoints(
-    endpoints: Sequence[Endpoint], output: Path
+    deployment: Mapping[str, Any],
+    endpoints: Sequence[Endpoint],
+    output: Path,
 ) -> tuple[dict[str, Any], ...]:
     rows: list[dict[str, Any]] = []
+    replicas = {str(value["name"]): value for value in deployment["replicas"]}
+    served_model = str(deployment["runtime"]["served_model_name"])
     for endpoint in endpoints:
+        replica = replicas[endpoint.name]
         health = _observe(endpoint.health_url)
         models = _observe(endpoint.models_url)
+        process = _remote_process(deployment, replica)
+        expected_argv = _expected_server_argv(deployment, replica)
+        actual_argv = tuple(str(value) for value in process.get("argv", ()))
+        model_ids: tuple[str, ...] = ()
+        try:
+            model_ids = tuple(str(value["id"]) for value in json.loads(models.body)["data"])
+        except (json.JSONDecodeError, KeyError, TypeError):
+            pass
+        expected_environment = {
+            "CUDA_VISIBLE_DEVICES": ",".join(str(value) for value in endpoint.gpus),
+            "VLLM_CACHE_ROOT": f"{deployment['runtime']['service_root']}/cache/{endpoint.name}",
+            **{
+                str(name): str(value)
+                for name, value in deployment["runtime"]["environment"]
+            },
+        }
+        actual_environment = process.get("environment", {})
+        admitted = (
+            health.status == 200
+            and models.status == 200
+            and served_model in model_ids
+            and tuple(actual_argv[-len(expected_argv) :]) == expected_argv
+            and all(actual_environment.get(name) == value for name, value in expected_environment.items())
+        )
         row = {
             "endpoint": endpoint.name,
             "host": endpoint.host,
@@ -835,9 +1052,17 @@ def _observe_endpoints(
             "health": dict(health._asdict()),
             "models": dict(models._asdict()),
             "models_sha256": _sha256_bytes(models.body.encode("utf-8")),
+            "model_ids": model_ids,
+            "expected_server_argv": expected_argv,
+            "live_process": process,
+            "expected_environment": expected_environment,
+            "admitted": admitted,
         }
         _atomic_json(output / "observations" / f"{endpoint.name}.json", row)
         rows.append(row)
+    if not all(value["admitted"] for value in rows):
+        _atomic_json(output / "preflight-abort.json", {"endpoints": rows})
+        raise RuntimeError("endpoint preflight did not match deployment authority")
     return tuple(rows)
 
 
@@ -856,13 +1081,7 @@ def main() -> None:
     deployment = json.loads(deployment_bytes)
     endpoints = _endpoints(deployment)
     stages = _stages(profile)
-    rows = _select_rows(profile, stages, len(endpoints))
-    work = _works(
-        rows,
-        stages,
-        endpoints,
-        int(profile["warmup_requests_per_endpoint"]),
-    )
+    work = _select_work(profile, stages)
     selection = tuple(_work_document(value) for value in work)
     selection_json = _canonical_json(selection)
     model = str(deployment["runtime"]["served_model_name"])
@@ -883,16 +1102,17 @@ def main() -> None:
     }
     _atomic_json(output / "run-receipt.json", receipt)
     _atomic_json(output / "selection.json", selection)
-    observations = _observe_endpoints(endpoints, output)
+    observations = _observe_endpoints(deployment, endpoints, output)
     summaries: list[dict[str, Any]] = []
     all_results: list[StreamResult] = []
     for stage in stages:
         selected = tuple(value for value in work if value.stage == stage.name)
-        warmup = tuple(value for value in selected if value.phase == "warmup")
+        warmup_count = stage.aggregate_concurrency
+        warmup = tuple(value for value in selected if value.phase == "warmup")[:warmup_count]
         measured = tuple(value for value in selected if value.phase == "measure")
         warmup_results = _run_work(
             warmup,
-            max(1, int(profile["warmup_requests_per_endpoint"])),
+            stage.aggregate_concurrency,
             endpoints,
             model,
             profile,
@@ -912,7 +1132,7 @@ def main() -> None:
             )
             measured_results = _run_work(
                 measured,
-                stage.concurrency_per_endpoint,
+                stage.aggregate_concurrency,
                 endpoints,
                 model,
                 profile,
