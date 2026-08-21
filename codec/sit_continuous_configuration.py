@@ -431,6 +431,9 @@ def sparse_multilod_sit_config_from_mapping(
         ),
         sample_weighting_function=sample_weighting_function,
         sample_weighting_count_bounds=sample_weighting_count_bounds,
+        coefficient_output_denormalization=bool(
+            values.get("coefficient_output_denormalization", False)
+        ),
     )
 
 

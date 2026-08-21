@@ -84,6 +84,7 @@ class SparseMultiLODEncoding(NamedTuple):
     route_accuracy: torch.Tensor
     a_route_entropy_bits_per_document: torch.Tensor
     b_route_entropy_bits_per_document: torch.Tensor
+    document_scale_input_scales: torch.Tensor
 
 
 class SparseMultiLODGeometryHeader(NamedTuple):
@@ -262,6 +263,7 @@ class SparseMultiLODSITConfig(NamedTuple):
     scale_normalization_fractional_bits: int
     sample_weighting_function: str
     sample_weighting_count_bounds: tuple[int, int] | None
+    coefficient_output_denormalization: bool
 
 
 

@@ -938,8 +938,18 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         output_workspace: CountedCoefficientOutputWorkspace,
         backbone_workspace: PackedCausalTransformerWorkspace,
         index_workspace: SparseMultiLODIndexWorkspace,
+        document_scale_output_scales: torch.Tensor | None = None,
     ) -> tuple[SparseMultiLODDecoding, CountedEpsilonSuccessorSequence]:
-        """Run the ordinary decoder backbone on one selected representation."""
+        """Run the ordinary decoder backbone on one selected representation.
+
+        With ``document_scale_output_scales`` supplied, decoded values are
+        divided by the transmitted per-(document, scale) input scale, the
+        analytic c_out of EDM-style preconditioning (REFERENCE: Karras et
+        al., arXiv:2206.00364; docs/span-class-preconditioning-receipt-
+        20260820.md): the network emits in the same normalized magnitude
+        space it consumes, and the transmitted scale program restores raw
+        units.  Loss targets and export remain in raw coefficients.
+        """
         execution = counted.execution
         content_states = self.decoder.latent_embedding.forward_with_terminal_offset(
             content_latents,
@@ -988,6 +998,19 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             scale_offsets=execution.scale_offsets,
             logical_row_count=layout.content_logical_terminal,
         )
+        if document_scale_output_scales is not None:
+            row_documents = execution.document_ids.clamp(
+                min=0,
+                max=document_scale_output_scales.shape[0] - 1,
+            )
+            row_scales = execution.scale_ids.clamp(
+                min=0,
+                max=document_scale_output_scales.shape[1] - 1,
+            )
+            values = values / (
+                document_scale_output_scales[row_documents, row_scales]
+                .to(values.dtype)[:, None]
+            )
         return (
             SparseMultiLODDecoding(
                 values=values,
@@ -1344,6 +1367,11 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             workspace.decoder_projection,
             workspace.decoder_backbone,
             workspace.indices,
+            document_scale_output_scales=(
+                document_scale_input_scales
+                if self.sparse_config.coefficient_output_denormalization
+                else None
+            ),
         )
 
         route_correct = a_route.correct_count + b_route.correct_count
@@ -1391,6 +1419,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             a_route_entropy_bits_per_document=a_program.entropy_bits_per_document,
             b_route_entropy_bits_per_document=b_program.entropy_bits_per_document,
+            document_scale_input_scales=document_scale_input_scales,
         )
         return SparseMultiLODForward(
             encoding=encoding,
@@ -1516,6 +1545,11 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             workspace.decoder_projection,
             workspace.decoder_backbone,
             workspace.indices,
+            document_scale_output_scales=(
+                encoding.document_scale_input_scales
+                if self.sparse_config.coefficient_output_denormalization
+                else None
+            ),
         )
         return SparseMultiLODDecode(
             decoding=decoding,
