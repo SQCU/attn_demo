@@ -17,7 +17,6 @@
       ["--host", "0.0.0.0"],
       ["--tensor-parallel-size", "1"],
       ["--distributed-executor-backend", "mp"],
-      ["--disable-custom-all-reduce"],
       ["--dtype", "auto"],
       ["--quantization", "compressed-tensors"],
       ["--kv-cache-dtype", "bfloat16"],
