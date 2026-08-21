@@ -28,16 +28,24 @@ machinery already consents: child_capacity is already ragged and
 prepare_epsilon_ztc_field_targets already takes per-scale
 cells_per_patch.
 
-## Cell-atomic embedding/unembedding (rips out the planar projection)
+## Embedding/unembedding: per-scale matrix banks (corrected)
 
-Embed: brick_embed = W( sum over cells of phi(cell_C_vector) ), with
-one shared phi: R^C -> R^e. C absorbed exactly once; any
-cells-per-brick, any B, any packing, any C flows through unchanged;
-archive planar bytes are reshaped at load (no archive rebuild for the
-embedding fix; the per-scale brick law itself needs a pool-12 probe
-artifact rebuild only).
-Unembed: per-cell readout psi(brick_latent, learned cell-slot query),
-<= cells_per_brick slots — I/O boundary, not payload.
+An embedding is the token's feature vector times a matrix — nothing
+else. Embed: W_s in R^{(cells_s*C) x d}, one plain multiply per brick;
+variable widths under the B-law are handled by one matrix per scale
+(precedented: cells_per_patch is already a per-scale Sequence).
+Unembed: U_s in R^{d x (cells_s*C)}, one multiply, scatter by address.
+C is absorbed by matrix width. REJECTED: the earlier phi/sum-pool
+"cell-atomic" scheme — a weight-tied factorization that is also
+permutation-invariant over cells and therefore deletes intra-brick
+spatial arrangement (the amax mistake in embedding form).
+
+Planar-wart scope, sharpened: dense matrices are permutation-blind, so
+feature order is irrelevant at the dense-embedding level. Layout
+matters ONLY on structured paths — 2:4 sparsity tiles, blockwise
+fp4/fp8 scales, factorized banks — where correlated features (one
+cell's C values) must share tiles: feed cell-major there. One ordering
+argument at the projection boundary; no archive changes.
 
 ## Campaign (queued after the in-flight purge/sweep agent reports)
 
