@@ -384,6 +384,44 @@ def _final_projection_receipt(device: torch.device) -> dict:
         + measured_output.prediction.audio.numel()
         * measured_output.prediction.audio.element_size()
     )
+    terminal_operand_read_bytes = sum(
+        tensor.numel() * tensor.element_size()
+        for tensor in (
+            video.noisy_state,
+            video.teacher_prediction,
+            measured_output.prediction.video,
+            video.normalized_point.centered_state,
+            video.normalized_point.skip,
+            video.normalized_point.residual_scale,
+            video_program.teacher_state_to_clean,
+            video_program.teacher_prediction_to_clean,
+            video_program.student_clean_mean,
+            video_program.canonical.metric_sqrt,
+            video_program.canonical.sketch_buckets,
+            video_program.canonical.sketch_signs,
+            audio.noisy_state,
+            audio.teacher_prediction,
+            measured_output.prediction.audio,
+            audio.normalized_point.centered_state,
+            audio.normalized_point.skip,
+            audio.normalized_point.residual_scale,
+            audio_program.teacher_state_to_clean,
+            audio_program.teacher_prediction_to_clean,
+            audio_program.student_clean_mean,
+            audio_program.canonical.metric_sqrt,
+            audio_program.canonical.sketch_buckets,
+            audio_program.canonical.sketch_signs,
+        )
+    )
+    resident_partial_scratch_bytes = sum(
+        tensor.numel() * tensor.element_size()
+        for tensor in (
+            measured.video_workspace.partial_sketches,
+            measured.video_workspace.partial_moments,
+            measured.audio_workspace.partial_sketches,
+            measured.audio_workspace.partial_moments,
+        )
+    )
     tape_bytes = sum(
         tensor.numel() * tensor.element_size()
         for tensor in (
@@ -427,8 +465,10 @@ def _final_projection_receipt(device: torch.device) -> dict:
         "native_gemm_epilogue_fused": False,
         "student_prediction_full_reads_after_gemm": 1,
         "student_prediction_read_bytes": native_prediction_bytes,
+        "terminal_logical_operand_read_bytes": terminal_operand_read_bytes,
         "stable_prediction_write_bytes": native_prediction_bytes,
         "compact_measurement_tape_bytes": tape_bytes,
+        "resident_partial_scratch_bytes": resident_partial_scratch_bytes,
         "remaining_native_abi_blocker": (
             "hsand_grouped_linear returns allocated output and has no caller-owned "
             "output or metric epilogue operand"
