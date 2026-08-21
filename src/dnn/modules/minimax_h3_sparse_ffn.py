@@ -10,7 +10,6 @@ import torch
 class H3ExpertRouting(NamedTuple):
     """One fixed-width shared-plus-routed expert selection."""
 
-    logits: torch.Tensor
     selected_experts: torch.Tensor
     amplitudes: torch.Tensor
 
@@ -119,6 +118,15 @@ class H3ConditionExpertRouter(torch.nn.Module):
         self.token_amplitude = torch.nn.Parameter(torch.zeros(token_rank, expert_count))
         torch.nn.init.normal_(self.token_left, std=hidden_width ** -0.5)
 
+    def route_logits(
+        self,
+        hidden: torch.Tensor,
+        condition_logits: torch.Tensor,
+    ) -> torch.Tensor:
+        """Produce dense scores only for an explicitly scheduled router update."""
+
+        return condition_logits + (hidden @ self.token_left) @ self.token_route
+
     def forward(
         self,
         hidden: torch.Tensor,
@@ -145,7 +153,7 @@ class H3ConditionExpertRouter(torch.nn.Module):
         amplitudes = condition_amplitudes.gather(1, selected) * torch.exp(
             amplitude_log_correction.clamp(-4.0, 4.0)
         )
-        return H3ExpertRouting(logits, selected, amplitudes)
+        return H3ExpertRouting(selected, amplitudes)
 
 
 class CompiledH3SparseSwiGLU(torch.nn.Module):

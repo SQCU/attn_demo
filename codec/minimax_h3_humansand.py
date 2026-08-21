@@ -29,6 +29,7 @@ from codec.minimax_h3_checkpoint import H3DeployedTeacherProjectionMap
 from codec.minimax_h3_sparse_compiler import H3FFNCompilation
 from src.dnn.modules.minimax_h3_sparse_ffn import (
     H3ConditionExpertRouter,
+    H3ExpertRouting,
     H3SparseFFNOutput,
 )
 
@@ -67,6 +68,15 @@ class H3HumanSandSwiGLUOperands(NamedTuple):
     down_transpose: tuple[torch.Tensor, torch.Tensor, torch.Tensor]
     workspace: torch.Tensor
     controls: torch.Tensor
+
+
+class H3HumanSandGroupedForward(NamedTuple):
+    """One grouped expert carrier and its exact row-major route referents."""
+
+    output_shape: tuple[int, ...]
+    routing: H3ExpertRouting
+    grouped_slots: torch.Tensor
+    grouped_output: torch.Tensor
 
 
 class H3HumanSandProjectionPacker(torch.nn.Module):
@@ -502,12 +512,14 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
         self.register_buffer(f"{prefix}_route", payload[3])
         self.register_buffer(f"{prefix}_scales", payload[4])
 
-    def forward(
+    def grouped_forward(
         self,
         hidden: torch.Tensor,
         condition_logits: torch.Tensor,
         condition_amplitudes: torch.Tensor,
-    ) -> H3SparseFFNOutput:
+    ) -> H3HumanSandGroupedForward:
+        """Run native expert math and retain the grouped settlement operands."""
+
         shape = hidden.shape
         flat = hidden.reshape(-1, shape[-1])
         routing = self.router(
@@ -558,13 +570,30 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
             terminal_offsets,
             operands,
         )
-        selected = torch.empty_like(grouped_output).index_copy(
+        return H3HumanSandGroupedForward(
+            tuple(shape), routing, sort_order, grouped_output
+        )
+
+    def forward(
+        self,
+        hidden: torch.Tensor,
+        condition_logits: torch.Tensor,
+        condition_amplitudes: torch.Tensor,
+    ) -> H3SparseFFNOutput:
+        grouped = self.grouped_forward(
+            hidden, condition_logits, condition_amplitudes
+        )
+        route_count = int(grouped.routing.selected_experts.shape[1])
+        flat_rows = grouped.routing.selected_experts.shape[0]
+        selected = torch.empty_like(grouped.grouped_output).index_copy(
             0,
-            sort_order,
-            grouped_output,
-        ).reshape(flat.shape[0], route_count, flat.shape[1])
-        output = (selected * routing.amplitudes[:, :, None]).sum(dim=1)
-        return H3SparseFFNOutput(output.reshape(shape), routing)
+            grouped.grouped_slots,
+            grouped.grouped_output,
+        ).reshape(flat_rows, route_count, grouped.output_shape[-1])
+        output = (selected * grouped.routing.amplitudes[:, :, None]).sum(dim=1)
+        return H3SparseFFNOutput(
+            output.reshape(grouped.output_shape), grouped.routing
+        )
 
     @torch.no_grad()
     def refresh_low_precision_training_state_(self) -> None:
@@ -586,7 +615,127 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
         self.controls.add_(1)
 
 
+class ArtifactHumanSandH3InferenceSwiGLU(torch.nn.Module):
+    """Forward-only H3 expert module with one fused route settlement."""
+
+    def __init__(
+        self,
+        source: ArtifactHumanSandH3SparseSwiGLU,
+        maximum_selected_rows: int,
+    ) -> None:
+        super().__init__()
+        from dc_attention.hsand_nvfp4_sm120 import load_hsand_tensor_dispatcher
+
+        load_hsand_tensor_dispatcher()
+        self.source = source
+        route_count = (
+            source.router.shared_experts.numel() + source.router.routed_count
+        )
+        token_capacity = maximum_selected_rows // route_count
+        hidden = source.gate_up_master.shape[1]
+        device = source.gate_up_master.device
+        self.register_buffer(
+            "inverse_positions",
+            torch.empty(
+                maximum_selected_rows,
+                dtype=torch.int32,
+                device=device,
+            ),
+            persistent=False,
+        )
+        self.register_buffer(
+            "settled_output",
+            torch.empty(
+                token_capacity,
+                hidden,
+                dtype=torch.bfloat16,
+                device=device,
+            ),
+            persistent=False,
+        )
+
+    def forward(
+        self,
+        hidden: torch.Tensor,
+        condition_logits: torch.Tensor,
+        condition_amplitudes: torch.Tensor,
+    ) -> H3SparseFFNOutput:
+        from dc_attention.hsand_nvfp4_sm120 import hsand_route_combine_into
+
+        grouped = self.source.grouped_forward(
+            hidden, condition_logits, condition_amplitudes
+        )
+        tokens, route_count = grouped.routing.selected_experts.shape
+        output = self.settled_output[:tokens]
+        hsand_route_combine_into(
+            grouped.grouped_output,
+            grouped.routing.amplitudes,
+            grouped.grouped_slots,
+            self.inverse_positions[: tokens * route_count],
+            output,
+        )
+        return H3SparseFFNOutput(
+            output.reshape(grouped.output_shape), grouped.routing
+        )
+
+
+class ArtifactHumanSandH3MeasuredSwiGLU(
+    ArtifactHumanSandH3InferenceSwiGLU
+):
+    """Forward-only settlement plus a compact per-route contribution tape."""
+
+    def __init__(
+        self,
+        source: ArtifactHumanSandH3SparseSwiGLU,
+        maximum_selected_rows: int,
+    ) -> None:
+        super().__init__(source, maximum_selected_rows)
+        route_count = (
+            source.router.shared_experts.numel() + source.router.routed_count
+        )
+        token_capacity = maximum_selected_rows // route_count
+        self.register_buffer(
+            "route_energy",
+            torch.empty(
+                token_capacity,
+                route_count,
+                dtype=torch.float32,
+                device=source.gate_up_master.device,
+            ),
+            persistent=False,
+        )
+
+    def forward(
+        self,
+        hidden: torch.Tensor,
+        condition_logits: torch.Tensor,
+        condition_amplitudes: torch.Tensor,
+    ) -> H3SparseFFNOutput:
+        from dc_attention.hsand_nvfp4_sm120 import (
+            hsand_route_combine_measured_into,
+        )
+
+        grouped = self.source.grouped_forward(
+            hidden, condition_logits, condition_amplitudes
+        )
+        tokens, route_count = grouped.routing.selected_experts.shape
+        output = self.settled_output[:tokens]
+        hsand_route_combine_measured_into(
+            grouped.grouped_output,
+            grouped.routing.amplitudes,
+            grouped.grouped_slots,
+            self.inverse_positions[: tokens * route_count],
+            output,
+            self.route_energy[:tokens],
+        )
+        return H3SparseFFNOutput(
+            output.reshape(grouped.output_shape), grouped.routing
+        )
+
+
 __all__ = [
+    "ArtifactHumanSandH3InferenceSwiGLU",
+    "ArtifactHumanSandH3MeasuredSwiGLU",
     "ArtifactHumanSandH3SparseSwiGLU",
     "H3HumanSandFFNArtifact",
     "H3HumanSandFFNBlockArtifact",
@@ -594,6 +743,7 @@ __all__ = [
     "H3HumanSandProjectionMetric",
     "H3HumanSandProjectionPacker",
     "H3HumanSandSwiGLUOperands",
+    "H3HumanSandGroupedForward",
     "construct_h3_humansand_ffn_artifact",
     "construct_h3_humansand_compiled_student",
     "construct_h3_humansand_packing_program",

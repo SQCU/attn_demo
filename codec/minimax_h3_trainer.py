@@ -40,6 +40,8 @@ from codec.minimax_h3_output_compiler import (
     refit_adaln_free_output_heads,
 )
 from codec.minimax_h3_humansand import (
+    ArtifactHumanSandH3InferenceSwiGLU,
+    ArtifactHumanSandH3MeasuredSwiGLU,
     ArtifactHumanSandH3SparseSwiGLU,
     H3HumanSandFFNArtifact,
     H3HumanSandFFNBlockArtifact,
@@ -422,6 +424,30 @@ def construct_h3_humansand_ffn_modules(
             maximum_selected_rows,
         )
         for block, artifact in zip(blocks, artifacts, strict=True)
+    )
+
+
+def construct_h3_humansand_inference_ffn_modules(
+    training_modules: tuple[ArtifactHumanSandH3SparseSwiGLU, ...],
+    maximum_selected_rows: int,
+) -> tuple[ArtifactHumanSandH3InferenceSwiGLU, ...]:
+    """Bind every FP4 expert carrier to fused inference settlement buffers."""
+
+    return tuple(
+        ArtifactHumanSandH3InferenceSwiGLU(module, maximum_selected_rows)
+        for module in training_modules
+    )
+
+
+def construct_h3_humansand_measured_ffn_modules(
+    training_modules: tuple[ArtifactHumanSandH3SparseSwiGLU, ...],
+    maximum_selected_rows: int,
+) -> tuple[ArtifactHumanSandH3MeasuredSwiGLU, ...]:
+    """Bind every FP4 carrier to fused settlement and route-energy tapes."""
+
+    return tuple(
+        ArtifactHumanSandH3MeasuredSwiGLU(module, maximum_selected_rows)
+        for module in training_modules
     )
 
 
@@ -865,6 +891,8 @@ __all__ = [
     "construct_h3_warmup_program",
     "construct_h3_sparse_ffn_modules",
     "construct_h3_humansand_ffn_modules",
+    "construct_h3_humansand_inference_ffn_modules",
+    "construct_h3_humansand_measured_ffn_modules",
     "construct_h3_humansand_sparse_student",
     "construct_h3_sparse_denoiser",
     "construct_h3_sparse_attention_modules",
