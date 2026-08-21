@@ -12,7 +12,6 @@ from argparse import ArgumentParser
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from functools import partial
 import hashlib
 from itertools import groupby
 import json
@@ -92,11 +91,6 @@ class ParsedBlocks(NamedTuple):
 class RetryAttempt(NamedTuple):
     ordinal: int
     delay_seconds: float
-
-
-class LaneProgram(NamedTuple):
-    replica: Replica
-    groups: tuple[RequestGroup, ...]
 
 
 class CompletionKey(NamedTuple):
@@ -280,20 +274,19 @@ def _completed_query_keys(directory: Path) -> frozenset[CompletionKey]:
     identities: set[CompletionKey] = set()
     for path in sorted(directory.glob("part-*.parquet")):
         names = frozenset(pq.read_schema(path).names)
-        if not set(required).issubset(names):
-            continue
-        rows = pq.read_table(path, columns=list(required)).to_pylist()
-        identities.update(
-            CompletionKey(
-                str(row["query_id"]),
-                str(row["prompt_sha256"]),
-                str(row["request_policy_sha256"]),
-                str(row["deployment_configuration_sha256"]),
-                str(row["pool_receipt_id"]),
+        if set(required).issubset(names):
+            rows = pq.read_table(path, columns=list(required)).to_pylist()
+            identities.update(
+                CompletionKey(
+                    str(row["query_id"]),
+                    str(row["prompt_sha256"]),
+                    str(row["request_policy_sha256"]),
+                    str(row["deployment_configuration_sha256"]),
+                    str(row["pool_receipt_id"]),
+                )
+                for row in rows
+                if bool(row["durable_outcome"])
             )
-            for row in rows
-            if bool(row["durable_outcome"])
-        )
     return frozenset(identities)
 
 
