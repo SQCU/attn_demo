@@ -40,7 +40,7 @@ from .epsilon_ztc_rvq_rate import (
     epsilon_ztc_rvq_rate_selector,
 )
 from .epsilon_ztc_sparse_projection import sparse_epsilon_ztc_program_contributions
-from .rvq_route_search import finite_scalar_residual_route_ids, residual_vq_route_ids
+from .rvq_route_search import residual_vq_route_ids
 
 class EpsilonZTCFieldRVQ(nn.Module):
     """Quantize a complete ragged document field into a few RVQ tokens.
@@ -170,31 +170,42 @@ class EpsilonZTCFieldRVQ(nn.Module):
             device=device,
             dtype=torch.float32,
         ))
-        # EMA cell-mean state for the finite-scalar path (REFERENCE:
-        # SoundStream/VQ-VAE EMA codebooks; adaptive optimizers are
-        # unsuitable cluster-mean estimators, the documented shot-12
-        # pathology).  Non-persistent: re-warms on resume, checkpoint ABI
-        # unchanged.
-        self.register_buffer(
-            "route_code_ema_counts",
-            torch.zeros(
-                stage_count, codebook_size, device=device, dtype=torch.float32
-            ),
-            persistent=False,
-        )
-        self.register_buffer(
-            "route_code_ema_sums",
-            torch.zeros(
-                stage_count,
-                codebook_size,
-                document_latent_dim,
-                device=device,
-                dtype=torch.float32,
-            ),
-            persistent=False,
-        )
         if quantizer not in ("learned_residual_vq", "finite_scalar_residual"):
             raise ValueError(f"unknown epsilon-ZTC field quantizer {quantizer!r}")
+        if quantizer == "finite_scalar_residual":
+            # True FSQ (REFERENCE: Mentzer et al., arXiv:2309.15505): the
+            # per-stage code is the digit packing of a bounded rounded
+            # projection; there is no learned codebook and therefore no
+            # collapse, EMA, or cluster-mean optimization surface.  For a
+            # 256-way stage vocabulary the decomposition is 4 dims x 4
+            # levels (FORCED arithmetic: 256 = 4**4; L=2 sign codes are
+            # FSQ's degenerate worst case and are not admitted).
+            self.fsq_dims = 4
+            self.fsq_levels = 4
+            if self.fsq_levels ** self.fsq_dims != codebook_size:
+                raise ValueError(
+                    "finite-scalar stage vocabulary must equal levels**dims"
+                )
+            self.fsq_down = nn.Parameter(
+                torch.randn(
+                    stage_count,
+                    document_latent_dim,
+                    self.fsq_dims,
+                    device=device,
+                    dtype=torch.float32,
+                )
+                * document_latent_dim**-0.5
+            )
+            self.fsq_up = nn.Parameter(
+                torch.randn(
+                    stage_count,
+                    self.fsq_dims,
+                    document_latent_dim,
+                    device=device,
+                    dtype=torch.float32,
+                )
+                * self.fsq_dims**-0.5
+            )
         nn.init.normal_(
             self.position_embeddings.weight,
             mean=0.0,
@@ -207,19 +218,25 @@ class EpsilonZTCFieldRVQ(nn.Module):
                     raise ValueError(
                         "finite-scalar route codebook size must be a power of two"
                     )
-                self.route_codes.zero_()
-                stages = torch.arange(stage_count, device=device)[:, None, None]
-                codes = torch.arange(codebook_size, device=device)[None, :, None]
-                bits = torch.arange(index_bits, device=device)[None, None, :]
-                dimensions = (stages * index_bits + bits) % document_latent_dim
-                signs = 2.0 * ((codes >> bits) & 1).to(torch.float32) - 1.0
-                stage_index = stages.expand(stage_count, codebook_size, index_bits)
-                code_index = codes.expand(stage_count, codebook_size, index_bits)
-                self.route_codes[stage_index, code_index, dimensions] = (
-                    signs.expand(stage_count, codebook_size, index_bits)
-                    * torch.pow(
-                        stages.new_tensor(0.5, dtype=torch.float32),
-                        stages.to(torch.float32),
+                # route_codes are telemetry/init geometry only on this
+                # path (ids come from arithmetic rounding): store the FSQ
+                # dequant table so progressive-atom alignment matches the
+                # actual quantization cells.
+                codes = torch.arange(codebook_size, device=device)[:, None]
+                lanes = torch.arange(self.fsq_dims, device=device)[None, :]
+                digits = (
+                    codes // self.fsq_levels ** lanes
+                ) % self.fsq_levels
+                values = (
+                    digits.to(torch.float32)
+                    * (2.0 / (self.fsq_levels - 1))
+                    - 1.0
+                )
+                self.route_codes.copy_(
+                    torch.einsum(
+                        "kf,sfd->skd",
+                        values,
+                        self.fsq_up.to(torch.float32),
                     )
                 )
             else:
@@ -471,6 +488,97 @@ class EpsilonZTCFieldRVQ(nn.Module):
         projected = self.document_projection(normalized)
         return self.document_output_norm(projected).float()
 
+
+    def _finite_scalar_quantize(
+        self,
+        latents: torch.Tensor,
+        rng_state: torch.Tensor,
+        sampling_temperatures: torch.Tensor | None,
+        active_stage_counts: torch.Tensor,
+    ) -> EpsilonZTCDocumentQuantization:
+        """Residual finite-scalar quantization with straight-through rounds.
+
+        Each stage bounds a dense projection of the residual, rounds every
+        coordinate to ``fsq_levels`` levels with a straight-through
+        estimator, packs the digits as the public stage id, and subtracts a
+        dense up-projection of the quantized values from the residual.  The
+        encoder trains through the rounds; sampling temperature is dither
+        in level units, so its scale is calibrated by construction and zero
+        temperature is exact rounding.  The fit objective is residual
+        minimization; there is no commitment term and nothing resembling a
+        learned codebook.
+        """
+
+        documents = latents.shape[0]
+        step = 2.0 / (self.fsq_levels - 1)
+        residual = latents
+        quantized_total = torch.zeros_like(latents)
+        stage_id_list = []
+        counter = rng_state[0].to(torch.int64)
+        seed = rng_state[1].to(torch.int64)
+        document_index = torch.arange(
+            documents, dtype=torch.int64, device=latents.device
+        )
+        active = torch.arange(
+            self.stage_count,
+            dtype=torch.int32,
+            device=latents.device,
+        )[None].lt(active_stage_counts[:, None]).to(latents.dtype)
+        for stage in range(self.stage_count):
+            bounded = torch.tanh(residual @ self.fsq_down[stage])
+            if sampling_temperatures is not None:
+                mixed = (
+                    document_index * 0x9E3779B97F4A7C15
+                    + stage * 0xBF58476D1CE4E5B9
+                    + counter * 0x94D049BB133111EB
+                    + seed
+                )
+                mixed = mixed ^ (mixed >> 30)
+                mixed = mixed * 0xBF58476D1CE4E5B9
+                mixed = mixed ^ (mixed >> 27)
+                lane = torch.arange(
+                    self.fsq_dims, dtype=torch.int64, device=latents.device
+                )
+                mixed = mixed[:, None] + lane[None, :] * 0x2545F4914F6CDD1D
+                mixed = mixed ^ (mixed >> 31)
+                uniform = (
+                    (mixed & 0xFFFFFF).to(torch.float32) / 16777216.0 - 0.5
+                )
+                bounded = bounded + (
+                    sampling_temperatures[:, None].to(bounded.dtype)
+                    * step
+                    * uniform
+                )
+            steps = (bounded + 1.0) * (self.fsq_levels - 1) / 2.0
+            hard = steps.round().clamp(0, self.fsq_levels - 1)
+            values = hard * step - 1.0
+            values = bounded + (values - bounded).detach()
+            digits = hard.detach().to(torch.int64)
+            radix = self.fsq_levels ** torch.arange(
+                self.fsq_dims, dtype=torch.int64, device=latents.device
+            )
+            stage_id_list.append((digits * radix[None, :]).sum(dim=-1))
+            up = values @ self.fsq_up[stage]
+            gate = active[:, stage][:, None]
+            residual = residual - up * gate
+            quantized_total = quantized_total + up * gate
+        stage_ids = torch.stack(stage_id_list, dim=1)
+        scale = latents.detach().square().mean().clamp_min(1.0)
+        if self.rate_selector is not None:
+            active_stage_counts = self.rate_selector(
+                latents,
+                quantized_total[:, None].expand(
+                    documents, self.stage_count, latents.shape[-1]
+                ),
+                active_stage_counts,
+            )
+        fit_loss = residual.square().mean() / scale
+        return EpsilonZTCDocumentQuantization(
+            stage_ids=stage_ids,
+            active_stage_counts=active_stage_counts,
+            fit_loss=fit_loss,
+        )
+
     def _quantize_document_latents(
         self,
         latents: torch.Tensor,
@@ -487,12 +595,14 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 dtype=torch.int32,
                 device=latents.device,
             )
-        route_search = (
-            finite_scalar_residual_route_ids
-            if self.quantizer == "finite_scalar_residual"
-            else residual_vq_route_ids
-        )
-        stage_ids = route_search(
+        if self.quantizer == "finite_scalar_residual":
+            return self._finite_scalar_quantize(
+                latents,
+                rng_state,
+                sampling_temperatures,
+                active_stage_counts,
+            )
+        stage_ids = residual_vq_route_ids(
             latents,
             self.route_codes,
             sampling_temperatures,
@@ -519,52 +629,6 @@ class EpsilonZTCFieldRVQ(nn.Module):
         ), dim=1)
         residuals = latents[:, None] - preceding
         scale = latents.detach().square().mean().clamp_min(1.0)
-        if self.quantizer == "finite_scalar_residual" and self.training:
-            with torch.no_grad():
-                # EMA ownership of the route codes: per visited
-                # (stage, id) cell, codes track the running mean of the
-                # residuals assigned to them.  Sign-derived ids never
-                # decode unvisited cells, so no revival pass is needed.
-                decay = 0.99  # REFERENCE: standard VQ-VAE EMA decay.
-                stage_base = torch.arange(
-                    self.stage_count,
-                    dtype=torch.int64,
-                    device=stage_ids.device,
-                )[None] * self.codebook_size
-                flat_ids = (stage_base + stage_ids).reshape(-1)
-                flat_residuals = residuals.detach().reshape(
-                    -1, residuals.shape[-1]
-                )
-                counts = torch.zeros(
-                    self.stage_count * self.codebook_size,
-                    device=flat_ids.device,
-                    dtype=torch.float32,
-                ).index_add_(0, flat_ids, torch.ones_like(
-                    flat_ids, dtype=torch.float32
-                ))
-                sums = torch.zeros(
-                    self.stage_count * self.codebook_size,
-                    residuals.shape[-1],
-                    device=flat_ids.device,
-                    dtype=torch.float32,
-                ).index_add_(0, flat_ids, flat_residuals.float())
-                self.route_code_ema_counts.mul_(decay).add_(
-                    counts.reshape(self.stage_count, self.codebook_size),
-                    alpha=1.0 - decay,
-                )
-                self.route_code_ema_sums.mul_(decay).add_(
-                    sums.reshape(
-                        self.stage_count,
-                        self.codebook_size,
-                        residuals.shape[-1],
-                    ),
-                    alpha=1.0 - decay,
-                )
-                visited = self.route_code_ema_counts > 1.0e-3
-                means = self.route_code_ema_sums / (
-                    self.route_code_ema_counts.clamp_min(1.0e-6)[..., None]
-                )
-                self.route_codes.data[visited] = means[visited]
         active = torch.arange(
             self.stage_count,
             dtype=torch.int32,
@@ -576,10 +640,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             active_stage_counts=active_stage_counts,
             fit_loss=(
                 (
-                    # EMA owns the codes on the finite-scalar path; the
-                    # code-side gradient is detached so Adam and the EMA
-                    # never write the same parameters.
-                    (selected.detach() - residuals.detach()).square()
+                    (selected - residuals.detach()).square()
                     * active[:, :, None]
                 ).sum() / (active_count * selected.shape[-1])
                 + 0.25
