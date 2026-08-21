@@ -17,6 +17,48 @@ The contracts below describe implementation admission.  A leaf that has the
 right output but violates its service time, storage, synchronization, or
 composition contract is unfinished.
 
+## Admission rule
+
+Every independently callable leaf is reviewed against the same five-line
+rubric before its implementation is admitted:
+
+1. **Relation:** exact input tensors, exact returned tensors, and which device
+   logical terminal owns liveness.
+2. **Necessary work:** the scans, scatters, reductions, lookups, or codec
+   dependencies that the mathematical result actually requires.
+3. **Forbidden work:** materializations, traversals, copies, synchronization,
+   specialization, or source-specific behavior which does not affect that
+   result.
+4. **Roofline:** bytes moved, useful operations, minimum resident width, and a
+   latency/throughput bound derived from the selected accelerator.
+5. **Acceptance:** the one complete source-to-coefficient execution which must
+   meet both the semantic relation and the roofline.  A build, import, syntax
+   check, isolated microbenchmark, or correct partial relation is not this
+   acceptance.
+
+The status of a composition is the minimum status of its leaves.  A faster
+packet reader does not make an unprepared publication path complete; a correct
+sample relation does not make a batch-triggered decoder a superwindow source.
+No partial receipt is promoted to the complete-path bandwidth number.
+
+Current implementation review, before the next end-to-end execution:
+
+| independent function | relation/storage review | complete-path admission |
+|---|---|---|
+| `compile_direct_video_source_plan` | tensor relation; no sample loop | pending |
+| `read_access_unit_demand_out` | coalesced async extent relation | pending |
+| `stage_access_unit_demand` | counted syntax ring | pending |
+| `compile_avc_sample_demand_out` | compact keys/hash; no quadrant carrier | pending |
+| `reconstruct_avc_sparse_sample_program_out` | one keyed program/superwindow | pending |
+| `compile_avc_moment_demand_out` | batch-local moment contributions | pending |
+| `publish_avc_sparse_coefficients_from_samples_out` | shared Haar/ZTC/rejection | pending |
+| `stage_batch` / `retire_batch` | selects a prepared publication and waits by stream event | pending |
+
+“Pending” means the source code has the required relation but has not passed
+the sole complete 16,384-frame execution below.  A future “rejected” entry
+means the calling context violates the rubric and must be changed before that
+run; it cannot be hidden by a locally successful leaf.
+
 ## 1. Future relation compiler
 
 Function: `compile_direct_video_source_plan`.

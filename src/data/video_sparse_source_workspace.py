@@ -30,9 +30,11 @@ from .video_sparse_coefficient_publication import (
     AvcSparseCoefficientPublicationOperands,
 )
 from .video_sparse_decode import (
+    AvcSparsePublicationOutput,
     AvcSparsePublicationWorkspace,
     AvcSparseDecodeWorkspace,
-    allocate_avc_sparse_publication_workspace,
+    allocate_avc_sparse_publication_scratch,
+    bind_avc_sparse_publication_workspace,
     allocate_avc_sparse_decode_workspace,
 )
 from .video_serial_ring import AvcScheduledVideoProgram
@@ -481,28 +483,48 @@ def allocate_video_sparse_publication_workspace(
 ) -> AvcSparsePublicationWorkspace:
     """Allocate only the batch-local moment/Haar/ZTC/rejection continuation."""
 
+    scratch = allocate_avc_sparse_publication_scratch(
+        batch.query.queries,
+        packet_capacity=packet_capacity,
+        unspecified_matrix_coefficients=unspecified_matrix_coefficients,
+        unspecified_full_range=unspecified_full_range,
+    )
+    return bind_avc_sparse_publication_workspace(
+        scratch,
+        allocate_video_sparse_publication_output(
+            batch,
+            rejection_minimum_threshold_scale=(
+                rejection_minimum_threshold_scale
+            ),
+        ),
+    )
+
+
+def allocate_video_sparse_publication_output(
+    batch: VideoSparseBatchWorkspace,
+    *,
+    rejection_minimum_threshold_scale: int,
+) -> AvcSparsePublicationOutput:
+    """Allocate one retained output relation without execution scratch."""
+
     row_capacity = batch.haar.row_capacity
     document_count = batch.query.sample_ids.shape[0]
     scale_count = batch.haar.maximum_scale_count
-    return allocate_avc_sparse_publication_workspace(
-        batch.query.queries,
-        batch.publication,
-        batch.haar,
-        compile_ground_truth_epsilon_rejection(
+    return AvcSparsePublicationOutput(
+        publication=batch.publication,
+        haar=batch.haar,
+        rejection=compile_ground_truth_epsilon_rejection(
             row_count=row_capacity,
             document_count=document_count,
             scale_count=scale_count,
             minimum_threshold_scale=rejection_minimum_threshold_scale,
         ),
-        allocate_sampled_epsilon_publication_arena(
+        rejection_arena=allocate_sampled_epsilon_publication_arena(
             batch.haar.values,
             row_capacity=row_capacity,
             scale_capacity=scale_count,
             document_capacity=document_count,
         ),
-        packet_capacity=packet_capacity,
-        unspecified_matrix_coefficients=unspecified_matrix_coefficients,
-        unspecified_full_range=unspecified_full_range,
     )
 
 
@@ -514,6 +536,7 @@ __all__ = [
     "allocate_video_sparse_execution_workspace",
     "allocate_video_sparse_publication_workspace",
     "allocate_video_sparse_publication_batch_workspace",
+    "allocate_video_sparse_publication_output",
     "allocate_video_sparse_query_workspace",
     "allocate_video_sparse_sample_demand_workspace",
 ]

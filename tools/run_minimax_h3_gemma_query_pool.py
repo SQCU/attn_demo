@@ -9,16 +9,19 @@ blocks are continuously published as no-clobber Parquet parts.
 """
 
 from argparse import ArgumentParser
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from functools import partial
 import hashlib
 from itertools import groupby
 import json
+from math import lcm
 import os
 from pathlib import Path
 from queue import Queue
 import re
+import socket
 import sys
 import time
 from typing import Any, Iterable, Mapping, NamedTuple, Sequence
@@ -43,6 +46,7 @@ class Replica(NamedTuple):
     remote_anchor_root: str
     model: str
     lanes: int
+    admitted_lanes: int
     deployment_sha256: str
     receipt_id: str
 
@@ -65,7 +69,9 @@ class TransportResult(NamedTuple):
     completion_tokens: int | None
     total_tokens: int | None
     reasoning_tokens: int | None
+    usage_json: str
     error: str
+    error_kind: str
     http_status: int
     retryable: bool
 
@@ -78,6 +84,8 @@ class ParsedBlocks(NamedTuple):
     response_envelope: str
     wrapper_status: str
     parse_status: str
+    block_order: tuple[str, ...]
+    block_order_conformant: bool | None
     error: str
 
 
@@ -91,10 +99,99 @@ class LaneProgram(NamedTuple):
     groups: tuple[RequestGroup, ...]
 
 
+class CompletionKey(NamedTuple):
+    query_id: str
+    prompt_sha256: str
+    request_policy_sha256: str
+    deployment_sha256: str
+    receipt_id: str
+
+
+class Arrival(NamedTuple):
+    kind: str
+    row: Mapping[str, Any] | None
+    message: str
+
+
 class RunContext(NamedTuple):
     campaign: Mapping[str, Any]
     artifact_root: Path
     replicas: tuple[Replica, ...]
+    maximum_new_queries: int | None
+
+
+RESULT_SCHEMA = pa.schema(
+    (
+        pa.field("query_id", pa.string(), nullable=False),
+        pa.field("span_id", pa.string(), nullable=False),
+        pa.field("collection_id", pa.string(), nullable=False),
+        pa.field("media_id", pa.string(), nullable=False),
+        pa.field("source_path", pa.string(), nullable=False),
+        pa.field("start_seconds", pa.float64(), nullable=False),
+        pa.field("middle_seconds", pa.float64(), nullable=False),
+        pa.field("end_seconds", pa.float64(), nullable=False),
+        pa.field("anchor_paths", pa.list_(pa.string()), nullable=False),
+        pa.field("anchor_sha256", pa.list_(pa.string()), nullable=False),
+        pa.field("presentation_id", pa.string(), nullable=False),
+        pa.field("directive_id", pa.string(), nullable=False),
+        pa.field("semantic_relation", pa.string(), nullable=False),
+        pa.field("length_pair_ordinal", pa.int16(), nullable=False),
+        pa.field("expected_descriptive_sentence_count", pa.int16(), nullable=False),
+        pa.field("expected_requesting_sentence_count", pa.int16(), nullable=False),
+        pa.field("observed_descriptive_sentence_count", pa.int16(), nullable=False),
+        pa.field("observed_requesting_sentence_count", pa.int16(), nullable=False),
+        pa.field("descriptive_sentence_count_match", pa.bool_(), nullable=False),
+        pa.field("requesting_sentence_count_match", pa.bool_(), nullable=False),
+        pa.field("sentence_counts_match", pa.bool_(), nullable=False),
+        pa.field("output_format", pa.string(), nullable=False),
+        pa.field("parse_status", pa.string(), nullable=False),
+        pa.field("block_order", pa.list_(pa.string()), nullable=False),
+        pa.field("block_order_conformant", pa.bool_()),
+        pa.field("sampling_seed", pa.int64(), nullable=False),
+        pa.field("replica", pa.string(), nullable=False),
+        pa.field("endpoint", pa.string(), nullable=False),
+        pa.field("model", pa.string(), nullable=False),
+        pa.field("receipt_admitted_max_in_flight", pa.int16(), nullable=False),
+        pa.field("run_max_in_flight", pa.int16(), nullable=False),
+        pa.field("deployment_configuration_sha256", pa.string(), nullable=False),
+        pa.field("pool_receipt_id", pa.string(), nullable=False),
+        pa.field("attempts", pa.int16(), nullable=False),
+        pa.field("http_status", pa.int16(), nullable=False),
+        pa.field("transport_error_kind", pa.string(), nullable=False),
+        pa.field("transport_retryable", pa.bool_(), nullable=False),
+        pa.field("transport_retry_exhausted", pa.bool_(), nullable=False),
+        pa.field("finish_reason", pa.string(), nullable=False),
+        pa.field("truncated", pa.bool_(), nullable=False),
+        pa.field("truncation_reason", pa.string(), nullable=False),
+        pa.field("prompt_tokens", pa.int64()),
+        pa.field("completion_tokens", pa.int64()),
+        pa.field("total_tokens", pa.int64()),
+        pa.field("reasoning_tokens", pa.int64()),
+        pa.field("outcome", pa.string(), nullable=False),
+        pa.field("durable_outcome", pa.bool_(), nullable=False),
+        pa.field("started_at", pa.timestamp("us", tz="UTC"), nullable=False),
+        pa.field("completed_at", pa.timestamp("us", tz="UTC"), nullable=False),
+        pa.field("latency_seconds", pa.float64(), nullable=False),
+        pa.field("request_policy_json", pa.string(), nullable=False),
+        pa.field("request_policy_sha256", pa.string(), nullable=False),
+        pa.field("prompt_sha256", pa.string(), nullable=False),
+        pa.field("provenance_sha256", pa.string(), nullable=False),
+        pa.field("raw_response", pa.string(), nullable=False),
+        pa.field("usage_json", pa.string(), nullable=False),
+        pa.field("response_final", pa.string(), nullable=False),
+        pa.field("response_reasoning", pa.string(), nullable=False),
+        pa.field("response_reasoning_content", pa.string(), nullable=False),
+        pa.field("reasoning_text", pa.string(), nullable=False),
+        pa.field("response_envelope", pa.string(), nullable=False),
+        pa.field("wrapper_status", pa.string(), nullable=False),
+        pa.field("descriptive_sentences", pa.list_(pa.string()), nullable=False),
+        pa.field("requesting_sentences", pa.list_(pa.string()), nullable=False),
+        pa.field("descriptive", pa.string(), nullable=False),
+        pa.field("requesting", pa.string(), nullable=False),
+        pa.field("error", pa.string(), nullable=False),
+        pa.field("provenance_json", pa.string(), nullable=False),
+    )
+)
 
 
 def _configuration_path(value: str | Path, base: Path = ROOT) -> Path:
@@ -106,7 +203,9 @@ def _read_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text())
 
 
-def _replicas(campaign: Mapping[str, Any]) -> tuple[Replica, ...]:
+def _replicas(
+    campaign: Mapping[str, Any], max_in_flight_per_replica: int
+) -> tuple[Replica, ...]:
     receipt_path = _configuration_path(str(campaign["labeler"]["pool_receipt"]))
     receipt = _read_json(receipt_path)
     return tuple(
@@ -116,7 +215,11 @@ def _replicas(campaign: Mapping[str, Any]) -> tuple[Replica, ...]:
             url=str(row["continuous_url"]),
             remote_anchor_root=str(row["remote_anchor_root"]),
             model=str(row["served_model_name"]),
-            lanes=int(row["admitted_max_in_flight"]),
+            lanes=min(
+                max_in_flight_per_replica,
+                int(row["admitted_max_in_flight"]),
+            ),
+            admitted_lanes=int(row["admitted_max_in_flight"]),
             deployment_sha256=str(receipt["deployment_configuration_sha256"]),
             receipt_id=str(receipt["receipt_id"]),
         )
@@ -139,7 +242,7 @@ def _atomic_parquet(
     if destination.exists():
         return False
     destination.parent.mkdir(parents=True, exist_ok=True)
-    table = pa.Table.from_pylist([dict(row) for row in rows])
+    table = pa.Table.from_pylist([dict(row) for row in rows], schema=RESULT_SCHEMA)
     encoded = {
         str(key).encode("utf-8"): str(value).encode("utf-8")
         for key, value in metadata.items()
@@ -165,16 +268,80 @@ def _atomic_parquet(
     return True
 
 
-def _completed_query_ids(directory: Path) -> frozenset[str]:
-    identifiers: set[str] = set()
+def _completed_query_keys(directory: Path) -> frozenset[CompletionKey]:
+    required = (
+        "query_id",
+        "prompt_sha256",
+        "request_policy_sha256",
+        "deployment_configuration_sha256",
+        "pool_receipt_id",
+        "durable_outcome",
+    )
+    identities: set[CompletionKey] = set()
     for path in sorted(directory.glob("part-*.parquet")):
-        rows = pq.read_table(path, columns=["query_id", "status"]).to_pylist()
-        identifiers.update(
-            str(row["query_id"])
+        names = frozenset(pq.read_schema(path).names)
+        if not set(required).issubset(names):
+            continue
+        rows = pq.read_table(path, columns=list(required)).to_pylist()
+        identities.update(
+            CompletionKey(
+                str(row["query_id"]),
+                str(row["prompt_sha256"]),
+                str(row["request_policy_sha256"]),
+                str(row["deployment_configuration_sha256"]),
+                str(row["pool_receipt_id"]),
+            )
             for row in rows
-            if row["status"] in ("success", "parse_error")
+            if bool(row["durable_outcome"])
         )
-    return frozenset(identifiers)
+    return frozenset(identities)
+
+
+def _canonical_json(value: Any) -> str:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def _text_sha256(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _request_policy(
+    row: Mapping[str, Any], labeler: Mapping[str, Any]
+) -> dict[str, Any]:
+    return {
+        "temperature": float(labeler["temperature"]),
+        "top_p": float(labeler["top_p"]),
+        "top_k": int(labeler["top_k"]),
+        "min_p": float(labeler["min_p"]),
+        "repetition_penalty": float(labeler["repetition_penalty"]),
+        "frequency_penalty": float(labeler["frequency_penalty"]),
+        "presence_penalty": float(labeler["presence_penalty"]),
+        "max_completion_tokens": int(labeler["max_completion_tokens"]),
+        "seed": int(row["sampling_seed"]),
+        "chat_template_kwargs": {
+            "enable_thinking": True,
+            "preserve_thinking": False,
+        },
+        "include_reasoning": True,
+    }
+
+
+def _completion_key(
+    row: Mapping[str, Any], replica: Replica, labeler: Mapping[str, Any]
+) -> CompletionKey:
+    policy_sha256 = _text_sha256(_canonical_json(_request_policy(row, labeler)))
+    return CompletionKey(
+        str(row["query_id"]),
+        str(row["prompt_sha256"]),
+        policy_sha256,
+        replica.deployment_sha256,
+        replica.receipt_id,
+    )
 
 
 def _replica_index(span_id: str, replica_count: int) -> int:
@@ -227,7 +394,7 @@ def _remote_file_url(replica: Replica, anchor_path: str) -> str:
 
 
 def _payload(
-    row: Mapping[str, Any], replica: Replica, labeler: Mapping[str, Any]
+    row: Mapping[str, Any], replica: Replica, policy: Mapping[str, Any]
 ) -> dict[str, Any]:
     content: list[dict[str, Any]] = [
         {
@@ -243,20 +410,7 @@ def _payload(
             {"role": "system", "content": str(row["system_prompt"])},
             {"role": "user", "content": content},
         ),
-        "temperature": float(labeler["temperature"]),
-        "top_p": float(labeler["top_p"]),
-        "top_k": int(labeler["top_k"]),
-        "min_p": float(labeler["min_p"]),
-        "repetition_penalty": float(labeler["repetition_penalty"]),
-        "frequency_penalty": float(labeler["frequency_penalty"]),
-        "presence_penalty": float(labeler["presence_penalty"]),
-        "max_completion_tokens": int(labeler["max_completion_tokens"]),
-        "seed": int(row["sampling_seed"]),
-        "chat_template_kwargs": {
-            "enable_thinking": True,
-            "preserve_thinking": False,
-        },
-        "include_reasoning": True,
+        **dict(policy),
     }
 
 
@@ -281,7 +435,9 @@ def _optional_int(value: Any) -> int | None:
         return None
 
 
-def _sequence_pair(document: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def _sequence_pair(
+    document: Any,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     if not isinstance(document, Mapping):
         raise ValueError("the envelope is not a mapping")
     if len(document) != 2 or set(document) != {"descriptive", "requesting"}:
@@ -295,32 +451,92 @@ def _sequence_pair(document: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
         for value in (*descriptive, *requesting)
     ):
         raise ValueError("every list item must be a nonempty string")
-    return tuple(descriptive), tuple(requesting)
+    return (
+        tuple(descriptive),
+        tuple(requesting),
+        tuple(str(key) for key in document),
+    )
+
+
+_FENCED_ENVELOPE = re.compile(
+    r"(?ms)^[ \t]*(?P<fence>`{3,}|~{3,})[^\r\n]*\r?\n"
+    r"(?P<body>.*?)^[ \t]*(?P=fence)[ \t]*$"
+)
+
+
+def _fenced_bodies(content: str) -> tuple[str, ...]:
+    return tuple(
+        match.group("body").strip()
+        for match in _FENCED_ENVELOPE.finditer(content)
+    )
+
+
+def _base_candidates(content: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys((content.strip(), *_fenced_bodies(content))))
+
+
+class _UniqueKeySafeLoader(yaml.SafeLoader):
+    pass
+
+
+def _construct_unique_yaml_mapping(
+    loader: yaml.SafeLoader, node: yaml.nodes.MappingNode, deep: bool = False
+) -> dict[Any, Any]:
+    pairs = loader.construct_pairs(node, deep=deep)
+    mapping: dict[Any, Any] = {}
+    for key, value in pairs:
+        if key in mapping:
+            raise yaml.constructor.ConstructorError(
+                "while constructing a mapping",
+                node.start_mark,
+                f"duplicate key {key!r}",
+                node.start_mark,
+            )
+        mapping[key] = value
+    return mapping
+
+
+_UniqueKeySafeLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_unique_yaml_mapping,
+)
+
+
+def _unique_json_object(pairs: Sequence[tuple[str, Any]]) -> dict[str, Any]:
+    mapping: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in mapping:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        mapping[key] = value
+    return mapping
 
 
 def _yaml_candidates(content: str) -> tuple[str, ...]:
-    stripped = content.strip()
-    lines = content.splitlines()
     key_line = re.compile(
         r"^\s*(?:descriptive|requesting|['\"]descriptive['\"]|"
         r"['\"]requesting['\"])\s*:"
     )
-    suffixes = tuple(
-        "\n".join(lines[index:]).strip()
-        for index in range(len(lines) - 1, -1, -1)
-        if key_line.match(lines[index])
-    )
-    return tuple(dict.fromkeys((stripped, *suffixes)))
+    candidates: list[str] = list(_base_candidates(content))
+    for base in tuple(candidates):
+        lines = base.splitlines()
+        candidates.extend(
+            "\n".join(lines[index:]).strip()
+            for index in range(len(lines) - 1, -1, -1)
+            if key_line.match(lines[index])
+        )
+    return tuple(dict.fromkeys(candidates))
 
 
 def _yaml_sequence_pair(
     content: str,
-) -> tuple[tuple[str, ...], tuple[str, ...], str]:
+) -> tuple[tuple[str, ...], tuple[str, ...], str, tuple[str, ...]]:
     last_error: Exception = ValueError("no YAML mapping candidate was found")
     for candidate in _yaml_candidates(content):
         try:
-            descriptive, requesting = _sequence_pair(yaml.safe_load(candidate))
-            return descriptive, requesting, candidate
+            descriptive, requesting, order = _sequence_pair(
+                yaml.load(candidate, Loader=_UniqueKeySafeLoader)
+            )
+            return descriptive, requesting, candidate, order
         except Exception as error:  # noqa: BLE001 - continue across candidates
             last_error = error
     raise ValueError(str(last_error)) from last_error
@@ -328,30 +544,43 @@ def _yaml_sequence_pair(
 
 def _json_sequence_pair(
     content: str,
-) -> tuple[tuple[str, ...], tuple[str, ...], str]:
-    stripped = content.strip()
+) -> tuple[tuple[str, ...], tuple[str, ...], str, tuple[str, ...]]:
     decoder = json.JSONDecoder()
-    candidates: list[str] = [stripped]
-    starts = tuple(match.start() for match in re.finditer(r"\{", content))
-    for start in reversed(starts):
-        try:
-            _document, end = decoder.raw_decode(content[start:])
-            candidates.append(content[start : start + end])
-        except json.JSONDecodeError:
-            continue
+    candidates: list[str] = list(_base_candidates(content))
+    for base in tuple(candidates):
+        starts = tuple(match.start() for match in re.finditer(r"\{", base))
+        candidates.extend(
+            base[start : start + decoded[1]]
+            for start in reversed(starts)
+            for decoded in (_raw_json_decode(decoder, base[start:]),)
+            if decoded is not None
+        )
     last_error: Exception = ValueError("no JSON object candidate was found")
     for candidate in dict.fromkeys(candidates):
         try:
-            descriptive, requesting = _sequence_pair(json.loads(candidate))
-            return descriptive, requesting, candidate.strip()
+            document = json.loads(
+                candidate,
+                object_pairs_hook=_unique_json_object,
+            )
+            descriptive, requesting, order = _sequence_pair(document)
+            return descriptive, requesting, candidate.strip(), order
         except Exception as error:  # noqa: BLE001 - continue across candidates
             last_error = error
     raise ValueError(str(last_error)) from last_error
 
 
+def _raw_json_decode(
+    decoder: json.JSONDecoder, candidate: str
+) -> tuple[Any, int] | None:
+    try:
+        return decoder.raw_decode(candidate)
+    except json.JSONDecodeError:
+        return None
+
+
 def _xml_document_pair(
     candidate: str,
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     root = element_tree.fromstring(candidate)
     if root.tag != "response":
         raise ValueError("the XML root is not response")
@@ -378,24 +607,30 @@ def _xml_document_pair(
         if block.tail and block.tail.strip():
             raise ValueError("text between XML blocks is not admitted")
         sentences[block.tag] = values
-    return sentences["descriptive"], sentences["requesting"]
+    return (
+        sentences["descriptive"],
+        sentences["requesting"],
+        block_names,
+    )
 
 
 def _xml_sequence_pair(
     content: str,
-) -> tuple[tuple[str, ...], tuple[str, ...], str]:
-    stripped = content.strip()
-    candidates: list[str] = [stripped]
+) -> tuple[tuple[str, ...], tuple[str, ...], str, tuple[str, ...]]:
+    candidates: list[str] = list(_base_candidates(content))
     closing = "</response>"
-    for match in reversed(tuple(re.finditer(r"<response(?:\s|>)", content))):
-        end = content.find(closing, match.start())
-        if end >= 0:
-            candidates.append(content[match.start() : end + len(closing)])
+    for base in tuple(candidates):
+        candidates.extend(
+            base[match.start() : end + len(closing)]
+            for match in reversed(tuple(re.finditer(r"<response(?:\s|>)", base)))
+            for end in (base.find(closing, match.start()),)
+            if end >= 0
+        )
     last_error: Exception = ValueError("no XML response candidate was found")
     for candidate in dict.fromkeys(candidates):
         try:
-            descriptive, requesting = _xml_document_pair(candidate)
-            return descriptive, requesting, candidate.strip()
+            descriptive, requesting, order = _xml_document_pair(candidate)
+            return descriptive, requesting, candidate.strip(), order
         except Exception as error:  # noqa: BLE001 - continue across candidates
             last_error = error
     raise ValueError(str(last_error)) from last_error
@@ -412,7 +647,7 @@ _MARKDOWN_LIST_ITEM = re.compile(
 
 def _markdown_document_pair(
     candidate: str,
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
     lines = tuple(line for line in candidate.strip().splitlines() if line.strip())
     heading_rows = tuple(
         (index, match.group(1).casefold())
@@ -442,68 +677,93 @@ def _markdown_document_pair(
         if any(not value.strip() for value in values):
             raise ValueError("every Markdown list item must be nonempty")
         sections[heading] = values
-    return sections["descriptive"], sections["requesting"]
+    return (
+        sections["descriptive"],
+        sections["requesting"],
+        tuple(heading for _index, heading in heading_rows),
+    )
 
 
 def _markdown_sequence_pair(
     content: str,
-) -> tuple[tuple[str, ...], tuple[str, ...], str]:
-    stripped = content.strip()
-    candidates: list[str] = [stripped]
-    heading_positions = tuple(
-        match.start()
-        for match in re.finditer(
-            r"(?im)^[ \t]{0,3}##[ \t]+(?:Descriptive|Requesting)"
-            r"[ \t]*#*[ \t]*$",
-            content,
+) -> tuple[tuple[str, ...], tuple[str, ...], str, tuple[str, ...]]:
+    candidates: list[str] = list(_base_candidates(content))
+    for base in tuple(candidates):
+        heading_positions = tuple(
+            match.start()
+            for match in re.finditer(
+                r"(?im)^[ \t]{0,3}##[ \t]+(?:Descriptive|Requesting)"
+                r"[ \t]*#*[ \t]*$",
+                base,
+            )
         )
-    )
-    candidates.extend(
-        content[position:].strip() for position in reversed(heading_positions)
-    )
+        candidates.extend(
+            base[position:].strip() for position in reversed(heading_positions)
+        )
     last_error: Exception = ValueError("no Markdown block candidate was found")
     for candidate in dict.fromkeys(candidates):
         try:
-            descriptive, requesting = _markdown_document_pair(candidate)
-            return descriptive, requesting, candidate
+            descriptive, requesting, order = _markdown_document_pair(candidate)
+            return descriptive, requesting, candidate, order
         except Exception as error:  # noqa: BLE001 - continue across candidates
             last_error = error
     raise ValueError(str(last_error)) from last_error
 
 
+_TAGGED_BLOCK = re.compile(
+    r"(?ms)^[ \t]*\[(DESCRIPTIVE|REQUESTING)\][ \t]*$"
+    r"(?P<body>.*?)"
+    r"^[ \t]*\[/\1\][ \t]*$"
+)
+
+
+def _tagged_document_pair(
+    candidate: str,
+) -> tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    matches = tuple(_TAGGED_BLOCK.finditer(candidate))
+    names = tuple(match.group(1).casefold() for match in matches)
+    if len(matches) != 2 or set(names) != {"descriptive", "requesting"}:
+        raise ValueError("the tagged-text blocks are missing or repeated")
+    gaps = (
+        candidate[: matches[0].start()],
+        candidate[matches[0].end() : matches[1].start()],
+        candidate[matches[1].end() :],
+    )
+    if any(gap.strip() for gap in gaps):
+        raise ValueError("text outside the tagged-text blocks is not admitted")
+    blocks: dict[str, tuple[str, ...]] = {}
+    for name, match in zip(names, matches, strict=True):
+        item_lines = tuple(
+            line.strip()
+            for line in match.group("body").splitlines()
+            if line.strip()
+        )
+        if any(
+            not line.startswith("- ") or not line[2:].strip()
+            for line in item_lines
+        ):
+            raise ValueError(
+                "every tagged-text sentence must be a nonempty '- ' item"
+            )
+        blocks[name] = tuple(line[2:].strip() for line in item_lines)
+    return blocks["descriptive"], blocks["requesting"], names
+
+
 def _tagged_text_sequence_pair(
     content: str,
-) -> tuple[tuple[str, ...], tuple[str, ...], str]:
-    start = content.rfind("[DESCRIPTIVE]")
-    end = content.find("[/REQUESTING]", max(start, 0))
-    candidate = (
-        content[start : end + len("[/REQUESTING]")].strip()
-        if start >= 0 and end >= 0
-        else content.strip()
-    )
-    lines = tuple(candidate.splitlines())
-    if not lines or lines[0] != "[DESCRIPTIVE]":
-        raise ValueError("the opening descriptive tag is missing")
-    try:
-        descriptive_end = lines.index("[/DESCRIPTIVE]", 1)
-        requesting_start = lines.index("[REQUESTING]", descriptive_end + 1)
-        requesting_end = lines.index("[/REQUESTING]", requesting_start + 1)
-    except ValueError as error:
-        raise ValueError("the tagged-text block boundaries are incomplete") from error
-    if requesting_start != descriptive_end + 1 or requesting_end != len(lines) - 1:
-        raise ValueError("the tagged-text blocks are not contiguous")
-    descriptive_lines = lines[1:descriptive_end]
-    requesting_lines = lines[requesting_start + 1 : requesting_end]
-    if any(
-        not line.startswith("- ") or not line[2:].strip()
-        for line in (*descriptive_lines, *requesting_lines)
-    ):
-        raise ValueError("every tagged-text sentence must be a nonempty '- ' item")
-    return (
-        tuple(line[2:] for line in descriptive_lines),
-        tuple(line[2:] for line in requesting_lines),
-        candidate,
-    )
+) -> tuple[tuple[str, ...], tuple[str, ...], str, tuple[str, ...]]:
+    candidates: list[str] = list(_base_candidates(content))
+    matches = tuple(_TAGGED_BLOCK.finditer(content))
+    if len(matches) >= 2:
+        candidates.append(content[matches[-2].start() : matches[-1].end()].strip())
+    last_error: Exception = ValueError("no tagged-text block candidate was found")
+    for candidate in dict.fromkeys(candidates):
+        try:
+            descriptive, requesting, order = _tagged_document_pair(candidate)
+            return descriptive, requesting, candidate, order
+        except Exception as error:  # noqa: BLE001 - continue across candidates
+            last_error = error
+    raise ValueError(str(last_error)) from last_error
 
 
 def _parse_blocks(content: str, output_format: str) -> ParsedBlocks:
@@ -517,10 +777,19 @@ def _parse_blocks(content: str, output_format: str) -> ParsedBlocks:
     parser = parsers.get(output_format)
     if parser is None:
         return ParsedBlocks(
-            "", "", (), (), "", "unavailable", "unknown_format", output_format
+            "",
+            "",
+            (),
+            (),
+            "",
+            "unavailable",
+            "unknown_format",
+            (),
+            None,
+            output_format,
         )
     try:
-        descriptive, requesting, envelope = parser(content)
+        descriptive, requesting, envelope, block_order = parser(content)
     except Exception as error:  # noqa: BLE001 - parse failure is result data
         return ParsedBlocks(
             "",
@@ -530,6 +799,8 @@ def _parse_blocks(content: str, output_format: str) -> ParsedBlocks:
             "",
             "unavailable",
             f"invalid_{output_format}",
+            (),
+            None,
             f"{type(error).__name__}: {error}",
         )
     return ParsedBlocks(
@@ -540,6 +811,8 @@ def _parse_blocks(content: str, output_format: str) -> ParsedBlocks:
         envelope,
         "whole_final" if envelope.strip() == content.strip() else "extracted",
         "parsed",
+        block_order,
+        block_order == ("descriptive", "requesting"),
         "",
     )
 

@@ -74,15 +74,27 @@ class AvcSparseSampleWorkspace(NamedTuple):
     samples: AvcMacroblockSampleRelation
 
 
-class AvcSparsePublicationWorkspace(NamedTuple):
-    """Caller-owned storage from sparse samples through publication."""
+class AvcSparsePublicationScratch(NamedTuple):
+    """Reusable color/moment scratch for one publication stream."""
 
     color: AvcDocumentColorWorkspace
     moments: AvcQueryChildMomentWorkspace
+
+
+class AvcSparsePublicationOutput(NamedTuple):
+    """Retained Haar/ZTC/rejection state for one published batch."""
+
     publication: AvcSparseCoefficientPublicationOperands
     haar: PackedSparseHaarWorkspace
     rejection: CompiledCoefficientRejection
     rejection_arena: SampledEpsilonPublicationArena
+
+
+class AvcSparsePublicationWorkspace(NamedTuple):
+    """Composition of reusable execution scratch and retained output."""
+
+    scratch: AvcSparsePublicationScratch
+    output: AvcSparsePublicationOutput
 
 
 class AvcSparseDecodeWorkspace(NamedTuple):
@@ -146,21 +158,49 @@ def allocate_avc_sparse_publication_workspace(
     """Allocate the moment and coefficient-publication half."""
 
     return AvcSparsePublicationWorkspace(
+        scratch=allocate_avc_sparse_publication_scratch(
+            queries,
+            packet_capacity=packet_capacity,
+            unspecified_matrix_coefficients=unspecified_matrix_coefficients,
+            unspecified_full_range=unspecified_full_range,
+        ),
+        output=AvcSparsePublicationOutput(
+            publication=publication,
+            haar=haar,
+            rejection=rejection,
+            rejection_arena=rejection_arena,
+        ),
+    )
+
+
+def allocate_avc_sparse_publication_scratch(
+    queries: AvcMomentQueryWorkspace,
+    *,
+    packet_capacity: int,
+    unspecified_matrix_coefficients: int,
+    unspecified_full_range: bool,
+) -> AvcSparsePublicationScratch:
+    """Allocate reusable color and moment carriers once per output stream."""
+
+    return AvcSparsePublicationScratch(
         color=allocate_avc_document_color_workspace(
             queries.relation.status,
             packet_capacity=packet_capacity,
             document_capacity=queries.document_capacity,
-            unspecified_matrix_coefficients=(
-                unspecified_matrix_coefficients
-            ),
+            unspecified_matrix_coefficients=unspecified_matrix_coefficients,
             unspecified_full_range=unspecified_full_range,
         ),
         moments=allocate_avc_query_child_moment_workspace(queries),
-        publication=publication,
-        haar=haar,
-        rejection=rejection,
-        rejection_arena=rejection_arena,
     )
+
+
+def bind_avc_sparse_publication_workspace(
+    scratch: AvcSparsePublicationScratch,
+    output: AvcSparsePublicationOutput,
+) -> AvcSparsePublicationWorkspace:
+    """Compose borrowed scratch with one retained output relation."""
+
+    return AvcSparsePublicationWorkspace(scratch=scratch, output=output)
 
 
 def allocate_avc_sparse_decode_workspace(
@@ -269,27 +309,29 @@ def publish_avc_sparse_coefficients_from_samples_out(
     """Join batch queries to resident samples and publish sparse coefficients."""
 
     resolve_avc_moment_queries_out(queries)
+    scratch = workspace.scratch
+    output = workspace.output
     color_transform = compile_avc_document_color_transforms_out(
         program.decoded,
         document_packet_ids,
         active_document_count,
-        workspace.color,
+        scratch.color,
     )
     moments = avc_query_child_moments_out(
         queries,
         sample_program,
         packet_image_sizes,
-        workspace.publication.work_group_ids,
-        workspace.publication.active_scale_count,
+        output.publication.work_group_ids,
+        output.publication.active_scale_count,
         color_transform,
-        workspace.moments,
+        scratch.moments,
     )
     coefficients, continuation = publish_avc_sparse_coefficients(
         moments,
-        workspace.publication,
-        workspace.haar,
-        workspace.rejection,
-        workspace.rejection_arena,
+        output.publication,
+        output.haar,
+        output.rejection,
+        output.rejection_arena,
     )
     return AvcSparseDecodeResult(
         coefficients=coefficients,
@@ -330,11 +372,15 @@ __all__ = [
     "AvcSparseDecodeResult",
     "AvcSparseDecodeWorkspace",
     "AvcSparsePublicationWorkspace",
+    "AvcSparsePublicationOutput",
+    "AvcSparsePublicationScratch",
     "AvcSparseSampleProgram",
     "AvcSparseSampleWorkspace",
     "allocate_avc_sparse_decode_workspace",
     "allocate_avc_sparse_publication_workspace",
+    "allocate_avc_sparse_publication_scratch",
     "allocate_avc_sparse_sample_workspace",
+    "bind_avc_sparse_publication_workspace",
     "decode_avc_sparse_coefficients_out",
     "publish_avc_sparse_coefficients_from_samples_out",
     "reconstruct_avc_sparse_sample_program_out",
