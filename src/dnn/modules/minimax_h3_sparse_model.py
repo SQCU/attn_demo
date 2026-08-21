@@ -56,6 +56,15 @@ class SparseH3DenoiserOutput(NamedTuple):
     block_routes: tuple[H3ExpertRouting, ...]
 
 
+class SparseH3DenoiserHidden(NamedTuple):
+    """Modality-selected terminal rows and their explicit route records."""
+
+    video: torch.Tensor
+    audio: torch.Tensor
+    text_refiner_routes: tuple[H3ExpertRouting, ...]
+    block_routes: tuple[H3ExpertRouting, ...]
+
+
 class SparseH3TokenRefinerOutput(NamedTuple):
     hidden: torch.Tensor
     routes: tuple[H3ExpertRouting, ...]
@@ -138,13 +147,13 @@ class AdaLNFreeSparseH3Denoiser(torch.nn.Module):
         self.video_output = video_output
         self.audio_output = audio_output
 
-    def forward(
+    def forward_hidden(
         self,
         video_hidden: torch.Tensor,
         audio_hidden: torch.Tensor,
         text_hidden: torch.Tensor,
         layout: H3PackedExecutionLayout,
-    ) -> SparseH3DenoiserOutput:
+    ) -> SparseH3DenoiserHidden:
         video = self.video_input(video_hidden)
         audio = self.audio_input(audio_hidden)
         text_refiner = self.text_refiner(
@@ -193,19 +202,38 @@ class AdaLNFreeSparseH3Denoiser(torch.nn.Module):
             route_records.append(block_output.ffn.routing)
 
         hidden = self.output_norm(hidden)
-        video_prediction = self.video_output(hidden).index_select(1, layout.video_indices)
-        audio_prediction = self.audio_output(hidden).index_select(1, layout.audio_indices)
-        return SparseH3DenoiserOutput(
-            video_prediction,
-            audio_prediction,
+        return SparseH3DenoiserHidden(
+            hidden.index_select(1, layout.video_indices),
+            hidden.index_select(1, layout.audio_indices),
             text_refiner.routes,
             tuple(route_records),
+        )
+
+    def forward(
+        self,
+        video_hidden: torch.Tensor,
+        audio_hidden: torch.Tensor,
+        text_hidden: torch.Tensor,
+        layout: H3PackedExecutionLayout,
+    ) -> SparseH3DenoiserOutput:
+        selected = self.forward_hidden(
+            video_hidden,
+            audio_hidden,
+            text_hidden,
+            layout,
+        )
+        return SparseH3DenoiserOutput(
+            self.video_output(selected.video),
+            self.audio_output(selected.audio),
+            selected.text_refiner_routes,
+            selected.block_routes,
         )
 
 
 __all__ = [
     "AdaLNFreeSparseH3Denoiser",
     "H3PackedExecutionLayout",
+    "SparseH3DenoiserHidden",
     "SparseH3TokenRefiner",
     "SparseH3TokenRefinerOutput",
     "construct_h3_packed_execution_layout",

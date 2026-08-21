@@ -52,6 +52,14 @@ from codec.minimax_h3_humansand_attention import (
     construct_h3_humansand_attention_modules,
 )
 from codec.minimax_h3_humansand_linear import ArtifactHumanSandH3Linear
+from codec.minimax_h3_humansand_output import (
+    ArtifactHumanSandH3FinalProjection,
+    ArtifactHumanSandH3InferenceDenoiser,
+    ArtifactHumanSandH3MeasuredDenoiser,
+    ArtifactHumanSandH3MeasuredFinalProjection,
+    H3FinalProjectionPoint,
+)
+from codec.minimax_h3_measurement import H3FinalProjectionMeasurementProgram
 from codec.minimax_h3_sparse_compiler import (
     H3FFNCompilation,
     MINIMAX_H3_SPARSE_FFN_TOPOLOGY,
@@ -740,6 +748,46 @@ def construct_h3_humansand_sparse_student(
     )
 
 
+def construct_h3_humansand_inference_denoiser(
+    source: AdaLNFreeSparseH3Denoiser,
+    artifact: H3HumanSandOutputArtifact,
+    video_point_capacity: int,
+    audio_point_capacity: int,
+) -> ArtifactHumanSandH3InferenceDenoiser:
+    """Bind one trained body to the row-selected ordinary output product."""
+
+    return ArtifactHumanSandH3InferenceDenoiser(
+        source,
+        ArtifactHumanSandH3FinalProjection(
+            artifact,
+            video_point_capacity,
+            audio_point_capacity,
+        ),
+    )
+
+
+def construct_h3_humansand_measured_denoiser(
+    source: AdaLNFreeSparseH3Denoiser,
+    artifact: H3HumanSandOutputArtifact,
+    video_program: H3FinalProjectionMeasurementProgram,
+    audio_program: H3FinalProjectionMeasurementProgram,
+    video_point: H3FinalProjectionPoint,
+    audio_point: H3FinalProjectionPoint,
+) -> ArtifactHumanSandH3MeasuredDenoiser:
+    """Bind the distinct row-selected output measurement product once."""
+
+    return ArtifactHumanSandH3MeasuredDenoiser(
+        source,
+        ArtifactHumanSandH3MeasuredFinalProjection(
+            artifact,
+            video_program,
+            audio_program,
+        ),
+        video_point,
+        audio_point,
+    )
+
+
 def run_h3_warmup_step(
     observation: H3WarmupObservation,
     program: H3WarmupProgram,
@@ -891,7 +939,9 @@ __all__ = [
     "construct_h3_warmup_program",
     "construct_h3_sparse_ffn_modules",
     "construct_h3_humansand_ffn_modules",
+    "construct_h3_humansand_inference_denoiser",
     "construct_h3_humansand_inference_ffn_modules",
+    "construct_h3_humansand_measured_denoiser",
     "construct_h3_humansand_measured_ffn_modules",
     "construct_h3_humansand_sparse_student",
     "construct_h3_sparse_denoiser",

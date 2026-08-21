@@ -27,12 +27,26 @@ from src.dnn.modules.minimax_h3_measurement_epilogue import (
     H3CanonicalPairMeasurement,
     h3_publish_prediction_out,
 )
+from src.dnn.modules.minimax_h3_sparse_model import (
+    AdaLNFreeSparseH3Denoiser,
+    H3PackedExecutionLayout,
+    SparseH3DenoiserHidden,
+    SparseH3DenoiserOutput,
+)
 
 
 class H3FinalProjectionOperands(NamedTuple):
     """Flattened projection rows and the matching canonical-task point."""
 
     hidden: torch.Tensor
+    noisy_state: torch.Tensor
+    teacher_prediction: torch.Tensor
+    normalized_point: H3NormalizedPoint
+
+
+class H3FinalProjectionPoint(NamedTuple):
+    """Graph-stable teacher/task operands bound before denoiser replay."""
+
     noisy_state: torch.Tensor
     teacher_prediction: torch.Tensor
     normalized_point: H3NormalizedPoint
@@ -49,6 +63,14 @@ class H3MeasuredFinalProjectionOutput(NamedTuple):
     """Stable predictions and compact common-output measurements."""
 
     prediction: H3FinalProjectionOutput
+    video_measurement: H3CanonicalPairMeasurement
+    audio_measurement: H3CanonicalPairMeasurement
+
+
+class H3MeasuredSparseDenoiserOutput(NamedTuple):
+    """Teacher-compatible prediction plus final common-output evidence."""
+
+    prediction: SparseH3DenoiserOutput
     video_measurement: H3CanonicalPairMeasurement
     audio_measurement: H3CanonicalPairMeasurement
 
@@ -210,10 +232,121 @@ class ArtifactHumanSandH3MeasuredFinalProjection(torch.nn.Module):
         )
 
 
+def _flatten_terminal_rows(hidden: torch.Tensor) -> torch.Tensor:
+    return hidden.flatten(0, -2)
+
+
+def _reshape_final_prediction(
+    prediction: torch.Tensor,
+    hidden: torch.Tensor,
+) -> torch.Tensor:
+    return prediction.reshape(*hidden.shape[:-1], prediction.shape[-1])
+
+
+def _sparse_denoiser_output(
+    hidden: SparseH3DenoiserHidden,
+    prediction: H3FinalProjectionOutput,
+) -> SparseH3DenoiserOutput:
+    return SparseH3DenoiserOutput(
+        _reshape_final_prediction(prediction.video, hidden.video),
+        _reshape_final_prediction(prediction.audio, hidden.audio),
+        hidden.text_refiner_routes,
+        hidden.block_routes,
+    )
+
+
+class ArtifactHumanSandH3InferenceDenoiser(torch.nn.Module):
+    """Forward-only student with projection after modality row selection."""
+
+    def __init__(
+        self,
+        source: AdaLNFreeSparseH3Denoiser,
+        final_projection: ArtifactHumanSandH3FinalProjection,
+    ) -> None:
+        super().__init__()
+        self.source = source
+        self.final_projection = final_projection
+
+    @torch.no_grad()
+    def forward(
+        self,
+        video_hidden: torch.Tensor,
+        audio_hidden: torch.Tensor,
+        text_hidden: torch.Tensor,
+        layout: H3PackedExecutionLayout,
+    ) -> SparseH3DenoiserOutput:
+        hidden = self.source.forward_hidden(
+            video_hidden,
+            audio_hidden,
+            text_hidden,
+            layout,
+        )
+        prediction = self.final_projection(
+            _flatten_terminal_rows(hidden.video),
+            _flatten_terminal_rows(hidden.audio),
+        )
+        return _sparse_denoiser_output(hidden, prediction)
+
+
+class ArtifactHumanSandH3MeasuredDenoiser(torch.nn.Module):
+    """Distinct denoiser product with terminal canonical-output evidence."""
+
+    def __init__(
+        self,
+        source: AdaLNFreeSparseH3Denoiser,
+        final_projection: ArtifactHumanSandH3MeasuredFinalProjection,
+        video_point: H3FinalProjectionPoint,
+        audio_point: H3FinalProjectionPoint,
+    ) -> None:
+        super().__init__()
+        self.source = source
+        self.final_projection = final_projection
+        self.video_point = video_point
+        self.audio_point = audio_point
+
+    @torch.no_grad()
+    def forward(
+        self,
+        video_hidden: torch.Tensor,
+        audio_hidden: torch.Tensor,
+        text_hidden: torch.Tensor,
+        layout: H3PackedExecutionLayout,
+    ) -> H3MeasuredSparseDenoiserOutput:
+        hidden = self.source.forward_hidden(
+            video_hidden,
+            audio_hidden,
+            text_hidden,
+            layout,
+        )
+        measured = self.final_projection(
+            H3FinalProjectionOperands(
+                _flatten_terminal_rows(hidden.video),
+                self.video_point.noisy_state,
+                self.video_point.teacher_prediction,
+                self.video_point.normalized_point,
+            ),
+            H3FinalProjectionOperands(
+                _flatten_terminal_rows(hidden.audio),
+                self.audio_point.noisy_state,
+                self.audio_point.teacher_prediction,
+                self.audio_point.normalized_point,
+            ),
+        )
+        return H3MeasuredSparseDenoiserOutput(
+            _sparse_denoiser_output(hidden, measured.prediction),
+            measured.video_measurement,
+            measured.audio_measurement,
+        )
+
+
 __all__ = [
+    "ArtifactHumanSandH3InferenceDenoiser",
     "ArtifactHumanSandH3FinalProjection",
+    "ArtifactHumanSandH3MeasuredDenoiser",
     "ArtifactHumanSandH3MeasuredFinalProjection",
     "H3FinalProjectionOperands",
     "H3FinalProjectionOutput",
+    "H3FinalProjectionPoint",
     "H3MeasuredFinalProjectionOutput",
+    "H3MeasuredSparseDenoiserOutput",
 ]
