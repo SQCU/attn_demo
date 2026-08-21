@@ -50,3 +50,22 @@ Fixed hand-written features in payload remain banned (that is not
 "doing nothing"; it is doing the wrong thing). Learned in-channel
 embeddings of spatial relations — header tokens, recovery-supervised
 codes — are the doing-nothing path: data, not architecture.
+
+## The proof-like structure of where WAGNI was ever true
+
+Densely materialized positional metadata is NECESSARY exactly when the
+mixing operator is position-blind and weight-shared: FFNs and convnets.
+A convolution's kernel at top-left IS its kernel at bottom-right —
+translation weight-tying erases spatial identity from the operator, so
+any position-dependent function must smuggle position into the DATA.
+Additive positional embeddings are that smuggling, and they were a
+correct necessity for that operator class.
+
+We are committed to attention. Attention's mixing operator is
+data-dependent and, with RoPE, relative-position-aware: position enters
+through the OPERATOR. The necessity premise is void — there is no
+top-left/bottom-right identification to break. Dense positional payload
+in an attention stack solves a convnet problem the architecture does
+not have, at the cost of every pathology catalogued in this
+repository. This is the whole proof: the one legitimate ancestor of
+the habit died with the operator class that needed it.
