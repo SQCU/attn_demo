@@ -47,7 +47,11 @@ DTYPE_NAME = {"float32": "ct.float32", "bfloat16": "ct.bfloat16",
               "float16": "ct.float16", "float8_e4m3fn": None}  # fp8: a LOAD fact
 # Numeric REWRITE rules (semantics-changing at ulp scale; parity-gated):
 NUMERIC_REWRITES = {"log1p": ("log", "ct.log(1.0 + {0})"),
-                    "expm1": ("exp", "(ct.exp({0}) - 1.0)")}
+                    "expm1": ("exp", "(ct.exp({0}) - 1.0)"),
+                    # erf via tanh approximation: same flavor substitution the
+                    # vendor rung already ships (cuBLASLt GELU is tanh-form,
+                    # device-probed at max_rel 0.006 vs exact) — parity-gated.
+                    "erf": ("tanh", "ct.tanh(1.1283791671 * {0} * (1.0 + 0.0898 * {0} * {0}))")}
 
 
 def translate_prim(name: str, slots: list, proven: set | None = None) -> tuple:
@@ -96,7 +100,8 @@ PRIM_TILE = _RuleView()
 _CONSTANT_PRIMS = {"full_like", "full", "empty_strided", "scalar_tensor"}
 # Value-PRESERVING prims propagate their input's SSA identity (folding them
 # to a constant 0.0 was a miscompile-shaped hole caught in review).
-_IDENTITY_PRIMS = {"clone", "_to_copy", "copy", "contiguous", "detach", "alias", "view"}
+_IDENTITY_PRIMS = {"clone", "_to_copy", "copy", "contiguous", "detach", "alias", "view",
+                   "view_of", "_unsafe_view"}
 
 
 def _prim_name(target) -> str:
@@ -306,7 +311,8 @@ def trace_contraction_program(fn, example_inputs) -> tuple:
                     source.name if hasattr(source, "name") else source], "dtype": target_dtype}
                 order.append(("step", node.name))
                 continue
-            if name in ("broadcast_in_dim", "expand", "unsqueeze", "squeeze", "view", "reshape"):
+            if name in ("broadcast_in_dim", "expand", "unsqueeze", "squeeze", "view",
+                        "reshape", "view_of", "_unsafe_view", "alias", "permute", "transpose_copy"):
                 # R3: a SHAPE fact — the value aliases its source; broadcast
                 # placement is resolved at load time by operand shape roles.
                 source = node.args[0]
