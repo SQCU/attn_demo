@@ -690,7 +690,7 @@ def _part_document(dataset: Dataset, expected_parts: int | None = None) -> dict[
     }
 
 
-def _atomic_json(destination: Path, payload: Mapping[str, Any]) -> None:
+def _atomic_json(destination: Path, payload: Mapping[str, Any]) -> bool:
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_name(f".{destination.name}.{os.getpid()}.{time.time_ns()}.tmp")
     with temporary.open("xb") as stream:
@@ -699,6 +699,8 @@ def _atomic_json(destination: Path, payload: Mapping[str, Any]) -> None:
         os.fsync(stream.fileno())
     try:
         os.link(temporary, destination)
+    except FileExistsError:
+        return False
     finally:
         temporary.unlink()
     directory = os.open(destination.parent, os.O_RDONLY)
@@ -706,6 +708,7 @@ def _atomic_json(destination: Path, payload: Mapping[str, Any]) -> None:
         os.fsync(directory)
     finally:
         os.close(directory)
+    return True
 
 
 def main() -> None:
@@ -832,9 +835,21 @@ def main() -> None:
         },
         "input_inventory_sha256": input_digest.hexdigest(),
     }
-    _atomic_json(output, receipt)
-    print(json.dumps({"receipt": str(output), "measurement_id": measurement_id, "status": receipt["status"], "problem_count": ledger.total}, indent=2))
-    raise SystemExit(0 if ledger.total == 0 else 1)
+    published = _atomic_json(output, receipt)
+    durable = receipt if published else json.loads(output.read_text())
+    print(
+        json.dumps(
+            {
+                "receipt": str(output),
+                "measurement_id": durable["measurement_id"],
+                "status": durable["status"],
+                "problem_count": durable["problem_count"],
+                "published": published,
+            },
+            indent=2,
+        )
+    )
+    raise SystemExit(0 if durable["status"] == "PASS" else 1)
 
 
 if __name__ == "__main__":
