@@ -13,7 +13,8 @@
 namespace attn_demo::video {
 namespace {
 
-constexpr int kAvcMomentThreads = 256;
+constexpr int kAvcMomentThreads = 128;
+constexpr int kAvcMomentWarps = kAvcMomentThreads / 32;
 constexpr int kAvcMomentChannels = 3;
 
 __global__ void accumulate_avc_query_child_moments_kernel(
@@ -44,17 +45,20 @@ __global__ void accumulate_avc_query_child_moments_kernel(
     float* pixel_square_sums,
     std::int64_t* pixel_counts,
     std::int32_t* status) {
-  __shared__ float reduction[kAvcMomentChannels + 1][kAvcMomentThreads];
+  const int warp = threadIdx.x >> 5;
+  const int lane = threadIdx.x & 31;
   const std::int64_t terminal = *contribution_count < contribution_capacity
       ? *contribution_count : contribution_capacity;
-  for (std::int64_t contribution = blockIdx.x;
+  for (std::int64_t contribution =
+           static_cast<std::int64_t>(blockIdx.x) * kAvcMomentWarps + warp;
        contribution < terminal;
-       contribution += gridDim.x) {
+       contribution +=
+           static_cast<std::int64_t>(gridDim.x) * kAvcMomentWarps) {
     const std::int64_t query = contribution_query_ids[contribution];
     const std::int64_t unique = contribution_unique_rows[contribution];
     if (query < 0 || query >= query_capacity ||
         unique < 0 || unique >= unique_capacity) {
-      if (threadIdx.x == 0) atomicCAS(status,0,2);
+      if (lane == 0) atomicCAS(status,0,2);
       continue;
     }
     const std::int64_t work = query_work_ids[query];
@@ -62,7 +66,7 @@ __global__ void accumulate_avc_query_child_moments_kernel(
     const int quadrant = query_quadrants[query];
     if (work < 0 || work >= work_capacity || cell < 0 ||
         cell >= cells_per_brick || quadrant < 0 || quadrant >= 4) {
-      if (threadIdx.x == 0) atomicCAS(status,0,3);
+      if (lane == 0) atomicCAS(status,0,3);
       continue;
     }
     const std::int64_t key = unique_keys[unique];
@@ -77,13 +81,13 @@ __global__ void accumulate_avc_query_child_moments_kernel(
         : -1;
     if (sample < 0 || sample >= sample_capacity ||
         sample_states[sample] < 2) {
-      if (threadIdx.x == 0) atomicCAS(status,0,2);
+      if (lane == 0) atomicCAS(status,0,2);
       continue;
     }
     const std::int64_t document = query_document_ids[query];
     if (packet < 0 || packet >= packet_capacity || document < 0 ||
         document >= document_capacity) {
-      if (threadIdx.x == 0) atomicCAS(status,0,4);
+      if (lane == 0) atomicCAS(status,0,4);
       continue;
     }
     const int macroblock_width =
@@ -93,7 +97,7 @@ __global__ void accumulate_avc_query_child_moments_kernel(
     const int query_row_terminal = query_bounds[query * 4 + 2];
     const int query_column_terminal = query_bounds[query * 4 + 3];
     if (macroblock_width < 1) {
-      if (threadIdx.x == 0) atomicCAS(status,0,5);
+      if (lane == 0) atomicCAS(status,0,5);
       continue;
     }
     const int macroblock_y = address / macroblock_width;
@@ -108,7 +112,7 @@ __global__ void accumulate_avc_query_child_moments_kernel(
     const int area = height * width;
     float channel_sum[kAvcMomentChannels] = {0.0f,0.0f,0.0f};
     float square_sum = 0.0f;
-    for (int pixel = threadIdx.x; pixel < area; pixel += blockDim.x) {
+    for (int pixel = lane; pixel < area; pixel += 32) {
       const int y = row_begin + pixel / width;
       const int x = column_begin + pixel % width;
       const int local_y = y - macroblock_y * 16;
@@ -131,35 +135,26 @@ __global__ void accumulate_avc_query_child_moments_kernel(
         square_sum += value * value;
       }
     }
-    for (int channel = 0; channel < kAvcMomentChannels; ++channel) {
-      reduction[channel][threadIdx.x] = channel_sum[channel];
-    }
-    reduction[kAvcMomentChannels][threadIdx.x] = square_sum;
-    __syncthreads();
-    for (int stride = kAvcMomentThreads >> 1; stride > 0; stride >>= 1) {
-      if (threadIdx.x < stride) {
-        for (int channel = 0; channel < kAvcMomentChannels + 1; ++channel) {
-          reduction[channel][threadIdx.x] +=
-              reduction[channel][threadIdx.x + stride];
-        }
+    for (int stride = 16; stride > 0; stride >>= 1) {
+      for (int channel = 0; channel < kAvcMomentChannels; ++channel) {
+        channel_sum[channel] += __shfl_down_sync(
+            0xffffffffu,channel_sum[channel],stride);
       }
-      __syncthreads();
+      square_sum += __shfl_down_sync(0xffffffffu,square_sum,stride);
     }
-    if (threadIdx.x == 0) {
+    if (lane == 0) {
       const std::int64_t child =
           ((work * cells_per_brick + cell) * 4 + quadrant) *
           kAvcMomentChannels;
       for (int channel = 0; channel < kAvcMomentChannels; ++channel) {
-        atomicAdd(child_sums + child + channel,reduction[channel][0]);
+        atomicAdd(child_sums + child + channel,channel_sum[channel]);
       }
       const std::int64_t moment = work * cells_per_brick + cell;
-      atomicAdd(pixel_square_sums + moment,
-                reduction[kAvcMomentChannels][0]);
+      atomicAdd(pixel_square_sums + moment,square_sum);
       atomicAdd(
           reinterpret_cast<unsigned long long*>(pixel_counts + moment),
           static_cast<unsigned long long>(area * kAvcMomentChannels));
     }
-    __syncthreads();
   }
 }
 
