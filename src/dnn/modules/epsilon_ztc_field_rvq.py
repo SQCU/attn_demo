@@ -937,8 +937,16 @@ class EpsilonZTCFieldRVQ(nn.Module):
         rows = torch.arange(
             source.shape[0], dtype=torch.int64, device=source.device
         )
-        within = (rows - document_starts.gather(0, document_ids)).clamp_min(0)
-        weights = 1.0 / (within.to(torch.float32) + 1.0)
+        # Counted padding rows carry sentinel document ids; gather asserts
+        # on them before any mask applies, so clamp the index and zero the
+        # sentinel rows' weights explicitly (row_mask also covers them on
+        # the counted path).
+        valid = (document_ids >= 0) & (
+            document_ids < document_starts.shape[0]
+        )
+        safe_ids = document_ids.clamp(0, document_starts.shape[0] - 1)
+        within = (rows - document_starts.gather(0, safe_ids)).clamp_min(0)
+        weights = valid.to(torch.float32) / (within.to(torch.float32) + 1.0)
         if row_mask is not None:
             weights = weights * row_mask.to(weights.dtype)
         denominator = weights.sum().clamp_min(1.0e-6)
