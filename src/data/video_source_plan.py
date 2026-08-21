@@ -134,6 +134,7 @@ def compile_direct_video_source_plan(
     sampling_seed: int,
     maximum_access_units_per_slot: int,
     maximum_demands_per_slot: int,
+    maximum_samples_per_slot: int,
     maximum_samples_per_publication_batch: int,
     maximum_coefficient_rows_per_publication_batch: int,
     maximum_wave_population: int,
@@ -158,6 +159,7 @@ def compile_direct_video_source_plan(
         machine,
         maximum_access_units_per_slot=maximum_access_units_per_slot,
         maximum_demands_per_slot=maximum_demands_per_slot,
+        maximum_samples_per_slot=maximum_samples_per_slot,
         maximum_samples_per_publication_batch=(
             maximum_samples_per_publication_batch
         ),

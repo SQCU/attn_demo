@@ -88,27 +88,32 @@ def _compile_program_slot_ids(
     access_unit_counts: torch.Tensor,
     media_ids: torch.Tensor,
     demand_counts: torch.Tensor,
+    sample_counts: torch.Tensor,
     *,
     maximum_access_units_per_slot: int,
     maximum_demands_per_slot: int,
+    maximum_samples_per_slot: int,
     resident_entropy_lanes: int,
     resident_reconstruction_blocks: int,
     reconstruction_blocks_per_demand: int,
 ) -> torch.Tensor:
-    """Next-fit whole causal demands into kernel-saturating program slots."""
+    """Next-fit indivisible presentation batches into resident slots."""
 
     slot_ids = torch.empty_like(access_unit_counts)
     slot = 0
     slot_access_units = 0
     slot_demands = 0
+    slot_samples = 0
     slot_media = -1
     for item, access_units_value in enumerate(access_unit_counts.tolist()):
         access_units = int(access_units_value)
         demands = int(demand_counts[item])
+        samples = int(sample_counts[item])
         media = int(media_ids[item])
         if (
             access_units > maximum_access_units_per_slot
             or demands > maximum_demands_per_slot
+            or samples > maximum_samples_per_slot
         ):
             raise ValueError("one presentation batch exceeds program capacity")
         saturated = (
@@ -120,6 +125,7 @@ def _compile_program_slot_ids(
             slot_access_units + access_units
             > maximum_access_units_per_slot
             or slot_demands + demands > maximum_demands_per_slot
+            or slot_samples + samples > maximum_samples_per_slot
         )
         if slot_demands > 0 and (
             media != slot_media or saturated or over_capacity
@@ -127,11 +133,13 @@ def _compile_program_slot_ids(
             slot += 1
             slot_access_units = 0
             slot_demands = 0
+            slot_samples = 0
         if slot_demands == 0:
             slot_media = media
         slot_ids[item] = slot
         slot_access_units += access_units
         slot_demands += demands
+        slot_samples += samples
     return slot_ids
 
 
@@ -181,6 +189,7 @@ def compile_video_decode_schedule(
     *,
     maximum_access_units_per_slot: int,
     maximum_demands_per_slot: int,
+    maximum_samples_per_slot: int,
     maximum_samples_per_publication_batch: int,
     maximum_coefficient_rows_per_publication_batch: int,
     maximum_wave_population: int,
@@ -197,6 +206,7 @@ def compile_video_decode_schedule(
     bounds = (
         maximum_access_units_per_slot,
         maximum_demands_per_slot,
+        maximum_samples_per_slot,
         maximum_samples_per_publication_batch,
         maximum_coefficient_rows_per_publication_batch,
         maximum_wave_population,
@@ -235,8 +245,10 @@ def compile_video_decode_schedule(
         batch_access_unit_counts,
         batch_media_ids,
         batch_demand_counts,
+        batch_counts,
         maximum_access_units_per_slot=maximum_access_units_per_slot,
         maximum_demands_per_slot=maximum_demands_per_slot,
+        maximum_samples_per_slot=maximum_samples_per_slot,
         resident_entropy_lanes=machine.resident_entropy_lanes,
         resident_reconstruction_blocks=machine.resident_reconstruction_blocks,
         reconstruction_blocks_per_demand=reconstruction_blocks_per_demand,

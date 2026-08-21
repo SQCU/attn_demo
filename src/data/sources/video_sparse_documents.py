@@ -134,6 +134,7 @@ def open_source(
             direct["maximum_access_units_per_slot"]
         ),
         maximum_demands_per_slot=int(direct["maximum_demands_per_slot"]),
+        maximum_samples_per_slot=int(direct["maximum_samples_per_slot"]),
         maximum_wave_population=int(direct["maximum_wave_population"]),
         nal_rows_per_packet=int(direct["nal_rows_per_packet"]),
         entropy_lanes_per_packet=int(direct["entropy_lanes_per_packet"]),
@@ -194,6 +195,7 @@ def plan_sample_ids(
         sampling_seed=source.sampling_seed,
         maximum_access_units_per_slot=source.maximum_access_units_per_slot,
         maximum_demands_per_slot=source.maximum_demands_per_slot,
+        maximum_samples_per_slot=source.maximum_samples_per_slot,
         maximum_samples_per_publication_batch=sample_ids.shape[1],
         maximum_coefficient_rows_per_publication_batch=(
             sample_ids.shape[1] * coefficient_budget
