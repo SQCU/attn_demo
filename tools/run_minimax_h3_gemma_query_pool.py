@@ -26,6 +26,8 @@ import urllib.request
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from direct_style import admit_open_file_capacity
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -797,6 +799,7 @@ def main() -> None:
         choices=("observations", "continuations", "all"),
     )
     arguments = parser.parse_args()
+    admit_open_file_capacity(4096)
     campaign = _read_json(arguments.configuration)
     artifact_root = _artifact_root(campaign)
     replicas = _replicas(campaign)

@@ -25,6 +25,8 @@ import urllib.request
 import pyarrow as pa
 import pyarrow.parquet as pq
 
+from direct_style import admit_open_file_capacity
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DEPLOYMENT = ROOT / "configs/deployment/minimax_h3_gemma4_pool.json"
@@ -335,11 +337,16 @@ def _measure_endpoint(runtime: Runtime, endpoint: Endpoint) -> EndpointMeasureme
     measurements = tuple(product[0] for product in products)
     rows = tuple(row for product in products for row in product[1])
     admitted = max(
-        measurements,
+        (
+            value
+            for value in measurements
+            if value.success_count == value.request_count
+        ),
         key=lambda value: (
             value.output_tokens_per_second,
             -value.concurrency,
         ),
+        default=StageMeasurement(0, 0, 0, 0.0, 0.0, 0.0, 0.0),
     ).concurrency
     metadata_hash = hashlib.sha256(models.body.encode("utf-8")).hexdigest()
     return EndpointMeasurement(
@@ -446,6 +453,7 @@ def main() -> None:
     parser.add_argument("--deployment", type=Path, default=DEFAULT_DEPLOYMENT)
     parser.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
+    open_file_capacity = admit_open_file_capacity(4096)
     deployment_path = arguments.deployment.expanduser().resolve()
     output = arguments.output.expanduser().resolve()
     deployment_bytes = deployment_path.read_bytes()
@@ -483,6 +491,7 @@ def main() -> None:
         "negotiator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "calibration_started_at": started.isoformat(),
         "negotiated_at": negotiated.isoformat(),
+        "client_open_file_capacity": open_file_capacity,
         "calibration_spec": calibration_spec,
         "calibration_spec_sha256": hashlib.sha256(
             spec_json.encode("utf-8")

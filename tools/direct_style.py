@@ -24,6 +24,17 @@ from pathlib import Path
 
 import json
 import os
+import resource
+
+
+def admit_open_file_capacity(requested: int) -> int:
+    """Raise this process's soft descriptor limit and return the admitted value."""
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    bounded = requested if hard == resource.RLIM_INFINITY else min(requested, hard)
+    admitted = max(soft, bounded)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (admitted, hard))
+    return admitted
 
 
 def write_json_atomic(path, value, indent: int = 1) -> None:
