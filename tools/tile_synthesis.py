@@ -234,60 +234,120 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
         return None, None, "intrinsic_unavailable: tile_load_3d (bmm schema needs the 3D tile-load probe)"
 
     # Resolve identity/alias chains to producing values.
-    def resolve(name):
+    def resolve(name, transpose_box=None):
+        """Follow identity/constant chains. Transposed identities are a
+        LAYOUT fact that must never vanish silently (a skipped transpose
+        is a miscompile): their parity accumulates into transpose_box
+        when given, and POISONS the resolution when not (callers that
+        cannot carry orientation must reject, not proceed wrong)."""
+
         seen = set()
         while name in steps and steps[name]["prim"] in ("identity", "constant") and name not in seen:
             seen.add(name)
             if steps[name]["prim"] == "constant":
                 return steps[name]["value"]
+            if steps[name].get("transposed"):
+                if transpose_box is None:
+                    return "__transposed_value_in_scalar_position__"
+                transpose_box[0] ^= True
             name = steps[name]["from"]
         return name
 
     # Root each contraction operand at a placeholder through its prologue.
     def side_chain(arg):
         chain = []
-        current = resolve(arg)
+        transpose_box = [False]
+        current = resolve(arg, transpose_box)
         while current in steps:
             step = steps[current]
             chain.append((current, step))
             inputs = [a for a in step.get("args", []) if isinstance(a, str)]
-            primary = next((resolve(a) for a in inputs), None)
+            primary = next((resolve(a, transpose_box) for a in inputs), None)
             if primary is None:
-                return None, None, f"prologue_rooted_at_constant: {current}"
+                return None, None, False, f"prologue_rooted_at_constant: {current}"
             current = primary
         if current not in placeholders:
-            return None, None, f"prologue_unrooted: {current}"
+            return None, None, False, f"prologue_unrooted: {current}"
         chain.reverse()
-        return current, chain, None
+        return current, chain, transpose_box[0], None
 
-    a_root, a_chain, a_err = side_chain(contraction["a"])
+    a_root, a_chain, a_transposed, a_err = side_chain(contraction["a"])
     if a_err:
         return None, None, a_err
-    b_root, b_chain, b_err = side_chain(contraction["b"])
+    b_root, b_chain, bake_transpose_b, b_err = side_chain(contraction["b"])
     if b_err:
         return None, None, b_err
+    # Transpose parity is a LAYOUT fact: odd parity on B is consumed as a
+    # bake-time orientation (the runtime wrapper feeds (K,N) storage,
+    # recorded in the signature payload); odd parity on A has no bake
+    # channel in v1 and is a NAMED rejection, never a silent skip.
+    if a_transposed:
+        return None, None, "transposed_A_operand_unsupported"
 
-    # Epilogue = steps ordered after the contraction node.
+    # Contraction frame (M, K, N) read off the roots. B must be 2-D
+    # storage; bake_transpose_b says the wrapper feeds (K, N) orientation.
+    b_shape = shapes.get(b_root, ())
+    if len(b_shape) != 2:
+        return None, None, f"b_root_not_2d: {b_root} shape={b_shape}"
+    k_dim, n_dim = (b_shape[1], b_shape[0]) if bake_transpose_b else (b_shape[0], b_shape[1])
+    a_shape = shapes.get(a_root, ())
+    if not a_shape or a_shape[-1] != k_dim:
+        return None, None, f"a_root_contraction_axis_mismatch: {a_root} shape={a_shape} K={k_dim}"
+    m_dim = 1
+    for extent in a_shape[:-1]:
+        m_dim *= extent
+    # >2-D activation roots are a COLLAPSE fact: torch's own trace views
+    # them to (M, K); the wrapper feeds that view (a .view — torch throws
+    # if the runtime tensor is not viewable, which IS the claim).
+    wrapper_collapse: dict = {}
+    if len(a_shape) != 2:
+        wrapper_collapse[a_root] = [m_dim, k_dim]
+
+    # Epilogue = steps ordered after the contraction node. A TRAILING run
+    # of pure-alias prims (as_strided head splits etc.) writes no kernel
+    # bytes — stripped into the wrapper's alias tail, recorded by name.
     contract_position = next(i for i, (kind, n) in enumerate(order) if kind == "contract")
     epilogue = [(n, steps[n]) for kind, n in order[contract_position + 1:]
                 if kind == "step" and steps[n]["prim"] not in ("identity", "constant")]
+    TAIL_WRAPPER_PRIMS = {"as_strided", "slice"}
+    alias_tail: list = []
+    while epilogue and epilogue[-1][1]["prim"] in TAIL_WRAPPER_PRIMS:
+        name, step = epilogue.pop()
+        alias_tail.append({"name": name, "prim": step["prim"], "args": step.get("args", [])})
+    alias_tail.reverse()
 
     required: set = set()
     if dtypes.get(a_root) == "float8_e4m3fn" or dtypes.get(b_root) == "float8_e4m3fn":
         required.add("fp8_load")
 
-    # Broadcast/side operands: placeholders that are not A/B roots.
+    # Side operands classified by SHAPE FACT against the (M, N) frame:
+    # scalar; row broadcast (1, N)/(N,); or full element operand whose
+    # collapse matches the output tile frame. Anything else is named.
     side_params = [p for p in placeholders if p not in (a_root, b_root)]
+    side_class: dict = {}
     for p in side_params:
         shape = shapes[p]
-        if len(shape) > 2 or (len(shape) == 2 and shape[0] != 1):
-            return None, None, f"operand_role_unsupported: {p} shape={shape}"
+        if not shape:
+            side_class[p] = "scalar"
+        elif shape[-1] == n_dim and all(e == 1 for e in shape[:-1]):
+            side_class[p] = "row"
+        elif len(shape) >= 2 and shape[-1] == n_dim and                 __import__("math").prod(shape[:-1]) == m_dim:
+            side_class[p] = "element"
+            if len(shape) != 2:
+                wrapper_collapse[p] = [m_dim, n_dim]
+        else:
+            return None, None, f"operand_role_unsupported: {p} shape={shape} frame=({m_dim},{n_dim})"
 
     rename: dict[str, str] = {}
     invariant_lines: list[str] = []
     for p in side_params:  # loop-invariant by construction: not k-indexed
         var = f"s_{p}"
-        load = f"ct.load({p.upper()}, index=(0, bj), shape=(1, tn))" if shapes[p] else p.upper()
+        if side_class[p] == "scalar":
+            load = p.upper()
+        elif side_class[p] == "row":
+            load = f"ct.load({p.upper()}, index=(0, bj), shape=(1, tn))"
+        else:
+            load = f"ct.load({p.upper()}, index=(bi, bj), shape=(tm, tn))"
         invariant_lines.append(f"    {var} = ct.astype({load}, ct.float32)")
         rename[p] = var
 
@@ -355,10 +415,17 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
         return None, None, (f"intrinsic_unavailable: needs {gap}; evidence "
                             f"sha256={str(identity.get('sha256', '?'))[:12]}")
 
-    payload = _json.dumps({"v": SEMANTICS_VERSION, "program": {
+    program_payload = {
         "steps": {k: {kk: vv for kk, vv in v.items()} for k, v in steps.items()},
         "contraction": contraction, "roles": [a_root, b_root, side_params],
-        "dtypes": program["dtypes"]}}, sort_keys=True, default=str)
+        "bake_transpose_b": bake_transpose_b,
+        "dtypes": program["dtypes"]}
+    if wrapper_collapse:
+        program_payload["wrapper_collapse"] = wrapper_collapse
+    if alias_tail:
+        program_payload["alias_tail"] = alias_tail
+    payload = _json.dumps({"v": SEMANTICS_VERSION, "program": program_payload},
+                          sort_keys=True, default=str)
     sig = _hashlib.sha1(payload.encode()).hexdigest()[:12]
     params = ", ".join(p.upper() for p in placeholders)
     signature = {"sig": sig, "derived": "trace_contraction_program",

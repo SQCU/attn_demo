@@ -1,0 +1,1124 @@
+{
+ "model": "ecaresnet101d",
+ "sections_considered": 37,
+ "emitted": 0,
+ "kernels": [],
+ "k_seams_realized_as_boundaries": 52,
+ "ledger": [
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_5",
+    "add_",
+    12
+   ],
+   "contractions": 4,
+   "k_seams_realized_as_boundaries": 3,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 8,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 2,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_9",
+    "add__1",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_12",
+    "add__2",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_15",
+    "add__3",
+    13
+   ],
+   "contractions": 4,
+   "k_seams_realized_as_boundaries": 3,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 2,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:avgpool",
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "mean_3",
+    "add__3",
+    11
+   ],
+   "contractions": 3,
+   "k_seams_realized_as_boundaries": 2,
+   "chunks": [
+    {
+     "anchor": "structural:mean",
+     "nodes": 8,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 2,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_19",
+    "add__4",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_22",
+    "add__5",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_25",
+    "add__6",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_28",
+    "add__7",
+    13
+   ],
+   "contractions": 4,
+   "k_seams_realized_as_boundaries": 3,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 2,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:avgpool",
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "mean_7",
+    "add__7",
+    11
+   ],
+   "contractions": 3,
+   "k_seams_realized_as_boundaries": 2,
+   "chunks": [
+    {
+     "anchor": "structural:mean",
+     "nodes": 8,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 2,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_32",
+    "add__8",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_35",
+    "add__9",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_38",
+    "add__10",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_41",
+    "add__11",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_44",
+    "add__12",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_47",
+    "add__13",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_50",
+    "add__14",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_53",
+    "add__15",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_56",
+    "add__16",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_59",
+    "add__17",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_62",
+    "add__18",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_65",
+    "add__19",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_68",
+    "add__20",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_71",
+    "add__21",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_74",
+    "add__22",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_77",
+    "add__23",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_80",
+    "add__24",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_83",
+    "add__25",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_86",
+    "add__26",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_89",
+    "add__27",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_92",
+    "add__28",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_95",
+    "add__29",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_98",
+    "add__30",
+    13
+   ],
+   "contractions": 4,
+   "k_seams_realized_as_boundaries": 3,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 2,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:avgpool",
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "mean_30",
+    "add__30",
+    11
+   ],
+   "contractions": 3,
+   "k_seams_realized_as_boundaries": 2,
+   "chunks": [
+    {
+     "anchor": "structural:mean",
+     "nodes": 8,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 2,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_102",
+    "add__31",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 4,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_105",
+    "add__32",
+    10
+   ],
+   "contractions": 2,
+   "k_seams_realized_as_boundaries": 1,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 9,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:avgpool",
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d_103",
+    "adaptive_avg_pool2d",
+    18
+   ],
+   "contractions": 6,
+   "k_seams_realized_as_boundaries": 5,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 2,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 2,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "conv2d",
+     "nodes": 1,
+     "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts)"
+    },
+    {
+     "anchor": "structural:batch_norm",
+     "nodes": 11,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "declined",
+   "reason": "conv_schema_unavailable: conv2d needs the implicit-GEMM tile schema (im2col shape facts); trace: no_contraction: use trace_semantics for pure pointwise"
+  }
+ ]
+}

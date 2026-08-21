@@ -126,6 +126,7 @@ def glue(cover_sections: list) -> dict:
     macrokernels.append(current)
     for kernel in macrokernels:
         kernel["providers"] = sorted(set(kernel["providers"]))
+        kernel["origins"] = list(kernel["nodes"])  # full — the emitter's addresses
         kernel["nodes"] = [len(kernel["nodes"]), kernel["nodes"][:3], kernel["nodes"][-3:]]
     return {"macrokernels": macrokernels,
             "obstructions": obstructions,

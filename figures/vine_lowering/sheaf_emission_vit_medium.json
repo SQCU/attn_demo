@@ -1,0 +1,1421 @@
+{
+ "model": "vit_medium_patch16_reg1_gap_256",
+ "sections_considered": 25,
+ "emitted": 25,
+ "kernels": [
+  "43d42bbcd434",
+  "5b8fd4db2f80",
+  "6a5a3ad31e7d",
+  "dce3726625a6",
+  "e7ae8ce3f9f0"
+ ],
+ "k_seams_realized_as_boundaries": 148,
+ "ledger": [
+  {
+   "width": 3,
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "conv2d",
+    "add_2",
+    30
+   ],
+   "contractions": 8,
+   "k_seams_realized_as_boundaries": 7,
+   "chunks": [
+    {
+     "anchor": "conv2d",
+     "nodes": 5,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "structural:cat",
+     "nodes": 3,
+     "reason": "trace: untraceable: RuntimeError: aten::cat() Expected a value of type 'List[Tensor]' for argument 'tensors' but instead found type 'immutable_list'.\nPosition: 0\nValue: [expand, ad"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 12,
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm",
+    "add_4",
+    46
+   ],
+   "contractions": 14,
+   "k_seams_realized_as_boundaries": 13,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 6,
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "linear_4",
+    "add_4",
+    22
+   ],
+   "contractions": 6,
+   "k_seams_realized_as_boundaries": 5,
+   "chunks": [
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm_2",
+    "add_4",
+    23
+   ],
+   "contractions": 7,
+   "k_seams_realized_as_boundaries": 6,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 6,
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "linear_8",
+    "add_6",
+    22
+   ],
+   "contractions": 6,
+   "k_seams_realized_as_boundaries": 5,
+   "chunks": [
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm_4",
+    "add_6",
+    23
+   ],
+   "contractions": 7,
+   "k_seams_realized_as_boundaries": 6,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 6,
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "linear_12",
+    "add_8",
+    22
+   ],
+   "contractions": 6,
+   "k_seams_realized_as_boundaries": 5,
+   "chunks": [
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm_6",
+    "add_8",
+    23
+   ],
+   "contractions": 7,
+   "k_seams_realized_as_boundaries": 6,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 6,
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "linear_16",
+    "add_10",
+    22
+   ],
+   "contractions": 6,
+   "k_seams_realized_as_boundaries": 5,
+   "chunks": [
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm_8",
+    "add_10",
+    23
+   ],
+   "contractions": 7,
+   "k_seams_realized_as_boundaries": 6,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 6,
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "linear_20",
+    "add_12",
+    22
+   ],
+   "contractions": 6,
+   "k_seams_realized_as_boundaries": 5,
+   "chunks": [
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm_10",
+    "add_12",
+    23
+   ],
+   "contractions": 7,
+   "k_seams_realized_as_boundaries": 6,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 6,
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "linear_24",
+    "add_14",
+    22
+   ],
+   "contractions": 6,
+   "k_seams_realized_as_boundaries": 5,
+   "chunks": [
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm_12",
+    "add_14",
+    23
+   ],
+   "contractions": 7,
+   "k_seams_realized_as_boundaries": 6,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 6,
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "linear_28",
+    "add_16",
+    22
+   ],
+   "contractions": 6,
+   "k_seams_realized_as_boundaries": 5,
+   "chunks": [
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm_14",
+    "add_16",
+    23
+   ],
+   "contractions": 7,
+   "k_seams_realized_as_boundaries": 6,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 6,
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "linear_32",
+    "add_18",
+    22
+   ],
+   "contractions": 6,
+   "k_seams_realized_as_boundaries": 5,
+   "chunks": [
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm_16",
+    "add_18",
+    23
+   ],
+   "contractions": 7,
+   "k_seams_realized_as_boundaries": 6,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 6,
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "linear_36",
+    "add_20",
+    22
+   ],
+   "contractions": 6,
+   "k_seams_realized_as_boundaries": 5,
+   "chunks": [
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm_18",
+    "add_20",
+    23
+   ],
+   "contractions": 7,
+   "k_seams_realized_as_boundaries": 6,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 6,
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "linear_40",
+    "add_22",
+    22
+   ],
+   "contractions": 6,
+   "k_seams_realized_as_boundaries": 5,
+   "chunks": [
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm_20",
+    "add_22",
+    23
+   ],
+   "contractions": 7,
+   "k_seams_realized_as_boundaries": 6,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 6,
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "linear_44",
+    "add_24",
+    22
+   ],
+   "contractions": 6,
+   "k_seams_realized_as_boundaries": 5,
+   "chunks": [
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm_22",
+    "add_24",
+    23
+   ],
+   "contractions": 7,
+   "k_seams_realized_as_boundaries": 6,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "dce3726625a6",
+     "kernel": "figures/vine_lowering/tile_kernels/k_dce3726625a6.py"
+    }
+   ],
+   "outcome": "emitted"
+  },
+  {
+   "width": 3,
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "fx_span": [
+    "layer_norm_22",
+    "layer_norm_24",
+    26
+   ],
+   "contractions": 8,
+   "k_seams_realized_as_boundaries": 7,
+   "chunks": [
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 7,
+     "sig": "6a5a3ad31e7d",
+     "kernel": "figures/vine_lowering/tile_kernels/k_6a5a3ad31e7d.py"
+    },
+    {
+     "anchor": "scaled_dot_product_attention",
+     "nodes": 3,
+     "reason": "trace: multiple_contractions: v1 lowers exactly one"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 4,
+     "sig": "5b8fd4db2f80",
+     "kernel": "figures/vine_lowering/tile_kernels/k_5b8fd4db2f80.py"
+    },
+    {
+     "anchor": "structural:layer_norm",
+     "nodes": 1,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 3,
+     "sig": "e7ae8ce3f9f0",
+     "kernel": "figures/vine_lowering/tile_kernels/k_e7ae8ce3f9f0.py"
+    },
+    {
+     "anchor": "linear",
+     "nodes": 5,
+     "sig": "43d42bbcd434",
+     "kernel": "figures/vine_lowering/tile_kernels/k_43d42bbcd434.py"
+    },
+    {
+     "anchor": "structural:mean",
+     "nodes": 2,
+     "reason": "trace: no_contraction: use trace_semantics for pure pointwise"
+    }
+   ],
+   "outcome": "emitted"
+  }
+ ]
+}

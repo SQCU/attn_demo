@@ -31,7 +31,9 @@ _CORE_DECOMP = core_aten_decompositions()
 
 from direct_style import error_string
 
-SEMANTICS_VERSION = 2  # v2: identity-prims propagate; bump REQUIRED on any PRIM_TILE expr change
+SEMANTICS_VERSION = 3  # v3: prims-level regroups (collapse_view/split_dim) join R3's
+# alias claim; synthesis records wrapper obligations (collapse contracts, alias
+# tails). Bump REQUIRED on any PRIM_TILE expr change.
 
 # TRANSLATION RULES, not an op table (maintainer budget: rule classes,
 # never per-op fragments). Residual hand content is limited to
@@ -312,7 +314,11 @@ def trace_contraction_program(fn, example_inputs) -> tuple:
                 order.append(("step", node.name))
                 continue
             if name in ("broadcast_in_dim", "expand", "unsqueeze", "squeeze", "view",
-                        "reshape", "view_of", "_unsafe_view", "alias", "permute", "transpose_copy"):
+                        "reshape", "view_of", "_unsafe_view", "alias", "permute", "transpose_copy",
+                        # prims-level regroups emitted by aten.view's decomposition:
+                        # byte-preserving leading-dim regroups over contiguous SSA
+                        # values — the same alias claim as view itself.
+                        "collapse_view", "split_dim"):
                 # R3: a SHAPE fact — the value aliases its source; broadcast
                 # placement is resolved at load time by operand shape roles.
                 source = node.args[0]
