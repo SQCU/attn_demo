@@ -49,17 +49,26 @@ Current implementation review, before the next end-to-end execution:
 | `read_access_unit_demand_out` | coalesced async extent relation | pending |
 | `stage_access_unit_demand` | counted syntax ring | pending |
 | `compile_avc_sample_demand_out` | compact keys/hash; no quadrant carrier | pending |
-| `reconstruct_avc_sparse_sample_program_out` | one keyed program/superwindow | pending |
+| `reconstruct_avc_sparse_sample_program_out` | rejected: materialized residual/sample carriers plus serial packet-depth × spatial-wave execution | rejected |
 | `compile_avc_moment_demand_out` | batch-local moment contributions | pending |
 | `publish_avc_sparse_coefficients_from_samples_out` | shared Haar/ZTC/rejection | pending |
 | `prepare_video_sparse_publication` | one logical batch into one of two borrowed arenas | pending |
-| `issue_sample_superwindow` | exact ring high-water plus one borrowed sample arena | pending |
+| `issue_sample_superwindow` | rejected transitively by sample reconstruction | rejected |
 | `stage_batch` / `retire_batch` | issues one publication and waits by stream event | pending |
 
 “Pending” means the source code has the required relation but has not passed
 the sole complete 16,384-frame execution below.  A future “rejected” entry
 means the calling context violates the rubric and must be changed before that
 run; it cannot be hidden by a locally successful leaf.
+
+The 2026-08-21 execution at commit `2d3fa579a` passed AOT loading, configured
+dtype construction, bounded publication ownership, and causal-span program
+allocation, then exceeded 90 seconds inside source execution without a
+complete-horizon receipt. It was terminated and supplies no bandwidth number.
+Static inspection identifies the rejected leaf above: reconstruction retains
+capacity-sized residual and sample relations and advances each demand through
+packet depth and every spatial wave serially. No downstream leaf can compensate
+for that program structure.
 
 The implementation may not promote a locally timed leaf to “accepted.”  The
 only promotion event is the complete execution below.  In particular,
