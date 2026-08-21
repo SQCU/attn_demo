@@ -328,7 +328,11 @@ class SparseTrainingReporter:
                 fit_count[count] += 1
                 begin = offsets[document]
                 for stage in range(count):
-                    usage[stage][int(tokens[begin + stage])] += 1
+                    # Wide finite-scalar ids are binned per byte vocabulary,
+                    # matching the device-side usage histograms.
+                    usage[stage][
+                        int(tokens[begin + stage]) % codebook_size
+                    ] += 1
             return {
                 "entropy_bits": scalar(f"{prefix}_route_code_entropy_bits"),
                 "prefix_length_histogram": prefix_histogram,

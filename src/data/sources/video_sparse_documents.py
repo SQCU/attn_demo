@@ -270,9 +270,6 @@ def _issue_sample_superwindow(
             target_coarsest_dimension=source.target_coarsest_dimension,
             minimum_levels=source.minimum_levels,
             cells_per_brick=source.serialization.cells_per_brick,
-            contribution_rows_per_macroblock_scale=(
-                source.contribution_rows_per_macroblock_scale
-            ),
         )
     source.sample_superwindows = (
         (window, source.sample_superwindows[1])

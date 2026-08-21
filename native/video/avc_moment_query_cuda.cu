@@ -562,6 +562,63 @@ void compile_avc_moment_demand_cuda_out(
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
+void compile_avc_sample_demand_cuda_out(
+    const at::Tensor& image_sizes,
+    const at::Tensor& levels,
+    const at::Tensor& document_packet_ids,
+    const at::Tensor& active_document_count,
+    const at::Tensor& active_scale_count,
+    const at::Tensor& work_group_ids,
+    const at::Tensor& work_local_units,
+    std::int64_t document_capacity,
+    std::int64_t cells_per_brick,
+    const at::Tensor& unique_keys,
+    const at::Tensor& unique_program_rows,
+    const at::Tensor& unique_sample_requirements,
+    const at::Tensor& processed_sample_requirements,
+    const at::Tensor& unique_count,
+    const at::Tensor& hash_keys,
+    const at::Tensor& hash_rows,
+    const at::Tensor& publish_topology,
+    std::int64_t topology_macroblocks_per_packet,
+    const at::Tensor& status) {
+  const auto guard = c10::cuda::CUDAGuard(image_sizes.device());
+  const auto stream = c10::cuda::getCurrentCUDAStream();
+  const std::int64_t initialize_capacity =
+      std::max(unique_keys.numel(),hash_keys.numel());
+  initialize_avc_sample_demand_kernel<<<
+      static_cast<unsigned>((initialize_capacity + 255) / 256),256,0,stream>>>(
+      unique_keys.data_ptr<std::int64_t>(),
+      unique_program_rows.data_ptr<std::int64_t>(),
+      unique_sample_requirements.data_ptr<std::int32_t>(),
+      processed_sample_requirements.data_ptr<std::int32_t>(),
+      unique_keys.numel(),hash_keys.data_ptr<std::int64_t>(),
+      hash_rows.data_ptr<std::int64_t>(),hash_keys.numel(),
+      unique_count.data_ptr<std::int64_t>(),status.data_ptr<std::int32_t>());
+  constexpr int kDemandThreads = 128;
+  constexpr int kDemandWarps = kDemandThreads / 32;
+  const std::int64_t query_capacity =
+      work_group_ids.numel() * cells_per_brick * 4;
+  compile_avc_sample_demand_kernel<<<
+      static_cast<unsigned>((query_capacity + kDemandWarps - 1) /
+          kDemandWarps),kDemandThreads,0,stream>>>(
+      image_sizes.data_ptr<std::int64_t>(),levels.data_ptr<std::int64_t>(),
+      document_packet_ids.data_ptr<std::int64_t>(),
+      active_document_count.data_ptr<std::int64_t>(),
+      active_scale_count.data_ptr<std::int64_t>(),
+      work_group_ids.data_ptr<std::int64_t>(),
+      work_local_units.data_ptr<std::int64_t>(),work_group_ids.numel(),
+      document_capacity,static_cast<int>(cells_per_brick),
+      unique_keys.data_ptr<std::int64_t>(),
+      unique_program_rows.data_ptr<std::int64_t>(),
+      unique_sample_requirements.data_ptr<std::int32_t>(),unique_keys.numel(),
+      unique_count.data_ptr<std::int64_t>(),hash_keys.data_ptr<std::int64_t>(),
+      hash_rows.data_ptr<std::int64_t>(),hash_keys.numel(),
+      publish_topology.data_ptr<std::uint8_t>(),
+      topology_macroblocks_per_packet,status.data_ptr<std::int32_t>());
+  C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
 std::int64_t avc_moment_query_scan_workspace_bytes_cuda(
     const at::Tensor& contribution_lengths) {
   TORCH_CHECK(
@@ -617,6 +674,16 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(r!) hash_keys, Tensor(s!) hash_rows, Tensor publish_topology, "
       "int topology_macroblocks_per_packet, Tensor(t!) status) -> ()");
   library.def(
+      "compile_avc_sample_demand_out(Tensor image_sizes, Tensor levels, "
+      "Tensor document_packet_ids, Tensor active_document_count, "
+      "Tensor active_scale_count, Tensor work_group_ids, "
+      "Tensor work_local_units, int document_capacity, int cells_per_brick, "
+      "Tensor(a!) unique_keys, Tensor(b!) unique_program_rows, "
+      "Tensor(c!) unique_sample_requirements, "
+      "Tensor(d!) processed_sample_requirements, Tensor(e!) unique_count, "
+      "Tensor(f!) hash_keys, Tensor(g!) hash_rows, Tensor publish_topology, "
+      "int topology_macroblocks_per_packet, Tensor(h!) status) -> ()");
+  library.def(
       "resolve_avc_moment_queries_out(Tensor unique_count, "
       "Tensor unique_program_rows, Tensor(a!) status) -> ()");
 }
@@ -628,6 +695,9 @@ TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
   library.impl(
       "compile_avc_moment_demand_out",
       &attn_demo::video::compile_avc_moment_demand_cuda_out);
+  library.impl(
+      "compile_avc_sample_demand_out",
+      &attn_demo::video::compile_avc_sample_demand_cuda_out);
   library.impl(
       "resolve_avc_moment_queries_out",
       &attn_demo::video::resolve_avc_moment_queries_cuda_out);

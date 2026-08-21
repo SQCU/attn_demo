@@ -76,11 +76,9 @@ class VideoSparseBatchWorkspace(NamedTuple):
     publication: AvcSparseCoefficientPublicationOperands
 
 
-def allocate_video_sparse_query_workspace(
-    reference: torch.Tensor,
+def _compile_video_sparse_query_geometry(
     *,
     document_count: int,
-    packet_count: int,
     image_height: int,
     image_width: int,
     coefficient_budget: int,
@@ -88,24 +86,21 @@ def allocate_video_sparse_query_workspace(
     target_coarsest_dimension: int,
     minimum_levels: int,
     cells_per_brick: int,
-    contribution_rows_per_macroblock_scale: int,
-) -> VideoSparseQueryWorkspace:
-    """Allocate only the counted query/sample relation for one document span."""
-
-    device = reference.device
+    device: torch.device,
+) -> tuple[torch.Tensor, torch.Tensor, RasterWorkRelation]:
     level = coefficient_level_for_image(
         image_height,
         image_width,
         target_coarsest_dimension,
         minimum_levels,
     )
-    image_sizes_cpu = torch.tensor(
+    image_sizes = torch.tensor(
         ((image_height, image_width),), dtype=torch.int64
     ).expand(document_count, -1)
-    levels_cpu = torch.full((document_count,), level, dtype=torch.int64)
+    levels = torch.full((document_count,), level, dtype=torch.int64)
     work = compile_budgeted_video_moment_queries(
-        image_sizes_cpu,
-        levels_cpu,
+        image_sizes,
+        levels,
         torch.full(
             (document_count,), coefficient_budget, dtype=torch.int64
         ),
@@ -113,18 +108,24 @@ def allocate_video_sparse_query_workspace(
         cells_per_brick=cells_per_brick,
         device=device,
     )
-    macroblocks = (
-        (image_height + 15) // 16 * (image_width + 15) // 16
-    )
-    query_capacity = max(work.group_ids.numel() * cells_per_brick * 4, 1)
-    contribution_capacity = max(
-        query_capacity * contribution_rows_per_macroblock_scale,
-        1,
-    )
-    unique_capacity = max(
-        min(packet_count * macroblocks, contribution_capacity),
-        1,
-    )
+    return image_sizes, levels, work
+
+
+def _bind_video_sparse_query_workspace(
+    reference: torch.Tensor,
+    *,
+    image_sizes_cpu: torch.Tensor,
+    levels_cpu: torch.Tensor,
+    work: RasterWorkRelation,
+    packet_count: int,
+    scale_count: int,
+    cells_per_brick: int,
+    query_work_capacity: int,
+    contribution_capacity: int,
+    unique_capacity: int,
+) -> VideoSparseQueryWorkspace:
+    device = reference.device
+    document_count = image_sizes_cpu.shape[0]
     return VideoSparseQueryWorkspace(
         sample_ids=torch.empty(
             document_count, dtype=torch.int64, device=device
@@ -143,18 +144,118 @@ def allocate_video_sparse_query_workspace(
             document_count, dtype=torch.int64, device=device
         ),
         active_scale_count=torch.tensor(
-            scale_count, dtype=torch.int64, device=device
+            scale_count,
+            dtype=torch.int64,
+            device=device,
         ),
         publish_topology=torch.ones((), dtype=torch.uint8, device=device),
         work=work,
         queries=allocate_avc_moment_query_workspace(
             reference,
-            work_capacity=max(work.group_ids.numel(), 1),
+            work_capacity=query_work_capacity,
             document_capacity=document_count,
             cells_per_brick=cells_per_brick,
             contribution_capacity=contribution_capacity,
             unique_macroblock_capacity=unique_capacity,
         ),
+    )
+
+
+def allocate_video_sparse_query_workspace(
+    reference: torch.Tensor,
+    *,
+    document_count: int,
+    packet_count: int,
+    image_height: int,
+    image_width: int,
+    coefficient_budget: int,
+    scale_count: int,
+    target_coarsest_dimension: int,
+    minimum_levels: int,
+    cells_per_brick: int,
+    contribution_rows_per_macroblock_scale: int,
+) -> VideoSparseQueryWorkspace:
+    """Allocate only the counted query/sample relation for one document span."""
+
+    device = reference.device
+    image_sizes_cpu, levels_cpu, work = _compile_video_sparse_query_geometry(
+        document_count=document_count,
+        image_height=image_height,
+        image_width=image_width,
+        coefficient_budget=coefficient_budget,
+        scale_count=scale_count,
+        target_coarsest_dimension=target_coarsest_dimension,
+        minimum_levels=minimum_levels,
+        cells_per_brick=cells_per_brick,
+        device=device,
+    )
+    macroblocks = (
+        (image_height + 15) // 16 * (image_width + 15) // 16
+    )
+    query_capacity = max(work.group_ids.numel() * cells_per_brick * 4, 1)
+    contribution_capacity = max(
+        query_capacity * contribution_rows_per_macroblock_scale,
+        1,
+    )
+    unique_capacity = max(
+        min(packet_count * macroblocks, contribution_capacity),
+        1,
+    )
+    return _bind_video_sparse_query_workspace(
+        reference,
+        image_sizes_cpu=image_sizes_cpu,
+        levels_cpu=levels_cpu,
+        work=work,
+        packet_count=packet_count,
+        scale_count=scale_count,
+        cells_per_brick=cells_per_brick,
+        query_work_capacity=max(work.group_ids.numel(), 1),
+        contribution_capacity=contribution_capacity,
+        unique_capacity=unique_capacity,
+    )
+
+
+def allocate_video_sparse_sample_demand_workspace(
+    reference: torch.Tensor,
+    *,
+    document_count: int,
+    packet_count: int,
+    image_height: int,
+    image_width: int,
+    coefficient_budget: int,
+    scale_count: int,
+    target_coarsest_dimension: int,
+    minimum_levels: int,
+    cells_per_brick: int,
+) -> VideoSparseQueryWorkspace:
+    """Allocate compact roots/hash storage without per-quadrant carriers."""
+
+    device = reference.device
+    image_sizes_cpu, levels_cpu, work = _compile_video_sparse_query_geometry(
+        document_count=document_count,
+        image_height=image_height,
+        image_width=image_width,
+        coefficient_budget=coefficient_budget,
+        scale_count=scale_count,
+        target_coarsest_dimension=target_coarsest_dimension,
+        minimum_levels=minimum_levels,
+        cells_per_brick=cells_per_brick,
+        device=device,
+    )
+    macroblocks_per_packet = (
+        (image_height + 15) // 16 * (image_width + 15) // 16
+    )
+    return _bind_video_sparse_query_workspace(
+        reference,
+        image_sizes_cpu=image_sizes_cpu,
+        levels_cpu=levels_cpu,
+        work=work,
+        packet_count=packet_count,
+        scale_count=scale_count,
+        cells_per_brick=cells_per_brick,
+        query_work_capacity=1,
+        contribution_capacity=1,
+        unique_capacity=max(packet_count * macroblocks_per_packet, 1),
     )
 
 
@@ -174,9 +275,8 @@ def allocate_video_sparse_batch_workspace(
     rejection_minimum_threshold_scale: int,
     rejection_budget_minimum_scale: int,
 ) -> VideoSparseBatchWorkspace:
-    """Allocate from document, packet, budget, and geometry operands only."""
+    """Compose one batch-local query relation and one publication arena."""
 
-    device = reference.device
     query = allocate_video_sparse_query_workspace(
         reference,
         document_count=document_count,
@@ -191,6 +291,43 @@ def allocate_video_sparse_batch_workspace(
         contribution_rows_per_macroblock_scale=(
             contribution_rows_per_macroblock_scale
         ),
+    )
+    return allocate_video_sparse_publication_batch_workspace(
+        reference,
+        query=query,
+        image_height=image_height,
+        image_width=image_width,
+        coefficient_budget=coefficient_budget,
+        scale_count=scale_count,
+        target_coarsest_dimension=target_coarsest_dimension,
+        cells_per_brick=cells_per_brick,
+        rejection_minimum_threshold_scale=rejection_minimum_threshold_scale,
+        rejection_budget_minimum_scale=rejection_budget_minimum_scale,
+    )
+
+
+def allocate_video_sparse_publication_batch_workspace(
+    reference: torch.Tensor,
+    *,
+    query: VideoSparseQueryWorkspace,
+    image_height: int,
+    image_width: int,
+    coefficient_budget: int,
+    scale_count: int,
+    target_coarsest_dimension: int,
+    cells_per_brick: int,
+    rejection_minimum_threshold_scale: int,
+    rejection_budget_minimum_scale: int,
+) -> VideoSparseBatchWorkspace:
+    """Allocate retained output state over one borrowed query scratch."""
+
+    device = reference.device
+    document_count = query.sample_ids.shape[0]
+    level = coefficient_level_for_image(
+        image_height,
+        image_width,
+        target_coarsest_dimension,
+        1,
     )
     row_capacity = max(document_count * coefficient_budget, 1)
     haar = allocate_sparse_haar_workspace(
@@ -375,5 +512,7 @@ __all__ = [
     "allocate_video_sparse_batch_workspace",
     "allocate_video_sparse_execution_workspace",
     "allocate_video_sparse_publication_workspace",
+    "allocate_video_sparse_publication_batch_workspace",
     "allocate_video_sparse_query_workspace",
+    "allocate_video_sparse_sample_demand_workspace",
 ]

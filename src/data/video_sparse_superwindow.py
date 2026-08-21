@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 import torch
 
-from .video_moment_query import compile_avc_moment_demand_out
+from .video_moment_query import compile_avc_sample_demand_out
 from .video_sparse_corpus import DirectVideoCorpus
 from .video_sparse_decode import (
     AvcSparseSampleProgram,
@@ -17,7 +17,7 @@ from .video_sparse_decode import (
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 from .video_sparse_source_workspace import (
     VideoSparseQueryWorkspace,
-    allocate_video_sparse_query_workspace,
+    allocate_video_sparse_sample_demand_workspace,
 )
 
 
@@ -39,7 +39,6 @@ def stage_video_sparse_sample_superwindow(
     target_coarsest_dimension: int,
     minimum_levels: int,
     cells_per_brick: int,
-    contribution_rows_per_macroblock_scale: int,
 ) -> VideoSparseSampleSuperwindow:
     """Reconstruct the union demanded by every document in one program slot."""
 
@@ -49,7 +48,7 @@ def stage_video_sparse_sample_superwindow(
     document_count = resident.plan.sample_ids.numel()
     packet_count = resident.staged_program.packet_count
     reference = resident.program.decoded.topology.macroblocks
-    query = allocate_video_sparse_query_workspace(
+    query = allocate_video_sparse_sample_demand_workspace(
         reference,
         document_count=document_count,
         packet_count=packet_count,
@@ -60,9 +59,6 @@ def stage_video_sparse_sample_superwindow(
         target_coarsest_dimension=target_coarsest_dimension,
         minimum_levels=minimum_levels,
         cells_per_brick=cells_per_brick,
-        contribution_rows_per_macroblock_scale=(
-            contribution_rows_per_macroblock_scale
-        ),
     )
     query.sample_ids.copy_(resident.plan.sample_ids, non_blocking=True)
     query.document_packet_ids.copy_(
@@ -70,7 +66,7 @@ def stage_video_sparse_sample_superwindow(
     )
     query.packet_image_sizes[:, 0].fill_(image_height)
     query.packet_image_sizes[:, 1].fill_(image_width)
-    compile_avc_moment_demand_out(
+    compile_avc_sample_demand_out(
         query.queries,
         image_sizes=query.image_sizes,
         levels=query.levels,
