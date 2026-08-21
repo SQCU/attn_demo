@@ -1,0 +1,76 @@
+{
+ "schema": 2,
+ "status": "ok",
+ "sample": "nf_seresnet50",
+ "produced_unix": 1787274802,
+ "gemm_sites": 3,
+ "rungs": {
+  "bf16": 3
+ },
+ "fused_chains": [],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:fc",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@60",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:fc1",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@62",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:fc2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "statement": "self.fc(x)",
+   "linear_attr": "fc",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 28",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@60",
+   "statement": "self.fc1(x_se)",
+   "linear_attr": "fc1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 54",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
+  },
+  {
+   "site": "timm.layers.squeeze_excite:SEModule.forward@62",
+   "statement": "self.fc2(x_se)",
+   "linear_attr": "fc2",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 54",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
+  }
+ ]
+}

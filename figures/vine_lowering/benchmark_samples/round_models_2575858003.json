@@ -1,0 +1,8 @@
+[
+ "beit_large_patch16_384",
+ "vit_base_patch32_clip_224",
+ "densenetblur121d",
+ "swinv2_base_window12_192",
+ "mvitv2_base_cls",
+ "nf_seresnet50"
+]

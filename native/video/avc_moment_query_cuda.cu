@@ -12,7 +12,10 @@
 namespace attn_demo::video {
 namespace {
 
-constexpr int kQueryThreads = 128;
+constexpr int kQueryCompileThreads = 256;
+constexpr int kQueryCompileLanes = 4;
+constexpr int kQueriesPerCompileBlock =
+    kQueryCompileThreads / kQueryCompileLanes;
 
 __device__ inline void inverse_compact_rectangular_morton(
     std::int64_t rank,
@@ -131,23 +134,25 @@ __global__ void compile_avc_moment_queries_kernel(
     const std::uint8_t* publish_topology,
     std::int64_t topology_macroblocks_per_packet,
     std::int32_t* status) {
-  const std::int64_t query = blockIdx.x;
-  const int thread = threadIdx.x;
-  if (query >= query_capacity) return;
+  const int query_group = threadIdx.x / kQueryCompileLanes;
+  const int query_lane = threadIdx.x % kQueryCompileLanes;
+  const std::int64_t query =
+      static_cast<std::int64_t>(blockIdx.x) * kQueriesPerCompileBlock +
+      query_group;
   const int queries_per_work = cells_per_brick * 4;
   const std::int64_t work = query / queries_per_work;
   const int within = static_cast<int>(query - work * queries_per_work);
   const int cell = within >> 2;
   const int quadrant = within & 3;
-  __shared__ std::int64_t contribution_begin;
-  __shared__ std::int64_t macroblock_count;
-  __shared__ std::int64_t packet;
-  __shared__ std::int64_t macroblock_column_begin;
-  __shared__ std::int64_t macroblock_column_count;
-  __shared__ std::int64_t macroblock_row_begin;
-  __shared__ std::int64_t macroblock_width;
-  if (thread == 0) {
-    bool live = work < work_capacity;
+  __shared__ std::int64_t contribution_begins[kQueriesPerCompileBlock];
+  __shared__ std::int64_t macroblock_counts[kQueriesPerCompileBlock];
+  __shared__ std::int64_t packets[kQueriesPerCompileBlock];
+  __shared__ std::int64_t macroblock_column_begins[kQueriesPerCompileBlock];
+  __shared__ std::int64_t macroblock_column_counts[kQueriesPerCompileBlock];
+  __shared__ std::int64_t macroblock_row_begins[kQueriesPerCompileBlock];
+  __shared__ std::int64_t macroblock_widths[kQueriesPerCompileBlock];
+  if (query_lane == 0) {
+    bool live = query < query_capacity && work < work_capacity;
     std::int64_t document = 0;
     std::int64_t scale = 0;
     std::int64_t height = 0;
@@ -192,16 +197,18 @@ __global__ void compile_avc_moment_queries_kernel(
         live = row0 < row1 && column0 < column1;
       }
     }
-    query_document_ids[query] = document;
-    query_work_ids[query] = work;
-    query_cells[query] = cell;
-    query_quadrants[query] = quadrant;
-    query_bounds[query * 4] = static_cast<std::int32_t>(row0);
-    query_bounds[query * 4 + 1] = static_cast<std::int32_t>(column0);
-    query_bounds[query * 4 + 2] = static_cast<std::int32_t>(row1);
-    query_bounds[query * 4 + 3] = static_cast<std::int32_t>(column1);
-    query_normalization_spans[query] = static_cast<float>(span);
-    query_valid[query] = static_cast<std::uint8_t>(live);
+    if (query < query_capacity) {
+      query_document_ids[query] = document;
+      query_work_ids[query] = work;
+      query_cells[query] = cell;
+      query_quadrants[query] = quadrant;
+      query_bounds[query * 4] = static_cast<std::int32_t>(row0);
+      query_bounds[query * 4 + 1] = static_cast<std::int32_t>(column0);
+      query_bounds[query * 4 + 2] = static_cast<std::int32_t>(row1);
+      query_bounds[query * 4 + 3] = static_cast<std::int32_t>(column1);
+      query_normalization_spans[query] = static_cast<float>(span);
+      query_valid[query] = static_cast<std::uint8_t>(live);
+    }
     std::int64_t count = 0;
     std::int64_t column_begin = 0;
     std::int64_t column_count = 0;
@@ -217,26 +224,32 @@ __global__ void compile_avc_moment_queries_kernel(
     const std::int64_t begin = count == 0 ? 0 : atomicAdd(
         reinterpret_cast<unsigned long long*>(contribution_count),
         static_cast<unsigned long long>(count));
-    query_contribution_begins[query] = begin;
-    query_contribution_lengths[query] = static_cast<std::int32_t>(count);
+    if (query < query_capacity) {
+      query_contribution_begins[query] = begin;
+      query_contribution_lengths[query] = static_cast<std::int32_t>(count);
+    }
     if (begin + count > contribution_capacity) atomicExch(status,1);
-    contribution_begin = begin;
-    macroblock_count = count;
-    packet = live ? document_packet_ids[document] : 0;
-    macroblock_column_begin = column_begin;
-    macroblock_column_count = column_count;
-    macroblock_row_begin = row_begin;
-    macroblock_width = (width + 15) >> 4;
+    contribution_begins[query_group] = begin;
+    macroblock_counts[query_group] = count;
+    packets[query_group] = live ? document_packet_ids[document] : 0;
+    macroblock_column_begins[query_group] = column_begin;
+    macroblock_column_counts[query_group] = column_count;
+    macroblock_row_begins[query_group] = row_begin;
+    macroblock_widths[query_group] = (width + 15) >> 4;
   }
-  __syncthreads();
-  for (std::int64_t local = thread;
-       local < macroblock_count;
-       local += blockDim.x) {
+  __syncwarp();
+  for (std::int64_t local = query_lane;
+       local < macroblock_counts[query_group];
+       local += kQueryCompileLanes) {
     const std::int64_t row =
-        macroblock_row_begin + local / macroblock_column_count;
+        macroblock_row_begins[query_group] +
+        local / macroblock_column_counts[query_group];
     const std::int64_t column =
-        macroblock_column_begin + local % macroblock_column_count;
-    const std::int64_t address = row * macroblock_width + column;
+        macroblock_column_begins[query_group] +
+        local % macroblock_column_counts[query_group];
+    const std::int64_t address =
+        row * macroblock_widths[query_group] + column;
+    const std::int64_t packet = packets[query_group];
     const std::int64_t key = (packet << 32) | (address & 0xffffffffll);
     const std::int64_t unique = avc_sparse_demand_insert(
         key,hash_keys,hash_rows,hash_capacity,
@@ -248,7 +261,7 @@ __global__ void compile_avc_moment_queries_kernel(
             packet * topology_macroblocks_per_packet + address;
       }
     }
-    const std::int64_t target = contribution_begin + local;
+    const std::int64_t target = contribution_begins[query_group] + local;
     if (target < contribution_capacity) {
       contribution_unique_rows[target] = unique;
       contribution_query_ids[target] = query;
@@ -360,7 +373,10 @@ void compile_avc_moment_demand_cuda_out(
       unique_count.data_ptr<std::int64_t>(),status.data_ptr<std::int32_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
   compile_avc_moment_queries_kernel<<<
-      static_cast<unsigned>(query_capacity),kQueryThreads,0,stream>>>(
+      static_cast<unsigned>(
+          (query_capacity + kQueriesPerCompileBlock - 1) /
+          kQueriesPerCompileBlock),
+      kQueryCompileThreads,0,stream>>>(
       image_sizes.data_ptr<std::int64_t>(),levels.data_ptr<std::int64_t>(),
       document_packet_ids.data_ptr<std::int64_t>(),
       active_document_count.data_ptr<std::int64_t>(),

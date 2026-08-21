@@ -1,0 +1,21 @@
+paired 124 fragments; 485 py-node attachments
+loops: 2 (Counter({'for': 2}))
+loops with kernel calls: 2
+loops whose iterations are independent (no reassigned local live across the loop): 1
+  INDEP for           timm/models/mvitv2.py:707 depth 2 kernels 3 carried=[] borrowed=['p_feat_size', 'p_x'] compute=['k_torch_jit_is_scripting_a0', 'k_op_not_a1']
+  CARRY for           timm/models/mvitv2.py:957 depth 1 kernels 3 carried=['l_feat_size', 'p_x'] borrowed=[] compute=['k_stage_a2']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 25
+   10x k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_unpack_a2
+    4x k_getattr_shape_a1 -> k_op_unpack_a2 -> k_op_unpack_a2
+    3x k_getattr_shape_a1 -> k_op_getitem_a2 -> k_getattr_shape_a1
+    3x k_op_getitem_a2 -> k_getattr_shape_a1 -> k_op_getitem_a2
+    2x k_getattr_normalized_shape_a1 -> k_getattr_weight_a1 -> k_getattr_bias_a1
+    2x k_getattr_weight_a1 -> k_getattr_bias_a1 -> k_getattr_eps_a1
+    2x k_m_reshape_a5 -> k_m_permute_a5 -> k_m_contiguous_a1
+    2x k_getattr_shape_a1 -> k_op_usub_a1 -> k_op_getitem_a2
+    2x k_op_div_a2 -> k_max_a2 -> k_op_div_a2
+    2x k_max_a2 -> k_op_div_a2 -> k_max_a2
+python locals: 109; forked (read >1): 65; dropped unread: 11
+type conflicts recorded: 196
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/mvitv2_base_cls/callgraph.paired.json

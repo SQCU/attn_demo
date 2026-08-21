@@ -22,6 +22,7 @@ class AvcQueryChildMomentWorkspace(NamedTuple):
     document_pixel_counts: torch.Tensor
     document_rms: torch.Tensor
     status: torch.Tensor
+    worker_blocks: int
     cells_per_brick: int
     channels: int
 
@@ -57,6 +58,10 @@ def allocate_avc_query_child_moment_workspace(
             documents, dtype=torch.float32, device=device
         ),
         status=torch.empty((), dtype=torch.int32, device=device),
+        worker_blocks=int(
+            torch.ops.attn_demo_video_cuda
+            .avc_query_child_moment_worker_blocks(queries.relation.work_ids)
+        ),
         cells_per_brick=cells,
         channels=3,
     )
@@ -105,6 +110,7 @@ def avc_query_child_moments_out(
         output.document_pixel_counts,
         output.document_rms,
         output.status,
+        output.worker_blocks,
     )
     return HaarCoefficientMomentRelation(
         child_sums=output.child_sums,

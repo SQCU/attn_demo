@@ -1,0 +1,278 @@
+{
+ "schema": 2,
+ "status": "ok",
+ "sample": "swinv2_base_window12_192",
+ "produced_unix": 1787274756,
+ "gemm_sites": 13,
+ "rungs": {
+  "bf16": 8,
+  "fp8_e4m3": 3,
+  "bf16_unknown": 2
+ },
+ "fused_chains": [],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:fc",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:fc1",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:fc2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:reduction",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@252",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:qkv",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@256",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:qkv",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@259",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:linear",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "op:matmul",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "op:matmul",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "op:matmul",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@286",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:proj",
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
+ "plan": [
+  {
+   "site": "timm.layers.classifier:ClassifierHead.forward@141",
+   "statement": "self.fc(x)",
+   "linear_attr": "fc",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 30",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@48",
+   "statement": "self.fc1(x)",
+   "linear_attr": "fc1",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
+  },
+  {
+   "site": "timm.layers.mlp:Mlp.forward@52",
+   "statement": "self.fc2(x)",
+   "linear_attr": "fc2",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 57",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
+  },
+  {
+   "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+   "statement": "self.proj(x)",
+   "linear_attr": "proj",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+   "statement": "self.reduction(x)",
+   "linear_attr": "reduction",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@252",
+   "statement": "self.qkv(x)",
+   "linear_attr": "qkv",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@256",
+   "statement": "self.qkv(x)",
+   "linear_attr": "qkv",
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap on some path",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@259",
+   "statement": "F.linear(x, weight=self.qkv.weight, bias=qkv_bias)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": true,
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
+   "statement": "x = (attn @ v).transpose(1, 2).reshape(B_, N, C)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
+   "statement": "(attn @ v).transpose(1, 2).reshape(B_, N, C)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
+   "statement": "(attn @ v).transpose(1, 2)",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@285",
+   "statement": "attn @ v",
+   "linear_attr": null,
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.swin_transformer_v2:WindowAttention.forward@286",
+   "statement": "self.proj(x)",
+   "linear_attr": "proj",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 386",
+   "basis": {
+    "tier": "nominal",
+    "value": "Linear"
+   }
+  }
+ ]
+}
