@@ -1,7 +1,7 @@
 {
   "config": {
     "modality": "dragon_sdf",
-    "mesh_pool_size": 1,
+    "mesh_pool_size": 12,
     "mesh_seed": 20260801,
     "crinkle_resolution": 1024,
     "field_artifact_manifest": "native/artifacts/dragon_field_manifest.json",
