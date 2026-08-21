@@ -16,13 +16,13 @@
     ],
     "server_arguments": [
       ["--host", "0.0.0.0"],
-      ["--tensor-parallel-size", "1"],
+      ["--tensor-parallel-size", "2"],
       ["--distributed-executor-backend", "mp"],
       ["--dtype", "auto"],
       ["--quantization", "compressed-tensors"],
       ["--kv-cache-dtype", "bfloat16"],
       ["--model-impl", "vllm"],
-      ["--max-model-len", "32768"],
+      ["--max-model-len", "24576"],
       ["--gpu-memory-utilization", "0.94"],
       ["--max-num-seqs", "128"],
       ["--max-num-batched-tokens", "32768"],
@@ -62,9 +62,7 @@
     ]
   },
   "replicas": [
-    {"name": "ws-1-nvfp4-dspark-gpu0", "host": "ws-1", "gpus": [0], "port": 8100},
-    {"name": "ws-1-nvfp4-dspark-gpu1", "host": "ws-1", "gpus": [1], "port": 8101},
-    {"name": "ws-2-nvfp4-dspark-gpu0", "host": "ws-2", "gpus": [0], "port": 8100},
-    {"name": "ws-2-nvfp4-dspark-gpu1", "host": "ws-2", "gpus": [1], "port": 8101}
+    {"name": "ws-1-nvfp4-dspark", "host": "ws-1", "gpus": [0, 1], "port": 8100},
+    {"name": "ws-2-nvfp4-dspark", "host": "ws-2", "gpus": [0, 1], "port": 8100}
   ]
 }
