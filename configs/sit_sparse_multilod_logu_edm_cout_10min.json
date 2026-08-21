@@ -14,5 +14,8 @@
   },
   "evaluation": {
     "output_directory": "figures/training_evidence/sit_sparse_multilod_logu_edm_cout_10min"
+  },
+  "training": {
+    "cuda_graph_training_update": false
   }
 }
