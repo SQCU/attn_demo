@@ -160,6 +160,10 @@ Function: `publish_avc_sparse_coefficients_from_samples_out`.
 - Storage: at most 1,570,816 coefficient rows per 2,048-document slot.  Two
   float32 slots occupy at most 1.81 GB at the current 576-byte physical row
   width; unused capacity has no semantics.
+- Numerics: coefficient dtype is selected once from source configuration at
+  source construction and carried explicitly into the publication arena.  An
+  address, topology, or control tensor may select a device but never a
+  coefficient dtype.
 - Synchronization: device-to-host movement is limited to asynchronous compact
   reporting arrivals after publication.
 - Budget: at least 200 million coefficient rows/s and no more than 8 ms per

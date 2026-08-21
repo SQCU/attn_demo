@@ -30,7 +30,7 @@ def prepare_video_sparse_publication_slot(
     program_rows = operands.decoding.sample_program_rows[sample_rows]
     batch = (
         allocate_video_sparse_publication_batch_workspace(
-            operands.resident.program.decoded.topology.macroblocks,
+            operands.coefficient_reference,
             query=operands.query,
             coefficient_budget=operands.coefficient_budget,
             scale_count=operands.scale_count,

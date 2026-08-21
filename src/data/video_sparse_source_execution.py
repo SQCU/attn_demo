@@ -158,6 +158,7 @@ def issue_sample_superwindow(
             source.plan.decoding,
             source.plan.sampling.sample_ids,
             source.corpus,
+            coefficient_reference=source.coefficient_reference,
             coefficient_budget=int(source.rejection_family.budget_bounds[1]),
             scale_count=scale_count,
             target_coarsest_dimension=source.target_coarsest_dimension,

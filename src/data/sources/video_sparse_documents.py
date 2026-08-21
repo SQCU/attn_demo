@@ -85,6 +85,9 @@ def open_source(
     corpus = open_direct_video_corpus(populations, device)
     source = VideoSparseDocumentSource(
         device=device,
+        coefficient_reference=torch.empty(
+            (), dtype=getattr(torch, str(values["dtype"])), device=device
+        ),
         stream=torch.cuda.Stream(device=device),
         corpus=corpus,
         rejection_family=rejection_configuration,

@@ -45,6 +45,7 @@ class VideoSparsePublicationProgramOperands(NamedTuple):
     decoding: CompiledVideoDecodeSchedule
     scheduled_sample_ids: torch.Tensor
     corpus: DirectVideoCorpus
+    coefficient_reference: torch.Tensor
     query: object
     scratch: object
     coefficient_budget: int
