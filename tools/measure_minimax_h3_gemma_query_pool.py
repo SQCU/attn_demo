@@ -51,14 +51,16 @@ class Dataset(NamedTuple):
 
 
 class ProblemLedger:
-    __slots__ = ("problems", "total")
+    __slots__ = ("by_code", "problems", "total")
 
     def __init__(self) -> None:
+        self.by_code: Counter[str] = Counter()
         self.problems: list[dict[str, Any]] = []
         self.total = 0
 
     def add(self, code: str, message: str, **context: Any) -> None:
         self.total += 1
+        self.by_code[code] += 1
         if len(self.problems) < MAX_RECORDED_PROBLEMS:
             self.problems.append(
                 {"code": code, "message": message, "context": context}
@@ -547,11 +549,18 @@ def _check_continuations(
 
 def _check_result(
     result: Mapping[str, Any], request: Mapping[str, Any], replicas: Sequence[Mapping[str, Any]], pool: Mapping[str, Any], labeler: Mapping[str, Any], ledger: ProblemLedger
-) -> None:
+) -> bool:
     query_id = str(request["query_id"])
     expected_replica = _expected_replica(str(request["span_id"]), replicas)
+    route_mismatch = (
+        result.get("replica") != expected_replica["name"]
+        or result.get("endpoint") != expected_replica["continuous_url"]
+    )
     expected_parameters = {name: labeler[name] for name in ("temperature", "top_p", "top_k", "min_p", "repetition_penalty", "frequency_penalty", "presence_penalty", "max_tokens")}
     checks = {
+        "span_id": request["span_id"],
+        "presentation_id": request["presentation_id"],
+        "directive_id": request["directive_id"],
         "sampling_seed": request["sampling_seed"],
         "replica": expected_replica["name"],
         "endpoint": expected_replica["continuous_url"],
@@ -596,7 +605,7 @@ def _check_result(
         document = json.loads(str(result.get("response_content", "")))
     except Exception as error:  # noqa: BLE001
         ledger.add("response_content_json", f"response content is not JSON: {error}", query_id=query_id)
-        return
+        return route_mismatch
     canonical = _canonical(document)
     if result.get("structured_response_json") != canonical:
         ledger.add("structured_response_canonical", "structured response is not the canonical response-content object", query_id=query_id)
@@ -624,6 +633,7 @@ def _check_result(
                 value = anchors[ordinal] if ordinal < len(anchors) else {}
                 if not isinstance(value, Mapping) or value.get("anchor_ordinal") != ordinal or value.get("anchor_role") != role:
                     ledger.add("anchor_observation_order", "anchor observation does not preserve supplied-image ordinal and role", query_id=query_id, ordinal=ordinal, role=role)
+    return route_mismatch
 
 
 def _check_results(
@@ -636,8 +646,18 @@ def _check_results(
         ledger.add("result_missing", "request has no result row", phase=phase, query_id=query_id)
     for query_id in extra:
         ledger.add("result_orphan", "result has no request row", phase=phase, query_id=query_id)
+    route_mismatches = 0
     for query_id in sorted(set(requests) & set(indexed)):
-        _check_result(indexed[query_id], requests[query_id], replicas, pool, campaign["labeler"], ledger)
+        route_mismatches += int(
+            _check_result(
+                indexed[query_id],
+                requests[query_id],
+                replicas,
+                pool,
+                campaign["labeler"],
+                ledger,
+            )
+        )
     attempts = Counter(int(row.get("attempts", 0)) for row in rows)
     max_attempts = int(campaign["labeler"]["max_attempts"])
     for row in rows:
@@ -652,6 +672,7 @@ def _check_results(
         "retried_successes": sum(row.get("status") == "success" for row in retried),
         "retried_failures": sum(row.get("status") != "success" for row in retried),
         "retry_not_exercised_is_failure": False,
+        "deterministic_route_problem_count": route_mismatches,
     }
 
 
@@ -767,6 +788,7 @@ def main() -> None:
         "measured_at": datetime.now(timezone.utc).isoformat(),
         "status": "PASS" if ledger.total == 0 else "FAIL",
         "problem_count": ledger.total,
+        "problem_counts_by_code": dict(sorted(ledger.by_code.items())),
         "recorded_problem_count": len(ledger.problems),
         "omitted_problem_count": ledger.total - len(ledger.problems),
         "problems": ledger.problems,
@@ -794,7 +816,10 @@ def main() -> None:
             "continuation_results": _part_document(continuation_results_data),
         },
         "routing": {
-            "deterministic_route_problem_count": sum(problem["code"] == "result_provenance" and problem["context"].get("field") in ("replica", "endpoint") for problem in ledger.problems),
+            "deterministic_route_problem_count": (
+                observation_retry["deterministic_route_problem_count"]
+                + continuation_retry["deterministic_route_problem_count"]
+            ),
             "replica_distributions": distributions,
             "covered_replicas": covered,
             "all_admitted_replicas_covered": all_replica_coverage,
