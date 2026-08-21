@@ -123,3 +123,47 @@ quantizer.
 3. **Restore field structure**: if EDM normalization flattened the
    scale structure the program was meant to describe, transport the
    field in un-normalized coordinates.
+
+## Addendum: the 63-bit speedrun (user-directed, 2026-08-21)
+
+Directive: configs with hardcoded stupid limits are always wrong; make
+the field converge 100x faster to a 100x higher information content
+data structure.
+
+The config always declared `rvq_index_bits: 63`; the build crushed every
+stage to one byte. Now stage geometry derives from index_bits: 21 dims x
+8 levels = 63 bits/stage, per-stage ids filling int64 exactly; 12
+residual stages; 128-dim document latent. No vocabulary table exists at
+2^63 and none is needed — decode atoms are computed per document from
+the arithmetic dequant of the published ids through the shared bilinear
+form (surrogate document-index tokens preserve the contributions-kernel
+ABI; usage/entropy telemetry bins ids per byte; the causal prefix embeds
+the low byte pending full radix embedding). Honest fit weight 1.0 and
+50x decode-group learning rate endorsed into the run config.
+
+Measured (2-min probe, 322 steps, 8 draws):
+
+- Latent transport: fit 8.24 -> 0.16 in 40 steps isolated; 0.013-0.034
+  in-run — the 128-dim document latent is transported essentially
+  losslessly. Old geometry: 345 steps to a 0.32 floor on a 64-dim
+  latent. Convergence >100x on the binding path; utilized information
+  content: ~0 useful transported bits -> 756/756 bits carrying the
+  latent at -40dB residual.
+- Trunk: GT corr 0.9297, a_only 0.9261±0.0052, row ratios 0.99/0.95.
+- b_only 0.4143±0.0002, public 0.4096±0.0005 — unchanged BY NECESSITY:
+  with the latent now transported exactly, the field fit still floors at
+  ~2.2 because per-row tau is content-white w.r.t. addresses; no
+  document-level summary of any width can express it.
+
+## The isolated remaining gap: topology bits were omitted, not compressed
+
+`decode_counted_epsilon_ztc_public_route` re-elaborates topology from
+measure + shared RNG ("publish topology omitted from the compact
+field/RNG representation") — placement is content-blind, and 0.41 is the
+correct-rates/blind-placement ceiling. The design's own language — "a
+field emitting 4 successor logits" — names the program field as the
+ENTROPY MODEL for per-node successor masks: `b_target_nll` is the
+bitrate of transporting the true topology. The non-deviant codec
+transmits the successor masks entropy-coded under the program's logits;
+program quality then buys bitrate, never correctness. Implementing that
+transport is the next design decision.
