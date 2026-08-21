@@ -169,12 +169,16 @@ def compile_video_decode_schedule(
         program_window_documents,
         rounding_mode="floor",
     )
-    program_keys = (
-        schedule.media_indices * (future_window_ids[-1] + 1)
-        + future_window_ids
+    program_coordinates = torch.stack(
+        (
+            future_window_ids,
+            schedule.media_indices,
+            schedule.span_starts,
+        ),
+        dim=1,
     )
-    _program_keys, sample_program_ids = torch.unique(
-        program_keys, sorted=True, return_inverse=True
+    _program_coordinates, sample_program_ids = torch.unique(
+        program_coordinates, dim=0, sorted=True, return_inverse=True
     )
     demand = compile_access_unit_demand(
         schedule, media, sample_program_ids

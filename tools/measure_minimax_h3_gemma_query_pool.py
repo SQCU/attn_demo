@@ -284,10 +284,13 @@ def _is_integer(value: Any) -> bool:
 
 
 def _is_real(value: Any) -> bool:
+    return isinstance(value, float) and math.isfinite(value)
+
+
+def _is_string_sequence(value: Any) -> bool:
     return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(float(value))
+        isinstance(value, (list, tuple))
+        and all(isinstance(item, str) for item in value)
     )
 
 
@@ -505,9 +508,11 @@ def _check_spans(
             ledger.add("span_frame_order", "span frame coordinates are not increasing", span_id=span_id, observed=frames)
         if all(_is_real(value) for value in seconds) and not seconds[0] < seconds[1] < seconds[2]:
             ledger.add("span_time_order", "span second coordinates are not increasing", span_id=span_id, observed=seconds)
-        paths = tuple(row.get("anchor_paths", ()))
-        hashes = tuple(row.get("anchor_sha256", ()))
-        if len(paths) != 3 or len(hashes) != 3 or not all(isinstance(value, str) for value in (*paths, *hashes)):
+        paths_value = row.get("anchor_paths")
+        hashes_value = row.get("anchor_sha256")
+        paths = tuple(paths_value) if _is_string_sequence(paths_value) else ()
+        hashes = tuple(hashes_value) if _is_string_sequence(hashes_value) else ()
+        if len(paths) != 3 or len(hashes) != 3:
             ledger.add("span_anchor_geometry", "span does not have three typed anchor paths and hashes", span_id=span_id)
             continue
         for relative, expected_hash in zip(paths, hashes, strict=True):
@@ -692,6 +697,8 @@ def _raw_projection(raw: str) -> RawProjection:
     message = choice["message"]
     usage = document.get("usage") or {}
     details = usage.get("completion_tokens_details") or {}
+    if not isinstance(details, Mapping):
+        details = {}
     return RawProjection(
         _message_text(message.get("content")),
         _message_text(message.get("reasoning")),
