@@ -125,10 +125,10 @@ class AvcSerialDecodeWorkspace(NamedTuple):
     entropy: AvcEntropyDeviceWorkspace
 
 
-def allocate_dense_avc_publication_operand(
+def allocate_complete_avc_publication_operand(
     reference: torch.Tensor,
 ) -> AvcMacroblockPublicationOperand:
-    """Construct the all-address limit of the publication predicate."""
+    """Construct one complete syntax-and-topology publication operand."""
 
     return AvcMacroblockPublicationOperand(
         hash_keys=torch.full(
@@ -141,7 +141,7 @@ def allocate_dense_avc_publication_operand(
             (1,), -1, dtype=torch.int64, device=reference.device
         ),
         publish_all=torch.ones((), dtype=torch.uint8, device=reference.device),
-        publish_topology=torch.zeros(
+        publish_topology=torch.ones(
             (), dtype=torch.uint8, device=reference.device
         ),
     )
@@ -523,7 +523,7 @@ __all__ = [
     "AvcPredictionMetadataDeviceRelation",
     "AvcPredictionTopologyRelation",
     "allocate_avc_serial_decode_workspace",
-    "allocate_dense_avc_publication_operand",
+    "allocate_complete_avc_publication_operand",
     "load_video_decode_cuda_artifact",
     "lower_avc_serial_program_out",
 ]

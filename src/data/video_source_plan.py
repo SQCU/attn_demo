@@ -27,7 +27,7 @@ class DirectVideoSourcePlan(NamedTuple):
 
     sampling: VideoSamplingSchedule
     decoding: CompiledVideoDecodeSchedule
-    program_storage: AvcSerialSlotCompiledProperties
+    program_storage: tuple[AvcSerialSlotCompiledProperties, ...]
 
 
 class DirectVideoResidentGroup(NamedTuple):
@@ -79,13 +79,8 @@ def compile_avc_program_storage(
         * corpus.maximum_macroblock_width
         * corpus.maximum_macroblock_height
     )
-    queried_macroblocks = (
-        max(int(demand.sampled_packet_ids.numel()), 1)
-        * corpus.maximum_macroblock_width
-        * corpus.maximum_macroblock_height
-    )
     structural_rows = (
-        packet_count,
+        topology_rows,
         topology_rows,
         topology_rows,
         topology_rows,
@@ -111,15 +106,6 @@ def compile_avc_program_storage(
         transform_capacity=row_widths[2],
         coefficient_capacity=row_widths[3],
         topology_macroblock_capacity=max(topology_rows, 1),
-    )
-
-
-def _maximum_storage(
-    properties: tuple[AvcSerialSlotCompiledProperties, ...],
-) -> AvcSerialSlotCompiledProperties:
-    columns = tuple(zip(*properties, strict=True))
-    return AvcSerialSlotCompiledProperties(
-        *(max(int(value) for value in column) for column in columns)
     )
 
 
@@ -183,7 +169,7 @@ def compile_direct_video_source_plan(
     return DirectVideoSourcePlan(
         sampling=sampling,
         decoding=decoding,
-        program_storage=_maximum_storage(storage),
+        program_storage=storage,
     )
 
 

@@ -1,0 +1,16 @@
+paired 129 fragments; 430 py-node attachments
+loops: 3 (Counter({'for': 3}))
+loops with kernel calls: 3
+loops whose iterations are independent (no reassigned local live across the loop): 0
+  CARRY for           timm/models/_manipulate.py:277 depth 1 kernels 6 carried=['l_end', 'p_x'] borrowed=[] compute=['k_op_add_a2', 'k_op_sub_a2', 'k_op_sub_a2', 'k_run_function_a3', 'k_torch_utils_checkpoint_checkpoint_a3']
+  CARRY for           timm/models/fastvit.py:1401 depth 1 kernels 4 carried=['p_x'] borrowed=[] compute=['k_block_a1']
+  CARRY for           timm/models/fastvit.py:171 depth 2 kernels 2 carried=['l_out'] borrowed=[] compute=['f_ConvNormAct_forward', 'k_op_iadd_a2']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 4
+    3x f_LayerScale2d_forward -> f_DropPath_forward -> k_op_add_a2
+    3x k_op_unpack_a2 -> k_op_unpack_a2 -> k_op_unpack_a2
+    3x k_op_usub_a1 -> k_op_usub_a1 -> k_m_transpose_a3
+    2x f_ConvMlp_forward -> f_LayerScale2d_forward -> f_DropPath_forward
+python locals: 84; forked (read >1): 58; dropped unread: 8
+type conflicts recorded: 207
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/fastvit_ma36/callgraph.paired.json

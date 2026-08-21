@@ -1,0 +1,898 @@
+{
+ "schema": 2,
+ "status": "ok",
+ "sample": "inception_v3",
+ "produced_unix": 1787285777,
+ "gemm_sites": 44,
+ "rungs": {
+  "fp8_e4m3": 6,
+  "bf16_unknown": 1,
+  "bf16": 37
+ },
+ "fused_chains": [],
+ "chain_candidates": [
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:bn",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:leaf",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "kind:return",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@48",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@50",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch5x5_2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@51",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@53",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch3x3dbl_2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@54",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch3x3dbl_3",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@55",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@58",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionB._forward@87",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionB._forward@89",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch3x3dbl_2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionB._forward@90",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch3x3dbl_3",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionB._forward@91",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@132",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@134",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch7x7_2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@135",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch7x7_3",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@136",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@138",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch7x7dbl_2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@139",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch7x7dbl_3",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@140",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch7x7dbl_4",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@141",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch7x7dbl_5",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@142",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@145",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionD._forward@176",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch3x3_2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionD._forward@177",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionD._forward@179",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch7x7x3_2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionD._forward@180",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch7x7x3_3",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionD._forward@181",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch7x7x3_4",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionD._forward@182",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@219",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@221",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch3x3_2a",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@223",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch3x3_2a",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@224",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch3x3_2a",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@228",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch3x3dbl_2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@229",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch3x3dbl_3a",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@231",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch3x3dbl_3a",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@232",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:branch3x3dbl_3a",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@237",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "subscript",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionV3.forward_preaux@393",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:Conv2d_2a_3x3",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionV3.forward_preaux@394",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:Conv2d_2b_3x3",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionV3.forward_preaux@395",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:Pool1",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionV3.forward_preaux@397",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:Conv2d_4a_3x3",
+   "suffix_len": 0,
+   "untaken_branches": []
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionV3.forward_preaux@398",
+   "formed": false,
+   "reason_code": "non_pointwise_frontier",
+   "detail": "method:Pool2",
+   "suffix_len": 0,
+   "untaken_branches": []
+  }
+ ],
+ "excluded": [],
+ "plan": [
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@93",
+   "statement": "self.conv(x)",
+   "linear_attr": "conv",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "nominal",
+    "value": "Conv2d"
+   }
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@95",
+   "statement": "getattr(self, 'aa', None)",
+   "linear_attr": null,
+   "rung": "bf16_unknown",
+   "weight_static": false,
+   "certificate": "inconclusive: dataflow gap at [if:method:aa@96]",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.layers.conv_bn_act:ConvNormAct.forward@97",
+   "statement": "self.aa(x)",
+   "linear_attr": "aa",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 21",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@48",
+   "statement": "self.branch1x1(x)",
+   "linear_attr": "branch1x1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 95",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@50",
+   "statement": "self.branch5x5_1(x)",
+   "linear_attr": "branch5x5_1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 95",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@51",
+   "statement": "self.branch5x5_2(branch5x5)",
+   "linear_attr": "branch5x5_2",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 95",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@53",
+   "statement": "self.branch3x3dbl_1(x)",
+   "linear_attr": "branch3x3dbl_1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 95",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@54",
+   "statement": "self.branch3x3dbl_2(branch3x3dbl)",
+   "linear_attr": "branch3x3dbl_2",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 95",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@55",
+   "statement": "self.branch3x3dbl_3(branch3x3dbl)",
+   "linear_attr": "branch3x3dbl_3",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 95",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionA._forward@58",
+   "statement": "self.branch_pool(branch_pool)",
+   "linear_attr": "branch_pool",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 95",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionB._forward@87",
+   "statement": "self.branch3x3(x)",
+   "linear_attr": "branch3x3",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 101",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionB._forward@89",
+   "statement": "self.branch3x3dbl_1(x)",
+   "linear_attr": "branch3x3dbl_1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 101",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionB._forward@90",
+   "statement": "self.branch3x3dbl_2(branch3x3dbl)",
+   "linear_attr": "branch3x3dbl_2",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 101",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionB._forward@91",
+   "statement": "self.branch3x3dbl_3(branch3x3dbl)",
+   "linear_attr": "branch3x3dbl_3",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 101",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@132",
+   "statement": "self.branch1x1(x)",
+   "linear_attr": "branch1x1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 107",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@134",
+   "statement": "self.branch7x7_1(x)",
+   "linear_attr": "branch7x7_1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 107",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@135",
+   "statement": "self.branch7x7_2(branch7x7)",
+   "linear_attr": "branch7x7_2",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 107",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@136",
+   "statement": "self.branch7x7_3(branch7x7)",
+   "linear_attr": "branch7x7_3",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 107",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@138",
+   "statement": "self.branch7x7dbl_1(x)",
+   "linear_attr": "branch7x7dbl_1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 107",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@139",
+   "statement": "self.branch7x7dbl_2(branch7x7dbl)",
+   "linear_attr": "branch7x7dbl_2",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 107",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@140",
+   "statement": "self.branch7x7dbl_3(branch7x7dbl)",
+   "linear_attr": "branch7x7dbl_3",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 107",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@141",
+   "statement": "self.branch7x7dbl_4(branch7x7dbl)",
+   "linear_attr": "branch7x7dbl_4",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 107",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@142",
+   "statement": "self.branch7x7dbl_5(branch7x7dbl)",
+   "linear_attr": "branch7x7dbl_5",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 107",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionC._forward@145",
+   "statement": "self.branch_pool(branch_pool)",
+   "linear_attr": "branch_pool",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 107",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionD._forward@176",
+   "statement": "self.branch3x3_1(x)",
+   "linear_attr": "branch3x3_1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 113",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionD._forward@177",
+   "statement": "self.branch3x3_2(branch3x3)",
+   "linear_attr": "branch3x3_2",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 113",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionD._forward@179",
+   "statement": "self.branch7x7x3_1(x)",
+   "linear_attr": "branch7x7x3_1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 113",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionD._forward@180",
+   "statement": "self.branch7x7x3_2(branch7x7x3)",
+   "linear_attr": "branch7x7x3_2",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 113",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionD._forward@181",
+   "statement": "self.branch7x7x3_3(branch7x7x3)",
+   "linear_attr": "branch7x7x3_3",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 113",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionD._forward@182",
+   "statement": "self.branch7x7x3_4(branch7x7x3)",
+   "linear_attr": "branch7x7x3_4",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 113",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@219",
+   "statement": "self.branch1x1(x)",
+   "linear_attr": "branch1x1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 119",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@221",
+   "statement": "self.branch3x3_1(x)",
+   "linear_attr": "branch3x3_1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 119",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@223",
+   "statement": "self.branch3x3_2a(branch3x3)",
+   "linear_attr": "branch3x3_2a",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 119",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@224",
+   "statement": "self.branch3x3_2b(branch3x3)",
+   "linear_attr": "branch3x3_2b",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 119",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@228",
+   "statement": "self.branch3x3dbl_1(x)",
+   "linear_attr": "branch3x3dbl_1",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 119",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@229",
+   "statement": "self.branch3x3dbl_2(branch3x3dbl)",
+   "linear_attr": "branch3x3dbl_2",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 119",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@231",
+   "statement": "self.branch3x3dbl_3a(branch3x3dbl)",
+   "linear_attr": "branch3x3dbl_3a",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 119",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@232",
+   "statement": "self.branch3x3dbl_3b(branch3x3dbl)",
+   "linear_attr": "branch3x3dbl_3b",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 119",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionE._forward@237",
+   "statement": "self.branch_pool(branch_pool)",
+   "linear_attr": "branch_pool",
+   "rung": "bf16",
+   "weight_static": false,
+   "certificate": "reaches entry return at 119",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionV3.forward_preaux@393",
+   "statement": "self.Conv2d_1a_3x3(x)",
+   "linear_attr": "Conv2d_1a_3x3",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionV3.forward_preaux@394",
+   "statement": "self.Conv2d_2a_3x3(x)",
+   "linear_attr": "Conv2d_2a_3x3",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionV3.forward_preaux@395",
+   "statement": "self.Conv2d_2b_3x3(x)",
+   "linear_attr": "Conv2d_2b_3x3",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionV3.forward_preaux@397",
+   "statement": "self.Conv2d_3b_1x1(x)",
+   "linear_attr": "Conv2d_3b_1x1",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  },
+  {
+   "site": "timm.models.inception_v3:InceptionV3.forward_preaux@398",
+   "statement": "self.Conv2d_4a_3x3(x)",
+   "linear_attr": "Conv2d_4a_3x3",
+   "rung": "fp8_e4m3",
+   "weight_static": false,
+   "certificate": "all paths absorbed",
+   "basis": {
+    "tier": "tir_classify",
+    "value": "gemm"
+   }
+  }
+ ]
+}

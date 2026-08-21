@@ -31,9 +31,7 @@ from .video_sparse_coefficient_publication import (
 )
 from .video_sparse_decode import (
     AvcSparseDecodeWorkspace,
-    AvcSparsePublicationWorkspace,
     allocate_avc_sparse_decode_workspace,
-    allocate_avc_sparse_publication_workspace,
 )
 from .video_serial_ring import AvcScheduledVideoProgram
 
@@ -112,14 +110,18 @@ def allocate_video_sparse_batch_workspace(
     macroblocks = (
         (image_height + 15) // 16 * (image_width + 15) // 16
     )
-    contribution_capacity = max(
-        document_count
-        * scale_count
-        * macroblocks
-        * contribution_rows_per_macroblock_scale,
+    query_capacity = max(
+        work.group_ids.numel() * cells_per_brick * 4,
         1,
     )
-    unique_capacity = max(packet_count * macroblocks, 1)
+    contribution_capacity = max(
+        query_capacity * contribution_rows_per_macroblock_scale,
+        1,
+    )
+    unique_capacity = max(
+        min(packet_count * macroblocks, contribution_capacity),
+        1,
+    )
     queries = allocate_avc_moment_query_workspace(
         reference,
         work_capacity=max(work.group_ids.numel(), 1),
@@ -290,45 +292,9 @@ def allocate_video_sparse_execution_workspace(
     )
 
 
-def allocate_video_sparse_publication_workspace(
-    batch: VideoSparseBatchWorkspace,
-    *,
-    packet_capacity: int,
-    unspecified_matrix_coefficients: int,
-    unspecified_full_range: bool,
-    rejection_minimum_threshold_scale: int,
-) -> AvcSparsePublicationWorkspace:
-    """Bind one publication batch to an already resident sample program."""
-
-    row_capacity = batch.haar.row_capacity
-    document_count = batch.sample_ids.shape[0]
-    scale_count = batch.haar.maximum_scale_count
-    return allocate_avc_sparse_publication_workspace(
-        batch.queries,
-        batch.publication,
-        batch.haar,
-        compile_ground_truth_epsilon_rejection(
-            row_count=row_capacity,
-            document_count=document_count,
-            scale_count=scale_count,
-            minimum_threshold_scale=rejection_minimum_threshold_scale,
-        ),
-        allocate_sampled_epsilon_publication_arena(
-            batch.haar.values,
-            row_capacity=row_capacity,
-            scale_capacity=scale_count,
-            document_capacity=document_count,
-        ),
-        packet_capacity=packet_capacity,
-        unspecified_matrix_coefficients=unspecified_matrix_coefficients,
-        unspecified_full_range=unspecified_full_range,
-    )
-
-
 __all__ = [
     "VIDEO_SOURCE_KIND",
     "VideoSparseBatchWorkspace",
     "allocate_video_sparse_batch_workspace",
     "allocate_video_sparse_execution_workspace",
-    "allocate_video_sparse_publication_workspace",
 ]

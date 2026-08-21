@@ -69,6 +69,32 @@ class StagedAvcSerialProgram(NamedTuple):
     byte_count: int
 
 
+def avc_serial_slot_properties_contain(
+    storage: AvcSerialSlotCompiledProperties,
+    demand: AvcSerialSlotCompiledProperties,
+) -> bool:
+    """Return whether one physical slot can receive a compiled program."""
+
+    return all(
+        int(available) >= int(required)
+        for available, required in zip(storage, demand, strict=True)
+    )
+
+
+def union_avc_serial_slot_properties(
+    left: AvcSerialSlotCompiledProperties,
+    right: AvcSerialSlotCompiledProperties,
+) -> AvcSerialSlotCompiledProperties:
+    """Return the grow-only physical envelope of two program operands."""
+
+    return AvcSerialSlotCompiledProperties(
+        *(
+            max(int(left_value), int(right_value))
+            for left_value, right_value in zip(left, right, strict=True)
+        )
+    )
+
+
 def _allocate_program_slot(
     reference: torch.Tensor,
     *,
@@ -338,10 +364,12 @@ __all__ = [
     "AvcScheduledVideoProgram",
     "StagedAvcSerialProgram",
     "allocate_avc_serial_program_ring",
+    "avc_serial_slot_properties_contain",
     "await_avc_serial_program",
     "host_packet_slot",
     "release_avc_serial_program",
     "replace_avc_serial_program_ring_slot",
     "required_avc_serial_slot_properties",
     "stage_avc_serial_program",
+    "union_avc_serial_slot_properties",
 ]

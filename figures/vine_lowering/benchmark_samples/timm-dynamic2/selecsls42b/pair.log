@@ -1,0 +1,10 @@
+paired 28 fragments; 68 py-node attachments
+loops: 1 (Counter({'for': 1}))
+loops with kernel calls: 1
+loops whose iterations are independent (no reassigned local live across the loop): 0
+  CARRY for           timm/models/selecsls.py:31 depth 1 kernels 1 carried=['p_x'] borrowed=[] compute=['f_SequentialList_forward']
+repeated loop kernel sequences: 0
+repeated 3-kernel windows across distinct sites: 0
+python locals: 20; forked (read >1): 12; dropped unread: 4
+type conflicts recorded: 21
+wrote /Users/mdot/attn_demo/figures/vine_lowering/benchmark_samples/timm-dynamic2/selecsls42b/callgraph.paired.json

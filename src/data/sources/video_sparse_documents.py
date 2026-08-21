@@ -23,12 +23,15 @@ from src.data.video_packet_transport import close_video_packet_descriptors
 from src.data.video_serial_ring import (
     allocate_avc_serial_program_ring,
 )
+from src.data.video_serial_cuda import (
+    allocate_complete_avc_publication_operand,
+)
 from src.data.video_source_plan import (
     compile_direct_video_source_plan,
 )
 from src.data.video_sparse_corpus import open_direct_video_corpus
 from src.data.video_sparse_decode import (
-    publish_avc_sparse_coefficients_from_samples_out,
+    decode_avc_sparse_coefficients_out,
 )
 from src.data.video_sparse_horizon import (
     VideoSparseHorizon,
@@ -39,7 +42,7 @@ from src.data.video_sparse_horizon import (
 )
 from src.data.video_sparse_source_workspace import (
     allocate_video_sparse_batch_workspace,
-    allocate_video_sparse_publication_workspace,
+    allocate_video_sparse_execution_workspace,
 )
 from src.data.ztc_rejection import RejectionFamilyConfiguration
 
@@ -208,9 +211,15 @@ def plan_sample_ids(
         ),
     )
     source.plan = plan
+    initial_program_storage = plan.program_storage[:2]
+    if len(initial_program_storage) == 1:
+        initial_program_storage = (
+            initial_program_storage[0],
+            initial_program_storage[0],
+        )
     ring = allocate_avc_serial_program_ring(
         reference,
-        slot_properties=(plan.program_storage, plan.program_storage),
+        slot_properties=initial_program_storage,
         maximum_macroblock_width=source.corpus.maximum_macroblock_width,
         topology_macroblocks_per_packet=(
             source.corpus.maximum_macroblock_width
@@ -225,14 +234,7 @@ def plan_sample_ids(
             corpus=source.corpus,
             descriptors=source.corpus.descriptors,
             stream=source.stream,
-            coefficient_budget=coefficient_budget,
-            scale_count=maximum_scale_count,
-            target_coarsest_dimension=source.target_coarsest_dimension,
-            minimum_levels=source.minimum_levels,
-            cells_per_brick=source.serialization.cells_per_brick,
-            contribution_rows_per_macroblock_scale=(
-                source.contribution_rows_per_macroblock_scale
-            ),
+            publication=allocate_complete_avc_publication_operand(reference),
         )
     )
 
@@ -269,12 +271,15 @@ def _stage_batch_operands(
         int(source.corpus.image_sizes[media_id, 1]),
     )
     budget = int(source.rejection_family.budget_bounds[1])
-    packet_count = source.plan.program_storage.packet_capacity
+    packet_count = resident.staged_program.packet_count
+    decoded = resident.program.decoded
     batch_signature = (
         staged.document_count,
         staged.maximum_scale_count,
         media_id,
         packet_count,
+        decoded.nal.packet_counts.shape[0],
+        decoded.slices.values.shape[0],
         budget,
     )
     if slot.batch_signature != batch_signature:
@@ -398,9 +403,20 @@ def stage_batch(
             ),
         )
         if slot.execution is None:
-            slot.execution = allocate_video_sparse_publication_workspace(
+            slot.execution = allocate_video_sparse_execution_workspace(
+                resident.program,
                 batch,
-                packet_capacity=source.plan.program_storage.packet_capacity,
+                packet_capacity=resident.staged_program.packet_count,
+                macroblocks_per_packet=(
+                    source.corpus.maximum_macroblock_width
+                    * source.corpus.maximum_macroblock_height
+                ),
+                maximum_macroblock_height=(
+                    source.corpus.maximum_macroblock_height
+                ),
+                maximum_macroblock_width=(
+                    source.corpus.maximum_macroblock_width
+                ),
                 unspecified_matrix_coefficients=(
                     source.unspecified_matrix_coefficients
                 ),
@@ -408,14 +424,15 @@ def stage_batch(
                 rejection_minimum_threshold_scale=(
                     source.rejection_family.minimum_threshold_scale
                 ),
+                demand_capacity=source.maximum_demands_per_slot,
             )
-        result = publish_avc_sparse_coefficients_from_samples_out(
+        result = decode_avc_sparse_coefficients_out(
             resident.program,
             batch.queries,
-            resident.samples,
             batch.packet_image_sizes,
             batch.document_packet_ids,
             batch.active_document_count,
+            source.corpus.device_picture_values[resident.plan.media_id],
             slot.execution,
         )
         staged.program = resident.staged_program
@@ -423,12 +440,11 @@ def stage_batch(
         staged.coefficients = result.coefficients
         statuses = (
             batch.queries.relation.status,
-            resident.query_status,
-            resident.direct_prediction_status,
-            slot.execution.color.status,
-            resident.schedule_status,
-            slot.execution.moments.status,
-            slot.execution.haar.status,
+            slot.execution.sample.direct_prediction_status,
+            slot.execution.publication.color.status,
+            slot.execution.sample.schedule.status,
+            slot.execution.publication.moments.status,
+            slot.execution.publication.haar.status,
         )
         for index, status in enumerate(statuses):
             slot.host_status[index].copy_(status, non_blocking=True)
@@ -449,7 +465,7 @@ def stage_batch(
 def retire_batch(source: VideoSparseDocumentSource, staged):
     slot = source.slots[staged.slot_index]
     slot.status_event.synchronize()
-    status = tuple(int(value) for value in slot.host_status[:7])
+    status = tuple(int(value) for value in slot.host_status[:6])
     if any(value != 0 for value in status):
         raise RuntimeError(f"direct video sparse decode statuses {status}")
     return compact_sampled_epsilon_publication(

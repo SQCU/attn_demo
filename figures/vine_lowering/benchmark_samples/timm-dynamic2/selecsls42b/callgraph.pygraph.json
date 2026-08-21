@@ -1,0 +1,1981 @@
+{
+ "nodes": [
+  {
+   "id": 0,
+   "kind": "assign",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 172,
+    "col": 8,
+    "end_line": 172,
+    "end_col": 24
+   },
+   "text": "x = self.pool(x)",
+   "vine_lines": [
+    39
+   ]
+  },
+  {
+   "id": 1,
+   "kind": "call",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 172,
+    "col": 12,
+    "end_line": 172,
+    "end_col": 24
+   },
+   "text": "self.pool(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 2,
+   "kind": "leaf",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 172,
+    "col": 12,
+    "end_line": 172,
+    "end_col": 24
+   },
+   "text": "self.pool(x)",
+   "vine_lines": [
+    38
+   ]
+  },
+  {
+   "id": 3,
+   "kind": "assign",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 173,
+    "col": 8,
+    "end_line": 173,
+    "end_col": 27
+   },
+   "text": "x = self.flatten(x)",
+   "vine_lines": [
+    41
+   ]
+  },
+  {
+   "id": 4,
+   "kind": "call",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 173,
+    "col": 12,
+    "end_line": 173,
+    "end_col": 27
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 5,
+   "kind": "leaf",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 173,
+    "col": 12,
+    "end_line": 173,
+    "end_col": 27
+   },
+   "text": "self.flatten(x)",
+   "vine_lines": [
+    40
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "return",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 174,
+    "col": 8,
+    "end_line": 174,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    42
+   ]
+  },
+  {
+   "id": 7,
+   "kind": "function",
+   "function": "timm.layers.adaptive_avgmax_pool:SelectAdaptivePool2d.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/layers/adaptive_avgmax_pool.py",
+    "line": 171,
+    "col": 4,
+    "end_line": 174,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.pool(x)\n    x = self.flatten(x)\n    return x",
+   "vine_lines": [
+    37
+   ]
+  },
+  {
+   "id": 8,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SelecSls.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 190,
+    "col": 8,
+    "end_line": 190,
+    "end_col": 36
+   },
+   "text": "x = self.forward_features(x)",
+   "vine_lines": [
+    88
+   ]
+  },
+  {
+   "id": 9,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSls.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 190,
+    "col": 12,
+    "end_line": 190,
+    "end_col": 36
+   },
+   "text": "self.forward_features(x)",
+   "vine_lines": [
+    87
+   ]
+  },
+  {
+   "id": 10,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SelecSls.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 191,
+    "col": 8,
+    "end_line": 191,
+    "end_col": 32
+   },
+   "text": "x = self.forward_head(x)",
+   "vine_lines": [
+    90
+   ]
+  },
+  {
+   "id": 11,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSls.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 191,
+    "col": 12,
+    "end_line": 191,
+    "end_col": 32
+   },
+   "text": "self.forward_head(x)",
+   "vine_lines": [
+    89
+   ]
+  },
+  {
+   "id": 12,
+   "kind": "return",
+   "function": "timm.models.selecsls:SelecSls.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 192,
+    "col": 8,
+    "end_line": 192,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    91
+   ]
+  },
+  {
+   "id": 13,
+   "kind": "function",
+   "function": "timm.models.selecsls:SelecSls.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 189,
+    "col": 4,
+    "end_line": 192,
+    "end_col": 16
+   },
+   "text": "def forward(self, x):\n    x = self.forward_features(x)\n    x = self.forward_head(x)\n    return x",
+   "vine_lines": [
+    86
+   ]
+  },
+  {
+   "id": 14,
+   "kind": "if",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 88,
+    "col": 8,
+    "end_line": 89,
+    "end_col": 19
+   },
+   "text": "if not isinstance(x, list):\n    x = [x]",
+   "vine_lines": [
+    57,
+    59
+   ]
+  },
+  {
+   "id": 15,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 88,
+    "col": 11,
+    "end_line": 88,
+    "end_col": 34
+   },
+   "text": "not isinstance(x, list)",
+   "vine_lines": [
+    56
+   ]
+  },
+  {
+   "id": 16,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 88,
+    "col": 15,
+    "end_line": 88,
+    "end_col": 34
+   },
+   "text": "isinstance(x, list)",
+   "vine_lines": []
+  },
+  {
+   "id": 17,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 88,
+    "col": 15,
+    "end_line": 88,
+    "end_col": 34
+   },
+   "text": "isinstance(x, list)",
+   "vine_lines": [
+    55
+   ]
+  },
+  {
+   "id": 18,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 89,
+    "col": 12,
+    "end_line": 89,
+    "end_col": 19
+   },
+   "text": "x = [x]",
+   "vine_lines": [
+    58
+   ]
+  },
+  {
+   "id": 19,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 92,
+    "col": 8,
+    "end_line": 92,
+    "end_col": 29
+   },
+   "text": "d1 = self.conv1(x[0])",
+   "vine_lines": [
+    62
+   ]
+  },
+  {
+   "id": 20,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 92,
+    "col": 13,
+    "end_line": 92,
+    "end_col": 29
+   },
+   "text": "self.conv1(x[0])",
+   "vine_lines": []
+  },
+  {
+   "id": 21,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 92,
+    "col": 24,
+    "end_line": 92,
+    "end_col": 28
+   },
+   "text": "x[0]",
+   "vine_lines": [
+    60
+   ]
+  },
+  {
+   "id": 22,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 92,
+    "col": 13,
+    "end_line": 92,
+    "end_col": 29
+   },
+   "text": "self.conv1(x[0])",
+   "vine_lines": [
+    61
+   ]
+  },
+  {
+   "id": 23,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 93,
+    "col": 8,
+    "end_line": 93,
+    "end_col": 39
+   },
+   "text": "d2 = self.conv3(self.conv2(d1))",
+   "vine_lines": [
+    65
+   ]
+  },
+  {
+   "id": 24,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 93,
+    "col": 13,
+    "end_line": 93,
+    "end_col": 39
+   },
+   "text": "self.conv3(self.conv2(d1))",
+   "vine_lines": []
+  },
+  {
+   "id": 25,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 93,
+    "col": 24,
+    "end_line": 93,
+    "end_col": 38
+   },
+   "text": "self.conv2(d1)",
+   "vine_lines": []
+  },
+  {
+   "id": 26,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 93,
+    "col": 24,
+    "end_line": 93,
+    "end_col": 38
+   },
+   "text": "self.conv2(d1)",
+   "vine_lines": [
+    63
+   ]
+  },
+  {
+   "id": 27,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 93,
+    "col": 13,
+    "end_line": 93,
+    "end_col": 39
+   },
+   "text": "self.conv3(self.conv2(d1))",
+   "vine_lines": [
+    64
+   ]
+  },
+  {
+   "id": 28,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 94,
+    "col": 8,
+    "end_line": 94,
+    "end_col": 39
+   },
+   "text": "d3 = self.conv5(self.conv4(d2))",
+   "vine_lines": [
+    68
+   ]
+  },
+  {
+   "id": 29,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 94,
+    "col": 13,
+    "end_line": 94,
+    "end_col": 39
+   },
+   "text": "self.conv5(self.conv4(d2))",
+   "vine_lines": []
+  },
+  {
+   "id": 30,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 94,
+    "col": 24,
+    "end_line": 94,
+    "end_col": 38
+   },
+   "text": "self.conv4(d2)",
+   "vine_lines": []
+  },
+  {
+   "id": 31,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 94,
+    "col": 24,
+    "end_line": 94,
+    "end_col": 38
+   },
+   "text": "self.conv4(d2)",
+   "vine_lines": [
+    66
+   ]
+  },
+  {
+   "id": 32,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 94,
+    "col": 13,
+    "end_line": 94,
+    "end_col": 39
+   },
+   "text": "self.conv5(self.conv4(d2))",
+   "vine_lines": [
+    67
+   ]
+  },
+  {
+   "id": 33,
+   "kind": "if",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 95,
+    "col": 8,
+    "end_line": 99,
+    "end_col": 71
+   },
+   "text": "if self.is_first:\n    out = self.conv6(torch.cat([d1, d2, d3], 1))\n    return [out, out]\nelse:\n    return [self.conv6(to",
+   "vine_lines": [
+    70,
+    75,
+    81
+   ]
+  },
+  {
+   "id": 34,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 95,
+    "col": 11,
+    "end_line": 95,
+    "end_col": 24
+   },
+   "text": "self.is_first",
+   "vine_lines": [
+    69
+   ]
+  },
+  {
+   "id": 35,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 96,
+    "col": 12,
+    "end_line": 96,
+    "end_col": 56
+   },
+   "text": "out = self.conv6(torch.cat([d1, d2, d3], 1))",
+   "vine_lines": [
+    73
+   ]
+  },
+  {
+   "id": 36,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 96,
+    "col": 18,
+    "end_line": 96,
+    "end_col": 56
+   },
+   "text": "self.conv6(torch.cat([d1, d2, d3], 1))",
+   "vine_lines": []
+  },
+  {
+   "id": 37,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 96,
+    "col": 29,
+    "end_line": 96,
+    "end_col": 55
+   },
+   "text": "torch.cat([d1, d2, d3], 1)",
+   "vine_lines": []
+  },
+  {
+   "id": 38,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 96,
+    "col": 29,
+    "end_line": 96,
+    "end_col": 55
+   },
+   "text": "torch.cat([d1, d2, d3], 1)",
+   "vine_lines": [
+    71
+   ]
+  },
+  {
+   "id": 39,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 96,
+    "col": 18,
+    "end_line": 96,
+    "end_col": 56
+   },
+   "text": "self.conv6(torch.cat([d1, d2, d3], 1))",
+   "vine_lines": [
+    72
+   ]
+  },
+  {
+   "id": 40,
+   "kind": "return",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 97,
+    "col": 12,
+    "end_line": 97,
+    "end_col": 29
+   },
+   "text": "return [out, out]",
+   "vine_lines": [
+    74
+   ]
+  },
+  {
+   "id": 41,
+   "kind": "return",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 99,
+    "col": 12,
+    "end_line": 99,
+    "end_col": 71
+   },
+   "text": "return [self.conv6(torch.cat([d1, d2, d3, x[1]], 1)), x[1]]",
+   "vine_lines": [
+    80
+   ]
+  },
+  {
+   "id": 42,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 99,
+    "col": 20,
+    "end_line": 99,
+    "end_col": 64
+   },
+   "text": "self.conv6(torch.cat([d1, d2, d3, x[1]], 1))",
+   "vine_lines": []
+  },
+  {
+   "id": 43,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 99,
+    "col": 31,
+    "end_line": 99,
+    "end_col": 63
+   },
+   "text": "torch.cat([d1, d2, d3, x[1]], 1)",
+   "vine_lines": []
+  },
+  {
+   "id": 44,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 99,
+    "col": 31,
+    "end_line": 99,
+    "end_col": 63
+   },
+   "text": "torch.cat([d1, d2, d3, x[1]], 1)",
+   "vine_lines": [
+    77
+   ]
+  },
+  {
+   "id": 45,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 99,
+    "col": 54,
+    "end_line": 99,
+    "end_col": 58
+   },
+   "text": "x[1]",
+   "vine_lines": [
+    76
+   ]
+  },
+  {
+   "id": 46,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 99,
+    "col": 20,
+    "end_line": 99,
+    "end_col": 64
+   },
+   "text": "self.conv6(torch.cat([d1, d2, d3, x[1]], 1))",
+   "vine_lines": [
+    78
+   ]
+  },
+  {
+   "id": 47,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 99,
+    "col": 66,
+    "end_line": 99,
+    "end_col": 70
+   },
+   "text": "x[1]",
+   "vine_lines": [
+    79
+   ]
+  },
+  {
+   "id": 48,
+   "kind": "function",
+   "function": "timm.models.selecsls:SelecSlsBlock.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 87,
+    "col": 4,
+    "end_line": 99,
+    "end_col": 71
+   },
+   "text": "def forward(self, x: List[torch.Tensor]) -> List[torch.Tensor]:\n    if not isinstance(x, list):\n        x = [x]\n    asse",
+   "vine_lines": [
+    50,
+    51,
+    52,
+    53,
+    54
+   ]
+  },
+  {
+   "id": 49,
+   "kind": "if",
+   "function": "timm.models.selecsls:SelectSeq.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 43,
+    "col": 8,
+    "end_line": 46,
+    "end_col": 38
+   },
+   "text": "if self.mode == 'index':\n    return x[self.index]\nelse:\n    return torch.cat(x, dim=1)",
+   "vine_lines": [
+    126,
+    130,
+    133
+   ]
+  },
+  {
+   "id": 50,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelectSeq.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 43,
+    "col": 11,
+    "end_line": 43,
+    "end_col": 31
+   },
+   "text": "self.mode == 'index'",
+   "vine_lines": [
+    125
+   ]
+  },
+  {
+   "id": 51,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelectSeq.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 43,
+    "col": 11,
+    "end_line": 43,
+    "end_col": 20
+   },
+   "text": "self.mode",
+   "vine_lines": [
+    124
+   ]
+  },
+  {
+   "id": 52,
+   "kind": "return",
+   "function": "timm.models.selecsls:SelectSeq.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 44,
+    "col": 12,
+    "end_line": 44,
+    "end_col": 32
+   },
+   "text": "return x[self.index]",
+   "vine_lines": [
+    129
+   ]
+  },
+  {
+   "id": 53,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelectSeq.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 44,
+    "col": 19,
+    "end_line": 44,
+    "end_col": 32
+   },
+   "text": "x[self.index]",
+   "vine_lines": [
+    128
+   ]
+  },
+  {
+   "id": 54,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelectSeq.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 44,
+    "col": 21,
+    "end_line": 44,
+    "end_col": 31
+   },
+   "text": "self.index",
+   "vine_lines": [
+    127
+   ]
+  },
+  {
+   "id": 55,
+   "kind": "return",
+   "function": "timm.models.selecsls:SelectSeq.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 46,
+    "col": 12,
+    "end_line": 46,
+    "end_col": 38
+   },
+   "text": "return torch.cat(x, dim=1)",
+   "vine_lines": [
+    132
+   ]
+  },
+  {
+   "id": 56,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelectSeq.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 46,
+    "col": 19,
+    "end_line": 46,
+    "end_col": 38
+   },
+   "text": "torch.cat(x, dim=1)",
+   "vine_lines": []
+  },
+  {
+   "id": 57,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelectSeq.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 46,
+    "col": 19,
+    "end_line": 46,
+    "end_col": 38
+   },
+   "text": "torch.cat(x, dim=1)",
+   "vine_lines": [
+    131
+   ]
+  },
+  {
+   "id": 58,
+   "kind": "function",
+   "function": "timm.models.selecsls:SelectSeq.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 42,
+    "col": 4,
+    "end_line": 46,
+    "end_col": 38
+   },
+   "text": "def forward(self, x) -> torch.Tensor:\n    if self.mode == 'index':\n        return x[self.index]\n    else:\n        return",
+   "vine_lines": [
+    123
+   ]
+  },
+  {
+   "id": 59,
+   "kind": "for",
+   "function": "timm.models.selecsls:SequentialList.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 31,
+    "col": 8,
+    "end_line": 32,
+    "end_col": 25
+   },
+   "text": "for module in self:\n    x = module(x)",
+   "vine_lines": [
+    140,
+    141,
+    144
+   ]
+  },
+  {
+   "id": 60,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SequentialList.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 32,
+    "col": 12,
+    "end_line": 32,
+    "end_col": 25
+   },
+   "text": "x = module(x)",
+   "vine_lines": [
+    143
+   ]
+  },
+  {
+   "id": 61,
+   "kind": "call",
+   "function": "timm.models.selecsls:SequentialList.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 32,
+    "col": 16,
+    "end_line": 32,
+    "end_col": 25
+   },
+   "text": "module(x)",
+   "vine_lines": [
+    142
+   ]
+  },
+  {
+   "id": 62,
+   "kind": "return",
+   "function": "timm.models.selecsls:SequentialList.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 33,
+    "col": 8,
+    "end_line": 33,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    145
+   ]
+  },
+  {
+   "id": 63,
+   "kind": "function",
+   "function": "timm.models.selecsls:SequentialList.forward",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 30,
+    "col": 4,
+    "end_line": 33,
+    "end_col": 16
+   },
+   "text": "def forward(self, x) -> List[torch.Tensor]:\n    for module in self:\n        x = module(x)\n    return x",
+   "vine_lines": [
+    138,
+    139
+   ]
+  },
+  {
+   "id": 64,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SelecSls.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 179,
+    "col": 8,
+    "end_line": 179,
+    "end_col": 24
+   },
+   "text": "x = self.stem(x)",
+   "vine_lines": [
+    97
+   ]
+  },
+  {
+   "id": 65,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSls.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 179,
+    "col": 12,
+    "end_line": 179,
+    "end_col": 24
+   },
+   "text": "self.stem(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 66,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSls.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 179,
+    "col": 12,
+    "end_line": 179,
+    "end_col": 24
+   },
+   "text": "self.stem(x)",
+   "vine_lines": [
+    96
+   ]
+  },
+  {
+   "id": 67,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SelecSls.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 180,
+    "col": 8,
+    "end_line": 180,
+    "end_col": 28
+   },
+   "text": "x = self.features(x)",
+   "vine_lines": [
+    99
+   ]
+  },
+  {
+   "id": 68,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSls.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 180,
+    "col": 12,
+    "end_line": 180,
+    "end_col": 28
+   },
+   "text": "self.features(x)",
+   "vine_lines": [
+    98
+   ]
+  },
+  {
+   "id": 69,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SelecSls.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 181,
+    "col": 8,
+    "end_line": 181,
+    "end_col": 39
+   },
+   "text": "x = self.head(self.from_seq(x))",
+   "vine_lines": [
+    102
+   ]
+  },
+  {
+   "id": 70,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSls.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 181,
+    "col": 12,
+    "end_line": 181,
+    "end_col": 39
+   },
+   "text": "self.head(self.from_seq(x))",
+   "vine_lines": []
+  },
+  {
+   "id": 71,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSls.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 181,
+    "col": 22,
+    "end_line": 181,
+    "end_col": 38
+   },
+   "text": "self.from_seq(x)",
+   "vine_lines": [
+    100
+   ]
+  },
+  {
+   "id": 72,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSls.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 181,
+    "col": 12,
+    "end_line": 181,
+    "end_col": 39
+   },
+   "text": "self.head(self.from_seq(x))",
+   "vine_lines": [
+    101
+   ]
+  },
+  {
+   "id": 73,
+   "kind": "return",
+   "function": "timm.models.selecsls:SelecSls.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 182,
+    "col": 8,
+    "end_line": 182,
+    "end_col": 16
+   },
+   "text": "return x",
+   "vine_lines": [
+    103
+   ]
+  },
+  {
+   "id": 74,
+   "kind": "function",
+   "function": "timm.models.selecsls:SelecSls.forward_features",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 178,
+    "col": 4,
+    "end_line": 182,
+    "end_col": 16
+   },
+   "text": "def forward_features(self, x):\n    x = self.stem(x)\n    x = self.features(x)\n    x = self.head(self.from_seq(x))\n    ret",
+   "vine_lines": [
+    95
+   ]
+  },
+  {
+   "id": 75,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SelecSls.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 185,
+    "col": 8,
+    "end_line": 185,
+    "end_col": 31
+   },
+   "text": "x = self.global_pool(x)",
+   "vine_lines": [
+    109
+   ]
+  },
+  {
+   "id": 76,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSls.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 185,
+    "col": 12,
+    "end_line": 185,
+    "end_col": 31
+   },
+   "text": "self.global_pool(x)",
+   "vine_lines": [
+    108
+   ]
+  },
+  {
+   "id": 77,
+   "kind": "assign",
+   "function": "timm.models.selecsls:SelecSls.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 186,
+    "col": 8,
+    "end_line": 186,
+    "end_col": 29
+   },
+   "text": "x = self.head_drop(x)",
+   "vine_lines": [
+    111
+   ]
+  },
+  {
+   "id": 78,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSls.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 186,
+    "col": 12,
+    "end_line": 186,
+    "end_col": 29
+   },
+   "text": "self.head_drop(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 79,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSls.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 186,
+    "col": 12,
+    "end_line": 186,
+    "end_col": 29
+   },
+   "text": "self.head_drop(x)",
+   "vine_lines": [
+    110
+   ]
+  },
+  {
+   "id": 80,
+   "kind": "return",
+   "function": "timm.models.selecsls:SelecSls.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 187,
+    "col": 8,
+    "end_line": 187,
+    "end_col": 46
+   },
+   "text": "return x if pre_logits else self.fc(x)",
+   "vine_lines": [
+    119
+   ]
+  },
+  {
+   "id": 81,
+   "kind": "if_expression",
+   "function": "timm.models.selecsls:SelecSls.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 187,
+    "col": 15,
+    "end_line": 187,
+    "end_col": 46
+   },
+   "text": "x if pre_logits else self.fc(x)",
+   "vine_lines": [
+    112,
+    113,
+    114,
+    115,
+    117,
+    118
+   ]
+  },
+  {
+   "id": 82,
+   "kind": "call",
+   "function": "timm.models.selecsls:SelecSls.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 187,
+    "col": 36,
+    "end_line": 187,
+    "end_col": 46
+   },
+   "text": "self.fc(x)",
+   "vine_lines": []
+  },
+  {
+   "id": 83,
+   "kind": "leaf",
+   "function": "timm.models.selecsls:SelecSls.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 187,
+    "col": 36,
+    "end_line": 187,
+    "end_col": 46
+   },
+   "text": "self.fc(x)",
+   "vine_lines": [
+    116
+   ]
+  },
+  {
+   "id": 84,
+   "kind": "function",
+   "function": "timm.models.selecsls:SelecSls.forward_head",
+   "py": {
+    "file": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py",
+    "line": 184,
+    "col": 4,
+    "end_line": 187,
+    "end_col": 46
+   },
+   "text": "def forward_head(self, x, pre_logits: bool=False):\n    x = self.global_pool(x)\n    x = self.head_drop(x)\n    return x if",
+   "vine_lines": [
+    107
+   ]
+  }
+ ],
+ "dataflow_edges": [
+  {
+   "from": 1,
+   "to": 2,
+   "value": "call"
+  },
+  {
+   "from": 2,
+   "to": 0,
+   "value": "t_0"
+  },
+  {
+   "from": 0,
+   "to": 4,
+   "value": "x"
+  },
+  {
+   "from": 4,
+   "to": 5,
+   "value": "call"
+  },
+  {
+   "from": 5,
+   "to": 3,
+   "value": "t_1"
+  },
+  {
+   "from": 3,
+   "to": 6,
+   "value": "x"
+  },
+  {
+   "from": 9,
+   "to": 8,
+   "value": "t_0"
+  },
+  {
+   "from": 8,
+   "to": 11,
+   "value": "x"
+  },
+  {
+   "from": 11,
+   "to": 10,
+   "value": "t_1"
+  },
+  {
+   "from": 10,
+   "to": 12,
+   "value": "x"
+  },
+  {
+   "from": 16,
+   "to": 17,
+   "value": "call"
+  },
+  {
+   "from": 17,
+   "to": 15,
+   "value": "t_0"
+  },
+  {
+   "from": 15,
+   "to": 14,
+   "value": "t_1"
+  },
+  {
+   "from": 18,
+   "to": 21,
+   "value": "x"
+  },
+  {
+   "from": 21,
+   "to": 20,
+   "value": "t_2"
+  },
+  {
+   "from": 20,
+   "to": 22,
+   "value": "call"
+  },
+  {
+   "from": 22,
+   "to": 19,
+   "value": "t_3"
+  },
+  {
+   "from": 19,
+   "to": 25,
+   "value": "d1"
+  },
+  {
+   "from": 25,
+   "to": 26,
+   "value": "call"
+  },
+  {
+   "from": 26,
+   "to": 24,
+   "value": "t_4"
+  },
+  {
+   "from": 24,
+   "to": 27,
+   "value": "call"
+  },
+  {
+   "from": 27,
+   "to": 23,
+   "value": "t_5"
+  },
+  {
+   "from": 23,
+   "to": 30,
+   "value": "d2"
+  },
+  {
+   "from": 30,
+   "to": 31,
+   "value": "call"
+  },
+  {
+   "from": 31,
+   "to": 29,
+   "value": "t_6"
+  },
+  {
+   "from": 29,
+   "to": 32,
+   "value": "call"
+  },
+  {
+   "from": 32,
+   "to": 28,
+   "value": "t_7"
+  },
+  {
+   "from": 34,
+   "to": 33,
+   "value": "t_8"
+  },
+  {
+   "from": 37,
+   "to": 38,
+   "value": "call"
+  },
+  {
+   "from": 19,
+   "to": 38,
+   "value": "d1"
+  },
+  {
+   "from": 23,
+   "to": 38,
+   "value": "d2"
+  },
+  {
+   "from": 28,
+   "to": 38,
+   "value": "d3"
+  },
+  {
+   "from": 38,
+   "to": 36,
+   "value": "t_9"
+  },
+  {
+   "from": 36,
+   "to": 39,
+   "value": "call"
+  },
+  {
+   "from": 39,
+   "to": 35,
+   "value": "t_10"
+  },
+  {
+   "from": 35,
+   "to": 40,
+   "value": "out"
+  },
+  {
+   "from": 35,
+   "to": 40,
+   "value": "out"
+  },
+  {
+   "from": 43,
+   "to": 44,
+   "value": "call"
+  },
+  {
+   "from": 19,
+   "to": 44,
+   "value": "d1"
+  },
+  {
+   "from": 23,
+   "to": 44,
+   "value": "d2"
+  },
+  {
+   "from": 28,
+   "to": 44,
+   "value": "d3"
+  },
+  {
+   "from": 18,
+   "to": 45,
+   "value": "x"
+  },
+  {
+   "from": 45,
+   "to": 44,
+   "value": "t_11"
+  },
+  {
+   "from": 44,
+   "to": 42,
+   "value": "t_12"
+  },
+  {
+   "from": 42,
+   "to": 46,
+   "value": "call"
+  },
+  {
+   "from": 46,
+   "to": 41,
+   "value": "t_13"
+  },
+  {
+   "from": 18,
+   "to": 47,
+   "value": "x"
+  },
+  {
+   "from": 47,
+   "to": 41,
+   "value": "t_14"
+  },
+  {
+   "from": 51,
+   "to": 50,
+   "value": "t_0"
+  },
+  {
+   "from": 50,
+   "to": 49,
+   "value": "t_1"
+  },
+  {
+   "from": 54,
+   "to": 53,
+   "value": "t_2"
+  },
+  {
+   "from": 53,
+   "to": 52,
+   "value": "t_3"
+  },
+  {
+   "from": 56,
+   "to": 57,
+   "value": "call"
+  },
+  {
+   "from": 57,
+   "to": 55,
+   "value": "t_4"
+  },
+  {
+   "from": 61,
+   "to": 60,
+   "value": "t_1"
+  },
+  {
+   "from": 60,
+   "to": 62,
+   "value": "x"
+  },
+  {
+   "from": 65,
+   "to": 66,
+   "value": "call"
+  },
+  {
+   "from": 66,
+   "to": 64,
+   "value": "t_0"
+  },
+  {
+   "from": 64,
+   "to": 68,
+   "value": "x"
+  },
+  {
+   "from": 68,
+   "to": 67,
+   "value": "t_1"
+  },
+  {
+   "from": 67,
+   "to": 71,
+   "value": "x"
+  },
+  {
+   "from": 71,
+   "to": 70,
+   "value": "t_2"
+  },
+  {
+   "from": 70,
+   "to": 72,
+   "value": "call"
+  },
+  {
+   "from": 72,
+   "to": 69,
+   "value": "t_3"
+  },
+  {
+   "from": 69,
+   "to": 73,
+   "value": "x"
+  },
+  {
+   "from": 76,
+   "to": 75,
+   "value": "t_0"
+  },
+  {
+   "from": 75,
+   "to": 78,
+   "value": "x"
+  },
+  {
+   "from": 78,
+   "to": 79,
+   "value": "call"
+  },
+  {
+   "from": 79,
+   "to": 77,
+   "value": "t_1"
+  },
+  {
+   "from": 77,
+   "to": 81,
+   "value": "x"
+  },
+  {
+   "from": 77,
+   "to": 82,
+   "value": "x"
+  },
+  {
+   "from": 82,
+   "to": 83,
+   "value": "call"
+  },
+  {
+   "from": 83,
+   "to": 81,
+   "value": "t_3"
+  }
+ ],
+ "control_edges": [
+  {
+   "parent": 14,
+   "child": 14
+  },
+  {
+   "parent": 14,
+   "child": 18
+  },
+  {
+   "parent": 14,
+   "child": 14
+  },
+  {
+   "parent": 33,
+   "child": 33
+  },
+  {
+   "parent": 33,
+   "child": 38
+  },
+  {
+   "parent": 33,
+   "child": 39
+  },
+  {
+   "parent": 33,
+   "child": 35
+  },
+  {
+   "parent": 33,
+   "child": 40
+  },
+  {
+   "parent": 33,
+   "child": 33
+  },
+  {
+   "parent": 33,
+   "child": 45
+  },
+  {
+   "parent": 33,
+   "child": 44
+  },
+  {
+   "parent": 33,
+   "child": 46
+  },
+  {
+   "parent": 33,
+   "child": 47
+  },
+  {
+   "parent": 33,
+   "child": 41
+  },
+  {
+   "parent": 33,
+   "child": 33
+  },
+  {
+   "parent": 49,
+   "child": 49
+  },
+  {
+   "parent": 49,
+   "child": 54
+  },
+  {
+   "parent": 49,
+   "child": 53
+  },
+  {
+   "parent": 49,
+   "child": 52
+  },
+  {
+   "parent": 49,
+   "child": 49
+  },
+  {
+   "parent": 49,
+   "child": 57
+  },
+  {
+   "parent": 49,
+   "child": 55
+  },
+  {
+   "parent": 49,
+   "child": 49
+  },
+  {
+   "parent": 59,
+   "child": 59
+  },
+  {
+   "parent": 59,
+   "child": 59
+  },
+  {
+   "parent": 59,
+   "child": 61
+  },
+  {
+   "parent": 59,
+   "child": 60
+  },
+  {
+   "parent": 59,
+   "child": 59
+  },
+  {
+   "parent": 81,
+   "child": 81
+  },
+  {
+   "parent": 81,
+   "child": 81
+  },
+  {
+   "parent": 81,
+   "child": 81
+  },
+  {
+   "parent": 81,
+   "child": 83
+  },
+  {
+   "parent": 81,
+   "child": 81
+  },
+  {
+   "parent": 81,
+   "child": 81
+  }
+ ],
+ "leaves": [
+  "k_getattr_index/1",
+  "k_getattr_is_first/1",
+  "k_getattr_mode/1",
+  "k_isinstance/2",
+  "k_m_conv1/2",
+  "k_m_conv2/2",
+  "k_m_conv3/2",
+  "k_m_conv4/2",
+  "k_m_conv5/2",
+  "k_m_conv6/2",
+  "k_m_fc/2",
+  "k_m_flatten/2",
+  "k_m_head/2",
+  "k_m_head_drop/2",
+  "k_m_pool/2",
+  "k_m_stem/2",
+  "k_op_eq/2",
+  "k_op_getitem/2",
+  "k_op_not/1",
+  "k_torch_cat/2"
+ ],
+ "type_conflicts": [
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:88",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:88",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:88",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:43",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:43",
+   "a": "T_Any",
+   "b": "Bool"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:32",
+   "a": "T_Any",
+   "b": "T_SequentialList"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:32",
+   "a": "T_Any",
+   "b": "List[T_Tensor]"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:32",
+   "a": "List[T_Tensor]",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:33",
+   "a": "T_Any",
+   "b": "List[T_Tensor]"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:32",
+   "a": "T_Any",
+   "b": "List[T_Tensor]"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:180",
+   "a": "T_SelecSls",
+   "b": "T_SequentialList"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:180",
+   "a": "T_Any",
+   "b": "List[T_Tensor]"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:180",
+   "a": "List[T_Tensor]",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:181",
+   "a": "T_SelecSls",
+   "b": "T_SelectSeq"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:181",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:181",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:180",
+   "a": "T_Any",
+   "b": "List[T_Tensor]"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:181",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:185",
+   "a": "T_SelecSls",
+   "b": "T_SelectAdaptivePool2d"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:187",
+   "a": "T_Any",
+   "b": "T_Tensor"
+  },
+  {
+   "site": ".venv/lib/python3.12/site-packages/timm/models/selecsls.py:187",
+   "a": "T_Tensor",
+   "b": "T_Any"
+  }
+ ]
+}

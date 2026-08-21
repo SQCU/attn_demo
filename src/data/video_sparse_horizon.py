@@ -8,41 +8,40 @@ import torch
 
 from .video_serial_ring import (
     AvcSerialProgramRing,
-    release_avc_serial_program,
+    avc_serial_slot_properties_contain,
+    replace_avc_serial_program_ring_slot,
+    union_avc_serial_slot_properties,
 )
+from .video_serial_cuda import AvcMacroblockPublicationOperand
 from .video_source_plan import (
     DirectVideoSourcePlan,
     select_direct_video_resident_group,
 )
 from .video_sparse_corpus import DirectVideoCorpus
 from .video_sparse_resident_execution import (
-    VideoResidentSampleGroup,
-    resolve_video_resident_sample_group,
-    stage_video_resident_sample_group,
+    VideoResidentProgramGroup,
+    release_video_resident_program_group,
+    resolve_video_resident_program_group,
+    stage_video_resident_program_group,
 )
 
 
 class VideoSparseHorizon(NamedTuple):
-    """One future relation and two bounded resident execution slots."""
+    """One future relation and two bounded resident syntax slots."""
 
     plan: DirectVideoSourcePlan
     ring: AvcSerialProgramRing
-    groups: tuple[VideoResidentSampleGroup | None, ...]
+    groups: tuple[VideoResidentProgramGroup | None, ...]
     corpus: DirectVideoCorpus
     descriptors: torch.Tensor
     stream: torch.cuda.Stream
-    coefficient_budget: int
-    scale_count: int
-    target_coarsest_dimension: int
-    minimum_levels: int
-    cells_per_brick: int
-    contribution_rows_per_macroblock_scale: int
+    publication: AvcMacroblockPublicationOperand
 
 
 def issue_video_sparse_horizon_group(
     horizon: VideoSparseHorizon,
     program_slot: int,
-) -> tuple[VideoResidentSampleGroup, VideoSparseHorizon]:
+) -> tuple[VideoResidentProgramGroup, VideoSparseHorizon]:
     """Issue one future resident group without a host-visible wait."""
 
     physical = program_slot % len(horizon.ring.slots)
@@ -50,32 +49,35 @@ def issue_video_sparse_horizon_group(
     if resident is not None and resident.plan.program_slot == program_slot:
         return resident, horizon
     if resident is not None:
-        release_avc_serial_program(
-            horizon.ring, resident.staged_program, horizon.stream
+        release_video_resident_program_group(
+            resident, horizon.ring, horizon.stream
         )
     corpus = horizon.corpus
-    resident, ring = stage_video_resident_sample_group(
+    ring = horizon.ring
+    required = horizon.plan.program_storage[program_slot]
+    available = ring.slots[physical].properties
+    if not avc_serial_slot_properties_contain(available, required):
+        ring = replace_avc_serial_program_ring_slot(
+            ring,
+            horizon.publication.publish_all,
+            physical,
+            properties=union_avc_serial_slot_properties(
+                available, required
+            ),
+            maximum_macroblock_width=corpus.maximum_macroblock_width,
+            topology_macroblocks_per_packet=(
+                corpus.maximum_macroblock_width
+                * corpus.maximum_macroblock_height
+            ),
+        )
+    resident, ring = stage_video_resident_program_group(
         select_direct_video_resident_group(horizon.plan, program_slot),
-        ring=horizon.ring,
+        ring=ring,
         corpus=corpus,
         descriptors=horizon.descriptors,
         stream=horizon.stream,
         ring_slot=physical,
-        packet_capacity=horizon.plan.program_storage.packet_capacity,
-        macroblocks_per_packet=(
-            corpus.maximum_macroblock_width
-            * corpus.maximum_macroblock_height
-        ),
-        maximum_macroblock_height=corpus.maximum_macroblock_height,
-        maximum_macroblock_width=corpus.maximum_macroblock_width,
-        coefficient_budget=horizon.coefficient_budget,
-        scale_count=horizon.scale_count,
-        target_coarsest_dimension=horizon.target_coarsest_dimension,
-        minimum_levels=horizon.minimum_levels,
-        cells_per_brick=horizon.cells_per_brick,
-        contribution_rows_per_macroblock_scale=(
-            horizon.contribution_rows_per_macroblock_scale
-        ),
+        publication=horizon.publication,
     )
     groups = list(horizon.groups)
     groups[physical] = resident
@@ -85,7 +87,7 @@ def issue_video_sparse_horizon_group(
 def claim_video_sparse_horizon_group(
     horizon: VideoSparseHorizon,
     program_slot: int,
-) -> tuple[VideoResidentSampleGroup, VideoSparseHorizon]:
+) -> tuple[VideoResidentProgramGroup, VideoSparseHorizon]:
     """Claim a previously issued group, resolving only physical overflow."""
 
     resident, horizon = issue_video_sparse_horizon_group(
@@ -93,7 +95,7 @@ def claim_video_sparse_horizon_group(
     )
     physical = program_slot % len(horizon.ring.slots)
     corpus = horizon.corpus
-    resident, ring = resolve_video_resident_sample_group(
+    resident, ring = resolve_video_resident_program_group(
         resident,
         ring=horizon.ring,
         corpus=corpus,
@@ -105,6 +107,7 @@ def claim_video_sparse_horizon_group(
             * corpus.maximum_macroblock_height
         ),
         maximum_macroblock_width=corpus.maximum_macroblock_width,
+        publication=horizon.publication,
     )
     groups = list(horizon.groups)
     groups[physical] = resident
@@ -131,8 +134,8 @@ def release_video_sparse_horizon(horizon: VideoSparseHorizon) -> None:
 
     for resident in horizon.groups:
         if resident is not None:
-            release_avc_serial_program(
-                horizon.ring, resident.staged_program, horizon.stream
+            release_video_resident_program_group(
+                resident, horizon.ring, horizon.stream
             )
 
 
