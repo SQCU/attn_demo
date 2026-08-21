@@ -74,13 +74,19 @@ def build(models: list[str], samples_root: Path, plan_root: str = "plans") -> di
         sample_dir = samples_root / name
         plan = sample_dir / PLAN_FILENAME
         if not plan.exists():
-            # A drawn model without a plan is a RECORDED exclusion, not a
-            # silent drop. The two upstream causes (static stage failed /
-            # no GEMM sites) are indistinguishable here; the code says so.
-            print(f"exclude {name}: no precision plan (static stage failed or no GEMM sites)")
+            # A drawn model without a plan is still MEASURED: the draw is
+            # the k, and every drawn model materializes its baseline
+            # differences (eager, inductor, half, graphs). Excluding it
+            # was a file-drawer — a no-GEMM network is where a structural
+            # approach has the most relative headroom, and the planner's
+            # GEMM anchoring is a planner fact, not a measurement fact.
+            print(f"baseline-only {name}: no precision plan (measured without interventions)")
             entries[name] = {
-                "excluded": "plan_missing: no precision plan artifact "
-                            "(static stage failed or no GEMM sites — indistinguishable here)",
+                "plan": None,
+                "baseline_only": "plan_missing: no precision plan artifact "
+                                 "(static stage failed or no GEMM sites — indistinguishable here)",
+                "cudagraph_safe": False,
+                "host_sync_instances": 0,
             }
             continue
         plan_sha256, sha_error = attempt(_sha256_file, plan)

@@ -70,7 +70,7 @@ WATERFALL_SCHEMA = 1
 # the waterfall's presentation order. Selection itself is min-by-ms; the
 # order only breaks ties, explicitly (census: min() over a dict broke
 # ties by insertion order, an undeclared priority).
-CANDIDATE_ORDER = ("inductor", "typed", "typed-salvage", "typed-graph", "reduce-overhead", "half", "half-graph", "tensorrt", "tensorrt-graph")
+CANDIDATE_ORDER = ("eager", "inductor", "typed", "typed-salvage", "typed-graph", "reduce-overhead", "half", "half-graph", "tensorrt", "tensorrt-graph")
 
 # Mechanisms a certified kind can fire through (decision records from the
 # typed backend carry mechanism names; predictions carry kinds).
@@ -179,6 +179,11 @@ def portfolio_fold(candidates: dict, allow_reduce_overhead: bool) -> dict:
         "candidates": viable,
         "choice": choice,
         "gain_vs_inductor": round(viable["inductor"] / viable[choice], ROUND_RATIO_DIGITS),
+        # d_leg/d_eager for EVERY viable leg: the fully materializable
+        # difference object. Absent legs are absent rows, never nulls
+        # standing where a computable ratio could be (file-drawer guard).
+        "vs_eager": ({leg: round(viable["eager"] / ms, ROUND_RATIO_DIGITS)
+                      for leg, ms in viable.items()} if "eager" in viable else None),
         # The required baseline (2026-08-21 requirement shift): dominance
         # over TensorRT is structural when it is viable in this table;
         # absent/failed TRT is a named row, and gain_vs_tensorrt is None
@@ -222,6 +227,8 @@ def measure(name: str, plan: dict, allow_reduce_overhead: bool, evidence,
     call = autocast_call(model)
 
     with inductor_counterfactual.capture() as snapshots:
+        eager = run_candidate("eager", lambda: call, batch)
+        candidates["eager"] = {**candidate_record(eager), "parity_exempt": "eager_baseline"}
         baseline = run_candidate(
             "inductor", lambda: torch.compile(call, backend="inductor"), batch,
         )
@@ -669,6 +676,18 @@ def main() -> None:
             # Drawn-but-unplanned models get a ledgered row instead of
             # vanishing, so the draw and the measurement reconcile.
             return {"row_schema": ROW_SCHEMA, "model": name, "excluded": entry["excluded"]}
+        if entry.get("plan") is None:
+            # Baseline-only: a drawn model with no plan is still measured
+            # (the draw is the k; the eager/inductor/half differences
+            # materialize regardless of whether any intervention exists).
+            record, _survivors = measure(
+                name, {}, bool(entry.get("cudagraph_safe")), evidence, evidence_reason,
+                numeric_config, {"path": None, "sha256": None, "verified": False,
+                                 "baseline_only": entry.get("baseline_only")},
+            )
+            if header.get("draw_seed") is not None:
+                record["draw_seed"] = header["draw_seed"]
+            return record
         # The plan-file load lives inside the runner's error channel: a
         # missing or corrupt plan file becomes this model's error row
         # instead of aborting the remaining models of the round.
