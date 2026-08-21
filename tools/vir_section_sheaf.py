@@ -101,17 +101,98 @@ def build_sections(sample_dir: Path) -> tuple:
     return sections, edges
 
 
+def trt_leg_sections(absorption: dict, pygraph: dict, incident: dict, fresh) -> tuple:
+    """TRT's absorbed fusion regions as sections over the SAME pygraph base.
+
+    The join is by shared reference to the same program element: an ONNX
+    origin '/blocks/blocks.0/attn/qkv/MatMul' names the submodule
+    attribute the reference program calls; the pygraph node's own
+    recorded expression text carries that call. Instance prefixes
+    (blocks.0 vs blocks.7) become PARAMETERS of the section, not part of
+    the base region — the callgraph is per-source-function, and TRT's
+    per-instance repetition is multiplicity data, exactly what gluing
+    with parametric features absorbs.
+
+    Feature terms have the SAME arity as the VIR leg (unknowns are
+    variables), so the two legs meet in ONE combine: a TRT section
+    spanning several nodes attempts to glue THROUGH its span — merging
+    the cover where the typed leg agrees, and surfacing an interleg
+    obstruction wherever TRT claims a fusion across a value whose typed
+    enrichments clash (the subsheaf's empty stalk, computed).
+    """
+
+    node_by_id = {n["id"]: n for n in pygraph.get("nodes", [])}
+    call_nodes = [n for n in pygraph.get("nodes", []) if n.get("kind") in ("call", "leaf", "assign", "expr")]
+    sections = []
+    unmapped = 0
+    for region_index, region in enumerate(absorption.get("regions", [])):
+        origins = region.get("origins") or []
+        attrs = set()
+        instances = set()
+        for origin in origins:
+            parts = [p for p in origin.split("/") if p]
+            if len(parts) >= 2:
+                attrs.add(parts[-2].rsplit(".", 1)[-1])
+                instances.add("/".join(parts[:-1]))
+        if not attrs:
+            unmapped += 1
+            continue
+        matched = {n["id"] for n in call_nodes
+                   if any(f".{attr}(" in (n.get("text") or "") or
+                          f"self.{attr}" in (n.get("text") or "") for attr in attrs)}
+        if not matched:
+            unmapped += 1
+            continue
+        features = {}
+        for node_id in matched:
+            for value in incident.get(node_id, ()):  # same value keys as the VIR leg
+                features[value] = (Var(f"tty{next(fresh)}"), Var(f"tacc{next(fresh)}"),
+                                   Var(f"tcar{next(fresh)}"))
+        if not features:
+            unmapped += 1
+            continue
+        sections.append(Section(frozenset(matched), features,
+                                provider=f"trt:{region.get('type', 'region')}",
+                                params={"nodes": len(matched),
+                                        "trt_region": region_index,
+                                        "fused_members": region.get("fused_members", 1),
+                                        "instances": len(instances)}))
+    return sections, unmapped
+
+
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("sample_dir")
     parser.add_argument("--out", default="callgraph.section_sheaf.json")
+    parser.add_argument("--trt-absorption", default=None,
+                        help="trt_absorption.json path; adds the TRT leg's sections")
+    parser.add_argument("--model", default=None,
+                        help="absorption key (defaults to the sample dir name)")
     arguments = parser.parse_args()
     sample_dir = Path(arguments.sample_dir)
     sections, edges = build_sections(sample_dir)
 
+    trt_count = 0
+    if arguments.trt_absorption:
+        pygraph = json.loads((sample_dir / "callgraph.pygraph.json").read_text())
+        incident: dict = {}
+        for edge in edges:
+            incident.setdefault(edge["from"], set()).add(edge["value"])
+            incident.setdefault(edge["to"], set()).add(edge["value"])
+        absorption_all = json.loads(Path(arguments.trt_absorption).read_text())
+        key = arguments.model or sample_dir.name
+        absorption = absorption_all.get(key, absorption_all)
+        trt_sections, unmapped = trt_leg_sections(absorption, pygraph, incident, count())
+        trt_count = len(trt_sections)
+        sections = sections + trt_sections
+        print(f"trt leg: {trt_count} region sections joined "
+              f"({unmapped} regions without a graph footprint)")
+
     edge_pairs = {(e["from"], e["to"]) for e in edges}
 
     def adjacent(a: Section, b: Section) -> bool:
+        if a.region & b.region:
+            return True  # overlapping legs meet on shared base nodes
         return any((x, y) in edge_pairs or (y, x) in edge_pairs
                    for x in a.region for y in b.region)
 
@@ -125,6 +206,7 @@ def main() -> None:
     glued, obstructions = sheafify(sections, adjacent, classify)
     report = {
         "sample": sample_dir.name,
+        "trt_leg_sections": trt_count,
         "seed_sections": len(sections),
         "glued_sections": len(glued),
         "sections": [{"nodes": sorted(s.region), "provider": s.provider,
@@ -137,6 +219,12 @@ def main() -> None:
     }
     for o in obstructions:
         report["obstruction_kinds"][o.kind] = report["obstruction_kinds"].get(o.kind, 0) + 1
+    providers = {}
+    for section in glued:
+        tag = ("merged" if "+" in section.provider and "trt" in section.provider
+               else section.provider.split(":")[0])
+        providers[tag] = providers.get(tag, 0) + 1
+    report["glued_providers"] = providers
     out = sample_dir / arguments.out
     write_json_atomic(out, json.loads(json.dumps(report, default=str)))
     print(f"{sample_dir.name}: {len(sections)} seeds -> {len(glued)} glued sections, "
