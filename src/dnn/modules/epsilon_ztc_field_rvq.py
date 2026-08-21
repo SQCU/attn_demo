@@ -320,11 +320,15 @@ class EpsilonZTCFieldRVQ(nn.Module):
                     self.fsq_up.float(),
                 )
                 table_rms = table.pow(2).mean().sqrt().clamp_min(1.0e-6)
+                # Callers pass spread*0.01; recover spread and start the
+                # form at 10% of it: noise small enough not to dominate
+                # the fit, close enough that the decode-group learning
+                # rate can carry it to field scale within a short run.
                 spread = torch.as_tensor(
                     residual_scale,
                     dtype=torch.float32,
                     device=self.field_program_form.device,
-                ).clamp_min(1.0e-6) * 100.0
+                ).clamp_min(1.0e-6) * 10.0
                 self.field_program_form.normal_(
                     mean=0.0,
                     std=float(spread / (latent_dim * table_rms)),

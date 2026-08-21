@@ -33,5 +33,15 @@
     "epsilon_ztc_field": {
       "rvq_fit_weight": 1.0
     }
+  },
+  "optimizer": {
+    "learning_rate_multiplier_by_parameter_prefix": {
+      "a_epsilon_ztc_estimator.rvq.atom_": 50.0,
+      "a_epsilon_ztc_estimator.rvq.field_program_": 50.0,
+      "a_epsilon_ztc_estimator.rvq.position_": 50.0,
+      "b_epsilon_ztc_estimator.rvq.atom_": 50.0,
+      "b_epsilon_ztc_estimator.rvq.field_program_": 50.0,
+      "b_epsilon_ztc_estimator.rvq.position_": 50.0
+    }
   }
 }
