@@ -15,7 +15,7 @@ from .video_sparse_decode import (
     reconstruct_avc_sparse_sample_program_out,
 )
 from .video_sparse_resident_execution import VideoResidentProgramGroup
-from .video_sparse_source_workspace import (
+from .video_sparse_query_workspace import (
     VideoSparseQueryWorkspace,
     allocate_video_sparse_sample_demand_workspace,
 )

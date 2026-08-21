@@ -23,10 +23,12 @@ from .video_sparse_publication_batch import (
     stage_video_sparse_publication_operands_out,
 )
 from .video_sparse_resident_execution import VideoResidentProgramGroup
-from .video_sparse_source_workspace import (
+from .video_sparse_publication_workspace import (
     VideoSparseBatchWorkspace,
     allocate_video_sparse_publication_batch_workspace,
     allocate_video_sparse_publication_output,
+)
+from .video_sparse_query_workspace import (
     allocate_video_sparse_query_workspace,
 )
 from .video_sparse_superwindow import VideoSparseSampleSuperwindow

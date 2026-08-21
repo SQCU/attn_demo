@@ -14,7 +14,7 @@ from .video_sparse_decode import (
     publish_avc_sparse_coefficients_from_samples_out,
 )
 from .video_sparse_resident_execution import VideoResidentProgramGroup
-from .video_sparse_source_workspace import VideoSparseBatchWorkspace
+from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
 from .ztc_rejection import RejectionFamilyConfiguration
 
 
