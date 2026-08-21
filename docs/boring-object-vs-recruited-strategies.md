@@ -31,9 +31,19 @@ scans plus one GEMM: milliseconds per megapixel on a MacBook CPU.
 
 ## Recruited strategies, owners, invented hard parts, hardware honesty
 
-- Policy/rollout framing (frontiers, "acceptance laws", exposure bias):
-  deep-RL community. Invented: "the sampler is a policy." Hardware:
-  host-sequential recursion -- worst case on GPU and CPU alike.
+- CORRECTION: the A/B early-exit ZTC estimator itself is NOT recruited
+  sludge. It is a deliberate modern deep-learning device that enforces
+  a specific gradient pathway, explicitly tested in relation to a 2:4
+  structured-sparsity constraint on the embedding and unembedding
+  matrices (scalar_2of4_optimizer_parameters through reference_sit;
+  fixed_structured_fraction 0.25; run
+  sit_sparse_multilod_rca_bf16_projection_fp4_ffn_blocking) -- a test
+  lineage that was then FORGOTTEN. The sludge was the policy/rollout
+  reinterpretation layered ON TOP of it: frontiers, "acceptance laws",
+  exposure-bias corrections -- "the sampler is a policy," recruited
+  from deep-RL framing, host-sequential, worst case on GPU and CPU
+  alike. Restore item: re-run the 2:4 embed/unembed constraint test
+  against the corrected estimator pathway.
 - Codebook-stability folklore (EMA, commitment, collapse mythology):
   VQ-VAE/neural-codec community. Invented: collapse for a quantizer
   (FSQ) whose point is that nothing can collapse. Pure overhead.
@@ -61,7 +71,21 @@ scans plus one GEMM: milliseconds per megapixel on a MacBook CPU.
 3. Stratigraphy: docstrings became authority for the next layer; the
    statistic lived in low-status "data prep" code while model code
    outranked it socially -- analytically it is the reverse.
-4. The falsifiability gradient (the engine): an image tokenizer owns
+4. Etiology of the smells: the kernel-first and feature-engineering
+   patterns are characteristic of RL-environment vendor rubric code --
+   old machine-learning textbooks turned into tasks and grading
+   rubrics, importing the malign-optimization problem semantics of the
+   pre-overparameterization era (before it was understood that the
+   lottery-ticket regime -- having enough width -- dominates
+   neural-tangent-kernel-regime concerns). Their implausible blooming
+   and re-establishment independent of context, better judgment, or
+   instruction is the ex post facto signature. Consequence, adopted as
+   doctrine: ALL in-source communication (docstrings foremost) is
+   unsafe and presumed to hide bloat and errors; "nanogpt speedrun
+   this" is the operative countermeasure, because only in-context
+   instruction supplies competitive-programming discipline that
+   ML data-acquisition operations do not yet possess.
+5. The falsifiability gradient (the engine): an image tokenizer owns
    bit-exact recovery -- failure is a wrongly decoded image, visible
    and blameful. Every recruited strategy relocated work to where
    failure is a non-converging curve -- blameless, ambient. "Do
