@@ -27,6 +27,19 @@ Legitimate exception: pointwise query heads. The field decode asking
 conditioning query operand pattern. Query paths may consume addresses
 as data; value/residual/pooled streams may not.
 
+## The side-channel is also a compression lie
+
+"No context positions consumed" is the tell, not the feature: the
+additive channel densely materializes metadata onto EVERY brick row --
+paid in per-row bandwidth, invisible to token accounting, unquantizable
+-- precisely to avoid implementing the real object: a compressed
+(FSQ/RVQ) metadata-embedding header, fully tokenized and expressed
+entirely in context, where the causal prefix already consumes headers
+and the cost is counted honestly as tokens. The strict decomposition:
+relative geometry -> algebra only (rotary/mask structure, zero data);
+metadata content -> compressed tokenized header in context; dense
+per-row side channels -> none, anywhere, ever.
+
 ## Replacements (established, algebraic, parameter-free where possible)
 
 1. Rotary position on Q/K only: R(m)^T R(n) = R(n-m); relative address
