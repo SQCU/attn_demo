@@ -416,6 +416,26 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
     body.append("        acc = ct.mma(a, b, acc)")
 
     rename[contraction["out"]] = "acc"
+    # Pre-contraction steps outside the operand chains: the bias/side
+    # prologue. An astype-to-fp32 rooted at a side param IS the hoisted
+    # side load (which already casts fp32) — it renames to that var.
+    # Anything else before the contraction that is not chain/identity/
+    # constant is a named rejection, never an undefined reference.
+    chain_names = {n for n, _st in a_chain} | {n for n, _st in b_chain}
+    for kind_tag, pre_name in order[:contract_position]:
+        if kind_tag != "step" or pre_name in chain_names:
+            continue
+        pre_step = steps[pre_name]
+        if pre_step["prim"] in ("identity", "constant"):
+            continue
+        if pre_step["prim"] == "astype":
+            pre_root = resolve(pre_step.get("args", [None])[0], [False])
+            if pre_root in side_params:
+                if pre_step.get("dtype", "float32") != "float32":
+                    return None, None, f"side_prologue_astype_to: {pre_step.get('dtype')} ({pre_name})"
+                rename[pre_name] = rename[pre_root]
+                continue
+        return None, None, f"pre_contraction_step_unsupported: {pre_step['prim']}:{pre_name}"
     epilogue_lines: list[str] = []
     out_var = "acc"
     folded = {}
@@ -435,14 +455,22 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
         epilogue = [(n, st) for n, st in epilogue if n not in folded]
     for name, step in epilogue:
         slots = []
+        undefined = None
         for slot in step.get("args", []):
             if isinstance(slot, str):
                 resolved = resolve(slot)
                 if resolved == "__transposed_value_in_scalar_position__":
                     return None, None, f"transposed_value_in_scalar_position: {name}"
-                slots.append(rename.get(resolved, str(resolved)))
+                if isinstance(resolved, str) and resolved not in rename:
+                    # An unmapped name would emit as raw source text — the
+                    # poison class; decline by name instead.
+                    undefined = resolved
+                    break
+                slots.append(rename[resolved] if isinstance(resolved, str) else repr(resolved))
             else:
                 slots.append(repr(slot))
+        if undefined is not None:
+            return None, None, f"undefined_slot_reference: {undefined} in {name}"
         if step["prim"] == "astype":
             target = DTYPE_NAME.get(step.get("dtype", "float32"))
             if target is None:

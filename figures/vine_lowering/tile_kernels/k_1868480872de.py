@@ -17,6 +17,6 @@ def kernel(ARG0_1, ARG1_1, ARG2_1, C, tm: ct.Constant, tn: ct.Constant, tk: ct.C
         b = ct.load(ARG1_1, index=(k, bj), shape=(tk, tn))
         b = ct.astype(b, ct.float32)
         acc = ct.mma(a, b, acc)
-    e_add = (acc + convert_element_type)
+    e_add = (acc + s_arg2_1)
     e_convert_element_type_3 = ct.astype(e_add, ct.bfloat16)
     ct.store(C, index=(bi, bj), tile=ct.astype(e_convert_element_type_3, ct.bfloat16))

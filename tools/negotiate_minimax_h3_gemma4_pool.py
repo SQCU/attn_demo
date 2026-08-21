@@ -34,6 +34,7 @@ CALIBRATION_STAGES = (
     (8, 24),
     (16, 48),
     (32, 64),
+    (64, 128),
 )
 CALIBRATION_PROMPT = (
     "Write a continuous sequence of concrete visual-description words. "

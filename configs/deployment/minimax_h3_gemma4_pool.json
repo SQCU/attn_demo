@@ -17,7 +17,7 @@
       ["--model-impl", "vllm"],
       ["--max-model-len", "32768"],
       ["--gpu-memory-utilization", "0.94"],
-      ["--max-num-seqs", "32"],
+      ["--max-num-seqs", "64"],
       ["--max-num-batched-tokens", "32768"],
       ["--limit-mm-per-prompt", "{\"image\":3,\"video\":0,\"audio\":0}"],
       ["--allowed-local-media-path", "/data/h3-query-pool"],

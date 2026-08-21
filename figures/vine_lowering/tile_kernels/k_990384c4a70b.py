@@ -19,7 +19,7 @@ def kernel(ARG0_1, ARG1_1, ARG2_1, ARG3_1, ARG4_1, C, tm: ct.Constant, tn: ct.Co
         b = ct.load(ARG1_1, index=(k, bj), shape=(tk, tn))
         b = ct.astype(b, ct.float32)
         acc = ct.mma(a, b, acc)
-    e_add = (acc + convert_element_type)
+    e_add = (acc + s_arg2_1)
     e_convert_element_type_3 = ct.astype(e_add, ct.bfloat16)
     e_convert_element_type_4 = ct.astype(e_convert_element_type_3, ct.float32)
     e_convert_element_type_5 = ct.astype(s_arg3_1, ct.float32)
