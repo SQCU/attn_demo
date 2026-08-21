@@ -716,12 +716,63 @@ def _stratum_order(
 
 def _probe_quotas(
     available: Mapping[tuple[str, str], int],
-    strata: Sequence[tuple[str, str]],
+    replicas: Sequence[Replica],
+    output_formats: Sequence[str],
     maximum_new_queries: int,
 ) -> Mapping[tuple[str, str], int]:
     remaining = Counter(available)
     quotas: Counter[tuple[str, str]] = Counter()
     admitted = 0
+
+    format_candidates = tuple(
+        tuple(
+            (
+                replicas[(format_index + offset) % len(replicas)].name,
+                output_format,
+            )
+            for offset in range(len(replicas))
+        )
+        for format_index, output_format in enumerate(output_formats)
+    )
+    for candidates in format_candidates:
+        chosen = next(
+            (stratum for stratum in candidates if remaining[stratum] > 0),
+            None,
+        )
+        take = int(chosen is not None and admitted < maximum_new_queries)
+        if chosen is not None:
+            quotas[chosen] += take
+            remaining[chosen] -= take
+            admitted += take
+
+    covered_replicas = frozenset(
+        replica_name
+        for (replica_name, _output_format), count in quotas.items()
+        if count > 0
+    )
+    for replica_index, replica in enumerate(replicas):
+        candidates = tuple(
+            (
+                replica.name,
+                output_formats[(replica_index + offset) % len(output_formats)],
+            )
+            for offset in range(len(output_formats))
+        )
+        chosen = next(
+            (stratum for stratum in candidates if remaining[stratum] > 0),
+            None,
+        )
+        take = int(
+            replica.name not in covered_replicas
+            and chosen is not None
+            and admitted < maximum_new_queries
+        )
+        if chosen is not None:
+            quotas[chosen] += take
+            remaining[chosen] -= take
+            admitted += take
+
+    strata = _stratum_order(replicas, output_formats)
     progress = True
     while admitted < maximum_new_queries and progress:
         before = admitted
@@ -742,7 +793,6 @@ def _probe_selection(
     output_formats: Sequence[str],
     maximum_new_queries: int,
 ) -> frozenset[CompletionKey]:
-    strata = _stratum_order(replicas, output_formats)
     available: Counter[tuple[str, str]] = Counter(
         (replica.name, str(row["output_format"]))
         for row, replica, _identity in _pending_requests(
@@ -752,7 +802,12 @@ def _probe_selection(
             labeler,
         )
     )
-    quotas = _probe_quotas(available, strata, maximum_new_queries)
+    quotas = _probe_quotas(
+        available,
+        replicas,
+        output_formats,
+        maximum_new_queries,
+    )
     selected: set[CompletionKey] = set()
     observed: Counter[tuple[str, str]] = Counter()
     for row, replica, identity in _pending_requests(

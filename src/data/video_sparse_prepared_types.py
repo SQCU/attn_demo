@@ -25,21 +25,21 @@ class VideoSparsePreparedPublication(NamedTuple):
 
 
 class VideoSparsePreparedSuperwindow(NamedTuple):
-    """One reusable sample program and every publication which consumes it."""
+    """One reusable sample program shared by a bounded publication stream."""
 
     program_slot: int
     first_publication_batch: int
+    publication_count: int
     resident: VideoResidentProgramGroup
     sample: VideoSparseSampleSuperwindow
-    publications: tuple[VideoSparsePreparedPublication, ...]
     ready: torch.cuda.Event
     physical_signature: tuple[int, ...]
 
 
-class VideoSparsePublicationProgramOperands(NamedTuple):
-    """Runtime operands shared by the straight-line publication program."""
+class VideoSparsePublicationOperands(NamedTuple):
+    """Runtime operands for exactly one borrowed publication slot."""
 
-    first_publication: int
+    publication_id: int
     resident: VideoResidentProgramGroup
     sample: VideoSparseSampleSuperwindow
     decoding: CompiledVideoDecodeSchedule
@@ -65,5 +65,5 @@ class VideoSparsePublicationProgramOperands(NamedTuple):
 __all__ = [
     "VideoSparsePreparedPublication",
     "VideoSparsePreparedSuperwindow",
-    "VideoSparsePublicationProgramOperands",
+    "VideoSparsePublicationOperands",
 ]

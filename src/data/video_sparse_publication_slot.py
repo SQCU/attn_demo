@@ -4,7 +4,7 @@ from .video_decode_compiler import select_video_publication_batch
 from .video_sparse_decode import bind_avc_sparse_publication_workspace
 from .video_sparse_prepared_types import (
     VideoSparsePreparedPublication,
-    VideoSparsePublicationProgramOperands,
+    VideoSparsePublicationOperands,
 )
 from .video_sparse_publication_batch import (
     publish_video_sparse_batch_out,
@@ -17,15 +17,13 @@ from .video_sparse_publication_workspace import (
 
 
 def prepare_video_sparse_publication_slot(
-    local_publication: int,
     prior: VideoSparsePreparedPublication | None,
-    operands: VideoSparsePublicationProgramOperands,
+    operands: VideoSparsePublicationOperands,
 ) -> VideoSparsePreparedPublication:
     """Fill one borrowed output slot and publish its counted coefficients."""
 
-    publication_id = operands.first_publication + local_publication
     sample_rows = select_video_publication_batch(
-        operands.decoding, publication_id
+        operands.decoding, operands.publication_id
     )
     program_rows = operands.decoding.sample_program_rows[sample_rows]
     batch = (

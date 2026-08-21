@@ -13,6 +13,10 @@ from src.data.video_manifest import load_video_population
 from src.data.video_packet_transport import close_video_packet_descriptors
 from src.data.video_sparse_corpus import open_direct_video_corpus
 from src.data.video_sparse_horizon import release_video_sparse_horizon
+from src.data.video_sparse_publication_issue import (
+    prepare_video_sparse_publication,
+    video_sparse_publication_signature,
+)
 from src.data.video_sparse_source_execution import (
     issue_sample_superwindow,
     plan_sample_ids,
@@ -95,7 +99,12 @@ def open_source(
         plan=None,
         resident_horizon=None,
         sample_superwindows=(None, None),
-        publication_program=None,
+        publication_slots=(None, None),
+        publication_signatures=(None, None),
+        publication_ready_events=(
+            torch.cuda.Event(blocking=False),
+            torch.cuda.Event(blocking=False),
+        ),
         stages=(),
         slots=(),
         next_slot=0,
@@ -189,18 +198,81 @@ def stage_batch(
     window = issue_sample_superwindow(
         source, program_slot, maximum_scale_count
     )
-    publication_id = int(
-        source.plan.decoding.sample_publication_batch_ids[
-            staged.presentation_begin
-        ]
+    publication_id = (
+        staged.presentation_begin // source.publication_window_documents
     )
-    prepared = window.publications[
-        publication_id - window.first_publication_batch
-    ]
+    packet_capacity = source.resident_horizon.ring.slots[
+        program_slot % 2
+    ].properties.packet_capacity
+    signature = video_sparse_publication_signature(
+        window,
+        source.corpus,
+        coefficient_budget=int(source.rejection_family.budget_bounds[1]),
+        scale_count=maximum_scale_count,
+        target_coarsest_dimension=source.target_coarsest_dimension,
+        minimum_levels=source.minimum_levels,
+        cells_per_brick=source.serialization.cells_per_brick,
+        contribution_rows_per_macroblock_scale=(
+            source.contribution_rows_per_macroblock_scale
+        ),
+        packet_capacity=packet_capacity,
+        publication_document_capacity=source.publication_window_documents,
+    )
+    physical = staged.slot_index
+    prior = (
+        source.publication_slots[physical]
+        if source.publication_signatures[physical] == signature
+        else None
+    )
+    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+        source.stream.wait_event(window.ready)
+        prepared = prepare_video_sparse_publication(
+            window,
+            source.plan.decoding,
+            source.plan.sampling.sample_ids,
+            source.corpus,
+            publication_id,
+            coefficient_reference=source.coefficient_reference,
+            coefficient_budget=int(source.rejection_family.budget_bounds[1]),
+            scale_count=maximum_scale_count,
+            target_coarsest_dimension=source.target_coarsest_dimension,
+            minimum_levels=source.minimum_levels,
+            cells_per_brick=source.serialization.cells_per_brick,
+            contribution_rows_per_macroblock_scale=(
+                source.contribution_rows_per_macroblock_scale
+            ),
+            unspecified_matrix_coefficients=(
+                source.unspecified_matrix_coefficients
+            ),
+            unspecified_full_range=source.unspecified_full_range,
+            epsilon_anchors=source.epsilon_anchors,
+            epsilon_sampling_seed=source.epsilon_sampling_seed,
+            epsilon_anchor_probability=source.epsilon_anchor_probability,
+            epsilon_minimum_log2=source.epsilon_minimum_log2,
+            epsilon_maximum_log2=source.epsilon_maximum_log2,
+            rejection=source.rejection_family,
+            prior=prior,
+            packet_capacity=packet_capacity,
+            publication_document_capacity=(
+                source.publication_window_documents
+            ),
+        )
+        ready = source.publication_ready_events[physical]
+        ready.record(source.stream)
+    source.publication_slots = (
+        (prepared, source.publication_slots[1])
+        if physical == 0
+        else (source.publication_slots[0], prepared)
+    )
+    source.publication_signatures = (
+        (signature, source.publication_signatures[1])
+        if physical == 0
+        else (source.publication_signatures[0], signature)
+    )
     staged.program = window.resident.staged_program
     staged.execution = prepared.execution
     staged.coefficients = prepared.result.coefficients
-    staged.ready_event = window.ready
+    staged.ready_event = ready
     staged.program_slot = program_slot
     staged.publication_id = publication_id
 
@@ -215,7 +287,7 @@ def release_batch(source, staged, consumer_stream: torch.cuda.Stream) -> None:
     reuse.record(consumer_stream)
     window = source.sample_superwindows[staged.program_slot % 2]
     final_publication = (
-        window.first_publication_batch + len(window.publications) - 1
+        window.first_publication_batch + window.publication_count - 1
     )
     next_program_slot = staged.program_slot + 2
     program_count = source.plan.decoding.slot_demand_offsets.numel() - 1

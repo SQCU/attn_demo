@@ -19,10 +19,6 @@ from .video_sparse_prepared_window import (
     VideoSparsePreparedSuperwindow,
     prepare_video_sparse_superwindow,
     video_sparse_prepared_superwindow_signature,
-    video_sparse_superwindow_publication_count,
-)
-from .video_sparse_publication_program import (
-    compile_video_sparse_publication_program,
 )
 from .video_sparse_superwindow import stage_video_sparse_sample_superwindow
 
@@ -105,7 +101,6 @@ def issue_sample_superwindow(
     with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
         signature = video_sparse_prepared_superwindow_signature(
             resident,
-            source.plan.decoding,
             source.corpus,
             coefficient_budget=int(
                 source.rejection_family.budget_bounds[1]
@@ -114,12 +109,8 @@ def issue_sample_superwindow(
             target_coarsest_dimension=source.target_coarsest_dimension,
             minimum_levels=source.minimum_levels,
             cells_per_brick=source.serialization.cells_per_brick,
-            contribution_rows_per_macroblock_scale=(
-                source.contribution_rows_per_macroblock_scale
-            ),
             packet_capacity=packet_capacity,
             sample_document_capacity=source.program_window_documents,
-            publication_document_capacity=source.publication_window_documents,
         )
         reusable = (
             existing
@@ -141,46 +132,19 @@ def issue_sample_superwindow(
             document_capacity=source.program_window_documents,
             prior=None if reusable is None else reusable.sample,
         )
-        publication_count = video_sparse_superwindow_publication_count(
-            resident, source.plan.decoding
-        )
-        if (
-            source.publication_program is None
-            or source.publication_program.publication_count
-            != publication_count
-        ):
-            source.publication_program = (
-                compile_video_sparse_publication_program(publication_count)
-            )
         window = prepare_video_sparse_superwindow(
             resident,
             sample,
             source.plan.decoding,
-            source.plan.sampling.sample_ids,
             source.corpus,
-            coefficient_reference=source.coefficient_reference,
             coefficient_budget=int(source.rejection_family.budget_bounds[1]),
             scale_count=scale_count,
             target_coarsest_dimension=source.target_coarsest_dimension,
             minimum_levels=source.minimum_levels,
             cells_per_brick=source.serialization.cells_per_brick,
-            contribution_rows_per_macroblock_scale=(
-                source.contribution_rows_per_macroblock_scale
-            ),
-            unspecified_matrix_coefficients=(
-                source.unspecified_matrix_coefficients
-            ),
-            unspecified_full_range=source.unspecified_full_range,
-            epsilon_anchors=source.epsilon_anchors,
-            epsilon_sampling_seed=source.epsilon_sampling_seed,
-            epsilon_anchor_probability=source.epsilon_anchor_probability,
-            epsilon_minimum_log2=source.epsilon_minimum_log2,
-            epsilon_maximum_log2=source.epsilon_maximum_log2,
-            rejection=source.rejection_family,
-            publication_program=source.publication_program,
             prior=reusable,
             packet_capacity=packet_capacity,
-            publication_document_capacity=source.publication_window_documents,
+            sample_document_capacity=source.program_window_documents,
         )
     source.sample_superwindows = (
         (window, source.sample_superwindows[1])
