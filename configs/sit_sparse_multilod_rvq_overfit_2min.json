@@ -1,0 +1,31 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_logu_edm_cout_10min.json",
+  "name": "sit_sparse_multilod_rvq_overfit_2min",
+  "model": {
+    "sparse_multilod": {
+      "sample_weighting": {
+        "function": "supplied_count_budget"
+      }
+    }
+  },
+  "data": {
+    "configuration": "configs/data/dragon_sparse_multilod_overfit_point.json"
+  },
+  "training": {
+    "maximum_training_seconds": 120.0
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_rvq_overfit_2min",
+    "profiles": {
+      "live": {
+        "data_configuration": "configs/data/dragon_sparse_multilod_overfit_point.json"
+      }
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_rvq_overfit_2min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_rvq_overfit_2min/training.jsonl"
+  }
+}
