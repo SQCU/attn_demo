@@ -1,4 +1,10 @@
-"""Decode a miniature empty-where map of each eval image from its RVQ tokens alone."""
+"""Decode the eps-threshold family of each eval image from its RVQ tokens alone.
+
+The information content of the field program is the FAMILY of threshold
+maps across the relative-epsilon ladder (~0.03 -> 3.0 RMS), plus the
+raw tau (critical-epsilon) surface -- never a single-epsilon grayscale
+slice. Structure should persist longest where the image has content.
+"""
 import json, glob, os, sys
 import torch
 from de_fault_transformer.factorized_projection import IndependentProjectionConfig
@@ -43,8 +49,11 @@ for doc, ids in enumerate(tokens):
     )
     tau = field.log_critical_epsilon.float()      # [n, 4]
     precision = field.precision.float()           # [n, 4]
-    log_eps = float(eps[doc] if isinstance(eps, list) else 0.0)
-    occupancy = torch.sigmoid((tau - log_eps) * precision)  # [n, 4]
+    import math
+    ladder = [0.03, 0.1, 0.3, 1.0, 3.0]  # relative epsilons, RMS units
+    maps = [torch.sigmoid((tau - math.log(rel)) * precision) for rel in ladder]
+    tau_map = (tau - tau.min()) / (tau.max() - tau.min()).clamp_min(1e-6)
+    occupancy = maps[2]  # 0.3 RMS panel doubles as the legacy single map
     # Morton placement: deinterleave ordinal bits to (x, y); each cell's
     # 4 successor channels are its 2x2 children (slot bit0 = dx, bit1 = dy).
     ordinal_values = ordinals.cpu()
@@ -60,12 +69,30 @@ for doc, ids in enumerate(tokens):
         if x < side and y < side:
             for slot in range(4):
                 grid[2 * y + (slot >> 1), 2 * x + (slot & 1)] = occ[i, slot]
-    img = (grid.clamp(0, 1) * 255).byte().cpu().numpy()
+    def morton_grid(values):
+        g = torch.zeros(2 * side, 2 * side)
+        v = values.cpu()
+        for i in range(n):
+            x, y = int(xs[i]), int(ys[i])
+            if x < side and y < side:
+                for slot in range(4):
+                    g[2 * y + (slot >> 1), 2 * x + (slot & 1)] = v[i, slot]
+        return g
+    panels = [morton_grid(m) for m in maps] + [morton_grid(tau_map)]
     try:
         from PIL import Image
-        out = os.path.expanduser(f"~/attn_demo-edm/figures/rvq_thumbnail_doc{doc}.png")
-        Image.fromarray(img, mode="L").resize((256, 256), 0).save(out)
-        print("wrote", out)
+        tiles = []
+        for p in panels:
+            arr = (p.clamp(0, 1) * 255).byte().numpy()
+            tiles.append(Image.fromarray(arr, mode="L").resize((192, 192), 0))
+        strip = Image.new("L", (192 * len(tiles) + 4 * (len(tiles) - 1), 192), 255)
+        for i, t in enumerate(tiles):
+            strip.paste(t, (i * 196, 0))
+        out = os.path.expanduser(
+            f"~/attn_demo-edm/figures/rvq_threshold_family_doc{doc}.png"
+        )
+        strip.save(out)
+        print("wrote", out, "(panels: eps=0.03,0.1,0.3,1.0,3.0 RMS, then tau surface)")
     except ImportError:
         pass
     q = torch.quantile(grid.flatten(), torch.tensor([0.05, 0.5, 0.95]))
