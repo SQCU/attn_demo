@@ -17,12 +17,16 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import time
 from typing import Any, BinaryIO, Iterable, Mapping, NamedTuple, Sequence
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import torch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 
 from codec.minimax_h3_query_campaign import (
     compile_observation_requests,
@@ -34,7 +38,6 @@ from codec.minimax_h3_query_campaign import (
 )
 
 
-ROOT = Path(__file__).resolve().parents[1]
 ANALYSIS_BATCH_FRAMES = 256
 METRIC_BATCH_WINDOWS = 2048
 

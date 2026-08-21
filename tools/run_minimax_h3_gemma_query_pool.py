@@ -17,6 +17,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sys
 import time
 from typing import Any, Iterable, Mapping, NamedTuple, Sequence
 import urllib.error
@@ -25,10 +26,10 @@ import urllib.request
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from codec.minimax_h3_query_campaign import compile_continuation_requests
-
-
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from codec.minimax_h3_query_campaign import compile_continuation_requests
 
 
 class Replica(NamedTuple):
