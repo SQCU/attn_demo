@@ -105,13 +105,18 @@ def main() -> None:
     report["atomic_flag_us_per_step"] = round(per_step_b * 1e6, 4)
 
     # C. host-decision incumbent (fewer iterations: it is slow)
+    # Native torch ops for the incumbent (triton's Python launch path
+    # would inflate the ratio dishonestly): one device op + one host
+    # scalar read per step — the scalar_structure_leak shape.
     x = torch.zeros(1, device=device)
-    host_steps = 200
+    host_steps = 500
+    for _ in range(20):
+        x.add_(1.0); _ = x.item()
     torch.cuda.synchronize()
     start = time.perf_counter()
     for _ in range(host_steps):
-        trivial_stage_kernel[(1,)](x)
-        _decision = x.item() > 0  # the scalar_structure_leak incumbent
+        x.add_(1.0)
+        _decision = x.item() > 0
     torch.cuda.synchronize()
     per_step_c = (time.perf_counter() - start) / host_steps
     report["host_decision_us_per_step"] = round(per_step_c * 1e6, 3)
