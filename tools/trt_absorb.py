@@ -69,19 +69,26 @@ def absorb(model, example) -> dict:
                 origins.append(chunk[len("[ONNX Layer:"):].rstrip("]").strip())
         layer_type = layer.get("LayerType", "?")
         type_histogram[str(layer_type)] = type_histogram.get(str(layer_type), 0) + 1
-        outputs = layer.get("Outputs", [])
-        boundary = []
-        for out in outputs if isinstance(outputs, list) else []:
-            if isinstance(out, dict):
-                boundary.append({"name": (out.get("Name") or "")[:60],
-                                 "dims": out.get("Dimensions"),
-                                 "dtype": out.get("Datatype")})
+        def tensor_list(key):
+            entries = layer.get(key, [])
+            rows = []
+            for item in entries if isinstance(entries, list) else []:
+                if isinstance(item, dict):
+                    rows.append({"name": item.get("Name"),
+                                 "dims": item.get("Dimensions"),
+                                 "dtype": item.get("Datatype")})
+            return rows
+
         regions.append({
             "fused_members": len(origins) if origins else 1,
             "origins": origins[:32],
             "type": layer_type,
             "tactic": (layer.get("TacticName") or "")[:100],
-            "outputs": boundary[:3],
+            # FULL I/O tensor names: the dataflow of TRT's restructured
+            # program — required to reconstruct its sourcegraph for the
+            # Vine pipeline (types over TRT's plan, not beside it).
+            "inputs": tensor_list("Inputs"),
+            "outputs": tensor_list("Outputs"),
         })
     return {
         "status": "ok", "config": config,
