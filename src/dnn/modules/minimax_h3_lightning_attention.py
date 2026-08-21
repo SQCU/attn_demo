@@ -18,6 +18,9 @@ from .minimax_h3_sparse_attention import (
 )
 
 
+H3_INDEXER_QUERY_TILE_SIZE = 2048
+
+
 class _H3ProjectedIndexerRows(NamedTuple):
     query: torch.Tensor
     key: torch.Tensor
@@ -105,6 +108,7 @@ class H3LightningIndexer(_H3LightningIndexerProjection):
             candidate_bounds=operands.candidate_bounds,
             routed_position_fraction=operands.retained_fraction,
             score_backend=TENSORCORE_TILED_INDEXER_BACKEND,
+            query_tile_size=H3_INDEXER_QUERY_TILE_SIZE,
         )
         return _h3_indexer_selection(selection)
 
@@ -121,6 +125,7 @@ class H3MeasuredLightningIndexer(_H3LightningIndexerProjection):
     ) -> H3IndexerSelection:
         del hidden, query, key
         from dc_attention.generic_gqa_lightning_indexer import (
+            TENSORCORE_TILED_INDEXER_BACKEND,
             generic_gqa_measured_lightning_indexer,
         )
 
@@ -134,6 +139,8 @@ class H3MeasuredLightningIndexer(_H3LightningIndexerProjection):
             window_size=None,
             candidate_bounds=operands.candidate_bounds,
             routed_position_fraction=operands.retained_fraction,
+            score_backend=TENSORCORE_TILED_INDEXER_BACKEND,
+            query_tile_size=H3_INDEXER_QUERY_TILE_SIZE,
         )
         selection = _h3_indexer_selection(measured.selection)
         self.indexer_evidence = H3IndexerEvidence(
