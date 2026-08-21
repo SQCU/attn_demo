@@ -94,7 +94,8 @@ class AvcSparseDecodeWorkspace(NamedTuple):
 class AvcSparseSampleProgram(NamedTuple):
     """Resident direct-address sparse samples reusable by publications."""
 
-    schedule: AvcSampleScheduleRelation
+    sample_rows: torch.Tensor
+    macroblocks_per_packet: int
     samples: AvcMacroblockSampleRelation
 
 
@@ -256,7 +257,8 @@ def reconstruct_avc_sparse_sample_program_out(
         workspace.samples,
     )
     return AvcSparseSampleProgram(
-        schedule=workspace.schedule,
+        sample_rows=workspace.schedule.sample_rows,
+        macroblocks_per_packet=workspace.schedule.macroblocks_per_packet,
         samples=samples,
     )
 
@@ -281,7 +283,8 @@ def publish_avc_sparse_coefficients_from_samples_out(
     )
     moments = avc_query_child_moments_out(
         queries,
-        sample_program.schedule,
+        sample_program.sample_rows,
+        sample_program.macroblocks_per_packet,
         sample_program.samples,
         packet_image_sizes,
         workspace.publication.work_group_ids,

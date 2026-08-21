@@ -441,9 +441,10 @@ def stage_batch(
         staged.coefficients = result.coefficients
         statuses = (
             batch.queries.relation.status,
-            resident.execution.direct_prediction_status,
+            resident.query_status,
+            resident.direct_prediction_status,
             slot.execution.color.status,
-            resident.execution.schedule.status,
+            resident.schedule_status,
             slot.execution.moments.status,
             slot.execution.haar.status,
         )
@@ -458,7 +459,7 @@ def stage_batch(
 def retire_batch(source: VideoSparseDocumentSource, staged):
     slot = source.slots[staged.slot_index]
     slot.status_event.synchronize()
-    status = tuple(int(value) for value in slot.host_status[:6])
+    status = tuple(int(value) for value in slot.host_status[:7])
     if any(value != 0 for value in status):
         raise RuntimeError(f"direct video sparse decode statuses {status}")
     return compact_sampled_epsilon_publication(

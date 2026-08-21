@@ -19,23 +19,22 @@ from .video_source_plan import DirectVideoResidentGroup
 from .video_sparse_corpus import DirectVideoCorpus
 from .video_sparse_decode import (
     AvcSparseSampleProgram,
-    AvcSparseSampleWorkspace,
     allocate_avc_sparse_sample_workspace,
     reconstruct_avc_sparse_sample_program_out,
 )
 from .video_sparse_resident_workspace import (
-    VideoResidentQueryWorkspace,
     allocate_video_resident_query_workspace,
 )
 
 
 class VideoResidentSampleGroup(NamedTuple):
     plan: DirectVideoResidentGroup
-    query: VideoResidentQueryWorkspace
     staged_program: StagedAvcSerialProgram
     program: AvcScheduledVideoProgram
-    execution: AvcSparseSampleWorkspace
     samples: AvcSparseSampleProgram
+    query_status: torch.Tensor
+    direct_prediction_status: torch.Tensor
+    schedule_status: torch.Tensor
 
 
 def stage_video_resident_sample_group(
@@ -127,11 +126,12 @@ def stage_video_resident_sample_group(
     )
     return VideoResidentSampleGroup(
         plan=group,
-        query=query,
         staged_program=staged_program,
         program=program,
-        execution=execution,
         samples=samples,
+        query_status=query.queries.relation.status,
+        direct_prediction_status=execution.direct_prediction_status,
+        schedule_status=execution.schedule.status,
     )
 
 
