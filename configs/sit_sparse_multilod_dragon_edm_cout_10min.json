@@ -19,6 +19,11 @@
     "path": "runs/sit_sparse_multilod_dragon_edm_cout_10min/training.jsonl"
   },
   "evaluation": {
-    "output_directory": "figures/training_evidence/sit_sparse_multilod_dragon_edm_cout_10min"
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_dragon_edm_cout_10min",
+    "profiles": {
+      "live": {
+        "data_configuration": "configs/data/dragon_sparse_multilod_arms.json"
+      }
+    }
   }
 }
