@@ -3,10 +3,6 @@
     "modality": "video_sparse_documents",
     "video_populations": [
       {
-        "manifest": "data/raw/cel_media_videos/utena/manifest.json",
-        "media_root": "data/raw/cel_media_videos/utena"
-      },
-      {
         "manifest": "data/raw/cel_media_videos/animatrix/manifest.json",
         "media_root": "data/raw/cel_media_videos/animatrix"
       }
