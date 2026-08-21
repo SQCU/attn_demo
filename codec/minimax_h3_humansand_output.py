@@ -15,7 +15,7 @@ from typing import NamedTuple
 import torch
 
 from codec.minimax_h3_humansand_attention import H3HumanSandOutputArtifact
-from codec.minimax_h3_humansand_linear import ArtifactHumanSandH3Linear
+from codec.minimax_h3_humansand_linear import ArtifactHumanSandH3InferenceLinear
 from codec.minimax_h3_measurement import (
     H3CanonicalMeasurementWorkspace,
     H3FinalProjectionMeasurementProgram,
@@ -75,11 +75,11 @@ class ArtifactHumanSandH3FinalProjection(torch.nn.Module):
         audio_point_capacity: int,
     ) -> None:
         super().__init__()
-        self.video_projection = ArtifactHumanSandH3Linear(
+        self.video_projection = ArtifactHumanSandH3InferenceLinear(
             artifact.video,
             video_point_capacity,
         )
-        self.audio_projection = ArtifactHumanSandH3Linear(
+        self.audio_projection = ArtifactHumanSandH3InferenceLinear(
             artifact.audio,
             audio_point_capacity,
         )
@@ -123,11 +123,11 @@ class ArtifactHumanSandH3MeasuredFinalProjection(torch.nn.Module):
         super().__init__()
         video_capacity = video_program.teacher_state_to_clean.numel()
         audio_capacity = audio_program.teacher_state_to_clean.numel()
-        self.video_projection = ArtifactHumanSandH3Linear(
+        self.video_projection = ArtifactHumanSandH3InferenceLinear(
             artifact.video,
             video_capacity,
         )
-        self.audio_projection = ArtifactHumanSandH3Linear(
+        self.audio_projection = ArtifactHumanSandH3InferenceLinear(
             artifact.audio,
             audio_capacity,
         )
@@ -168,7 +168,7 @@ class ArtifactHumanSandH3MeasuredFinalProjection(torch.nn.Module):
     def _measure(
         self,
         operands: H3FinalProjectionOperands,
-        projection: ArtifactHumanSandH3Linear,
+        projection: ArtifactHumanSandH3InferenceLinear,
         output: torch.Tensor,
         program: H3FinalProjectionMeasurementProgram,
         workspace: H3CanonicalMeasurementWorkspace,
