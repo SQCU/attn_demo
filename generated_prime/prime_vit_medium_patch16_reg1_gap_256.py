@@ -35,7 +35,7 @@ def section_0(P, v_layer_norm):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((0, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((0, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -55,15 +55,20 @@ def section_0(P, v_layer_norm):
 def section_1(P, v_reshape_1, v_dropout):
     kernel = _KERNELS['2200f2a91003']
     a = v_reshape_1.view(-1, v_reshape_1.shape[-1])
+    s_arg4_1 = v_dropout.view(-1, v_dropout.shape[-1])
     b = P['1:arg1_1']
     s_arg2_1 = P['1:arg2_1']
     s_arg3_1 = P['1:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((1, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((1, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((1, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -85,7 +90,7 @@ def section_2(P, v_layer_norm_1):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((2, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((2, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -102,15 +107,20 @@ def section_2(P, v_layer_norm_1):
 def section_3(P, v_dropout_2, v_add_1):
     kernel = _KERNELS['99b853361326']
     a = v_dropout_2.view(-1, v_dropout_2.shape[-1])
+    s_arg4_1 = v_add_1.view(-1, v_add_1.shape[-1])
     b = P['3:arg1_1']
     s_arg2_1 = P['3:arg2_1']
     s_arg3_1 = P['3:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((3, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((3, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((3, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -132,7 +142,7 @@ def section_4(P, v_layer_norm_2):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((4, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((4, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -152,15 +162,20 @@ def section_4(P, v_layer_norm_2):
 def section_5(P, v_reshape_3, v_add_2):
     kernel = _KERNELS['2200f2a91003']
     a = v_reshape_3.view(-1, v_reshape_3.shape[-1])
+    s_arg4_1 = v_add_2.view(-1, v_add_2.shape[-1])
     b = P['5:arg1_1']
     s_arg2_1 = P['5:arg2_1']
     s_arg3_1 = P['5:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((5, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((5, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((5, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -182,7 +197,7 @@ def section_6(P, v_layer_norm_3):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((6, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((6, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -199,15 +214,20 @@ def section_6(P, v_layer_norm_3):
 def section_7(P, v_dropout_5, v_add_3):
     kernel = _KERNELS['99b853361326']
     a = v_dropout_5.view(-1, v_dropout_5.shape[-1])
+    s_arg4_1 = v_add_3.view(-1, v_add_3.shape[-1])
     b = P['7:arg1_1']
     s_arg2_1 = P['7:arg2_1']
     s_arg3_1 = P['7:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((7, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((7, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((7, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -229,7 +249,7 @@ def section_8(P, v_layer_norm_4):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((8, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((8, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -249,15 +269,20 @@ def section_8(P, v_layer_norm_4):
 def section_9(P, v_reshape_5, v_add_4):
     kernel = _KERNELS['2200f2a91003']
     a = v_reshape_5.view(-1, v_reshape_5.shape[-1])
+    s_arg4_1 = v_add_4.view(-1, v_add_4.shape[-1])
     b = P['9:arg1_1']
     s_arg2_1 = P['9:arg2_1']
     s_arg3_1 = P['9:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((9, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((9, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((9, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -279,7 +304,7 @@ def section_10(P, v_layer_norm_5):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((10, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((10, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -296,15 +321,20 @@ def section_10(P, v_layer_norm_5):
 def section_11(P, v_dropout_8, v_add_5):
     kernel = _KERNELS['99b853361326']
     a = v_dropout_8.view(-1, v_dropout_8.shape[-1])
+    s_arg4_1 = v_add_5.view(-1, v_add_5.shape[-1])
     b = P['11:arg1_1']
     s_arg2_1 = P['11:arg2_1']
     s_arg3_1 = P['11:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((11, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((11, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((11, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -326,7 +356,7 @@ def section_12(P, v_layer_norm_6):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((12, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((12, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -346,15 +376,20 @@ def section_12(P, v_layer_norm_6):
 def section_13(P, v_reshape_7, v_add_6):
     kernel = _KERNELS['2200f2a91003']
     a = v_reshape_7.view(-1, v_reshape_7.shape[-1])
+    s_arg4_1 = v_add_6.view(-1, v_add_6.shape[-1])
     b = P['13:arg1_1']
     s_arg2_1 = P['13:arg2_1']
     s_arg3_1 = P['13:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((13, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((13, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((13, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -376,7 +411,7 @@ def section_14(P, v_layer_norm_7):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((14, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((14, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -393,15 +428,20 @@ def section_14(P, v_layer_norm_7):
 def section_15(P, v_dropout_11, v_add_7):
     kernel = _KERNELS['99b853361326']
     a = v_dropout_11.view(-1, v_dropout_11.shape[-1])
+    s_arg4_1 = v_add_7.view(-1, v_add_7.shape[-1])
     b = P['15:arg1_1']
     s_arg2_1 = P['15:arg2_1']
     s_arg3_1 = P['15:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((15, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((15, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((15, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -423,7 +463,7 @@ def section_16(P, v_layer_norm_8):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((16, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((16, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -443,15 +483,20 @@ def section_16(P, v_layer_norm_8):
 def section_17(P, v_reshape_9, v_add_8):
     kernel = _KERNELS['2200f2a91003']
     a = v_reshape_9.view(-1, v_reshape_9.shape[-1])
+    s_arg4_1 = v_add_8.view(-1, v_add_8.shape[-1])
     b = P['17:arg1_1']
     s_arg2_1 = P['17:arg2_1']
     s_arg3_1 = P['17:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((17, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((17, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((17, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -473,7 +518,7 @@ def section_18(P, v_layer_norm_9):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((18, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((18, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -490,15 +535,20 @@ def section_18(P, v_layer_norm_9):
 def section_19(P, v_dropout_14, v_add_9):
     kernel = _KERNELS['99b853361326']
     a = v_dropout_14.view(-1, v_dropout_14.shape[-1])
+    s_arg4_1 = v_add_9.view(-1, v_add_9.shape[-1])
     b = P['19:arg1_1']
     s_arg2_1 = P['19:arg2_1']
     s_arg3_1 = P['19:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((19, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((19, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((19, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -520,7 +570,7 @@ def section_20(P, v_layer_norm_10):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((20, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((20, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -540,15 +590,20 @@ def section_20(P, v_layer_norm_10):
 def section_21(P, v_reshape_11, v_add_10):
     kernel = _KERNELS['2200f2a91003']
     a = v_reshape_11.view(-1, v_reshape_11.shape[-1])
+    s_arg4_1 = v_add_10.view(-1, v_add_10.shape[-1])
     b = P['21:arg1_1']
     s_arg2_1 = P['21:arg2_1']
     s_arg3_1 = P['21:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((21, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((21, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((21, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -570,7 +625,7 @@ def section_22(P, v_layer_norm_11):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((22, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((22, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -587,15 +642,20 @@ def section_22(P, v_layer_norm_11):
 def section_23(P, v_dropout_17, v_add_11):
     kernel = _KERNELS['99b853361326']
     a = v_dropout_17.view(-1, v_dropout_17.shape[-1])
+    s_arg4_1 = v_add_11.view(-1, v_add_11.shape[-1])
     b = P['23:arg1_1']
     s_arg2_1 = P['23:arg2_1']
     s_arg3_1 = P['23:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((23, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((23, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((23, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -617,7 +677,7 @@ def section_24(P, v_layer_norm_12):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((24, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((24, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -637,15 +697,20 @@ def section_24(P, v_layer_norm_12):
 def section_25(P, v_reshape_13, v_add_12):
     kernel = _KERNELS['2200f2a91003']
     a = v_reshape_13.view(-1, v_reshape_13.shape[-1])
+    s_arg4_1 = v_add_12.view(-1, v_add_12.shape[-1])
     b = P['25:arg1_1']
     s_arg2_1 = P['25:arg2_1']
     s_arg3_1 = P['25:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((25, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((25, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((25, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -667,7 +732,7 @@ def section_26(P, v_layer_norm_13):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((26, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((26, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -684,15 +749,20 @@ def section_26(P, v_layer_norm_13):
 def section_27(P, v_dropout_20, v_add_13):
     kernel = _KERNELS['99b853361326']
     a = v_dropout_20.view(-1, v_dropout_20.shape[-1])
+    s_arg4_1 = v_add_13.view(-1, v_add_13.shape[-1])
     b = P['27:arg1_1']
     s_arg2_1 = P['27:arg2_1']
     s_arg3_1 = P['27:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((27, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((27, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((27, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -714,7 +784,7 @@ def section_28(P, v_layer_norm_14):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((28, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((28, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -734,15 +804,20 @@ def section_28(P, v_layer_norm_14):
 def section_29(P, v_reshape_15, v_add_14):
     kernel = _KERNELS['2200f2a91003']
     a = v_reshape_15.view(-1, v_reshape_15.shape[-1])
+    s_arg4_1 = v_add_14.view(-1, v_add_14.shape[-1])
     b = P['29:arg1_1']
     s_arg2_1 = P['29:arg2_1']
     s_arg3_1 = P['29:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((29, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((29, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((29, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -764,7 +839,7 @@ def section_30(P, v_layer_norm_15):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((30, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((30, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -781,15 +856,20 @@ def section_30(P, v_layer_norm_15):
 def section_31(P, v_dropout_23, v_add_15):
     kernel = _KERNELS['99b853361326']
     a = v_dropout_23.view(-1, v_dropout_23.shape[-1])
+    s_arg4_1 = v_add_15.view(-1, v_add_15.shape[-1])
     b = P['31:arg1_1']
     s_arg2_1 = P['31:arg2_1']
     s_arg3_1 = P['31:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((31, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((31, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((31, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -811,7 +891,7 @@ def section_32(P, v_layer_norm_16):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((32, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((32, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -831,15 +911,20 @@ def section_32(P, v_layer_norm_16):
 def section_33(P, v_reshape_17, v_add_16):
     kernel = _KERNELS['2200f2a91003']
     a = v_reshape_17.view(-1, v_reshape_17.shape[-1])
+    s_arg4_1 = v_add_16.view(-1, v_add_16.shape[-1])
     b = P['33:arg1_1']
     s_arg2_1 = P['33:arg2_1']
     s_arg3_1 = P['33:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((33, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((33, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((33, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -861,7 +946,7 @@ def section_34(P, v_layer_norm_17):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((34, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((34, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -878,15 +963,20 @@ def section_34(P, v_layer_norm_17):
 def section_35(P, v_dropout_26, v_add_17):
     kernel = _KERNELS['99b853361326']
     a = v_dropout_26.view(-1, v_dropout_26.shape[-1])
+    s_arg4_1 = v_add_17.view(-1, v_add_17.shape[-1])
     b = P['35:arg1_1']
     s_arg2_1 = P['35:arg2_1']
     s_arg3_1 = P['35:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((35, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((35, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((35, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -908,7 +998,7 @@ def section_36(P, v_layer_norm_18):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((36, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((36, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -928,15 +1018,20 @@ def section_36(P, v_layer_norm_18):
 def section_37(P, v_reshape_19, v_add_18):
     kernel = _KERNELS['2200f2a91003']
     a = v_reshape_19.view(-1, v_reshape_19.shape[-1])
+    s_arg4_1 = v_add_18.view(-1, v_add_18.shape[-1])
     b = P['37:arg1_1']
     s_arg2_1 = P['37:arg2_1']
     s_arg3_1 = P['37:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((37, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((37, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((37, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -958,7 +1053,7 @@ def section_38(P, v_layer_norm_19):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((38, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((38, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -975,15 +1070,20 @@ def section_38(P, v_layer_norm_19):
 def section_39(P, v_dropout_29, v_add_19):
     kernel = _KERNELS['99b853361326']
     a = v_dropout_29.view(-1, v_dropout_29.shape[-1])
+    s_arg4_1 = v_add_19.view(-1, v_add_19.shape[-1])
     b = P['39:arg1_1']
     s_arg2_1 = P['39:arg2_1']
     s_arg3_1 = P['39:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((39, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((39, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((39, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -1005,7 +1105,7 @@ def section_40(P, v_layer_norm_20):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((40, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((40, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -1025,15 +1125,20 @@ def section_40(P, v_layer_norm_20):
 def section_41(P, v_reshape_21, v_add_20):
     kernel = _KERNELS['2200f2a91003']
     a = v_reshape_21.view(-1, v_reshape_21.shape[-1])
+    s_arg4_1 = v_add_20.view(-1, v_add_20.shape[-1])
     b = P['41:arg1_1']
     s_arg2_1 = P['41:arg2_1']
     s_arg3_1 = P['41:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((41, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((41, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((41, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -1055,7 +1160,7 @@ def section_42(P, v_layer_norm_21):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((42, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((42, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -1072,15 +1177,20 @@ def section_42(P, v_layer_norm_21):
 def section_43(P, v_dropout_32, v_add_21):
     kernel = _KERNELS['99b853361326']
     a = v_dropout_32.view(-1, v_dropout_32.shape[-1])
+    s_arg4_1 = v_add_21.view(-1, v_add_21.shape[-1])
     b = P['43:arg1_1']
     s_arg2_1 = P['43:arg2_1']
     s_arg3_1 = P['43:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((43, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((43, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((43, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -1102,7 +1212,7 @@ def section_44(P, v_layer_norm_22):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((44, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((44, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -1122,15 +1232,20 @@ def section_44(P, v_layer_norm_22):
 def section_45(P, v_reshape_23, v_add_22):
     kernel = _KERNELS['2200f2a91003']
     a = v_reshape_23.view(-1, v_reshape_23.shape[-1])
+    s_arg4_1 = v_add_22.view(-1, v_add_22.shape[-1])
     b = P['45:arg1_1']
     s_arg2_1 = P['45:arg2_1']
     s_arg3_1 = P['45:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((45, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((45, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((45, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []
@@ -1152,7 +1267,7 @@ def section_46(P, v_layer_norm_23):
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((46, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((46, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
     n = b.shape[1]
@@ -1169,15 +1284,20 @@ def section_46(P, v_layer_norm_23):
 def section_47(P, v_dropout_35, v_add_23):
     kernel = _KERNELS['99b853361326']
     a = v_dropout_35.view(-1, v_dropout_35.shape[-1])
+    s_arg4_1 = v_add_23.view(-1, v_add_23.shape[-1])
     b = P['47:arg1_1']
     s_arg2_1 = P['47:arg2_1']
     s_arg3_1 = P['47:arg3_1']
     rows = a.shape[0]
     padded = (rows + TM - 1) // TM * TM
     if padded != rows:
-        buffer = _PAD.setdefault((47, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))
+        buffer = _PAD.setdefault((47, 'a', padded), a.new_zeros((padded, a.shape[1])))
         buffer[:rows].copy_(a)
         a = buffer
+    if padded != rows and s_arg4_1.dim() == 2 and s_arg4_1.shape[0] == rows:
+        buffer = _PAD.setdefault((47, 'arg4_1', padded), s_arg4_1.new_zeros((padded, s_arg4_1.shape[1])))
+        buffer[:rows].copy_(s_arg4_1)
+        s_arg4_1 = buffer
     n = b.shape[1]
     out = torch.empty((padded, n), device=a.device, dtype=torch.bfloat16)
     args = []

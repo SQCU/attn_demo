@@ -97,12 +97,20 @@ def render_section_function(index: int, chunk_meta: dict, payload: dict) -> str:
 
     lines = [f"def section_{index}(P, {', '.join('v_' + ext for _ph, ext in live)}):"]
     lines.append(f"    kernel = _KERNELS[{payload_sig(chunk_meta)!r}]")
+    live_sides = []
     for ph, ext in live:
         var = f"v_{ext}"
-        if ph == a_root and ph in collapse:
-            lines.append(f"    a = {var}.view(-1, {var}.shape[-1])")
-        elif ph == a_root:
-            lines.append(f"    a = {var}")
+        if ph == a_root:
+            lines.append(f"    a = {var}.view(-1, {var}.shape[-1])" if ph in collapse
+                         else f"    a = {var}")
+        else:
+            # Activation side operand (e.g. the residual element operand):
+            # bound here, padded with A below.
+            if ph in collapse:
+                lines.append(f"    s_{ph} = {var}.view(-1, {var}.shape[-1])")
+            else:
+                lines.append(f"    s_{ph} = {var}.view(1, -1) if {var}.dim() == 1 else {var}")
+            live_sides.append(ph)
     for ph, ext in baked:
         role = "b" if ph == b_root else f"s_{ph}"
         lines.append(f"    {role} = P[{(str(index) + ':' + ph)!r}]")
@@ -110,9 +118,18 @@ def render_section_function(index: int, chunk_meta: dict, payload: dict) -> str:
         "    rows = a.shape[0]",
         "    padded = (rows + TM - 1) // TM * TM",
         "    if padded != rows:",
-        f"        buffer = _PAD.setdefault(({index}, padded, a.shape[1]), a.new_zeros((padded, a.shape[1])))",
+        f"        buffer = _PAD.setdefault(({index}, 'a', padded), a.new_zeros((padded, a.shape[1])))",
         "        buffer[:rows].copy_(a)",
         "        a = buffer",
+    ]
+    for ph in live_sides:
+        lines += [
+            f"    if padded != rows and s_{ph}.dim() == 2 and s_{ph}.shape[0] == rows:",
+            f"        buffer = _PAD.setdefault(({index}, {ph!r}, padded), s_{ph}.new_zeros((padded, s_{ph}.shape[1])))",
+            f"        buffer[:rows].copy_(s_{ph})",
+            f"        s_{ph} = buffer",
+        ]
+    lines += [
         "    n = b.shape[1]",
         "    out = torch.empty((padded, n), device=a.device, dtype=" +
         f"torch.{payload.get('out_dtype', 'bfloat16')})",
