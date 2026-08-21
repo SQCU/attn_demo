@@ -52,10 +52,15 @@ def _signature_of(path: Path):
     return None
 
 
-def bind(kernel_path: Path, device: str = "cuda") -> tuple:
+def bind(kernel_path: Path, device: str = "cuda", baked: dict | None = None) -> tuple:
     """Load a self-describing kernel: ``(section_call, None)`` or
     ``(None, reason)``. ``section_call(*externals)`` takes the chunk's
-    externals in ledger order (identical to placeholder order)."""
+    externals in ledger order (identical to placeholder order).
+
+    ``baked`` maps placeholder names to CONSTANT tensors (weights/biases)
+    resolved once at bind time: dtype cast, B orientation, and collapse
+    views happen HERE so a captured graph replays no per-call transposes.
+    The call then takes only the un-baked placeholders, in order."""
 
     signature = _signature_of(Path(kernel_path))
     if signature is None or "program" not in signature:
@@ -78,13 +83,29 @@ def bind(kernel_path: Path, device: str = "cuda") -> tuple:
     if placeholders is None:
         return None, "payload_without_placeholders (re-emit with current synthesis)"
 
+    dtype_of = dict(zip(placeholders, dtypes))
+    baked_values = {}
+    for name, tensor in (baked or {}).items():
+        if name not in dtype_of:
+            return None, f"baked_unknown_placeholder: {name}"
+        value = tensor.to(device=device, dtype=_DTYPE[dtype_of[name]])
+        if name == b_root and bake_transpose_b:
+            value = value.t().contiguous()
+        elif name in collapse:
+            contract = value.view(-1, value.shape[-1]), None
+            value = contract[0]
+        elif value.dim() == 1:
+            value = value.view(1, -1)
+        baked_values[name] = value
+    live_placeholders = [p for p in placeholders if p not in baked_values]
+
     def section_call(*externals) -> tuple:
-        if len(externals) != len(placeholders):
+        if len(externals) != len(live_placeholders):
             return None, (f"arity_mismatch: {len(externals)} externals for "
-                          f"{len(placeholders)} placeholders")
-        values = {}
-        for name, tensor, dtype_name in zip(placeholders, externals, dtypes):
-            values[name] = tensor.to(device=device, dtype=_DTYPE[dtype_name])
+                          f"{len(live_placeholders)} un-baked placeholders")
+        values = dict(baked_values)
+        for name, tensor in zip(live_placeholders, externals):
+            values[name] = tensor.to(device=device, dtype=_DTYPE[dtype_of[name]])
 
         a = values[a_root]
         if a_root in collapse:
@@ -96,7 +117,7 @@ def bind(kernel_path: Path, device: str = "cuda") -> tuple:
             return None, f"a_operand_not_2d_after_collapse: {tuple(a.shape)}"
 
         b = values[b_root]
-        if bake_transpose_b:
+        if bake_transpose_b and b_root not in baked_values:
             b = b.t().contiguous()
         if b.dim() != 2:
             return None, f"b_operand_not_2d: {tuple(b.shape)}"
@@ -121,7 +142,7 @@ def bind(kernel_path: Path, device: str = "cuda") -> tuple:
                 launch_args.append(b)
             else:
                 side = values[name]
-                if name in collapse:
+                if name in collapse and name not in baked_values:
                     try:
                         side = side.view(-1, side.shape[-1])
                     except Exception as error:
