@@ -632,6 +632,22 @@ def evaluate_checkpoint_envelope(
     route_counts = terminal_host_values(
         forward.sparsity_operand.token_document_offsets.diff()
     )
+    route_token_offsets = terminal_host_values(
+        forward.sparsity_operand.token_document_offsets
+    )
+    route_token_values = terminal_host_values(
+        forward.sparsity_operand.token_ids
+    )
+    route_tokens_by_document = [
+        [
+            int(route_token_values[position])
+            for position in range(
+                int(route_token_offsets[document]),
+                int(route_token_offsets[document + 1]),
+            )
+        ]
+        for document in range(len(route_counts))
+    ]
     target_counts = _row_counts(references.scale_document_offsets)
     decoded_counts = _row_counts(decoding.scale_document_offsets)
     target_total = int(terminal_host_scalar(references.logical_row_count))
@@ -726,6 +742,7 @@ def evaluate_checkpoint_envelope(
         "literal_metadata_transport": metadata_transport,
         "compact_route_transport": {
             "rvq_tokens_by_document": route_counts,
+            "rvq_token_ids_by_document": route_tokens_by_document,
             "rvq_stage_count": int(
                 cast(Mapping[str, object], model_values["epsilon_ztc_field"])[
                     "rvq_stage_count"
