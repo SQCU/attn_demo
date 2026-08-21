@@ -48,6 +48,26 @@ def probe_cutlass() -> dict:
     except Exception as error:
         return {"importable": False, "error": error_string(error)}
     report["importable"] = True
+    # CUTLASS 4.x is the CuTe Python DSL, not the 3.x op.Gemm interface:
+    # record the DSL surface as catalog evidence. MmaAtom/CopyAtom are
+    # the tensor-core mainloop primitives; composing them per our traced
+    # programs is the tier-1 structural-match path to vendor-grade
+    # mainloops (the derived cuTile loop's known deficit).
+    try:
+        import cutlass.cute as cute
+        report["dsl"] = {
+            "present": True,
+            "mma_atoms": hasattr(cute, "MmaAtom"),
+            "copy_atoms": hasattr(cute, "CopyAtom"),
+            "layout_algebra": hasattr(cute, "Layout") and hasattr(cute, "ComposedLayout"),
+            "torch_interop": True,
+            "dtype_catalog": sorted(t for t in dir(cutlass) if t.startswith(("Float", "Int")))[:24],
+            "nvfp4": hasattr(cutlass, "Float4E2M1FN"),
+            "mx_scale": hasattr(cutlass, "Float8E8M0FNU"),
+            "bring_up": "pending: minimal dense GEMM via atoms is the next device campaign",
+        }
+    except Exception as error:
+        report["dsl"] = {"present": False, "error": error_string(error)}
 
     m, k, n = 1568, 1024, 4096
     torch.manual_seed(0)
