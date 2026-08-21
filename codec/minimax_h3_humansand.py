@@ -479,7 +479,21 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
         hidden_rows = _shape_probe(maximum_selected_rows, hidden, self.gate_up_master.device)
         gate_rows = _shape_probe(maximum_selected_rows, doubled_width, self.gate_up_master.device)
         feature_rows = _shape_probe(maximum_selected_rows, width, self.gate_up_master.device)
-        offsets = torch.zeros(experts, dtype=torch.int32, device=self.gate_up_master.device)
+        offsets = torch.zeros(
+            experts, dtype=torch.int32, device=self.gate_up_master.device
+        )
+        self.register_buffer(
+            "expert_ids",
+            torch.arange(
+                experts, dtype=torch.int64, device=self.gate_up_master.device
+            ),
+            persistent=False,
+        )
+        self.register_buffer(
+            "terminal_offsets",
+            offsets,
+            persistent=False,
+        )
         workspace_bytes = max(
             preflight_hsand_grouped_linear_workspace_bytes(
                 hidden_rows, self.gate_up_forward_packed
@@ -533,10 +547,13 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
         source_rows = torch.div(sort_order, route_count, rounding_mode="floor")
         grouped_rows = flat.to(torch.bfloat16).index_select(0, source_rows).contiguous()
         grouped_experts = flat_experts.index_select(0, sort_order)
-        terminal_offsets = torch.bincount(
+        torch.searchsorted(
             grouped_experts,
-            minlength=int(self.gate_up_master.shape[0]),
-        ).cumsum(0).to(torch.int32)
+            self.expert_ids,
+            out_int32=True,
+            right=True,
+            out=self.terminal_offsets,
+        )
         operands = H3HumanSandSwiGLUOperands(
             (
                 self.gate_up_forward_packed,
@@ -567,7 +584,7 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
             self.down_master,
             self.gate_up_bias,
             grouped_experts,
-            terminal_offsets,
+            self.terminal_offsets,
             operands,
         )
         return H3HumanSandGroupedForward(
