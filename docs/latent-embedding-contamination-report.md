@@ -94,3 +94,25 @@ renders addresses instead of images.
 3. Re-run the threshold-family probe after (1)+(2); the acceptance
    criterion is a trichromatic structure sketch whose per-epsilon
    panels show structure surviving longest where the image has content.
+
+## Amendment: the 4*C widening is rejected; the norm statistic is the fix
+
+Materializing channel as a field axis ([rows, 4*C] targets) is channel
+special-casing — the amax crime in constructive form. The correct
+statistic treats each cell as a vector-valued sample:
+
+    child_significance = max over child's cells of ||cell||_2 over C
+
+One line in prepare_epsilon_ztc_field_targets; field stays width 8; no
+kernel or ABI changes; chroma energy fully retained (a blue-only edge
+counts at full strength), so the recolorability fallacy is gone while
+the field remains the WHERE object. Color content belongs to the
+content stream and the metadata codes, never to the field axis.
+
+Also recorded: the channel-planar brick layout (C sequential planes per
+brick) is itself a wart — it fights cross-channel correlation (color is
+near rank-1 at a cell), block-scaled fp4/fp8 numerics (per-plane scale
+drift = hue artifacts), the 2:4 structured-sparsity constraint on
+embed/unembed (local pruning patterns vs non-local redundancy), and it
+invited the amax bug via reshape gymnastics. Archive-ABI-affecting;
+flagged for a future data-layout revision, not touched now.
