@@ -1,0 +1,2751 @@
+{
+ "schema": 1,
+ "totals": {
+  "samples": 228,
+  "seeds": 77032,
+  "glued": 57472,
+  "obstructions": 39186
+ },
+ "obstruction_kinds": {
+  "access_pattern": 13313,
+  "type": 25863,
+  "loop_carry": 10
+ },
+ "median_cover_contraction": 0.2566,
+ "rows": [
+  {
+   "sample": "naflexvit_base_patch16_parfac_gap",
+   "suite": "timm-dynamic2",
+   "seeds": 1709,
+   "glued": 1262,
+   "obstructions": 822,
+   "kinds": {
+    "access_pattern": 190,
+    "type": 632
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_7b_patch16_dinov3",
+   "suite": "timm-dynamic2",
+   "seeds": 1267,
+   "glued": 940,
+   "obstructions": 669,
+   "kinds": {
+    "access_pattern": 197,
+    "type": 472
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_large_patch16_dinov3_qkvb",
+   "suite": "timm-dynamic2",
+   "seeds": 1244,
+   "glued": 925,
+   "obstructions": 661,
+   "kinds": {
+    "access_pattern": 190,
+    "type": 471
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "eva02_base_patch16_clip_224",
+   "suite": "timm-dynamic2",
+   "seeds": 1189,
+   "glued": 883,
+   "obstructions": 645,
+   "kinds": {
+    "access_pattern": 176,
+    "type": 469
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_medium_patch16_rope_reg1_gap_256",
+   "suite": "timm-dynamic2",
+   "seeds": 1168,
+   "glued": 862,
+   "obstructions": 652,
+   "kinds": {
+    "access_pattern": 175,
+    "type": 477
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "eva02_tiny_patch14_336",
+   "suite": "timm-dynamic2",
+   "seeds": 1168,
+   "glued": 869,
+   "obstructions": 628,
+   "kinds": {
+    "access_pattern": 173,
+    "type": 455
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "eva02_tiny_patch14_224",
+   "suite": "timm-dynamic2",
+   "seeds": 1168,
+   "glued": 869,
+   "obstructions": 628,
+   "kinds": {
+    "access_pattern": 173,
+    "type": 455
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_base_patch16_rope_ape_224",
+   "suite": "timm-dynamic2",
+   "seeds": 1148,
+   "glued": 843,
+   "obstructions": 576,
+   "kinds": {
+    "access_pattern": 162,
+    "type": 414
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_base_patch16_rope_mixed_ape_224",
+   "suite": "timm-dynamic2",
+   "seeds": 1099,
+   "glued": 799,
+   "obstructions": 554,
+   "kinds": {
+    "access_pattern": 159,
+    "type": 395
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_gemma3n_modeling_gemma3n__Gemma3nTextModel_forward",
+   "suite": "transformers",
+   "seeds": 1074,
+   "glued": 846,
+   "obstructions": 430,
+   "kinds": {
+    "access_pattern": 166,
+    "type": 264
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "eva_giant_patch14_224",
+   "suite": "timm-dynamic2",
+   "seeds": 1014,
+   "glued": 750,
+   "obstructions": 574,
+   "kinds": {
+    "access_pattern": 157,
+    "type": 417
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_blip_modeling_blip_text__BlipTextModel_forward",
+   "suite": "transformers",
+   "seeds": 912,
+   "glued": 749,
+   "obstructions": 402,
+   "kinds": {
+    "access_pattern": 143,
+    "type": 259
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_small_r26_s32_224",
+   "suite": "timm-dynamic2",
+   "seeds": 908,
+   "glued": 680,
+   "obstructions": 418,
+   "kinds": {
+    "access_pattern": 119,
+    "type": 299
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_esm_modeling_esmfold__EsmFoldTriangularSelfAttentionBlock_fo",
+   "suite": "transformers",
+   "seeds": 848,
+   "glued": 661,
+   "obstructions": 433,
+   "kinds": {
+    "access_pattern": 170,
+    "type": 263
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_medium_patch16_reg1_gap_256",
+   "suite": "timm-dynamic2",
+   "seeds": 844,
+   "glued": 536,
+   "obstructions": 431,
+   "kinds": {
+    "access_pattern": 114,
+    "type": 309,
+    "loop_carry": 8
+   },
+   "trt_leg": 127
+  },
+  {
+   "sample": "vit_base_patch16_siglip_512",
+   "suite": "timm-dynamic2",
+   "seeds": 821,
+   "glued": 623,
+   "obstructions": 420,
+   "kinds": {
+    "access_pattern": 104,
+    "type": 316
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "test_vit3",
+   "suite": "timm-dynamic2",
+   "seeds": 821,
+   "glued": 623,
+   "obstructions": 407,
+   "kinds": {
+    "access_pattern": 108,
+    "type": 299
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_bert_modeling_bert__BertForSequenceClassification_forward",
+   "suite": "transformers",
+   "seeds": 819,
+   "glued": 668,
+   "obstructions": 354,
+   "kinds": {
+    "access_pattern": 126,
+    "type": 228
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_vilt_modeling_vilt__ViltForImageAndTextRetrieval_forward",
+   "suite": "transformers",
+   "seeds": 815,
+   "glued": 659,
+   "obstructions": 395,
+   "kinds": {
+    "type": 221,
+    "access_pattern": 174
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "aimv2_1b_patch14_336",
+   "suite": "timm-dynamic2",
+   "seeds": 759,
+   "glued": 566,
+   "obstructions": 350,
+   "kinds": {
+    "access_pattern": 110,
+    "type": 240
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_vision_transformer_sam__VisionTransformerSAM_forward",
+   "suite": "timm-dynamic2-legacy",
+   "seeds": 756,
+   "glued": 551,
+   "obstructions": 425,
+   "kinds": {
+    "access_pattern": 124,
+    "type": 301
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "hiera_base_224",
+   "suite": "timm-dynamic2",
+   "seeds": 753,
+   "glued": 550,
+   "obstructions": 409,
+   "kinds": {
+    "access_pattern": 96,
+    "type": 313
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_coat__CoaT_forward",
+   "suite": "timm-dynamic2-legacy",
+   "seeds": 744,
+   "glued": 587,
+   "obstructions": 395,
+   "kinds": {
+    "access_pattern": 166,
+    "type": 229
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "maxvit_rmlp_small_rw_224",
+   "suite": "timm-dynamic2",
+   "seeds": 730,
+   "glued": 548,
+   "obstructions": 380,
+   "kinds": {
+    "access_pattern": 94,
+    "type": 286
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_vision_transformer__VisionTransformer_forward",
+   "suite": "timm-dynamic",
+   "seeds": 725,
+   "glued": 578,
+   "obstructions": 308,
+   "kinds": {
+    "access_pattern": 102,
+    "type": 206
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_large_patch32_224",
+   "suite": "timm-dynamic2",
+   "seeds": 717,
+   "glued": 533,
+   "obstructions": 346,
+   "kinds": {
+    "access_pattern": 98,
+    "type": 248
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_medium_patch16_gap_256",
+   "suite": "timm-dynamic2",
+   "seeds": 717,
+   "glued": 532,
+   "obstructions": 332,
+   "kinds": {
+    "access_pattern": 103,
+    "type": 229
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_base_patch32_224",
+   "suite": "timm-dynamic2",
+   "seeds": 717,
+   "glued": 533,
+   "obstructions": 346,
+   "kinds": {
+    "access_pattern": 98,
+    "type": 248
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_base_patch14_reg1_tipsv2",
+   "suite": "timm-dynamic2",
+   "seeds": 717,
+   "glued": 532,
+   "obstructions": 332,
+   "kinds": {
+    "access_pattern": 103,
+    "type": 229
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_little_patch16_reg4_gap_256",
+   "suite": "timm-dynamic2",
+   "seeds": 717,
+   "glued": 532,
+   "obstructions": 331,
+   "kinds": {
+    "access_pattern": 103,
+    "type": 228
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "eva_large_patch14_336",
+   "suite": "timm-dynamic2",
+   "seeds": 717,
+   "glued": 533,
+   "obstructions": 344,
+   "kinds": {
+    "access_pattern": 98,
+    "type": 246
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_so400m_patch14_siglip_gap_378",
+   "suite": "timm-dynamic2",
+   "seeds": 717,
+   "glued": 533,
+   "obstructions": 346,
+   "kinds": {
+    "access_pattern": 98,
+    "type": 248
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_base_patch16_224",
+   "suite": "timm-dynamic2",
+   "seeds": 717,
+   "glued": 533,
+   "obstructions": 346,
+   "kinds": {
+    "access_pattern": 98,
+    "type": 248
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_small_patch16_384",
+   "suite": "timm-dynamic2",
+   "seeds": 717,
+   "glued": 533,
+   "obstructions": 346,
+   "kinds": {
+    "access_pattern": 98,
+    "type": 248
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_betwixt_patch16_reg4_gap_384",
+   "suite": "timm-dynamic2",
+   "seeds": 717,
+   "glued": 532,
+   "obstructions": 331,
+   "kinds": {
+    "access_pattern": 103,
+    "type": 228
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_giant_patch14_224",
+   "suite": "timm-dynamic2",
+   "seeds": 717,
+   "glued": 533,
+   "obstructions": 346,
+   "kinds": {
+    "access_pattern": 98,
+    "type": 248
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_vision_transformer__VisionTransformer_forward",
+   "suite": "timm-dynamic2-legacy",
+   "seeds": 716,
+   "glued": 533,
+   "obstructions": 342,
+   "kinds": {
+    "access_pattern": 97,
+    "type": 245
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_base_patch32_clip_256",
+   "suite": "timm-dynamic2",
+   "seeds": 716,
+   "glued": 533,
+   "obstructions": 343,
+   "kinds": {
+    "access_pattern": 98,
+    "type": 245
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_base_patch16_clip_384",
+   "suite": "timm-dynamic2",
+   "seeds": 716,
+   "glued": 533,
+   "obstructions": 343,
+   "kinds": {
+    "access_pattern": 98,
+    "type": 245
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_base_patch32_clip_224",
+   "suite": "timm-dynamic2",
+   "seeds": 716,
+   "glued": 533,
+   "obstructions": 343,
+   "kinds": {
+    "access_pattern": 98,
+    "type": 245
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "swinv2_base_window12_192",
+   "suite": "timm-dynamic2",
+   "seeds": 652,
+   "glued": 489,
+   "obstructions": 374,
+   "kinds": {
+    "access_pattern": 106,
+    "type": 268
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "swinv2_large_window12to24_192to384",
+   "suite": "timm-dynamic2",
+   "seeds": 652,
+   "glued": 489,
+   "obstructions": 374,
+   "kinds": {
+    "access_pattern": 106,
+    "type": 268
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "swinv2_base_window12to16_192to256",
+   "suite": "timm-dynamic2",
+   "seeds": 652,
+   "glued": 489,
+   "obstructions": 374,
+   "kinds": {
+    "access_pattern": 106,
+    "type": 268
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_esm_modeling_esm__EsmForMaskedLM_forward",
+   "suite": "transformers",
+   "seeds": 639,
+   "glued": 514,
+   "obstructions": 284,
+   "kinds": {
+    "access_pattern": 124,
+    "type": 160
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "davit_tiny",
+   "suite": "timm-dynamic2",
+   "seeds": 634,
+   "glued": 468,
+   "obstructions": 324,
+   "kinds": {
+    "access_pattern": 87,
+    "type": 237
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_eva__Eva_forward",
+   "suite": "timm-dynamic",
+   "seeds": 601,
+   "glued": 461,
+   "obstructions": 287,
+   "kinds": {
+    "access_pattern": 108,
+    "type": 179
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_maxxvit__MaxxVit_forward",
+   "suite": "timm-dynamic2-legacy",
+   "seeds": 578,
+   "glued": 422,
+   "obstructions": 311,
+   "kinds": {
+    "access_pattern": 87,
+    "type": 224
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_seamless_m4t_modeling_seamless_m4t__SeamlessM4TConformerAdap",
+   "suite": "transformers",
+   "seeds": 572,
+   "glued": 453,
+   "obstructions": 295,
+   "kinds": {
+    "access_pattern": 110,
+    "type": 185
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_qwen3_5_modeling_qwen3_5__Qwen3_5ForConditionalGeneration_fo",
+   "suite": "transformers",
+   "seeds": 567,
+   "glued": 442,
+   "obstructions": 305,
+   "kinds": {
+    "access_pattern": 112,
+    "type": 193
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "nest_tiny_jx",
+   "suite": "timm-dynamic2",
+   "seeds": 566,
+   "glued": 404,
+   "obstructions": 286,
+   "kinds": {
+    "access_pattern": 94,
+    "type": 192
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_mobilenetv3__MobileNetV3_forward",
+   "suite": "timm-dynamic2-legacy",
+   "seeds": 560,
+   "glued": 454,
+   "obstructions": 245,
+   "kinds": {
+    "access_pattern": 83,
+    "type": 162
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "coatnet_0_224",
+   "suite": "timm-dynamic2",
+   "seeds": 557,
+   "glued": 410,
+   "obstructions": 293,
+   "kinds": {
+    "access_pattern": 77,
+    "type": 216
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_wavlm_modeling_wavlm__WavLMForCTC_forward",
+   "suite": "transformers",
+   "seeds": 547,
+   "glued": 456,
+   "obstructions": 283,
+   "kinds": {
+    "type": 171,
+    "access_pattern": 112
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "swinv2_cr_tiny_224",
+   "suite": "timm-dynamic2",
+   "seeds": 544,
+   "glued": 399,
+   "obstructions": 332,
+   "kinds": {
+    "access_pattern": 78,
+    "type": 254
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "mvitv2_base_cls",
+   "suite": "timm-dynamic2",
+   "seeds": 539,
+   "glued": 411,
+   "obstructions": 337,
+   "kinds": {
+    "access_pattern": 109,
+    "type": 228
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_swin_transformer_v2_cr__SwinTransformerV2Cr_forward",
+   "suite": "timm-dynamic2-legacy",
+   "seeds": 520,
+   "glued": 403,
+   "obstructions": 289,
+   "kinds": {
+    "access_pattern": 78,
+    "type": 211
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_markuplm_modeling_markuplm__MarkupLMForSequenceClassificatio",
+   "suite": "transformers",
+   "seeds": 502,
+   "glued": 381,
+   "obstructions": 220,
+   "kinds": {
+    "access_pattern": 112,
+    "type": 108
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "xcit_large_24_p8_224",
+   "suite": "timm-dynamic2",
+   "seeds": 490,
+   "glued": 346,
+   "obstructions": 260,
+   "kinds": {
+    "access_pattern": 88,
+    "type": 172
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "xcit_nano_12_p16_224",
+   "suite": "timm-dynamic2",
+   "seeds": 490,
+   "glued": 346,
+   "obstructions": 260,
+   "kinds": {
+    "access_pattern": 88,
+    "type": 172
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "gcvit_base",
+   "suite": "timm-dynamic2",
+   "seeds": 486,
+   "glued": 367,
+   "obstructions": 269,
+   "kinds": {
+    "access_pattern": 88,
+    "type": 181
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "tiny_vit_21m_224",
+   "suite": "timm-dynamic2",
+   "seeds": 486,
+   "glued": 354,
+   "obstructions": 246,
+   "kinds": {
+    "access_pattern": 86,
+    "type": 160
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "beit_large_patch16_384",
+   "suite": "timm-dynamic2",
+   "seeds": 485,
+   "glued": 367,
+   "obstructions": 276,
+   "kinds": {
+    "access_pattern": 85,
+    "type": 191
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "fastvit_ma36",
+   "suite": "timm-dynamic2",
+   "seeds": 472,
+   "glued": 355,
+   "obstructions": 251,
+   "kinds": {
+    "access_pattern": 76,
+    "type": 175
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "efficientformerv2_s1",
+   "suite": "timm-dynamic2",
+   "seeds": 470,
+   "glued": 361,
+   "obstructions": 246,
+   "kinds": {
+    "access_pattern": 88,
+    "type": 158
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_xcit__Xcit_forward",
+   "suite": "timm-dynamic2-legacy",
+   "seeds": 462,
+   "glued": 355,
+   "obstructions": 221,
+   "kinds": {
+    "access_pattern": 88,
+    "type": 133
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "trt_vit_medium",
+   "suite": "trt-sourcegraph",
+   "seeds": 457,
+   "glued": 407,
+   "obstructions": 292,
+   "kinds": {
+    "access_pattern": 285,
+    "type": 7
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_gemma4_vit__Gemma4VitEncoder_forward",
+   "suite": "timm",
+   "seeds": 451,
+   "glued": 360,
+   "obstructions": 245,
+   "kinds": {
+    "type": 168,
+    "access_pattern": 77
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "cait_xs24_384",
+   "suite": "timm-dynamic2",
+   "seeds": 448,
+   "glued": 318,
+   "obstructions": 270,
+   "kinds": {
+    "access_pattern": 83,
+    "type": 187
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "volo_d5_512",
+   "suite": "timm-dynamic2",
+   "seeds": 446,
+   "glued": 335,
+   "obstructions": 265,
+   "kinds": {
+    "access_pattern": 74,
+    "type": 191
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "ecaresnet101d",
+   "suite": "timm-dynamic2",
+   "seeds": 439,
+   "glued": 141,
+   "obstructions": 165,
+   "kinds": {
+    "access_pattern": 39,
+    "type": 124,
+    "loop_carry": 2
+   },
+   "trt_leg": 239
+  },
+  {
+   "sample": "efficientnet_cc_b0_4e",
+   "suite": "timm-dynamic2",
+   "seeds": 436,
+   "glued": 334,
+   "obstructions": 219,
+   "kinds": {
+    "access_pattern": 65,
+    "type": 154
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_twins__Twins_forward",
+   "suite": "timm-dynamic2-legacy",
+   "seeds": 399,
+   "glued": 294,
+   "obstructions": 248,
+   "kinds": {
+    "access_pattern": 82,
+    "type": 166
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "visformer_tiny",
+   "suite": "timm-dynamic2",
+   "seeds": 395,
+   "glued": 282,
+   "obstructions": 212,
+   "kinds": {
+    "access_pattern": 72,
+    "type": 140
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_swin_transformer_v2_cr__SwinTransformerV2CrBlock_forward",
+   "suite": "timm",
+   "seeds": 393,
+   "glued": 299,
+   "obstructions": 222,
+   "kinds": {
+    "access_pattern": 81,
+    "type": 141
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "vit_srelpos_medium_patch16_224",
+   "suite": "timm-dynamic2",
+   "seeds": 380,
+   "glued": 282,
+   "obstructions": 219,
+   "kinds": {
+    "type": 143,
+    "access_pattern": 76
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "efficientnet_b2_pruned",
+   "suite": "timm-dynamic2",
+   "seeds": 364,
+   "glued": 266,
+   "obstructions": 167,
+   "kinds": {
+    "access_pattern": 52,
+    "type": 115
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "tf_efficientnetv2_l",
+   "suite": "timm-dynamic2",
+   "seeds": 348,
+   "glued": 254,
+   "obstructions": 153,
+   "kinds": {
+    "access_pattern": 47,
+    "type": 106
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_xcit__Xcit_forward",
+   "suite": "timm-dynamic",
+   "seeds": 344,
+   "glued": 260,
+   "obstructions": 182,
+   "kinds": {
+    "access_pattern": 85,
+    "type": 97
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "inception_v3",
+   "suite": "timm-dynamic2",
+   "seeds": 328,
+   "glued": 273,
+   "obstructions": 110,
+   "kinds": {
+    "access_pattern": 60,
+    "type": 50
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "test_byobnet",
+   "suite": "timm-dynamic2",
+   "seeds": 328,
+   "glued": 239,
+   "obstructions": 141,
+   "kinds": {
+    "access_pattern": 49,
+    "type": 92
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "mobilenetv3_rw",
+   "suite": "timm-dynamic2",
+   "seeds": 320,
+   "glued": 230,
+   "obstructions": 162,
+   "kinds": {
+    "access_pattern": 50,
+    "type": 112
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "tf_efficientnet_em",
+   "suite": "timm-dynamic2",
+   "seeds": 318,
+   "glued": 231,
+   "obstructions": 145,
+   "kinds": {
+    "access_pattern": 47,
+    "type": 98
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "tf_efficientnet_es",
+   "suite": "timm-dynamic2",
+   "seeds": 318,
+   "glued": 231,
+   "obstructions": 145,
+   "kinds": {
+    "access_pattern": 47,
+    "type": 98
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "ghostnet_130",
+   "suite": "timm-dynamic2",
+   "seeds": 316,
+   "glued": 226,
+   "obstructions": 151,
+   "kinds": {
+    "access_pattern": 43,
+    "type": 108
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_mambaout__MambaOut_forward",
+   "suite": "timm-dynamic2-legacy",
+   "seeds": 312,
+   "glued": 233,
+   "obstructions": 155,
+   "kinds": {
+    "access_pattern": 55,
+    "type": 100
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "mambaout_base_tall_rw",
+   "suite": "timm-dynamic2",
+   "seeds": 312,
+   "glued": 233,
+   "obstructions": 155,
+   "kinds": {
+    "access_pattern": 55,
+    "type": 100
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "dm_nfnet_f4",
+   "suite": "timm-dynamic2",
+   "seeds": 310,
+   "glued": 218,
+   "obstructions": 161,
+   "kinds": {
+    "access_pattern": 59,
+    "type": 102
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "pit_ti_distilled_224",
+   "suite": "timm-dynamic2",
+   "seeds": 303,
+   "glued": 230,
+   "obstructions": 170,
+   "kinds": {
+    "access_pattern": 63,
+    "type": 107
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "shvit_s2",
+   "suite": "timm-dynamic2",
+   "seeds": 300,
+   "glued": 218,
+   "obstructions": 157,
+   "kinds": {
+    "access_pattern": 59,
+    "type": 98
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "efficientnet_blur_b0",
+   "suite": "timm-dynamic2",
+   "seeds": 298,
+   "glued": 220,
+   "obstructions": 155,
+   "kinds": {
+    "access_pattern": 49,
+    "type": 106
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "mobilenetv4_conv_aa_large",
+   "suite": "timm-dynamic2",
+   "seeds": 296,
+   "glued": 213,
+   "obstructions": 136,
+   "kinds": {
+    "access_pattern": 49,
+    "type": 87
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "convnextv2_femto",
+   "suite": "timm-dynamic2",
+   "seeds": 294,
+   "glued": 215,
+   "obstructions": 140,
+   "kinds": {
+    "access_pattern": 47,
+    "type": 93
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "convnextv2_atto",
+   "suite": "timm-dynamic2",
+   "seeds": 294,
+   "glued": 215,
+   "obstructions": 140,
+   "kinds": {
+    "access_pattern": 47,
+    "type": 93
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "mixnet_l",
+   "suite": "timm-dynamic2",
+   "seeds": 291,
+   "glued": 211,
+   "obstructions": 142,
+   "kinds": {
+    "access_pattern": 46,
+    "type": 96
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "swiftformer_s",
+   "suite": "timm-dynamic2",
+   "seeds": 291,
+   "glued": 194,
+   "obstructions": 119,
+   "kinds": {
+    "access_pattern": 47,
+    "type": 72
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "mixnet_xxl",
+   "suite": "timm-dynamic2",
+   "seeds": 291,
+   "glued": 211,
+   "obstructions": 142,
+   "kinds": {
+    "access_pattern": 46,
+    "type": 96
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "skresnet50",
+   "suite": "timm-dynamic2",
+   "seeds": 291,
+   "glued": 211,
+   "obstructions": 146,
+   "kinds": {
+    "access_pattern": 54,
+    "type": 92
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "mixnet_xl",
+   "suite": "timm-dynamic2",
+   "seeds": 291,
+   "glued": 211,
+   "obstructions": 142,
+   "kinds": {
+    "access_pattern": 46,
+    "type": 96
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "skresnet18",
+   "suite": "timm-dynamic2",
+   "seeds": 289,
+   "glued": 211,
+   "obstructions": 145,
+   "kinds": {
+    "access_pattern": 50,
+    "type": 95
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "convnext_large",
+   "suite": "timm-dynamic2",
+   "seeds": 287,
+   "glued": 217,
+   "obstructions": 135,
+   "kinds": {
+    "access_pattern": 46,
+    "type": 89
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "focalnet_small_lrf",
+   "suite": "timm-dynamic2",
+   "seeds": 277,
+   "glued": 207,
+   "obstructions": 139,
+   "kinds": {
+    "access_pattern": 56,
+    "type": 83
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "semnasnet_140",
+   "suite": "timm-dynamic2",
+   "seeds": 275,
+   "glued": 198,
+   "obstructions": 138,
+   "kinds": {
+    "access_pattern": 44,
+    "type": 94
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "efficientnet_b4",
+   "suite": "timm-dynamic2",
+   "seeds": 274,
+   "glued": 198,
+   "obstructions": 135,
+   "kinds": {
+    "access_pattern": 43,
+    "type": 92
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "gmlp_ti16_224",
+   "suite": "timm-dynamic2",
+   "seeds": 274,
+   "glued": 193,
+   "obstructions": 154,
+   "kinds": {
+    "access_pattern": 53,
+    "type": 101
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "gmlp_s16_224",
+   "suite": "timm-dynamic2",
+   "seeds": 274,
+   "glued": 193,
+   "obstructions": 154,
+   "kinds": {
+    "access_pattern": 53,
+    "type": 101
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "convnext_nano",
+   "suite": "timm-dynamic2",
+   "seeds": 271,
+   "glued": 203,
+   "obstructions": 129,
+   "kinds": {
+    "access_pattern": 43,
+    "type": 86
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "convnext_atto_ols",
+   "suite": "timm-dynamic2",
+   "seeds": 271,
+   "glued": 203,
+   "obstructions": 129,
+   "kinds": {
+    "access_pattern": 43,
+    "type": 86
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "lcnet_100",
+   "suite": "timm-dynamic2",
+   "seeds": 268,
+   "glued": 189,
+   "obstructions": 140,
+   "kinds": {
+    "access_pattern": 46,
+    "type": 94
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "regnety_2560",
+   "suite": "timm-dynamic2",
+   "seeds": 268,
+   "glued": 191,
+   "obstructions": 127,
+   "kinds": {
+    "access_pattern": 42,
+    "type": 85
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "lcnet_035",
+   "suite": "timm-dynamic2",
+   "seeds": 268,
+   "glued": 189,
+   "obstructions": 140,
+   "kinds": {
+    "access_pattern": 46,
+    "type": 94
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "mobilenet_edgetpu_v2_xs",
+   "suite": "timm-dynamic2",
+   "seeds": 266,
+   "glued": 193,
+   "obstructions": 134,
+   "kinds": {
+    "access_pattern": 48,
+    "type": 86
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "mixer_l32_224",
+   "suite": "timm-dynamic2",
+   "seeds": 260,
+   "glued": 183,
+   "obstructions": 140,
+   "kinds": {
+    "access_pattern": 47,
+    "type": 93
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "mnasnet_050",
+   "suite": "timm-dynamic2",
+   "seeds": 260,
+   "glued": 188,
+   "obstructions": 134,
+   "kinds": {
+    "access_pattern": 45,
+    "type": 89
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "ese_vovnet19b_slim_dw",
+   "suite": "timm-dynamic2",
+   "seeds": 256,
+   "glued": 187,
+   "obstructions": 113,
+   "kinds": {
+    "access_pattern": 46,
+    "type": 67
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "eca_nfnet_l1",
+   "suite": "timm-dynamic2",
+   "seeds": 251,
+   "glued": 180,
+   "obstructions": 153,
+   "kinds": {
+    "access_pattern": 53,
+    "type": 100
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "nf_seresnet50",
+   "suite": "timm-dynamic2",
+   "seeds": 247,
+   "glued": 176,
+   "obstructions": 144,
+   "kinds": {
+    "access_pattern": 52,
+    "type": 92
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "nf_regnet_b5",
+   "suite": "timm-dynamic2",
+   "seeds": 246,
+   "glued": 176,
+   "obstructions": 144,
+   "kinds": {
+    "access_pattern": 52,
+    "type": 92
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "resnetv2_50d_evos",
+   "suite": "timm-dynamic2",
+   "seeds": 246,
+   "glued": 170,
+   "obstructions": 132,
+   "kinds": {
+    "access_pattern": 43,
+    "type": 89
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_nfnet__NormFreeNet_forward",
+   "suite": "timm-dynamic2-legacy",
+   "seeds": 243,
+   "glued": 176,
+   "obstructions": 134,
+   "kinds": {
+    "access_pattern": 51,
+    "type": 83
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "regnetx_004",
+   "suite": "timm-dynamic2",
+   "seeds": 238,
+   "glued": 174,
+   "obstructions": 112,
+   "kinds": {
+    "access_pattern": 40,
+    "type": 72
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "regnetx_016",
+   "suite": "timm-dynamic2",
+   "seeds": 238,
+   "glued": 174,
+   "obstructions": 112,
+   "kinds": {
+    "access_pattern": 40,
+    "type": 72
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_tiny_vit__TinyVitBlock_forward",
+   "suite": "timm",
+   "seeds": 237,
+   "glued": 180,
+   "obstructions": 144,
+   "kinds": {
+    "access_pattern": 69,
+    "type": 75
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "repvgg_b0",
+   "suite": "timm-dynamic2",
+   "seeds": 237,
+   "glued": 167,
+   "obstructions": 115,
+   "kinds": {
+    "access_pattern": 42,
+    "type": 73
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "rexnet_150",
+   "suite": "timm-dynamic2",
+   "seeds": 237,
+   "glued": 173,
+   "obstructions": 122,
+   "kinds": {
+    "access_pattern": 43,
+    "type": 79
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "rexnet_130",
+   "suite": "timm-dynamic2",
+   "seeds": 237,
+   "glued": 173,
+   "obstructions": 122,
+   "kinds": {
+    "access_pattern": 43,
+    "type": 79
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "rexnet_100",
+   "suite": "timm-dynamic2",
+   "seeds": 237,
+   "glued": 173,
+   "obstructions": 122,
+   "kinds": {
+    "access_pattern": 43,
+    "type": 79
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "resnet50x16_clip_gap",
+   "suite": "timm-dynamic2",
+   "seeds": 235,
+   "glued": 165,
+   "obstructions": 110,
+   "kinds": {
+    "access_pattern": 42,
+    "type": 68
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_olmo_modeling_olmo__OlmoDecoderLayer_forward",
+   "suite": "transformers",
+   "seeds": 234,
+   "glued": 173,
+   "obstructions": 116,
+   "kinds": {
+    "access_pattern": 51,
+    "type": 65
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "nf_resnet26",
+   "suite": "timm-dynamic2",
+   "seeds": 217,
+   "glued": 159,
+   "obstructions": 132,
+   "kinds": {
+    "access_pattern": 43,
+    "type": 89
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "resnetv2_34d",
+   "suite": "timm-dynamic2",
+   "seeds": 216,
+   "glued": 154,
+   "obstructions": 107,
+   "kinds": {
+    "access_pattern": 36,
+    "type": 71
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_seed_oss_modeling_seed_oss__SeedOssDecoderLayer_forward",
+   "suite": "transformers",
+   "seeds": 216,
+   "glued": 159,
+   "obstructions": 98,
+   "kinds": {
+    "access_pattern": 42,
+    "type": 56
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_cspnet__CspNet_forward",
+   "suite": "timm-dynamic2-legacy",
+   "seeds": 213,
+   "glued": 157,
+   "obstructions": 106,
+   "kinds": {
+    "access_pattern": 37,
+    "type": 69
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_csatv2__CSATv2_forward",
+   "suite": "timm",
+   "seeds": 203,
+   "glued": 163,
+   "obstructions": 110,
+   "kinds": {
+    "access_pattern": 53,
+    "type": 57
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_minimax_m3_vl_modeling_minimax_m3_vl__MiniMaxM3VLIndexer_for",
+   "suite": "transformers",
+   "seeds": 202,
+   "glued": 155,
+   "obstructions": 128,
+   "kinds": {
+    "access_pattern": 66,
+    "type": 62
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "res2next50",
+   "suite": "timm-dynamic2",
+   "seeds": 201,
+   "glued": 143,
+   "obstructions": 109,
+   "kinds": {
+    "access_pattern": 40,
+    "type": 69
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_qwen3_5_moe_modeling_qwen3_5_moe__Qwen3_5MoeVisionBlock_forw",
+   "suite": "transformers",
+   "seeds": 200,
+   "glued": 148,
+   "obstructions": 104,
+   "kinds": {
+    "access_pattern": 48,
+    "type": 56
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "seresnet200d",
+   "suite": "timm-dynamic2",
+   "seeds": 194,
+   "glued": 141,
+   "obstructions": 117,
+   "kinds": {
+    "access_pattern": 38,
+    "type": 79
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "seresnext101_32x4d",
+   "suite": "timm-dynamic2",
+   "seeds": 194,
+   "glued": 141,
+   "obstructions": 117,
+   "kinds": {
+    "access_pattern": 38,
+    "type": 79
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "seresnextaa201d_32x8d",
+   "suite": "timm-dynamic2",
+   "seeds": 194,
+   "glued": 141,
+   "obstructions": 117,
+   "kinds": {
+    "access_pattern": 38,
+    "type": 79
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_efficientformer_v2__EfficientFormerV2Block_forward",
+   "suite": "timm",
+   "seeds": 190,
+   "glued": 150,
+   "obstructions": 108,
+   "kinds": {
+    "access_pattern": 56,
+    "type": 52
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "resnetblur101d",
+   "suite": "timm-dynamic2",
+   "seeds": 187,
+   "glued": 135,
+   "obstructions": 95,
+   "kinds": {
+    "access_pattern": 35,
+    "type": 60
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_perceiver_modeling_perceiver__PerceiverLayer_forward",
+   "suite": "transformers",
+   "seeds": 186,
+   "glued": 153,
+   "obstructions": 108,
+   "kinds": {
+    "access_pattern": 52,
+    "type": 56
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "seresnet18",
+   "suite": "timm-dynamic2",
+   "seeds": 185,
+   "glued": 135,
+   "obstructions": 107,
+   "kinds": {
+    "access_pattern": 37,
+    "type": 70
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_sam3_tracker_video_modeling_sam3_tracker_video__Sam3TrackerV",
+   "suite": "transformers",
+   "seeds": 185,
+   "glued": 152,
+   "obstructions": 103,
+   "kinds": {
+    "access_pattern": 36,
+    "type": 67
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "cspresnet50w",
+   "suite": "timm-dynamic2",
+   "seeds": 183,
+   "glued": 137,
+   "obstructions": 89,
+   "kinds": {
+    "access_pattern": 31,
+    "type": 58
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "dpn48b",
+   "suite": "timm-dynamic2",
+   "seeds": 179,
+   "glued": 138,
+   "obstructions": 91,
+   "kinds": {
+    "access_pattern": 45,
+    "type": 46
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "densenetblur121d",
+   "suite": "timm-dynamic2",
+   "seeds": 176,
+   "glued": 134,
+   "obstructions": 89,
+   "kinds": {
+    "access_pattern": 31,
+    "type": 58
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_granitemoehybrid_modeling_granitemoehybrid__GraniteMoeHybrid",
+   "suite": "transformers",
+   "seeds": 168,
+   "glued": 127,
+   "obstructions": 85,
+   "kinds": {
+    "access_pattern": 35,
+    "type": 50
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "resnet101s",
+   "suite": "timm-dynamic2",
+   "seeds": 164,
+   "glued": 117,
+   "obstructions": 85,
+   "kinds": {
+    "access_pattern": 34,
+    "type": 51
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "resnet14t",
+   "suite": "timm-dynamic2",
+   "seeds": 164,
+   "glued": 117,
+   "obstructions": 85,
+   "kinds": {
+    "access_pattern": 34,
+    "type": 51
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_mlcd_modeling_mlcd__MLCDEncoderLayer_forward",
+   "suite": "transformers",
+   "seeds": 161,
+   "glued": 119,
+   "obstructions": 78,
+   "kinds": {
+    "access_pattern": 43,
+    "type": 35
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_data2vec_modeling_data2vec_text__Data2VecTextCrossAttention_",
+   "suite": "transformers",
+   "seeds": 158,
+   "glued": 123,
+   "obstructions": 85,
+   "kinds": {
+    "access_pattern": 28,
+    "type": 57
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_xcit__ClassAttentionBlock_forward",
+   "suite": "timm",
+   "seeds": 157,
+   "glued": 119,
+   "obstructions": 95,
+   "kinds": {
+    "access_pattern": 46,
+    "type": 49
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_lxmert_modeling_lxmert__LxmertXLayer_forward",
+   "suite": "transformers",
+   "seeds": 156,
+   "glued": 130,
+   "obstructions": 72,
+   "kinds": {
+    "access_pattern": 41,
+    "type": 31
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "resnet18d",
+   "suite": "timm-dynamic2",
+   "seeds": 155,
+   "glued": 111,
+   "obstructions": 76,
+   "kinds": {
+    "access_pattern": 28,
+    "type": 48
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_marian_modeling_marian__MarianDecoderLayer_forward",
+   "suite": "transformers",
+   "seeds": 152,
+   "glued": 124,
+   "obstructions": 85,
+   "kinds": {
+    "access_pattern": 48,
+    "type": 37
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_vision_transformer_relpos__RelPosBlock_forward",
+   "suite": "timm",
+   "seeds": 151,
+   "glued": 120,
+   "obstructions": 84,
+   "kinds": {
+    "access_pattern": 43,
+    "type": 41
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "densenet264d",
+   "suite": "timm-dynamic2",
+   "seeds": 151,
+   "glued": 113,
+   "obstructions": 78,
+   "kinds": {
+    "access_pattern": 30,
+    "type": 48
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_edgetam_video_modeling_edgetam_video__EdgeTamVideoTwoWayAtte",
+   "suite": "transformers",
+   "seeds": 147,
+   "glued": 122,
+   "obstructions": 79,
+   "kinds": {
+    "access_pattern": 34,
+    "type": 45
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_resnest__ResNestBottleneck_forward",
+   "suite": "timm",
+   "seeds": 143,
+   "glued": 112,
+   "obstructions": 84,
+   "kinds": {
+    "access_pattern": 41,
+    "type": 43
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_inception_resnet_v2__InceptionResnetV2_forward",
+   "suite": "timm",
+   "seeds": 138,
+   "glued": 119,
+   "obstructions": 46,
+   "kinds": {
+    "access_pattern": 25,
+    "type": 21
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_levit__Attention_forward",
+   "suite": "timm",
+   "seeds": 119,
+   "glued": 85,
+   "obstructions": 72,
+   "kinds": {
+    "access_pattern": 37,
+    "type": 35
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_tresnet__TResNet_forward",
+   "suite": "timm-dynamic",
+   "seeds": 118,
+   "glued": 90,
+   "obstructions": 60,
+   "kinds": {
+    "access_pattern": 30,
+    "type": 30
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_mobilenetv3__MobileNetV3_forward",
+   "suite": "timm-dynamic",
+   "seeds": 116,
+   "glued": 90,
+   "obstructions": 47,
+   "kinds": {
+    "access_pattern": 24,
+    "type": 23
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_instructblip_modeling_instructblip__InstructBlipVisionEmbedd",
+   "suite": "transformers",
+   "seeds": 102,
+   "glued": 73,
+   "obstructions": 53,
+   "kinds": {
+    "type": 13,
+    "access_pattern": 40
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_bridgetower_modeling_bridgetower__BridgeTowerTextLayer_forwa",
+   "suite": "transformers",
+   "seeds": 101,
+   "glued": 78,
+   "obstructions": 51,
+   "kinds": {
+    "type": 29,
+    "access_pattern": 22
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_resnet__ResNet_forward",
+   "suite": "timm",
+   "seeds": 90,
+   "glued": 70,
+   "obstructions": 41,
+   "kinds": {
+    "access_pattern": 20,
+    "type": 21
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_resnet__ResNet_forward",
+   "suite": "timm-dynamic",
+   "seeds": 90,
+   "glued": 70,
+   "obstructions": 41,
+   "kinds": {
+    "access_pattern": 20,
+    "type": 21
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "legacy_seresnet34",
+   "suite": "timm-dynamic2",
+   "seeds": 89,
+   "glued": 69,
+   "obstructions": 42,
+   "kinds": {
+    "access_pattern": 20,
+    "type": 22
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "legacy_seresnet18",
+   "suite": "timm-dynamic2",
+   "seeds": 89,
+   "glued": 69,
+   "obstructions": 42,
+   "kinds": {
+    "access_pattern": 20,
+    "type": 22
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_edgenext__PositionalEncodingFourier_forward",
+   "suite": "timm",
+   "seeds": 82,
+   "glued": 53,
+   "obstructions": 38,
+   "kinds": {
+    "access_pattern": 27,
+    "type": 11
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_gemma4_modeling_gemma4__Gemma4AudioLightConv1d_forward",
+   "suite": "transformers",
+   "seeds": 80,
+   "glued": 64,
+   "obstructions": 31,
+   "kinds": {
+    "access_pattern": 19,
+    "type": 12
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_efficientnet__EfficientNet_forward",
+   "suite": "timm-dynamic",
+   "seeds": 78,
+   "glued": 63,
+   "obstructions": 35,
+   "kinds": {
+    "access_pattern": 17,
+    "type": 18
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "selecsls42b",
+   "suite": "timm-dynamic2",
+   "seeds": 76,
+   "glued": 52,
+   "obstructions": 37,
+   "kinds": {
+    "access_pattern": 18,
+    "type": 19
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_tipsv2_modeling_tipsv2__Tipsv2TextEncoderLayer_forward",
+   "suite": "transformers",
+   "seeds": 74,
+   "glued": 57,
+   "obstructions": 39,
+   "kinds": {
+    "access_pattern": 21,
+    "type": 18
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_lw_detr_modeling_lw_detr__MultiScaleDeformableAttention_forw",
+   "suite": "transformers",
+   "seeds": 74,
+   "glued": 59,
+   "obstructions": 48,
+   "kinds": {
+    "access_pattern": 29,
+    "type": 19
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_convnext__ConvNeXtBlock_forward",
+   "suite": "timm",
+   "seeds": 73,
+   "glued": 53,
+   "obstructions": 33,
+   "kinds": {
+    "access_pattern": 19,
+    "type": 14
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_hgnet__HighPerfGpuStage_forward",
+   "suite": "timm",
+   "seeds": 68,
+   "glued": 54,
+   "obstructions": 38,
+   "kinds": {
+    "access_pattern": 23,
+    "type": 15
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_mllama_modeling_mllama__MllamaVisionAttention_forward",
+   "suite": "transformers",
+   "seeds": 67,
+   "glued": 54,
+   "obstructions": 41,
+   "kinds": {
+    "access_pattern": 23,
+    "type": 18
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_granite_swa_modeling_granite_swa__GraniteSWARotaryEmbedding_",
+   "suite": "transformers",
+   "seeds": 66,
+   "glued": 44,
+   "obstructions": 26,
+   "kinds": {
+    "access_pattern": 19,
+    "type": 7
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_byobnet__MobileOneBlock_forward",
+   "suite": "timm",
+   "seeds": 63,
+   "glued": 48,
+   "obstructions": 29,
+   "kinds": {
+    "access_pattern": 16,
+    "type": 13
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_hgnet__HighPerfGpuNet_forward",
+   "suite": "timm-dynamic",
+   "seeds": 63,
+   "glued": 51,
+   "obstructions": 24,
+   "kinds": {
+    "access_pattern": 10,
+    "type": 14
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_olmo3_modeling_olmo3__Olmo3RotaryEmbedding_forward",
+   "suite": "transformers",
+   "seeds": 61,
+   "glued": 41,
+   "obstructions": 25,
+   "kinds": {
+    "access_pattern": 21,
+    "type": 4
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_swiftformer__ConvEncoder_forward",
+   "suite": "timm",
+   "seeds": 57,
+   "glued": 39,
+   "obstructions": 26,
+   "kinds": {
+    "access_pattern": 18,
+    "type": 8
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_crossvit__MultiScaleBlock_forward",
+   "suite": "timm",
+   "seeds": 56,
+   "glued": 36,
+   "obstructions": 33,
+   "kinds": {
+    "type": 19,
+    "access_pattern": 14
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_cspnet__EdgeBlock_forward",
+   "suite": "timm",
+   "seeds": 54,
+   "glued": 39,
+   "obstructions": 25,
+   "kinds": {
+    "access_pattern": 16,
+    "type": 9
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_davit__ChannelAttention_forward",
+   "suite": "timm",
+   "seeds": 52,
+   "glued": 39,
+   "obstructions": 30,
+   "kinds": {
+    "access_pattern": 18,
+    "type": 12
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_altclip_modeling_altclip__AltCLIPAttention_forward",
+   "suite": "transformers",
+   "seeds": 51,
+   "glued": 39,
+   "obstructions": 33,
+   "kinds": {
+    "access_pattern": 16,
+    "type": 17
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_resnetv2__ResNetStage_forward",
+   "suite": "timm",
+   "seeds": 50,
+   "glued": 42,
+   "obstructions": 30,
+   "kinds": {
+    "type": 15,
+    "access_pattern": 15
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_seamless_m4t_v2_modeling_seamless_m4t_v2__SeamlessM4Tv2Confo",
+   "suite": "transformers",
+   "seeds": 50,
+   "glued": 34,
+   "obstructions": 28,
+   "kinds": {
+    "access_pattern": 14,
+    "type": 14
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_eomt_modeling_eomt__EomtAttention_forward",
+   "suite": "transformers",
+   "seeds": 49,
+   "glued": 36,
+   "obstructions": 30,
+   "kinds": {
+    "access_pattern": 13,
+    "type": 17
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_edgenext__EdgeNeXt_forward",
+   "suite": "timm",
+   "seeds": 48,
+   "glued": 38,
+   "obstructions": 21,
+   "kinds": {
+    "access_pattern": 10,
+    "type": 11
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_cpmant_modeling_cpmant__CpmAntEncoder_forward",
+   "suite": "transformers",
+   "seeds": 48,
+   "glued": 36,
+   "obstructions": 28,
+   "kinds": {
+    "access_pattern": 15,
+    "type": 13
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_swiftformer__EfficientAdditiveAttention_forward",
+   "suite": "timm",
+   "seeds": 43,
+   "glued": 30,
+   "obstructions": 22,
+   "kinds": {
+    "access_pattern": 16,
+    "type": 6
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_fastvit__PatchEmbed_forward",
+   "suite": "timm",
+   "seeds": 36,
+   "glued": 31,
+   "obstructions": 20,
+   "kinds": {
+    "access_pattern": 14,
+    "type": 6
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_levit_modeling_levit__LevitPatchEmbeddings_forward",
+   "suite": "transformers",
+   "seeds": 36,
+   "glued": 28,
+   "obstructions": 17,
+   "kinds": {
+    "access_pattern": 10,
+    "type": 7
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_davit__Stem_forward",
+   "suite": "timm",
+   "seeds": 35,
+   "glued": 22,
+   "obstructions": 20,
+   "kinds": {
+    "access_pattern": 14,
+    "type": 6
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_fastvit__ReparamLargeKernelConv_forward",
+   "suite": "timm",
+   "seeds": 33,
+   "glued": 28,
+   "obstructions": 20,
+   "kinds": {
+    "access_pattern": 14,
+    "type": 6
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_swin_transformer_v2_cr__PatchMerging_forward",
+   "suite": "timm",
+   "seeds": 33,
+   "glued": 27,
+   "obstructions": 21,
+   "kinds": {
+    "access_pattern": 17,
+    "type": 4
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_efficientformer_v2__ConvMlpWithNorm_forward",
+   "suite": "timm",
+   "seeds": 32,
+   "glued": 27,
+   "obstructions": 14,
+   "kinds": {
+    "access_pattern": 9,
+    "type": 5
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_inception_v3__InceptionA_forward",
+   "suite": "timm",
+   "seeds": 26,
+   "glued": 22,
+   "obstructions": 16,
+   "kinds": {
+    "access_pattern": 15,
+    "type": 1
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_data2vec_modeling_data2vec_vision__Data2VecVisionDropPath_fo",
+   "suite": "transformers",
+   "seeds": 26,
+   "glued": 14,
+   "obstructions": 11,
+   "kinds": {
+    "type": 3,
+    "access_pattern": 8
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_dpn__DPN_forward",
+   "suite": "timm-dynamic",
+   "seeds": 25,
+   "glued": 20,
+   "obstructions": 13,
+   "kinds": {
+    "access_pattern": 9,
+    "type": 4
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_gemma4_modeling_gemma4__Gemma4VisionMLP_forward",
+   "suite": "transformers",
+   "seeds": 24,
+   "glued": 18,
+   "obstructions": 10,
+   "kinds": {
+    "access_pattern": 7,
+    "type": 3
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_nasnet__BranchSeparables_forward",
+   "suite": "timm",
+   "seeds": 22,
+   "glued": 18,
+   "obstructions": 12,
+   "kinds": {
+    "access_pattern": 8,
+    "type": 4
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_electra_modeling_electra__ElectraAttention_forward",
+   "suite": "transformers",
+   "seeds": 22,
+   "glued": 19,
+   "obstructions": 11,
+   "kinds": {
+    "type": 5,
+    "access_pattern": 6
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_apertus_modeling_apertus__ApertusRMSNorm_forward",
+   "suite": "transformers",
+   "seeds": 20,
+   "glued": 14,
+   "obstructions": 11,
+   "kinds": {
+    "access_pattern": 6,
+    "type": 5
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_aria_modeling_aria__AriaTextRMSNorm_forward",
+   "suite": "transformers",
+   "seeds": 20,
+   "glued": 14,
+   "obstructions": 11,
+   "kinds": {
+    "access_pattern": 6,
+    "type": 5
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_cohere2_moe_modeling_cohere2_moe__Cohere2MoeRMSNorm_forward",
+   "suite": "transformers",
+   "seeds": 20,
+   "glued": 14,
+   "obstructions": 11,
+   "kinds": {
+    "access_pattern": 6,
+    "type": 5
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_phi4_multimodal_modeling_phi4_multimodal__Phi4MultimodalRMSN",
+   "suite": "transformers",
+   "seeds": 20,
+   "glued": 14,
+   "obstructions": 11,
+   "kinds": {
+    "access_pattern": 6,
+    "type": 5
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_csatv2__PosConv_forward",
+   "suite": "timm",
+   "seeds": 19,
+   "glued": 14,
+   "obstructions": 10,
+   "kinds": {
+    "access_pattern": 8,
+    "type": 2
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_efficientvit_mit__MBConv_forward",
+   "suite": "timm",
+   "seeds": 19,
+   "glued": 16,
+   "obstructions": 9,
+   "kinds": {
+    "access_pattern": 6,
+    "type": 3
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_mambaout__MlpHead_forward",
+   "suite": "timm",
+   "seeds": 19,
+   "glued": 15,
+   "obstructions": 13,
+   "kinds": {
+    "access_pattern": 8,
+    "type": 5
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_inception_v3__InceptionB_forward",
+   "suite": "timm",
+   "seeds": 18,
+   "glued": 16,
+   "obstructions": 13,
+   "kinds": {
+    "access_pattern": 11,
+    "type": 2
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_fnet_modeling_fnet__FNetOnlyMLMHead_forward",
+   "suite": "transformers",
+   "seeds": 18,
+   "glued": 15,
+   "obstructions": 8,
+   "kinds": {
+    "access_pattern": 6,
+    "type": 2
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_efficientvit_mit__FusedMBConv_forward",
+   "suite": "timm",
+   "seeds": 17,
+   "glued": 14,
+   "obstructions": 9,
+   "kinds": {
+    "access_pattern": 6,
+    "type": 3
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_gemma4_vit__Gemma4ClippableLinear_forward",
+   "suite": "timm",
+   "seeds": 16,
+   "glued": 15,
+   "obstructions": 11,
+   "kinds": {
+    "access_pattern": 7,
+    "type": 4
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_densenet__DenseNet_forward",
+   "suite": "timm",
+   "seeds": 15,
+   "glued": 13,
+   "obstructions": 7,
+   "kinds": {
+    "access_pattern": 7
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_tiny_vit__PatchMerging_forward",
+   "suite": "timm",
+   "seeds": 15,
+   "glued": 11,
+   "obstructions": 10,
+   "kinds": {
+    "access_pattern": 6,
+    "type": 4
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_inception_next__ConvMlp_forward",
+   "suite": "timm",
+   "seeds": 15,
+   "glued": 11,
+   "obstructions": 10,
+   "kinds": {
+    "access_pattern": 6,
+    "type": 4
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_xception__Block_forward",
+   "suite": "timm",
+   "seeds": 14,
+   "glued": 13,
+   "obstructions": 10,
+   "kinds": {
+    "access_pattern": 8,
+    "type": 2
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_inception_v4__InceptionA_forward",
+   "suite": "timm",
+   "seeds": 11,
+   "glued": 11,
+   "obstructions": 10,
+   "kinds": {
+    "access_pattern": 6,
+    "type": 4
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models__features_fx__FeatureGraphNet_forward",
+   "suite": "timm",
+   "seeds": 9,
+   "glued": 7,
+   "obstructions": 5,
+   "kinds": {
+    "access_pattern": 4,
+    "type": 1
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_ernie_modeling_ernie__ErniePooler_forward",
+   "suite": "transformers",
+   "seeds": 9,
+   "glued": 7,
+   "obstructions": 4,
+   "kinds": {
+    "access_pattern": 4
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_videomt_modeling_videomt__VideomtMLP_forward",
+   "suite": "transformers",
+   "seeds": 9,
+   "glued": 7,
+   "obstructions": 4,
+   "kinds": {
+    "access_pattern": 4
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "transformers_models_qwen3_5_moe_modeling_qwen3_5_moe__Qwen3_5MoeVisionRotaryEmbe",
+   "suite": "transformers",
+   "seeds": 8,
+   "glued": 5,
+   "obstructions": 2,
+   "kinds": {
+    "access_pattern": 1,
+    "type": 1
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_efficientformer__Downsample_forward",
+   "suite": "timm",
+   "seeds": 6,
+   "glued": 5,
+   "obstructions": 4,
+   "kinds": {
+    "access_pattern": 3,
+    "type": 1
+   },
+   "trt_leg": 0
+  },
+  {
+   "sample": "timm_models_efficientvit_mit__EfficientVitStage_forward",
+   "suite": "timm",
+   "seeds": 2,
+   "glued": 2,
+   "obstructions": 1,
+   "kinds": {
+    "access_pattern": 1
+   },
+   "trt_leg": 0
+  }
+ ]
+}
