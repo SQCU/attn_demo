@@ -532,7 +532,23 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
         condition_logits: torch.Tensor,
         condition_amplitudes: torch.Tensor,
     ) -> H3HumanSandGroupedForward:
-        """Run native expert math and retain the grouped settlement operands."""
+        """Run training expert math with training-owned terminal storage."""
+
+        return self.grouped_forward_into(
+            hidden,
+            condition_logits,
+            condition_amplitudes,
+            self.terminal_offsets,
+        )
+
+    def grouped_forward_into(
+        self,
+        hidden: torch.Tensor,
+        condition_logits: torch.Tensor,
+        condition_amplitudes: torch.Tensor,
+        terminal_offsets: torch.Tensor,
+    ) -> H3HumanSandGroupedForward:
+        """Run native expert math into one execution product's resident storage."""
 
         shape = hidden.shape
         flat = hidden.reshape(-1, shape[-1])
@@ -552,7 +568,7 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
             self.expert_ids,
             out_int32=True,
             right=True,
-            out=self.terminal_offsets,
+            out=terminal_offsets,
         )
         operands = H3HumanSandSwiGLUOperands(
             (
@@ -584,7 +600,7 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
             self.down_master,
             self.gate_up_bias,
             grouped_experts,
-            self.terminal_offsets,
+            terminal_offsets,
             operands,
         )
         return H3HumanSandGroupedForward(
@@ -661,6 +677,11 @@ class ArtifactHumanSandH3InferenceSwiGLU(torch.nn.Module):
             persistent=False,
         )
         self.register_buffer(
+            "terminal_offsets",
+            torch.empty_like(source.terminal_offsets),
+            persistent=False,
+        )
+        self.register_buffer(
             "settled_output",
             torch.empty(
                 token_capacity,
@@ -679,8 +700,11 @@ class ArtifactHumanSandH3InferenceSwiGLU(torch.nn.Module):
     ) -> H3SparseFFNOutput:
         from dc_attention.hsand_nvfp4_sm120 import hsand_route_combine_into
 
-        grouped = self.source.grouped_forward(
-            hidden, condition_logits, condition_amplitudes
+        grouped = self.source.grouped_forward_into(
+            hidden,
+            condition_logits,
+            condition_amplitudes,
+            self.terminal_offsets,
         )
         tokens, route_count = grouped.routing.selected_experts.shape
         output = self.settled_output[:tokens]
@@ -732,8 +756,11 @@ class ArtifactHumanSandH3MeasuredSwiGLU(
             hsand_route_combine_measured_into,
         )
 
-        grouped = self.source.grouped_forward(
-            hidden, condition_logits, condition_amplitudes
+        grouped = self.source.grouped_forward_into(
+            hidden,
+            condition_logits,
+            condition_amplitudes,
+            self.terminal_offsets,
         )
         tokens, route_count = grouped.routing.selected_experts.shape
         output = self.settled_output[:tokens]
