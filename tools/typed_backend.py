@@ -476,6 +476,9 @@ RECOGNIZERS = (
 )
 
 
+RESHAPE_ALIASES = {"reshape", "view", "flatten", "contiguous", "unsqueeze", "squeeze"}
+
+
 def _walk_pointwise_chain(seed) -> tuple:
     """``(traced_chain, chain_nodes, boundary)``: absorb sole-consumer
     successors while ``trace_semantics`` classifies them pointwise
@@ -498,6 +501,15 @@ def _walk_pointwise_chain(seed) -> tuple:
             return traced_chain, chain_nodes, {"op": name, "reason": f"consumer_not_callable: {candidate.op}"}
         if not candidate.args or candidate.args[0] is not cursor:
             return traced_chain, chain_nodes, {"op": name, "reason": "chain_input_not_first_arg"}
+        if name in RESHAPE_ALIASES:
+            # Shape FACT, not computation: absorb the alias into the erased
+            # run (zero traced prims); _splice restores the terminal shape
+            # with one free graph-level reshape that Inductor folds. This
+            # extends certified runs through the ubiquitous x.reshape/
+            # flatten between epilogue and downstream (segment wiring v1).
+            cursor = candidate
+            chain_nodes.append(candidate)
+            continue
         extra_args = list(candidate.args[1:])
         kwargs = dict(candidate.kwargs)
         # Execution detail, not semantics: a sole-consumer chain makes the
@@ -566,7 +578,15 @@ def _splice(graph, site: ContractionSite, op, const_tensors, extra_args, chain_n
         ]
         fused = graph.call_function(op, (site.x_arg, *const_nodes, *extra_args))
     terminal = chain_nodes[-1] if chain_nodes else node
-    terminal.replace_all_uses_with(fused)
+    terminal_value = terminal.meta.get("example_value", None)
+    result = fused
+    if terminal_value is not None and hasattr(terminal_value, "shape"):
+        # Absorbed reshape-class aliases changed the logical shape: restore
+        # it with one graph-level reshape (free — Inductor folds views).
+        shape = [int(d) for d in terminal_value.shape]
+        with graph.inserting_before(node):
+            result = graph.call_function(torch.reshape, (fused, tuple(shape)))
+    terminal.replace_all_uses_with(result)
     for dead in reversed(chain_nodes):
         graph.erase_node(dead)
     graph.erase_node(node)
