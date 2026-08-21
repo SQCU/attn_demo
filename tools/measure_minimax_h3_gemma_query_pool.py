@@ -1,40 +1,76 @@
 #!/usr/bin/env python3
-"""Measure a completed Minimax H3 Gemma query campaign end to end.
+"""Measure one completed Minimax H3 Gemma two-block query campaign.
 
-This is a durable campaign evaluator, not a network test.  It reads every
-span, request, and result row; checks the exact query algebra and wire-format
-projections; and publishes one immutable JSON receipt beside the campaign.
+Artifact integrity and sampling coverage determine the receipt status.  Gemma
+formatting behavior remains measured evidence: parsing, sentence cardinality,
+block order, wrapper extraction, reasoning use, and truncation never become
+retry grounds or integrity failures merely because they differ from a prompt.
 """
 
 from argparse import ArgumentParser
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import datetime, timezone
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
-from typing import Any, Mapping, NamedTuple, Sequence
+import sys
 import time
+from typing import Any, Iterable, Mapping, NamedTuple, Sequence
 
 import pyarrow.parquet as pq
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RESPONSE_SCHEMA_VERSION = "minimax_h3_query_response/v1"
-OBSERVATION_SYSTEM = (
-    "Reason from ordered visual evidence literally and temporally. Separate "
-    "what each anchor visibly establishes from the transition you infer. Do "
-    "not identify a series or production and do not invent unsupported events. "
-    "Return only the object required by the supplied JSON schema."
+sys.path.insert(0, str(ROOT))
+
+from codec.minimax_h3_query_campaign import (  # noqa: E402
+    compile_query_requests,
+    construct_query_axes,
 )
-CONTINUATION_SYSTEM = (
-    "Reason from ordered reference frames and their structured factual "
-    "annotation, then write a concrete audiovisual continuation. Preserve the "
-    "established initial facts, follow the requested intervention exactly, and "
-    "return only the object required by the supplied JSON schema."
+from codec.minimax_h3_query_results import (  # noqa: E402
+    RESULT_SCHEMA,
+    parse_blocks,
 )
+
+
 MAX_RECORDED_PROBLEMS = 4096
+EXPECTED_PRESENTATIONS = ("start_end", "start_middle_end")
+EXPECTED_BLOCK_SENTENCE_COUNTS = (4, 5, 6, 7, 8)
+EXPECTED_OUTPUT_FORMATS = ("yaml", "xml", "markdown", "json", "tagged_text")
+EXPECTED_RELATIONS = {
+    "bitcrush_chromatic_smear": "continuation_under_corruption",
+    "melting_cake_cut": "allusive_material_transformation",
+    "low_budget_animatic": "allusive_production_pastiche",
+    "model_free_continuation": "semantic_contradiction",
+}
+EXPECTED_POLICY_BASE = {
+    "temperature": 1.0,
+    "top_p": 1.0,
+    "top_k": 0,
+    "min_p": 0.0,
+    "repetition_penalty": 1.0,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0,
+    "max_completion_tokens": 16384,
+    "chat_template_kwargs": {
+        "enable_thinking": True,
+        "preserve_thinking": False,
+    },
+    "include_reasoning": True,
+}
+FORBIDDEN_POLICY_KEYS = frozenset(
+    {
+        "response_format",
+        "guided_json",
+        "guided_decoding",
+        "guided_regex",
+        "guided_grammar",
+        "reasoning_effort",
+        "max_tokens",
+    }
+)
 
 
 class Part(NamedTuple):
@@ -48,6 +84,18 @@ class Part(NamedTuple):
 class Dataset(NamedTuple):
     rows: tuple[dict[str, Any], ...]
     parts: tuple[Part, ...]
+
+
+class RawProjection(NamedTuple):
+    final: str
+    reasoning: str
+    reasoning_content: str
+    finish_reason: str
+    usage_json: str
+    prompt_tokens: int | None
+    completion_tokens: int | None
+    total_tokens: int | None
+    reasoning_tokens: int | None
 
 
 class ProblemLedger:
@@ -85,17 +133,27 @@ def _sha256_file(path: Path) -> str:
 
 
 def _canonical(value: Any) -> str:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"))
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
 
 
 def _json(path: Path, ledger: ProblemLedger, code: str) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text())
     except Exception as error:  # noqa: BLE001 - malformed artifacts are evidence
-        ledger.add(code, f"could not read JSON: {type(error).__name__}: {error}", path=str(path))
+        ledger.add(
+            code,
+            f"could not read JSON: {type(error).__name__}: {error}",
+            path=str(path),
+        )
         return {}
     if not isinstance(value, dict):
-        ledger.add(code, "top-level JSON value is not an object", path=str(path))
+        ledger.add(code, "top-level JSON is not an object", path=str(path))
         return {}
     return value
 
@@ -103,7 +161,9 @@ def _json(path: Path, ledger: ProblemLedger, code: str) -> dict[str, Any]:
 def _metadata(path: Path) -> dict[str, str]:
     metadata = pq.ParquetFile(path).schema_arrow.metadata or {}
     return {
-        key.decode("utf-8", errors="replace"): value.decode("utf-8", errors="replace")
+        key.decode("utf-8", errors="replace"): value.decode(
+            "utf-8", errors="replace"
+        )
         for key, value in metadata.items()
     }
 
@@ -115,6 +175,7 @@ def _dataset(
     expected_phase: str,
     row_cap: int,
     ledger: ProblemLedger,
+    expected_schema: Any | None = None,
 ) -> Dataset:
     rows: list[dict[str, Any]] = []
     parts: list[Part] = []
@@ -125,201 +186,68 @@ def _dataset(
         try:
             parquet = pq.ParquetFile(path)
             physical_rows = int(parquet.metadata.num_rows)
-            values = tuple(dict(row) for row in parquet.read().to_pylist())
+            decoded = tuple(dict(row) for row in parquet.read().to_pylist())
             metadata = _metadata(path)
             parts.append(
                 Part(
-                    path=str(path),
-                    sha256=_sha256_file(path),
-                    bytes=path.stat().st_size,
-                    rows=physical_rows,
-                    metadata=metadata,
+                    str(path),
+                    _sha256_file(path),
+                    path.stat().st_size,
+                    physical_rows,
+                    metadata,
                 )
             )
-            rows.extend(values)
-            if physical_rows != len(values):
-                ledger.add("parquet_row_count", "physical and decoded row counts differ", path=str(path), physical=physical_rows, decoded=len(values))
+            rows.extend(decoded)
+            if physical_rows != len(decoded):
+                ledger.add(
+                    "parquet_row_count",
+                    "physical and decoded row counts differ",
+                    path=str(path),
+                    physical=physical_rows,
+                    decoded=len(decoded),
+                )
             if physical_rows < 1 or physical_rows > row_cap:
-                ledger.add("parquet_part_cap", "part row count is outside the admitted range", path=str(path), rows=physical_rows, cap=row_cap)
-            if metadata.get("format") != expected_format or metadata.get("phase") != expected_phase:
-                ledger.add("parquet_metadata", "part metadata does not match its dataset", path=str(path), expected_format=expected_format, expected_phase=expected_phase, observed=metadata)
+                ledger.add(
+                    "parquet_part_cap",
+                    "part row count is outside the admitted range",
+                    path=str(path),
+                    rows=physical_rows,
+                    cap=row_cap,
+                )
+            if metadata.get("format") != expected_format or metadata.get(
+                "phase"
+            ) != expected_phase:
+                ledger.add(
+                    "parquet_metadata",
+                    "part metadata does not identify the expected dataset",
+                    path=str(path),
+                    expected_format=expected_format,
+                    expected_phase=expected_phase,
+                    observed=metadata,
+                )
+            if expected_schema is not None and not parquet.schema_arrow.equals(
+                expected_schema, check_metadata=False
+            ):
+                ledger.add(
+                    "parquet_schema",
+                    "result part does not use the declared Arrow ABI",
+                    path=str(path),
+                    observed=str(parquet.schema_arrow),
+                )
         except Exception as error:  # noqa: BLE001 - corrupt parts belong in receipt
-            ledger.add("parquet_read", f"could not read part: {type(error).__name__}: {error}", path=str(path))
+            ledger.add(
+                "parquet_read",
+                f"could not read part: {type(error).__name__}: {error}",
+                path=str(path),
+            )
     return Dataset(tuple(rows), tuple(parts))
 
 
-def _digest(*parts: object, size: int = 16) -> str:
-    return hashlib.blake2b(
-        "\0".join(str(part) for part in parts).encode("utf-8"), digest_size=size
-    ).hexdigest()
-
-
-def _seed(campaign_seed: int, *parts: object) -> int:
-    return int(_digest(campaign_seed, *parts, size=8), 16) & 0x7FFF_FFFF
-
-
-def _expected_query_id(row: Mapping[str, Any], campaign_seed: int) -> str:
-    return "h3query-" + _digest(
-        campaign_seed,
-        row.get("phase", ""),
-        row.get("span_id", ""),
-        row.get("presentation_id", ""),
-        row.get("parent_query_id", ""),
-        row.get("directive_id", ""),
-        row.get("sentence_count", 0),
-        row.get("rollout_ordinal", 0),
-        size=16,
-    )
-
-
-def _expected_schema(row: Mapping[str, Any]) -> dict[str, Any]:
-    phase = str(row["phase"])
-    sentence_count = int(row["sentence_count"])
-    sentence_array = {
-        "type": "array",
-        "items": {"type": "string", "minLength": 1},
-        "minItems": sentence_count,
-        "maxItems": sentence_count,
-    }
-    common = {
-        "schema_version": {"type": "string", "const": RESPONSE_SCHEMA_VERSION},
-        "phase": {"type": "string", "const": phase},
-    }
-    if phase == "observation":
-        anchor_count = len(row["anchor_paths"])
-        roles = ("start", "end") if anchor_count == 2 else ("start", "middle", "end")
-        properties = {
-            **common,
-            "anchor_observations": {
-                "type": "object",
-                "properties": {
-                    role: {
-                        "type": "array",
-                        "items": {"type": "string", "minLength": 1},
-                        "minItems": 1,
-                        "maxItems": 32,
-                    }
-                    for role in roles
-                },
-                "required": list(roles),
-                "additionalProperties": False,
-            },
-            "temporal_inference": {
-                "type": "array",
-                "items": {"type": "string", "minLength": 1},
-                "minItems": 1,
-                "maxItems": 32,
-            },
-            "sentences": sentence_array,
-        }
-        required = ["schema_version", "phase", "anchor_observations", "temporal_inference", "sentences"]
-    else:
-        properties = {
-            **common,
-            "retained_facts": {
-                "type": "array",
-                "items": {"type": "string", "minLength": 1},
-                "minItems": 1,
-                "maxItems": 32,
-            },
-            "continuation_outline": {
-                "type": "array",
-                "items": {"type": "string", "minLength": 1},
-                "minItems": 1,
-                "maxItems": 32,
-            },
-            "sentences": sentence_array,
-        }
-        required = ["schema_version", "phase", "retained_facts", "continuation_outline", "sentences"]
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": f"minimax_h3_{phase}_{sentence_count}_sentences",
-            "strict": True,
-            "schema": {
-                "type": "object",
-                "properties": properties,
-                "required": required,
-                "additionalProperties": False,
-            },
-        },
-    }
-
-
-def _validate_instance(
-    value: Any,
-    schema: Mapping[str, Any],
-    path: str,
-    query_id: str,
-    ledger: ProblemLedger,
-) -> None:
-    expected_type = schema.get("type")
-    matches = {
-        "object": isinstance(value, Mapping),
-        "array": isinstance(value, list),
-        "string": isinstance(value, str),
-        "integer": isinstance(value, int) and not isinstance(value, bool),
-    }.get(str(expected_type), True)
-    if not matches:
-        ledger.add("schema_instance_type", "response value has the wrong JSON type", query_id=query_id, path=path, expected=expected_type, observed=type(value).__name__)
-        return
-    if "const" in schema and value != schema["const"]:
-        ledger.add("schema_instance_const", "response value differs from schema const", query_id=query_id, path=path, expected=schema["const"], observed=value)
-    if "enum" in schema and value not in schema["enum"]:
-        ledger.add("schema_instance_enum", "response value is outside schema enum", query_id=query_id, path=path, allowed=schema["enum"], observed=value)
-    if isinstance(value, str) and len(value) < int(schema.get("minLength", 0)):
-        ledger.add("schema_instance_string", "response string is too short", query_id=query_id, path=path)
-    if isinstance(value, int) and not isinstance(value, bool):
-        if "minimum" in schema and value < int(schema["minimum"]):
-            ledger.add("schema_instance_integer", "response integer is below minimum", query_id=query_id, path=path, observed=value)
-        if "maximum" in schema and value > int(schema["maximum"]):
-            ledger.add("schema_instance_integer", "response integer is above maximum", query_id=query_id, path=path, observed=value)
-    if isinstance(value, list):
-        if len(value) < int(schema.get("minItems", 0)) or len(value) > int(schema.get("maxItems", len(value))):
-            ledger.add("schema_instance_cardinality", "response array violates exact/bounded cardinality", query_id=query_id, path=path, observed=len(value), minimum=schema.get("minItems"), maximum=schema.get("maxItems"))
-        item_schema = schema.get("items")
-        if isinstance(item_schema, Mapping):
-            for ordinal, item in enumerate(value):
-                _validate_instance(item, item_schema, f"{path}[{ordinal}]", query_id, ledger)
-    if isinstance(value, Mapping):
-        properties = schema.get("properties", {})
-        required = schema.get("required", [])
-        for name in required:
-            if name not in value:
-                ledger.add("schema_instance_required", "response object omits a required property", query_id=query_id, path=path, property=name)
-        unknown = sorted(str(name) for name in value if name not in properties)
-        if schema.get("additionalProperties") is False and unknown:
-            ledger.add("schema_instance_additional", "response object has additional properties", query_id=query_id, path=path, properties=unknown)
-        for name, child_schema in properties.items():
-            if name in value and isinstance(child_schema, Mapping):
-                _validate_instance(value[name], child_schema, f"{path}.{name}", query_id, ledger)
-
-
-def _duplicates(rows: Sequence[Mapping[str, Any]], key: str) -> tuple[str, ...]:
+def _duplicates(
+    rows: Sequence[Mapping[str, Any]], key: str
+) -> tuple[str, ...]:
     counts = Counter(str(row.get(key, "")) for row in rows)
     return tuple(sorted(value for value, count in counts.items() if count != 1))
-
-
-def _check_count(ledger: ProblemLedger, code: str, observed: int, expected: int) -> None:
-    if observed != expected:
-        ledger.add(code, "dataset cardinality differs from campaign algebra", observed=observed, expected=expected)
-
-
-def _response_text(raw: str) -> str:
-    document = json.loads(raw)
-    content = document["choices"][0]["message"]["content"]
-    if isinstance(content, str):
-        return content.strip()
-    return "".join(
-        str(item["text"])
-        for item in content
-        if isinstance(item, Mapping) and "text" in item
-    ).strip()
-
-
-def _expected_replica(span_id: str, replicas: Sequence[Mapping[str, Any]]) -> Mapping[str, Any]:
-    digest = hashlib.blake2b(span_id.encode("utf-8"), digest_size=8).digest()
-    return replicas[int.from_bytes(digest, "big") % len(replicas)]
 
 
 def _index(
@@ -328,10 +256,81 @@ def _index(
     dataset: str,
     ledger: ProblemLedger,
 ) -> dict[str, dict[str, Any]]:
-    duplicated = _duplicates(rows, key)
-    for value in duplicated:
-        ledger.add("duplicate_row_key", "logical row occurs a non-unit number of times", dataset=dataset, key=key, value=value)
+    for value in _duplicates(rows, key):
+        ledger.add(
+            "duplicate_row_key",
+            "logical row occurs a non-unit number of times",
+            dataset=dataset,
+            key=key,
+            value=value,
+        )
     return {str(row.get(key, "")): row for row in rows}
+
+
+def _check_count(
+    ledger: ProblemLedger, code: str, observed: int, expected: int
+) -> None:
+    if observed != expected:
+        ledger.add(
+            code,
+            "dataset cardinality differs from campaign algebra",
+            observed=observed,
+            expected=expected,
+        )
+
+
+def _is_integer(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_real(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+    )
+
+
+def _typed_fields(
+    row: Mapping[str, Any],
+    *,
+    dataset: str,
+    identity: str,
+    strings: Sequence[str],
+    integers: Sequence[str],
+    reals: Sequence[str],
+    ledger: ProblemLedger,
+) -> None:
+    for field in strings:
+        if not isinstance(row.get(field), str):
+            ledger.add(
+                "coordinate_type",
+                "coordinate is not a string",
+                dataset=dataset,
+                identity=identity,
+                field=field,
+                observed=type(row.get(field)).__name__,
+            )
+    for field in integers:
+        if not _is_integer(row.get(field)):
+            ledger.add(
+                "coordinate_type",
+                "coordinate is not an integer",
+                dataset=dataset,
+                identity=identity,
+                field=field,
+                observed=type(row.get(field)).__name__,
+            )
+    for field in reals:
+        if not _is_real(row.get(field)):
+            ledger.add(
+                "coordinate_type",
+                "coordinate is not a finite real",
+                dataset=dataset,
+                identity=identity,
+                field=field,
+                observed=type(row.get(field)).__name__,
+            )
 
 
 def _check_pool(
@@ -342,77 +341,176 @@ def _check_pool(
     spec_json = _canonical(pool.get("calibration_spec", {}))
     spec_sha = _sha256_bytes(spec_json.encode("utf-8"))
     if pool.get("calibration_spec_sha256") != spec_sha:
-        ledger.add("pool_spec_hash", "calibration specification hash differs", expected=spec_sha, observed=pool.get("calibration_spec_sha256"))
-    seed = "\0".join((str(pool.get("deployment_configuration_sha256", "")), spec_sha, str(pool.get("negotiated_at", ""))))
-    receipt_id = "h3pool-" + hashlib.blake2b(seed.encode("utf-8"), digest_size=12).hexdigest()
-    if pool.get("receipt_id") != receipt_id:
-        ledger.add("pool_receipt_id", "pool receipt identifier is not content-derived as declared", expected=receipt_id, observed=pool.get("receipt_id"))
-    for path_key, hash_key in (("deployment_path", "deployment_configuration_sha256"), ("calibration_parquet", "calibration_parquet_sha256")):
+        ledger.add("pool_spec_hash", "calibration specification hash differs")
+    receipt_seed = "\0".join(
+        (
+            str(pool.get("deployment_configuration_sha256", "")),
+            spec_sha,
+            str(pool.get("negotiated_at", "")),
+        )
+    )
+    expected_receipt_id = "h3pool-" + hashlib.blake2b(
+        receipt_seed.encode("utf-8"), digest_size=12
+    ).hexdigest()
+    if pool.get("receipt_id") != expected_receipt_id:
+        ledger.add(
+            "pool_receipt_id",
+            "pool receipt identifier is not content-derived as declared",
+            expected=expected_receipt_id,
+            observed=pool.get("receipt_id"),
+        )
+    for path_key, hash_key in (
+        ("deployment_path", "deployment_configuration_sha256"),
+        ("calibration_parquet", "calibration_parquet_sha256"),
+    ):
         target = _path(str(pool.get(path_key, "")))
         if not target.is_file():
-            ledger.add("pool_artifact_missing", "pool artifact is missing", field=path_key, path=str(target))
-        else:
-            observed = _sha256_file(target)
-            if observed != pool.get(hash_key):
-                ledger.add("pool_artifact_hash", "pool artifact hash differs", field=path_key, expected=pool.get(hash_key), observed=observed)
-    replicas = tuple(value for value in pool.get("replicas", ()) if isinstance(value, Mapping))
-    if len(replicas) != 4 or len({str(value.get("name")) for value in replicas}) != len(replicas):
-        ledger.add("pool_replica_set", "pool does not contain four uniquely named replicas", count=len(replicas))
+            ledger.add(
+                "pool_artifact_missing",
+                "pool artifact is missing",
+                field=path_key,
+                path=str(target),
+            )
+        elif _sha256_file(target) != pool.get(hash_key):
+            ledger.add(
+                "pool_artifact_hash",
+                "pool artifact hash differs",
+                field=path_key,
+                path=str(target),
+            )
+    replicas = tuple(
+        value for value in pool.get("replicas", ()) if isinstance(value, Mapping)
+    )
+    if len(replicas) != 4 or len({str(row.get("name")) for row in replicas}) != 4:
+        ledger.add(
+            "pool_replica_set",
+            "pool does not contain four uniquely named replicas",
+            count=len(replicas),
+        )
     for replica in replicas:
-        if replica.get("continuous_capable") is not True or int(replica.get("health_http_status", 0)) != 200 or int(replica.get("models_http_status", 0)) != 200:
-            ledger.add("pool_replica_admission", "replica was not fully admitted", replica=replica.get("name"))
-        if int(replica.get("admitted_max_in_flight", 0)) < 1:
-            ledger.add("pool_replica_lanes", "replica has no admitted lanes", replica=replica.get("name"))
+        admitted = (
+            replica.get("continuous_capable") is True
+            and int(replica.get("health_http_status", 0)) == 200
+            and int(replica.get("models_http_status", 0)) == 200
+            and int(replica.get("admitted_max_in_flight", 0)) >= 1
+        )
+        if not admitted:
+            ledger.add(
+                "pool_replica_admission",
+                "replica was not fully admitted",
+                replica=replica.get("name"),
+            )
     if not pool_path.is_file():
         ledger.add("pool_receipt_missing", "configured pool receipt is missing", path=str(pool_path))
     return replicas
 
 
-def _check_axes(campaign: Mapping[str, Any], ledger: ProblemLedger) -> tuple[int, int]:
-    axes = campaign["query_design"]
-    presentations = tuple(str(value) for value in axes["presentations"])
-    sentences = tuple(int(value) for value in axes["sentence_counts"])
-    directives = tuple(str(value["directive_id"]) for value in axes["directives"])
-    if presentations != ("start_end", "start_middle_end"):
-        ledger.add("presentation_axes", "presentation axis is not the exact two-view design", observed=presentations)
-    if sentences != (4, 5, 6, 7, 8):
-        ledger.add("sentence_axes", "sentence axis is not the exact 4..8 design", observed=sentences)
-    if len(directives) != 4 or len(set(directives)) != 4:
-        ledger.add("directive_axes", "directive axis is not four unique interventions", observed=directives)
-    children = len(sentences) * len(directives)
-    per_span = children * len(presentations)
-    if int(axes["materialized_continuations_per_span"]) != per_span or children != 20 or per_span != 40:
-        ledger.add("materialized_axes", "declared materialization is not 20 children per parent and 40 per span", children_per_parent=children, children_per_span=per_span, declared=axes["materialized_continuations_per_span"])
-    labeler = campaign["labeler"]
-    policy = {
-        "temperature": 1.0,
-        "top_p": 1.0,
-        "top_k": -1,
-        "min_p": 0.0,
-        "repetition_penalty": 1.0,
-        "frequency_penalty": 0.0,
-        "presence_penalty": 0.0,
-        "max_tokens": 16000,
+def _check_axes(campaign: Mapping[str, Any], ledger: ProblemLedger) -> int:
+    design = campaign.get("query_design", {})
+    presentations = tuple(str(value) for value in design.get("presentations", ()))
+    counts = tuple(int(value) for value in design.get("block_sentence_counts", ()))
+    formats = tuple(str(value) for value in design.get("output_formats", ()))
+    directives = tuple(
+        value for value in design.get("directives", ()) if isinstance(value, Mapping)
+    )
+    relations = {
+        str(value.get("directive_id")): str(value.get("semantic_relation"))
+        for value in directives
     }
-    observed = {key: labeler.get(key) for key in policy}
-    if observed != policy:
-        ledger.add("sampling_policy", "campaign is not using the declared untruncated autoregressive policy", expected=policy, observed=observed)
-    return children, per_span
+    if presentations != EXPECTED_PRESENTATIONS:
+        ledger.add("presentation_axes", "presentation axis differs", observed=presentations)
+    if counts != EXPECTED_BLOCK_SENTENCE_COUNTS:
+        ledger.add("sentence_axes", "block sentence-count axis differs", observed=counts)
+    if formats != EXPECTED_OUTPUT_FORMATS:
+        ledger.add("format_axes", "literal output-format axis differs", observed=formats)
+    if relations != EXPECTED_RELATIONS or len(directives) != 4:
+        ledger.add("directive_axes", "semantic intervention axis differs", observed=relations)
+    labeler = campaign.get("labeler", {})
+    observed_base = {
+        name: labeler.get(name)
+        for name in EXPECTED_POLICY_BASE
+        if name not in {"chat_template_kwargs", "include_reasoning"}
+    }
+    expected_base = {
+        name: value
+        for name, value in EXPECTED_POLICY_BASE.items()
+        if name not in {"chat_template_kwargs", "include_reasoning"}
+    }
+    if observed_base != expected_base:
+        ledger.add(
+            "sampling_policy",
+            "campaign does not use the declared raw Gemma policy",
+            expected=expected_base,
+            observed=observed_base,
+        )
+    forbidden = sorted(FORBIDDEN_POLICY_KEYS.intersection(labeler))
+    if forbidden:
+        ledger.add(
+            "guided_policy",
+            "campaign configuration contains forbidden decoding controls",
+            keys=forbidden,
+        )
+    return len(EXPECTED_PRESENTATIONS) * len(EXPECTED_RELATIONS) * len(
+        EXPECTED_BLOCK_SENTENCE_COUNTS
+    )
 
 
 def _check_spans(
-    spans: Sequence[dict[str, Any]], artifact_root: Path, expected: int, ledger: ProblemLedger
+    rows: Sequence[dict[str, Any]],
+    artifact_root: Path,
+    expected_count: int,
+    ledger: ProblemLedger,
 ) -> dict[str, dict[str, Any]]:
-    _check_count(ledger, "span_count", len(spans), expected)
-    indexed = _index(spans, "span_id", "spans", ledger)
+    _check_count(ledger, "span_count", len(rows), expected_count)
+    indexed = _index(rows, "span_id", "spans", ledger)
     seen_anchors: set[str] = set()
     for span_id, row in indexed.items():
-        paths = tuple(str(value) for value in row.get("anchor_paths", ()))
-        hashes = tuple(str(value) for value in row.get("anchor_sha256", ()))
-        if len(paths) != 3 or len(hashes) != 3:
-            ledger.add("span_anchor_geometry", "span does not have start/middle/end anchor triples", span_id=span_id, paths=len(paths), hashes=len(hashes))
+        _typed_fields(
+            row,
+            dataset="spans",
+            identity=span_id,
+            strings=("span_id", "collection_id", "media_id", "source_path", "relative_path"),
+            integers=(
+                "source_width",
+                "source_height",
+                "source_bytes",
+                "candidate_index",
+                "start_frame",
+                "middle_frame",
+                "end_frame",
+                "stratum_ordinal",
+                "stratum_candidate_begin",
+                "stratum_candidate_end",
+                "eligible_count",
+            ),
+            reals=(
+                "source_duration_seconds",
+                "source_fps",
+                "start_seconds",
+                "middle_seconds",
+                "end_seconds",
+                "conditional_inclusion_probability",
+                "covariance_score",
+                "covariance_trace",
+                "leading_mass",
+                "effective_rank",
+                "lag_correlation",
+                "maximum_step_ratio",
+            ),
+            ledger=ledger,
+        )
+        frames = tuple(row.get(name) for name in ("start_frame", "middle_frame", "end_frame"))
+        seconds = tuple(row.get(name) for name in ("start_seconds", "middle_seconds", "end_seconds"))
+        if all(_is_integer(value) for value in frames) and not frames[0] < frames[1] < frames[2]:
+            ledger.add("span_frame_order", "span frame coordinates are not increasing", span_id=span_id, observed=frames)
+        if all(_is_real(value) for value in seconds) and not seconds[0] < seconds[1] < seconds[2]:
+            ledger.add("span_time_order", "span second coordinates are not increasing", span_id=span_id, observed=seconds)
+        paths = tuple(row.get("anchor_paths", ()))
+        hashes = tuple(row.get("anchor_sha256", ()))
+        if len(paths) != 3 or len(hashes) != 3 or not all(isinstance(value, str) for value in (*paths, *hashes)):
+            ledger.add("span_anchor_geometry", "span does not have three typed anchor paths and hashes", span_id=span_id)
             continue
-        for relative, expected_hash in zip(paths, hashes):
+        for relative, expected_hash in zip(paths, hashes, strict=True):
             path = Path(relative)
             if path.is_absolute() or ".." in path.parts:
                 ledger.add("anchor_path", "anchor path is not artifact-relative", span_id=span_id, path=relative)
@@ -424,254 +522,549 @@ def _check_spans(
                 seen_anchors.add(relative)
                 observed_hash = _sha256_file(absolute)
                 if observed_hash != expected_hash:
-                    ledger.add("anchor_hash", "anchor bytes differ from recorded digest", span_id=span_id, path=relative, expected=expected_hash, observed=observed_hash)
+                    ledger.add("anchor_hash", "anchor bytes differ from their digest", span_id=span_id, path=relative)
     return indexed
 
 
-def _expected_observation_prompt(row: Mapping[str, Any]) -> tuple[str, str, str]:
-    count = int(row["sentence_count"])
-    roles = (
-        ("start", "end")
-        if len(row["anchor_paths"]) == 2
-        else ("start", "middle", "end")
+def _request_row(value: object) -> dict[str, Any]:
+    return dict(value._asdict())  # type: ignore[attr-defined]
+
+
+def _request_population_digest(rows: Sequence[Mapping[str, Any]]) -> str:
+    digest = hashlib.sha256()
+    for row in sorted(rows, key=lambda value: str(value.get("query_id", ""))):
+        digest.update((_canonical(row) + "\n").encode("utf-8"))
+    return digest.hexdigest()
+
+
+def _check_requests(
+    rows: Sequence[dict[str, Any]],
+    spans: Mapping[str, dict[str, Any]],
+    campaign: Mapping[str, Any],
+    per_span: int,
+    ledger: ProblemLedger,
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    expected_rows = tuple(
+        _request_row(value)
+        for value in compile_query_requests(
+            spans=tuple(spans.values()),
+            query_axes=construct_query_axes(campaign["query_design"]),
+            campaign_seed=int(campaign["sampling"]["seed"]),
+        )
     )
-    return (
-        OBSERVATION_SYSTEM,
-        "The supplied images are ordered temporal anchors from one contiguous three-second span. ",
-        "Populate anchor_observations using exactly the role keys "
-        f"{', '.join(roles)}; then temporal_inference, then sentences. In exactly "
-        f"{count} sentence-array elements, describe the starting state, ending state, visible subjects, setting, composition, art treatment, and only the motion supported between the anchors. Each element must be one complete sentence.",
+    expected = {str(row["query_id"]): row for row in expected_rows}
+    indexed = _index(rows, "query_id", "query requests", ledger)
+    _check_count(ledger, "query_request_count", len(rows), len(spans) * per_span)
+    for missing in sorted(set(expected) - set(indexed)):
+        ledger.add("request_missing", "compiled query is absent", query_id=missing)
+    for extra in sorted(set(indexed) - set(expected)):
+        ledger.add("request_orphan", "query is outside compiled population", query_id=extra)
+    for query_id in sorted(set(expected) & set(indexed)):
+        row = indexed[query_id]
+        _typed_fields(
+            row,
+            dataset="queries",
+            identity=query_id,
+            strings=(
+                "query_id",
+                "span_id",
+                "collection_id",
+                "media_id",
+                "presentation_id",
+                "directive_id",
+                "semantic_relation",
+                "output_format",
+                "system_prompt",
+                "user_prompt",
+                "prompt_sha256",
+                "source_path",
+            ),
+            integers=(
+                "length_pair_ordinal",
+                "descriptive_sentence_count",
+                "requesting_sentence_count",
+                "sampling_seed",
+            ),
+            reals=("start_seconds", "middle_seconds", "end_seconds"),
+            ledger=ledger,
+        )
+        if _canonical(row) != _canonical(expected[query_id]):
+            ledger.add("request_projection", "request differs from regenerated compiler output", query_id=query_id)
+    by_span = Counter(str(row.get("span_id")) for row in rows)
+    by_presentation = Counter(
+        (str(row.get("span_id")), str(row.get("presentation_id"))) for row in rows
     )
-
-
-def _check_request_common(
-    row: Mapping[str, Any], span: Mapping[str, Any], campaign_seed: int, ledger: ProblemLedger
-) -> None:
-    query_id = str(row.get("query_id", ""))
-    if query_id != _expected_query_id(row, campaign_seed):
-        ledger.add("query_id", "query identifier differs from mixed-radix address", query_id=query_id)
-    if int(row.get("sampling_seed", -1)) != _seed(campaign_seed, "sampling", query_id):
-        ledger.add("sampling_seed", "sampling seed differs from query address", query_id=query_id)
-    prompt = "\0".join((str(row.get("system_prompt", "")), str(row.get("prefix_prompt", "")), str(row.get("suffix_prompt", ""))))
-    if row.get("prompt_sha256") != _sha256_bytes(prompt.encode("utf-8")):
-        ledger.add("request_prompt_hash", "request prompt digest differs", query_id=query_id)
-    for name in ("span_id", "collection_id", "media_id", "source_path", "start_seconds", "middle_seconds", "end_seconds"):
-        if row.get(name) != span.get(name):
-            ledger.add("request_span_provenance", "request field differs from its span", query_id=query_id, field=name, expected=span.get(name), observed=row.get(name))
-
-
-def _check_observations(
-    rows: Sequence[dict[str, Any]], spans: Mapping[str, dict[str, Any]], campaign: Mapping[str, Any], ledger: ProblemLedger
-) -> dict[str, dict[str, Any]]:
-    seed = int(campaign["sampling"]["seed"])
-    presentations = tuple(str(value) for value in campaign["query_design"]["presentations"])
-    sentence_counts = tuple(int(value) for value in campaign["query_design"]["sentence_counts"])
-    indexed = _index(rows, "query_id", "observation requests", ledger)
-    pairs = Counter((str(row.get("span_id")), str(row.get("presentation_id"))) for row in rows)
-    for span_id in spans:
-        for presentation in presentations:
-            if pairs[(span_id, presentation)] != 1:
-                ledger.add("observation_axis", "span/presentation does not have exactly one observation", span_id=span_id, presentation=presentation, count=pairs[(span_id, presentation)])
-    for query_id, row in indexed.items():
-        span = spans.get(str(row.get("span_id")))
-        if span is None:
-            ledger.add("observation_span", "observation references an unknown span", query_id=query_id)
-            continue
-        _check_request_common(row, span, seed, ledger)
-        presentation = str(row.get("presentation_id"))
-        positions = (0, 2) if presentation == "start_end" else (0, 1, 2)
-        expected_paths = [span["anchor_paths"][index] for index in positions]
-        expected_hashes = [span["anchor_sha256"][index] for index in positions]
-        if list(row.get("anchor_paths", ())) != expected_paths or list(row.get("anchor_sha256", ())) != expected_hashes:
-            ledger.add("observation_anchor_order", "observation anchors are not the declared ordered projection", query_id=query_id)
-        expected_count = sentence_counts[_seed(seed, "observation-sentences", span["span_id"], presentation) % len(sentence_counts)]
-        if row.get("phase") != "observation" or row.get("parent_query_id") != "" or row.get("directive_id") != "factual_observation" or int(row.get("rollout_ordinal", -1)) != 0 or int(row.get("sentence_count", -1)) != expected_count:
-            ledger.add("observation_address", "observation address fields differ from campaign algebra", query_id=query_id)
-        expected_prompts = _expected_observation_prompt(row)
-        observed_prompts = (row.get("system_prompt"), row.get("prefix_prompt"), row.get("suffix_prompt"))
-        if observed_prompts != expected_prompts:
-            ledger.add("observation_prompt", "observation prompt differs from declared reasoning program", query_id=query_id)
-    return indexed
-
-
-def _result_successes(rows: Sequence[dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    return {str(row.get("query_id")): row for row in rows if row.get("status") == "success"}
-
-
-def _check_continuations(
-    rows: Sequence[dict[str, Any]], observations: Mapping[str, dict[str, Any]], observation_results: Sequence[dict[str, Any]], spans: Mapping[str, dict[str, Any]], campaign: Mapping[str, Any], children_per_parent: int, ledger: ProblemLedger
-) -> dict[str, dict[str, Any]]:
-    seed = int(campaign["sampling"]["seed"])
-    directives = {str(value["directive_id"]): str(value["instruction"]) for value in campaign["query_design"]["directives"]}
-    counts = tuple(int(value) for value in campaign["query_design"]["sentence_counts"])
-    successes = _result_successes(observation_results)
-    indexed = _index(rows, "query_id", "continuation requests", ledger)
-    by_parent: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    by_span: Counter[str] = Counter()
+    group_rows: dict[tuple[str, str, str], list[Mapping[str, Any]]] = {}
     for row in rows:
-        by_parent[str(row.get("parent_query_id"))].append(row)
-        by_span[str(row.get("span_id"))] += 1
-    for parent_id in observations:
-        children = by_parent.get(parent_id, [])
-        if len(children) != children_per_parent:
-            ledger.add("continuation_parent_cardinality", "parent does not have exactly 20 children", parent_query_id=parent_id, observed=len(children), expected=children_per_parent)
-        axes = Counter((str(row.get("directive_id")), int(row.get("sentence_count", -1))) for row in children)
-        for directive in directives:
-            for count in counts:
-                if axes[(directive, count)] != 1:
-                    ledger.add("continuation_cartesian_axis", "parent is missing or duplicates one 4x5 coordinate", parent_query_id=parent_id, directive_id=directive, sentence_count=count, observed=axes[(directive, count)])
+        key = (
+            str(row.get("span_id")),
+            str(row.get("presentation_id")),
+            str(row.get("directive_id")),
+        )
+        group_rows.setdefault(key, []).append(row)
     for span_id in spans:
         if by_span[span_id] != 40:
-            ledger.add("continuation_span_cardinality", "span does not have exactly 40 continuations", span_id=span_id, observed=by_span[span_id])
-    for query_id, row in indexed.items():
-        parent_id = str(row.get("parent_query_id"))
-        parent = observations.get(parent_id)
-        parent_result = successes.get(parent_id)
-        span = spans.get(str(row.get("span_id")))
-        if parent is None or parent_result is None or span is None:
-            ledger.add("continuation_parent", "continuation lacks a known successful factual parent", query_id=query_id, parent_query_id=parent_id)
-            continue
-        _check_request_common(row, span, seed, ledger)
-        for name in ("span_id", "collection_id", "media_id", "presentation_id", "anchor_paths", "anchor_sha256", "source_path", "start_seconds", "middle_seconds", "end_seconds"):
-            if row.get(name) != parent.get(name):
-                ledger.add("continuation_parent_geometry", "child geometry differs from factual parent", query_id=query_id, field=name)
-        factual = str(parent_result.get("structured_response_json", "")).strip()
-        expected_prefix = f"The ordered anchors have this factual annotation object:\n{factual}\n\nPreserve those initial facts. "
-        if row.get("prefix_prompt") != expected_prefix:
-            ledger.add("continuation_parent_embedding", "child does not embed the exact canonical parent object", query_id=query_id, parent_query_id=parent_id)
-        directive = str(row.get("directive_id"))
-        count = int(row.get("sentence_count", -1))
-        expected_suffix = f"{directives.get(directive, '')} Populate retained_facts, then continuation_outline, then sentences. Write exactly {count} sentence-array elements, each containing one complete sentence."
-        if row.get("phase") != "continuation" or int(row.get("rollout_ordinal", -1)) != 0 or row.get("system_prompt") != CONTINUATION_SYSTEM or row.get("suffix_prompt") != expected_suffix:
-            ledger.add("continuation_prompt", "continuation prompt/address differs from declared program", query_id=query_id)
-    return indexed
+            ledger.add("query_span_cardinality", "span does not have forty queries", span_id=span_id, observed=by_span[span_id])
+        span_formats = Counter(str(row.get("output_format")) for row in rows if row.get("span_id") == span_id)
+        if span_formats != Counter({value: 8 for value in EXPECTED_OUTPUT_FORMATS}):
+            ledger.add("query_span_formats", "span does not contain eight of every literal format", span_id=span_id, observed=dict(span_formats))
+        for presentation in EXPECTED_PRESENTATIONS:
+            if by_presentation[(span_id, presentation)] != 20:
+                ledger.add("query_presentation_cardinality", "span presentation does not have twenty queries", span_id=span_id, presentation=presentation, observed=by_presentation[(span_id, presentation)])
+            for directive in EXPECTED_RELATIONS:
+                group = group_rows.get((span_id, presentation, directive), [])
+                ordinals = Counter(int(row.get("length_pair_ordinal", -1)) for row in group)
+                descriptive = Counter(int(row.get("descriptive_sentence_count", -1)) for row in group)
+                requesting = Counter(int(row.get("requesting_sentence_count", -1)) for row in group)
+                formats = Counter(str(row.get("output_format")) for row in group)
+                expected_once = Counter({value: 1 for value in EXPECTED_BLOCK_SENTENCE_COUNTS})
+                if ordinals != Counter({value: 1 for value in range(5)}):
+                    ledger.add("query_ordinals", "query group does not cover ordinals 0..4 exactly once", span_id=span_id, presentation=presentation, directive=directive, observed=dict(ordinals))
+                if descriptive != expected_once:
+                    ledger.add("descriptive_marginal", "descriptive 4..8 marginal is not uniform", span_id=span_id, presentation=presentation, directive=directive, observed=dict(descriptive))
+                if requesting != expected_once:
+                    ledger.add("requesting_marginal", "requesting 4..8 marginal is not uniform", span_id=span_id, presentation=presentation, directive=directive, observed=dict(requesting))
+                if formats != Counter({value: 1 for value in EXPECTED_OUTPUT_FORMATS}):
+                    ledger.add("format_marginal", "query group does not cover every literal format", span_id=span_id, presentation=presentation, directive=directive, observed=dict(formats))
+    return indexed, {
+        "request_population_sha256": _request_population_digest(rows),
+        "regenerated_population_sha256": _request_population_digest(expected_rows),
+        "requested_count_pairs": dict(
+            sorted(
+                Counter(
+                    f"{row.get('descriptive_sentence_count')}x{row.get('requesting_sentence_count')}"
+                    for row in rows
+                ).items()
+            )
+        ),
+    }
+
+
+def _expected_replica(
+    span_id: str, replicas: Sequence[Mapping[str, Any]]
+) -> Mapping[str, Any]:
+    digest = hashlib.blake2b(span_id.encode("utf-8"), digest_size=8).digest()
+    return replicas[int.from_bytes(digest, "big") % len(replicas)]
+
+
+def _request_policy(
+    request: Mapping[str, Any], labeler: Mapping[str, Any]
+) -> dict[str, Any]:
+    return {
+        "temperature": float(labeler["temperature"]),
+        "top_p": float(labeler["top_p"]),
+        "top_k": int(labeler["top_k"]),
+        "min_p": float(labeler["min_p"]),
+        "repetition_penalty": float(labeler["repetition_penalty"]),
+        "frequency_penalty": float(labeler["frequency_penalty"]),
+        "presence_penalty": float(labeler["presence_penalty"]),
+        "max_completion_tokens": int(labeler["max_completion_tokens"]),
+        "seed": int(request["sampling_seed"]),
+        "chat_template_kwargs": dict(EXPECTED_POLICY_BASE["chat_template_kwargs"]),
+        "include_reasoning": True,
+    }
+
+
+def _message_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, Sequence):
+        return "".join(
+            str(item["text"])
+            for item in value
+            if isinstance(item, Mapping) and "text" in item
+        )
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _optional_int(value: Any) -> int | None:
+    try:
+        return int(value) if value is not None else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _raw_projection(raw: str) -> RawProjection:
+    document = json.loads(raw)
+    choice = document["choices"][0]
+    message = choice["message"]
+    usage = document.get("usage") or {}
+    details = usage.get("completion_tokens_details") or {}
+    return RawProjection(
+        _message_text(message.get("content")),
+        _message_text(message.get("reasoning")),
+        _message_text(message.get("reasoning_content")),
+        _message_text(choice.get("finish_reason")),
+        _canonical(usage),
+        _optional_int(usage.get("prompt_tokens")),
+        _optional_int(usage.get("completion_tokens")),
+        _optional_int(usage.get("total_tokens")),
+        _optional_int(details.get("reasoning_tokens")),
+    )
+
+
+def _expected_outcome(
+    result: Mapping[str, Any], parse_status: str, count_match: bool
+) -> str:
+    transport_error = bool(str(result.get("transport_error_kind", "")))
+    retryable = bool(result.get("transport_retryable"))
+    if transport_error and retryable:
+        return "transport_retry_exhausted"
+    if result.get("transport_error_kind") == "protocol_error":
+        return "protocol_error"
+    if transport_error:
+        return "transport_terminal_error"
+    if bool(result.get("truncated")):
+        return "truncated"
+    if parse_status != "parsed":
+        return "parse_error"
+    if not count_match:
+        return "count_mismatch"
+    return "success"
 
 
 def _check_result(
-    result: Mapping[str, Any], request: Mapping[str, Any], replicas: Sequence[Mapping[str, Any]], pool: Mapping[str, Any], labeler: Mapping[str, Any], ledger: ProblemLedger
-) -> bool:
+    result: Mapping[str, Any],
+    request: Mapping[str, Any],
+    replicas: Sequence[Mapping[str, Any]],
+    pool: Mapping[str, Any],
+    labeler: Mapping[str, Any],
+    ledger: ProblemLedger,
+) -> None:
     query_id = str(request["query_id"])
-    expected_replica = _expected_replica(str(request["span_id"]), replicas)
-    route_mismatch = (
-        result.get("replica") != expected_replica["name"]
-        or result.get("endpoint") != expected_replica["continuous_url"]
-    )
-    expected_parameters = {name: labeler[name] for name in ("temperature", "top_p", "top_k", "min_p", "repetition_penalty", "frequency_penalty", "presence_penalty", "max_tokens")}
-    checks = {
+    replica = _expected_replica(str(request["span_id"]), replicas)
+    direct = {
+        "query_id": request["query_id"],
         "span_id": request["span_id"],
+        "collection_id": request["collection_id"],
+        "media_id": request["media_id"],
+        "source_path": request["source_path"],
+        "start_seconds": request["start_seconds"],
+        "middle_seconds": request["middle_seconds"],
+        "end_seconds": request["end_seconds"],
+        "anchor_paths": request["anchor_paths"],
+        "anchor_sha256": request["anchor_sha256"],
         "presentation_id": request["presentation_id"],
         "directive_id": request["directive_id"],
+        "semantic_relation": request["semantic_relation"],
+        "length_pair_ordinal": request["length_pair_ordinal"],
+        "expected_descriptive_sentence_count": request["descriptive_sentence_count"],
+        "expected_requesting_sentence_count": request["requesting_sentence_count"],
+        "output_format": request["output_format"],
         "sampling_seed": request["sampling_seed"],
-        "replica": expected_replica["name"],
-        "endpoint": expected_replica["continuous_url"],
-        "model": expected_replica["served_model_name"],
+        "replica": replica["name"],
+        "endpoint": replica["continuous_url"],
+        "model": replica["served_model_name"],
+        "receipt_admitted_max_in_flight": replica["admitted_max_in_flight"],
         "deployment_configuration_sha256": pool["deployment_configuration_sha256"],
         "pool_receipt_id": pool["receipt_id"],
         "prompt_sha256": request["prompt_sha256"],
-        "expected_sentence_count": request["sentence_count"],
     }
-    for name, expected in checks.items():
-        if result.get(name) != expected:
-            ledger.add("result_provenance", "result field differs from request/pool authority", query_id=query_id, field=name, expected=expected, observed=result.get(name))
-    for field, expected in (("request_parameters_json", expected_parameters), ("anchor_sha256_json", list(request["anchor_sha256"])), ("provenance_json", dict(request))):
+    for field, expected in direct.items():
+        if _canonical(result.get(field)) != _canonical(expected):
+            ledger.add("result_provenance", "result field differs from request or route authority", query_id=query_id, field=field, expected=expected, observed=result.get(field))
+    run_lanes = result.get("run_max_in_flight")
+    if not _is_integer(run_lanes) or not 1 <= int(run_lanes) <= int(replica["admitted_max_in_flight"]):
+        ledger.add("result_route_lanes", "run concurrency is outside replica admission", query_id=query_id, observed=run_lanes)
+    provenance_json = _canonical(dict(request))
+    policy_json = _canonical(_request_policy(request, labeler))
+    for text_field, hash_field, expected_text in (
+        ("provenance_json", "provenance_sha256", provenance_json),
+        ("request_policy_json", "request_policy_sha256", policy_json),
+    ):
+        if result.get(text_field) != expected_text:
+            ledger.add("result_json_projection", "recorded JSON projection differs from its authority", query_id=query_id, field=text_field)
+        if result.get(hash_field) != _sha256_bytes(expected_text.encode("utf-8")):
+            ledger.add("result_projection_hash", "recorded projection digest differs", query_id=query_id, field=hash_field)
+    attempts = result.get("attempts")
+    if not _is_integer(attempts) or not 1 <= int(attempts) <= int(labeler["max_attempts"]):
+        ledger.add("retry_attempts", "attempt count is outside the configured transport program", query_id=query_id, observed=attempts)
+    transport_kind = str(result.get("transport_error_kind", ""))
+    if not transport_kind:
         try:
-            observed = json.loads(str(result.get(field, "")))
-        except Exception as error:  # noqa: BLE001
-            ledger.add("result_json_projection", f"recorded JSON field is malformed: {error}", query_id=query_id, field=field)
+            raw = _raw_projection(str(result.get("raw_response", "")))
+        except Exception as error:  # noqa: BLE001 - corrupt raw response is evidence
+            ledger.add("raw_response", f"successful transport envelope cannot be projected: {type(error).__name__}: {error}", query_id=query_id)
         else:
-            if observed != expected:
-                ledger.add("result_json_projection", "recorded JSON field differs from its exact source", query_id=query_id, field=field)
-    try:
-        schema_document = json.loads(str(result.get("response_schema_json", "")))
-    except Exception as error:  # noqa: BLE001
-        ledger.add("response_schema_json", f"recorded schema is malformed: {error}", query_id=query_id)
-        schema_document = {}
-    expected_schema = _expected_schema(request)
-    if schema_document != expected_schema:
-        ledger.add("response_schema_exact", "recorded schema differs from the complete request-specific schema", query_id=query_id)
-    schema_text = str(result.get("response_schema_json", ""))
-    if result.get("response_schema_sha256") != _sha256_bytes(schema_text.encode("utf-8")):
-        ledger.add("response_schema_hash", "recorded schema digest differs", query_id=query_id)
-    if result.get("status") != "success" or result.get("parse_status") != "matched" or result.get("error") not in ("", None) or int(result.get("http_status", 0)) != 200:
-        ledger.add("result_status", "query did not terminate as a schema-matched HTTP success", query_id=query_id, status=result.get("status"), parse_status=result.get("parse_status"), error=result.get("error"), http_status=result.get("http_status"))
-    try:
-        roundtrip_content = _response_text(str(result.get("raw_response", "")))
-    except Exception as error:  # noqa: BLE001
-        ledger.add("raw_response", f"raw response cannot be projected through choices[0].message.content: {error}", query_id=query_id)
-        roundtrip_content = ""
-    if roundtrip_content != result.get("response_content"):
-        ledger.add("response_content_roundtrip", "response_content is not the exact raw response projection", query_id=query_id)
-    try:
-        document = json.loads(str(result.get("response_content", "")))
-    except Exception as error:  # noqa: BLE001
-        ledger.add("response_content_json", f"response content is not JSON: {error}", query_id=query_id)
-        return route_mismatch
-    canonical = _canonical(document)
-    if result.get("structured_response_json") != canonical:
-        ledger.add("structured_response_canonical", "structured response is not the canonical response-content object", query_id=query_id)
-    inner_schema = schema_document.get("json_schema", {}).get("schema", {}) if isinstance(schema_document, Mapping) else {}
-    if isinstance(inner_schema, Mapping):
-        _validate_instance(document, inner_schema, "$", query_id, ledger)
-    sentences = document.get("sentences", []) if isinstance(document, Mapping) else []
-    stripped = [value.strip() for value in sentences] if isinstance(sentences, list) and all(isinstance(value, str) for value in sentences) else []
-    try:
-        recorded_sentences = json.loads(str(result.get("sentences_json", "")))
-    except Exception as error:  # noqa: BLE001
-        ledger.add("sentences_json", f"sentences projection is malformed: {error}", query_id=query_id)
-        recorded_sentences = None
-    if recorded_sentences != stripped or result.get("parsed_text") != " ".join(stripped) or int(result.get("observed_sentence_count", -1)) != len(stripped):
-        ledger.add("sentence_projection", "sentences_json, parsed_text, or observed count is not the exact sentence projection", query_id=query_id)
-    reasoning_keys = ("anchor_observations", "temporal_inference") if request["phase"] == "observation" else ("retained_facts", "continuation_outline")
-    reasoning = {key: document.get(key) for key in reasoning_keys} if isinstance(document, Mapping) else {}
-    if result.get("reasoning_trace_json") != _canonical(reasoning):
-        ledger.add("reasoning_projection", "reasoning trace is not the exact phase-specific projection", query_id=query_id)
-    return route_mismatch
+            projections = {
+                "response_final": raw.final,
+                "response_reasoning": raw.reasoning,
+                "response_reasoning_content": raw.reasoning_content,
+                "finish_reason": raw.finish_reason,
+                "usage_json": raw.usage_json,
+                "prompt_tokens": raw.prompt_tokens,
+                "completion_tokens": raw.completion_tokens,
+                "total_tokens": raw.total_tokens,
+                "reasoning_tokens": raw.reasoning_tokens,
+            }
+            for field, expected in projections.items():
+                if result.get(field) != expected:
+                    ledger.add("raw_projection", "result field is not the exact raw API projection", query_id=query_id, field=field)
+            reasoning_text = raw.reasoning if raw.reasoning.strip() else raw.reasoning_content
+            if result.get("reasoning_text") != reasoning_text:
+                ledger.add("reasoning_projection", "canonical reasoning text differs from raw reasoning channels", query_id=query_id)
+    parsed = (
+        parse_blocks(str(result.get("response_final", "")), str(request["output_format"]))
+        if not transport_kind
+        else None
+    )
+    if parsed is None:
+        parse_status = "transport_error"
+        descriptive_sentences: tuple[str, ...] = ()
+        requesting_sentences: tuple[str, ...] = ()
+    else:
+        parse_status = parsed.parse_status
+        descriptive_sentences = parsed.descriptive_sentences
+        requesting_sentences = parsed.requesting_sentences
+        parsed_fields = {
+            "parse_status": parsed.parse_status,
+            "block_order": parsed.block_order,
+            "block_order_conformant": parsed.block_order_conformant,
+            "response_envelope": parsed.response_envelope,
+            "wrapper_status": parsed.wrapper_status,
+            "descriptive_sentences": parsed.descriptive_sentences,
+            "requesting_sentences": parsed.requesting_sentences,
+            "descriptive": parsed.descriptive,
+            "requesting": parsed.requesting,
+            "error": parsed.error,
+        }
+        for field, expected in parsed_fields.items():
+            if _canonical(result.get(field)) != _canonical(expected):
+                ledger.add("parser_projection", "stored parse projection differs from the literal parser", query_id=query_id, field=field)
+    descriptive_count = len(descriptive_sentences)
+    requesting_count = len(requesting_sentences)
+    descriptive_match = descriptive_count == int(request["descriptive_sentence_count"])
+    requesting_match = requesting_count == int(request["requesting_sentence_count"])
+    count_match = descriptive_match and requesting_match
+    count_fields = {
+        "observed_descriptive_sentence_count": descriptive_count,
+        "observed_requesting_sentence_count": requesting_count,
+        "descriptive_sentence_count_match": descriptive_match,
+        "requesting_sentence_count_match": requesting_match,
+        "sentence_counts_match": count_match,
+    }
+    for field, expected in count_fields.items():
+        if result.get(field) != expected:
+            ledger.add("count_projection", "stored count outcome differs from parsed blocks", query_id=query_id, field=field)
+    truncated = str(result.get("finish_reason", "")).casefold() in {
+        "length",
+        "max_tokens",
+        "max_completion_tokens",
+    }
+    if result.get("truncated") is not truncated or result.get("truncation_reason") != (result.get("finish_reason") if truncated else ""):
+        ledger.add("truncation_projection", "stored truncation outcome differs from finish reason", query_id=query_id)
+    expected_outcome = _expected_outcome(result, parse_status, count_match)
+    if result.get("outcome") != expected_outcome or result.get("durable_outcome") is not True:
+        ledger.add("outcome_projection", "stored terminal outcome differs from its operands", query_id=query_id, expected=expected_outcome, observed=result.get("outcome"))
+
+
+def _normalized_outcome_row(row: Mapping[str, Any]) -> dict[str, str]:
+    block_order = ">".join(str(value) for value in row.get("block_order", ())) or "unavailable"
+    count_pair = f"{row.get('expected_descriptive_sentence_count')}x{row.get('expected_requesting_sentence_count')}"
+    return {
+        "outcome": str(row.get("outcome")),
+        "parse_status": str(row.get("parse_status")),
+        "wrapper_status": str(row.get("wrapper_status")),
+        "block_order": block_order,
+        "count_match": str(bool(row.get("sentence_counts_match"))).lower(),
+        "output_format": str(row.get("output_format")),
+        "presentation": str(row.get("presentation_id")),
+        "directive": str(row.get("directive_id")),
+        "semantic_relation": str(row.get("semantic_relation")),
+        "replica": str(row.get("replica")),
+        "finish_reason": str(row.get("finish_reason")) or "unavailable",
+        "http_status": str(row.get("http_status")),
+        "requested_count_pair": count_pair,
+    }
+
+
+def _distribution(
+    rows: Sequence[Mapping[str, str]], field: str
+) -> dict[str, int]:
+    return dict(sorted(Counter(row[field] for row in rows).items()))
+
+
+def _crossing(
+    rows: Sequence[Mapping[str, str]], dimensions: Sequence[str]
+) -> list[dict[str, Any]]:
+    counts = Counter(tuple(row[field] for field in dimensions) for row in rows)
+    return [
+        {
+            "coordinate": dict(zip(dimensions, coordinate, strict=True)),
+            "count": count,
+        }
+        for coordinate, count in sorted(counts.items())
+    ]
+
+
+def _numeric_summary(values: Iterable[int | float | None]) -> dict[str, Any]:
+    materialized = sorted(
+        float(value)
+        for value in values
+        if value is not None and _is_real(value)
+    )
+    if not materialized:
+        return {"count": 0}
+    count = len(materialized)
+    percentile = lambda fraction: materialized[min(count - 1, int((count - 1) * fraction))]
+    return {
+        "count": count,
+        "sum": sum(materialized),
+        "mean": sum(materialized) / count,
+        "minimum": materialized[0],
+        "p50": percentile(0.50),
+        "p95": percentile(0.95),
+        "maximum": materialized[-1],
+    }
+
+
+def _outcome_measurements(rows: Sequence[dict[str, Any]]) -> dict[str, Any]:
+    normalized = tuple(_normalized_outcome_row(row) for row in rows)
+    reasoning_sources = Counter()
+    for row in rows:
+        left = str(row.get("response_reasoning", ""))
+        right = str(row.get("response_reasoning_content", ""))
+        source = (
+            "both_equal"
+            if left and right and left == right
+            else "both_distinct"
+            if left and right
+            else "reasoning"
+            if left
+            else "reasoning_content"
+            if right
+            else "neither"
+        )
+        reasoning_sources[source] += 1
+    numeric = {
+        field: _numeric_summary(row.get(field) for row in rows)
+        for field in (
+            "prompt_tokens",
+            "completion_tokens",
+            "total_tokens",
+            "reasoning_tokens",
+            "latency_seconds",
+            "attempts",
+        )
+    }
+    numeric.update(
+        {
+            "raw_response_bytes": _numeric_summary(len(str(row.get("raw_response", "")).encode("utf-8")) for row in rows),
+            "final_bytes": _numeric_summary(len(str(row.get("response_final", "")).encode("utf-8")) for row in rows),
+            "reasoning_bytes": _numeric_summary(len(str(row.get("reasoning_text", "")).encode("utf-8")) for row in rows),
+        }
+    )
+    dimensions = (
+        "outcome",
+        "parse_status",
+        "wrapper_status",
+        "block_order",
+        "count_match",
+        "finish_reason",
+        "http_status",
+        "output_format",
+        "presentation",
+        "directive",
+        "semantic_relation",
+        "replica",
+        "requested_count_pair",
+    )
+    crossings = (
+        ("output_format", "outcome"),
+        ("output_format", "parse_status"),
+        ("output_format", "wrapper_status"),
+        ("output_format", "block_order"),
+        ("output_format", "count_match"),
+        ("presentation", "outcome"),
+        ("semantic_relation", "outcome"),
+        ("replica", "outcome"),
+        ("requested_count_pair", "outcome"),
+    )
+    return {
+        "distributions": {field: _distribution(normalized, field) for field in dimensions},
+        "crossings": {"_by_".join(fields): _crossing(normalized, fields) for fields in crossings},
+        "reasoning_channel_distribution": dict(sorted(reasoning_sources.items())),
+        "nonempty_final_count": sum(bool(str(row.get("response_final", "")).strip()) for row in rows),
+        "nonempty_reasoning_count": sum(bool(str(row.get("reasoning_text", "")).strip()) for row in rows),
+        "numeric": numeric,
+    }
 
 
 def _check_results(
-    rows: Sequence[dict[str, Any]], requests: Mapping[str, dict[str, Any]], replicas: Sequence[Mapping[str, Any]], pool: Mapping[str, Any], campaign: Mapping[str, Any], phase: str, ledger: ProblemLedger
+    rows: Sequence[dict[str, Any]],
+    requests: Mapping[str, dict[str, Any]],
+    replicas: Sequence[Mapping[str, Any]],
+    pool: Mapping[str, Any],
+    campaign: Mapping[str, Any],
+    ledger: ProblemLedger,
 ) -> dict[str, Any]:
-    indexed = _index(rows, "query_id", f"{phase} results", ledger)
-    missing = sorted(set(requests) - set(indexed))
-    extra = sorted(set(indexed) - set(requests))
-    for query_id in missing:
-        ledger.add("result_missing", "request has no result row", phase=phase, query_id=query_id)
-    for query_id in extra:
-        ledger.add("result_orphan", "result has no request row", phase=phase, query_id=query_id)
-    route_mismatches = 0
+    indexed = _index(rows, "query_id", "query results", ledger)
+    for missing in sorted(set(requests) - set(indexed)):
+        ledger.add("result_missing", "request has no durable result", query_id=missing)
+    for orphan in sorted(set(indexed) - set(requests)):
+        ledger.add("result_orphan", "result has no request", query_id=orphan)
     for query_id in sorted(set(requests) & set(indexed)):
-        route_mismatches += int(
-            _check_result(
-                indexed[query_id],
-                requests[query_id],
-                replicas,
-                pool,
-                campaign["labeler"],
-                ledger,
-            )
+        _check_result(
+            indexed[query_id],
+            requests[query_id],
+            replicas,
+            pool,
+            campaign["labeler"],
+            ledger,
         )
-    attempts = Counter(int(row.get("attempts", 0)) for row in rows)
-    max_attempts = int(campaign["labeler"]["max_attempts"])
-    for row in rows:
-        attempt = int(row.get("attempts", 0))
-        if attempt < 1 or attempt > max_attempts:
-            ledger.add("retry_attempts", "attempt count is outside configured retry program", phase=phase, query_id=row.get("query_id"), attempts=attempt, max_attempts=max_attempts)
-    retried = tuple(row for row in rows if int(row.get("attempts", 0)) > 1)
+    transport_outcomes = {
+        "transport_retry_exhausted",
+        "transport_terminal_error",
+        "protocol_error",
+    }
+    transport_failures = sum(str(row.get("outcome")) in transport_outcomes for row in rows)
+    route_digest = hashlib.sha256()
+    provenance_digest = hashlib.sha256()
+    policy_digest = hashlib.sha256()
+    raw_digest = hashlib.sha256()
+    for row in sorted(rows, key=lambda value: str(value.get("query_id", ""))):
+        route_digest.update(
+            (
+                "\0".join(
+                    str(row.get(field, ""))
+                    for field in (
+                        "query_id",
+                        "replica",
+                        "endpoint",
+                        "model",
+                        "deployment_configuration_sha256",
+                        "pool_receipt_id",
+                    )
+                )
+                + "\n"
+            ).encode("utf-8")
+        )
+        provenance_digest.update(f"{row.get('query_id')}\0{row.get('provenance_sha256')}\n".encode("utf-8"))
+        policy_digest.update(f"{row.get('query_id')}\0{row.get('request_policy_sha256')}\n".encode("utf-8"))
+        raw_digest.update(f"{row.get('query_id')}\0{_sha256_bytes(str(row.get('raw_response', '')).encode('utf-8'))}\n".encode("utf-8"))
     return {
-        "attempt_distribution": {str(key): attempts[key] for key in sorted(attempts)},
-        "retry_exercised": bool(retried),
-        "retried_rows": len(retried),
-        "retried_successes": sum(row.get("status") == "success" for row in retried),
-        "retried_failures": sum(row.get("status") != "success" for row in retried),
-        "retry_not_exercised_is_failure": False,
-        "deterministic_route_problem_count": route_mismatches,
+        "transport_failure_count": transport_failures,
+        "sampling_status": "COMPLETE" if transport_failures == 0 and len(indexed) == len(requests) else "INCOMPLETE",
+        "route_plan_sha256": route_digest.hexdigest(),
+        "provenance_population_sha256": provenance_digest.hexdigest(),
+        "policy_population_sha256": policy_digest.hexdigest(),
+        "raw_response_population_sha256": raw_digest.hexdigest(),
+        "outcomes": _outcome_measurements(rows),
     }
 
 
-def _part_document(dataset: Dataset, expected_parts: int | None = None) -> dict[str, Any]:
+def _part_document(
+    dataset: Dataset, expected_parts: int | None = None
+) -> dict[str, Any]:
     digest = hashlib.sha256()
     for part in dataset.parts:
-        digest.update(f"{part.path}\0{part.sha256}\0{part.bytes}\0{part.rows}\n".encode("utf-8"))
+        digest.update(
+            f"{part.path}\0{part.sha256}\0{part.bytes}\0{part.rows}\n".encode(
+                "utf-8"
+            )
+        )
     return {
         "part_count": len(dataset.parts),
         "expected_part_count": expected_parts,
@@ -684,7 +1077,9 @@ def _part_document(dataset: Dataset, expected_parts: int | None = None) -> dict[
 
 def _atomic_json(destination: Path, payload: Mapping[str, Any]) -> bool:
     destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = destination.with_name(f".{destination.name}.{os.getpid()}.{time.time_ns()}.tmp")
+    temporary = destination.with_name(
+        f".{destination.name}.{os.getpid()}.{time.time_ns()}.tmp"
+    )
     with temporary.open("xb") as stream:
         stream.write((json.dumps(dict(payload), indent=2) + "\n").encode("utf-8"))
         stream.flush()
@@ -709,7 +1104,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path)
     arguments = parser.parse_args()
     ledger = ProblemLedger()
-    configuration_path = arguments.configuration.resolve()
+    configuration_path = arguments.configuration.expanduser().resolve()
     campaign = _json(configuration_path, ledger, "campaign_configuration")
     artifact_root = _path(str(campaign.get("artifact_root", "")))
     manifest_path = artifact_root / "campaign-manifest.json"
@@ -717,78 +1112,104 @@ def main() -> None:
     pool_path = _path(str(campaign.get("labeler", {}).get("pool_receipt", "")))
     pool = _json(pool_path, ledger, "pool_receipt")
     replicas = _check_pool(pool, pool_path, ledger)
-    children_per_parent, children_per_span = _check_axes(campaign, ledger)
-    configuration_sha = _sha256_file(configuration_path)
-    if manifest.get("configuration_sha256") != configuration_sha or Path(str(manifest.get("configuration", ""))).resolve() != configuration_path:
-        ledger.add("campaign_manifest_provenance", "manifest does not bind the exact campaign configuration", expected_path=str(configuration_path), expected_sha256=configuration_sha, observed_path=manifest.get("configuration"), observed_sha256=manifest.get("configuration_sha256"))
+    per_span = _check_axes(campaign, ledger)
     request_cap = int(campaign["labeler"]["request_shard_rows"])
     result_cap = int(campaign["labeler"]["result_part_rows"])
-    spans_data = _dataset(artifact_root / "spans", expected_format="minimax_h3_reference_spans_v1", expected_phase="spans", row_cap=request_cap, ledger=ledger)
-    observation_requests_data = _dataset(artifact_root / "requests/observations", expected_format="minimax_h3_query_requests_v1", expected_phase="observations", row_cap=request_cap, ledger=ledger)
-    continuation_requests_data = _dataset(artifact_root / "requests/continuations", expected_format="minimax_h3_query_requests_v1", expected_phase="continuations", row_cap=request_cap, ledger=ledger)
-    observation_results_data = _dataset(artifact_root / "results/observations", expected_format="minimax_h3_query_results_v1", expected_phase="observations", row_cap=result_cap, ledger=ledger)
-    continuation_results_data = _dataset(artifact_root / "results/continuations", expected_format="minimax_h3_query_results_v1", expected_phase="continuations", row_cap=result_cap, ledger=ledger)
+    spans_data = _dataset(
+        artifact_root / "spans",
+        expected_format="minimax_h3_reference_spans_v1",
+        expected_phase="spans",
+        row_cap=request_cap,
+        ledger=ledger,
+    )
+    requests_data = _dataset(
+        artifact_root / "requests/queries",
+        expected_format="minimax_h3_query_requests_v2",
+        expected_phase="queries",
+        row_cap=request_cap,
+        ledger=ledger,
+    )
+    results_data = _dataset(
+        artifact_root / "results/queries",
+        expected_format="minimax_h3_query_results_v3",
+        expected_phase="queries",
+        row_cap=result_cap,
+        ledger=ledger,
+        expected_schema=RESULT_SCHEMA,
+    )
     span_count = int(campaign["sampling"]["span_count"])
-    presentation_count = len(campaign["query_design"]["presentations"])
-    observation_count = span_count * presentation_count
-    continuation_count = span_count * children_per_span
+    query_count = span_count * per_span
+    configuration_sha = _sha256_file(configuration_path)
+    if manifest.get("format") != "minimax_h3_anime_query_campaign_v2":
+        ledger.add("manifest_format", "campaign manifest has the wrong format", observed=manifest.get("format"))
+    if manifest.get("configuration_sha256") != configuration_sha or Path(str(manifest.get("configuration", ""))).resolve() != configuration_path:
+        ledger.add("campaign_manifest_provenance", "manifest does not bind the exact campaign configuration")
     for observed, expected, code in (
         (manifest.get("span_count"), span_count, "manifest_span_count"),
-        (manifest.get("observation_request_count"), observation_count, "manifest_observation_count"),
-        (manifest.get("materialized_continuation_request_count"), continuation_count, "manifest_continuation_count"),
+        (manifest.get("query_request_count"), query_count, "manifest_query_count"),
     ):
         if observed != expected:
-            ledger.add(code, "manifest cardinality differs from config-derived cardinality", observed=observed, expected=expected)
-    _check_count(ledger, "observation_request_count", len(observation_requests_data.rows), observation_count)
-    _check_count(ledger, "continuation_request_count", len(continuation_requests_data.rows), continuation_count)
-    _check_count(ledger, "observation_result_count", len(observation_results_data.rows), observation_count)
-    _check_count(ledger, "continuation_result_count", len(continuation_results_data.rows), continuation_count)
+            ledger.add(code, "manifest cardinality differs from configuration", observed=observed, expected=expected)
     spans = _check_spans(spans_data.rows, artifact_root, span_count, ledger)
-    observations = _check_observations(observation_requests_data.rows, spans, campaign, ledger)
-    continuation_requests = _check_continuations(continuation_requests_data.rows, observations, observation_results_data.rows, spans, campaign, children_per_parent, ledger)
-    observation_retry = _check_results(observation_results_data.rows, observations, replicas, pool, campaign, "observations", ledger)
-    continuation_retry = _check_results(continuation_results_data.rows, continuation_requests, replicas, pool, campaign, "continuations", ledger)
+    requests, request_measurements = _check_requests(
+        requests_data.rows, spans, campaign, per_span, ledger
+    )
+    _check_count(ledger, "query_result_count", len(results_data.rows), query_count)
+    result_measurements = _check_results(
+        results_data.rows, requests, replicas, pool, campaign, ledger
+    )
     expected_span_parts = math.ceil(span_count / request_cap)
-    expected_observation_parts = math.ceil(observation_count / request_cap)
-    expected_continuation_parts = sum(math.ceil(part.rows * children_per_parent / request_cap) for part in observation_requests_data.parts)
+    expected_request_parts = math.ceil(query_count / request_cap)
     for observed, expected, dataset in (
         (len(spans_data.parts), expected_span_parts, "spans"),
-        (len(observation_requests_data.parts), expected_observation_parts, "observation_requests"),
-        (len(continuation_requests_data.parts), expected_continuation_parts, "continuation_requests"),
+        (len(requests_data.parts), expected_request_parts, "requests"),
     ):
         if observed != expected:
-            ledger.add("request_part_count", "physical request part count differs from compilation geometry", dataset=dataset, observed=observed, expected=expected)
-    all_results = (*observation_results_data.rows, *continuation_results_data.rows)
-    replica_names = tuple(str(replica["name"]) for replica in replicas)
-    distributions = {
-        phase: dict(sorted(Counter(str(row.get("replica")) for row in rows).items()))
-        for phase, rows in (("observations", observation_results_data.rows), ("continuations", continuation_results_data.rows), ("all", all_results))
-    }
-    covered = tuple(sorted(name for name in replica_names if distributions["all"].get(name, 0) > 0))
-    all_replica_coverage = set(covered) == set(replica_names)
-    if not all_replica_coverage:
-        ledger.add("replica_coverage", "campaign did not exercise every admitted replica", expected=replica_names, observed=covered)
+            ledger.add("request_part_count", "compiled part count differs from shard geometry", dataset=dataset, observed=observed, expected=expected)
     input_digest = hashlib.sha256()
-    for dataset in (spans_data, observation_requests_data, continuation_requests_data, observation_results_data, continuation_results_data):
+    for dataset in (spans_data, requests_data, results_data):
         for part in dataset.parts:
             input_digest.update(f"{part.path}\0{part.sha256}\n".encode("utf-8"))
-    evaluator_sha = _sha256_file(Path(__file__))
+    evaluator_path = Path(__file__).resolve()
+    compiler_path = ROOT / "codec/minimax_h3_query_campaign.py"
+    parser_path = ROOT / "codec/minimax_h3_query_results.py"
+    runner_path = ROOT / "tools/run_minimax_h3_gemma_query_pool.py"
+    evaluator_sha = _sha256_file(evaluator_path)
     pool_sha = _sha256_file(pool_path)
-    measurement_seed = "\0".join((configuration_sha, pool_sha, input_digest.hexdigest(), evaluator_sha))
-    measurement_id = "h3querymeasure-" + hashlib.blake2b(measurement_seed.encode("utf-8"), digest_size=12).hexdigest()
-    output = arguments.output.expanduser().resolve() if arguments.output else artifact_root / "receipts/query-pool-measurements" / f"{measurement_id}.json"
+    measurement_seed = "\0".join(
+        (
+            configuration_sha,
+            pool_sha,
+            input_digest.hexdigest(),
+            evaluator_sha,
+            _sha256_file(compiler_path),
+            _sha256_file(parser_path),
+        )
+    )
+    measurement_id = "h3querymeasure-" + hashlib.blake2b(
+        measurement_seed.encode("utf-8"), digest_size=12
+    ).hexdigest()
+    output = (
+        arguments.output.expanduser().resolve()
+        if arguments.output
+        else artifact_root
+        / "receipts/query-pool-measurements"
+        / f"{measurement_id}.json"
+    )
+    integrity_status = "PASS" if ledger.total == 0 else "FAIL"
+    sampling_status = result_measurements["sampling_status"]
     receipt = {
-        "format": "minimax_h3_gemma_query_pool_measurement/v1",
+        "format": "minimax_h3_gemma_query_pool_measurement/v2",
         "measurement_id": measurement_id,
         "measured_at": datetime.now(timezone.utc).isoformat(),
-        "status": "PASS" if ledger.total == 0 else "FAIL",
-        "problem_count": ledger.total,
-        "problem_counts_by_code": dict(sorted(ledger.by_code.items())),
-        "recorded_problem_count": len(ledger.problems),
-        "omitted_problem_count": ledger.total - len(ledger.problems),
-        "problems": ledger.problems,
-        "evaluator_path": str(Path(__file__).resolve()),
-        "evaluator_sha256": evaluator_sha,
+        "status": "PASS" if integrity_status == "PASS" and sampling_status == "COMPLETE" else "FAIL",
+        "integrity_status": integrity_status,
+        "sampling_status": sampling_status,
+        "integrity_problem_count": ledger.total,
+        "integrity_problem_counts_by_code": dict(sorted(ledger.by_code.items())),
+        "recorded_integrity_problem_count": len(ledger.problems),
+        "omitted_integrity_problem_count": ledger.total - len(ledger.problems),
+        "integrity_problems": ledger.problems,
         "campaign_configuration": str(configuration_path),
         "campaign_configuration_sha256": configuration_sha,
         "campaign_manifest": str(manifest_path),
@@ -796,35 +1217,30 @@ def main() -> None:
         "pool_receipt_id": pool.get("receipt_id"),
         "pool_receipt_sha256": pool_sha,
         "artifact_root": str(artifact_root),
+        "source_programs": {
+            "evaluator": {"path": str(evaluator_path), "sha256": evaluator_sha},
+            "query_compiler": {"path": str(compiler_path), "sha256": _sha256_file(compiler_path)},
+            "literal_parser": {"path": str(parser_path), "sha256": _sha256_file(parser_path)},
+            "runner": {"path": str(runner_path), "sha256": _sha256_file(runner_path)},
+        },
         "cardinalities": {
             "configured_spans": span_count,
-            "observations": observation_count,
-            "continuations": continuation_count,
-            "children_per_observation": children_per_parent,
-            "continuations_per_span": children_per_span,
+            "queries_per_span": per_span,
+            "expected_queries": query_count,
+            "observed_results": len(results_data.rows),
         },
         "datasets": {
             "spans": _part_document(spans_data, expected_span_parts),
-            "observation_requests": _part_document(observation_requests_data, expected_observation_parts),
-            "continuation_requests": _part_document(continuation_requests_data, expected_continuation_parts),
-            "observation_results": _part_document(observation_results_data),
-            "continuation_results": _part_document(continuation_results_data),
+            "requests": _part_document(requests_data, expected_request_parts),
+            "results": _part_document(results_data),
         },
-        "routing": {
-            "deterministic_route_problem_count": (
-                observation_retry["deterministic_route_problem_count"]
-                + continuation_retry["deterministic_route_problem_count"]
-            ),
-            "replica_distributions": distributions,
-            "covered_replicas": covered,
-            "all_admitted_replicas_covered": all_replica_coverage,
+        "policy": {
+            "base": EXPECTED_POLICY_BASE,
+            "base_sha256": _sha256_bytes(_canonical(EXPECTED_POLICY_BASE).encode("utf-8")),
+            "forbidden_keys": sorted(FORBIDDEN_POLICY_KEYS),
         },
-        "retry_coverage": {
-            "observations": observation_retry,
-            "continuations": continuation_retry,
-            "retry_exercised": observation_retry["retry_exercised"] or continuation_retry["retry_exercised"],
-            "retry_not_exercised_is_failure": False,
-        },
+        "request_measurements": request_measurements,
+        "result_measurements": result_measurements,
         "input_inventory_sha256": input_digest.hexdigest(),
     }
     published = _atomic_json(output, receipt)
@@ -835,7 +1251,9 @@ def main() -> None:
                 "receipt": str(output),
                 "measurement_id": durable["measurement_id"],
                 "status": durable["status"],
-                "problem_count": durable["problem_count"],
+                "integrity_status": durable["integrity_status"],
+                "sampling_status": durable["sampling_status"],
+                "integrity_problem_count": durable["integrity_problem_count"],
                 "published": published,
             },
             indent=2,

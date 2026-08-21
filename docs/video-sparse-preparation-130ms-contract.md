@@ -77,6 +77,11 @@ Function: `compile_direct_video_source_plan`.
   permutations.
 - Work: vectorized sort, scan, segmented reduction, and indexing.  There is no
   Python iteration over samples, access units, programs, or superwindows.
+- Presentation: resident programs are bounded windows of consecutive future
+  trainer rows, with media-local decode ordering inside each window. Global
+  decode sorting may reorder transport work, but it may not assign one
+  trainer batch to unrelated resident programs or substitute decode order for
+  presentation order.
 - Storage: O(samples + distinct access units + superwindows).  The horizon is
   never copied into a physical decode or coefficient arena.
 - Synchronization: host-only planning over host operands; no device scalar
