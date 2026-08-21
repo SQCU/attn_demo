@@ -30,9 +30,10 @@ def main():
             blocks = w.float().reshape(m, n // 16, 16)
             scale = blocks.abs().amax(-1).clamp_min(1e-12) / 6.0
             q = (blocks / scale.unsqueeze(-1)).reshape(m, n)
-            out[name + ".weight_packed"] = pack_fp4_to_uint8(q)
-            out[name + ".weight_scale"] = scale.to(torch.float8_e4m3fn)
-            out[name + ".weight_global_scale"] = torch.ones(1, dtype=torch.float32)
+            module = name[:-len(".weight")] if name.endswith(".weight") else name
+            out[module + ".weight_packed"] = pack_fp4_to_uint8(q)
+            out[module + ".weight_scale"] = scale.to(torch.float8_e4m3fn)
+            out[module + ".weight_global_scale"] = torch.ones(1, dtype=torch.float32)
     save_file(out, os.path.join(args.output, "model.safetensors"), metadata={"format":"pt"})
     cfg = json.load(open(os.path.join(args.source, "config.json")))
     cfg["quantization_config"] = {"quant_method":"compressed-tensors", "format":"nvfp4-pack-quantized", "quantization_status":"compressed", "ignore":["embed_tokens","lm_head","embedding_projection"], "config_groups":{"group_0":{"format":"nvfp4-pack-quantized","targets":["Linear"],"weights":{"num_bits":4,"type":"float","strategy":"tensor_group","group_size":16,"symmetric":True,"scale_dtype":"torch.float8_e4m3fn","dynamic":False,"observer":"memoryless_minmax","actorder":"static"},"input_activations":{"num_bits":4,"type":"float","strategy":"tensor_group","group_size":16,"symmetric":True,"scale_dtype":"torch.float8_e4m3fn","dynamic":"local"}}}}
