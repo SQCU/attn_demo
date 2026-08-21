@@ -165,7 +165,13 @@ def _completed_query_ids(directory: Path) -> frozenset[str]:
 
 
 def _successful_observation_results(directory: Path) -> tuple[dict[str, Any], ...]:
-    columns = ["query_id", "status", "parsed_text", "completed_at"]
+    columns = [
+        "query_id",
+        "status",
+        "structured_response_json",
+        "parsed_text",
+        "completed_at",
+    ]
     return tuple(
         row
         for path in sorted(directory.glob("part-*.parquet"))
