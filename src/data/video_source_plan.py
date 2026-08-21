@@ -62,9 +62,12 @@ def compile_avc_program_storage(
     """Compile one query-conditioned program arena from encoded width.
 
     The four ratios are initial growable high-water widths for macroblock,
-    prediction, transform, and coefficient relations.  They are source
-    configuration operands rather than hidden kernel constants.  Exact packet
-    bytes and topology width come from the selected access-unit relation.
+    prediction, transform, and coefficient relations.  One row per traversed
+    macroblock bounds the initial variable-length relations; the serial
+    lowering receipt publishes exact page demand and grows only an exhausted
+    slot before replay.  Exact packet bytes and topology width come from the
+    selected access-unit relation, so the future horizon is never an arena
+    dimension.
     """
 
     packet_rows = _selected_packet_rows(corpus, demand)
@@ -83,9 +86,9 @@ def compile_avc_program_storage(
     )
     structural_rows = (
         queried_macroblocks,
-        queried_macroblocks * 16,
-        queried_macroblocks * 32,
-        queried_macroblocks * 2_048,
+        topology_rows,
+        topology_rows,
+        topology_rows,
     )
     row_widths = tuple(
         max(
