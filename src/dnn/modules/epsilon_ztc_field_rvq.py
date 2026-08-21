@@ -1201,6 +1201,22 @@ class EpsilonZTCFieldRVQ(nn.Module):
                         "-".join(str(int(v)) for v in token_ids[lo:hi])
                     )
                 feat_row_var = feats_live.var(dim=0).mean().item()
+                doc_live = document_ids[:live].to(torch.int64)
+                key = (
+                    doc_live * 1_000_000_000
+                    + scales_live.to(torch.int64) * 10_000_000
+                    + ordinals_live.to(torch.int64)
+                )
+                unique_keys, inverse = torch.unique(key, return_inverse=True)
+                groups = unique_keys.shape[0]
+                sums = torch.zeros(groups, 8, device=s.device)
+                counts = torch.zeros(groups, device=s.device)
+                sums.index_add_(0, inverse, s)
+                counts.index_add_(0, inverse, torch.ones_like(counts[inverse]))
+                means = sums / counts[:, None].clamp_min(1.0)
+                between = (means[inverse] - s.mean(0, keepdim=True)).square().mean().item()
+                total = sc.square().mean().item()
+                dup = live / max(groups, 1)
                 print(
                     "RVQ_FIT_DEBUG "
                     f"rows={live} corr={_corr(sc, rc):.4f} "
@@ -1212,6 +1228,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
                     f"feat_row_var={feat_row_var:.4f} "
                     f"scale_hist=[{' '.join(scale_means)}] "
                     f"ord_range=({int(ordinals_live.min())},{int(ordinals_live.max())}) "
+                    f"dup_factor={dup:.2f} "
+                    f"between_frac={between / max(total, 1e-9):.4f} "
                     f"ids={';'.join(id_strings)}",
                     flush=True,
                 )

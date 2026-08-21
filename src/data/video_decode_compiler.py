@@ -84,65 +84,6 @@ def _segment_offsets(counts: torch.Tensor) -> torch.Tensor:
     return offsets
 
 
-def _compile_program_slot_ids(
-    access_unit_counts: torch.Tensor,
-    media_ids: torch.Tensor,
-    demand_counts: torch.Tensor,
-    sample_counts: torch.Tensor,
-    *,
-    maximum_access_units_per_slot: int,
-    maximum_demands_per_slot: int,
-    maximum_samples_per_slot: int,
-    resident_entropy_lanes: int,
-    resident_reconstruction_blocks: int,
-    reconstruction_blocks_per_demand: int,
-) -> torch.Tensor:
-    """Next-fit indivisible presentation batches into resident slots."""
-
-    slot_ids = torch.empty_like(access_unit_counts)
-    slot = 0
-    slot_access_units = 0
-    slot_demands = 0
-    slot_samples = 0
-    slot_media = -1
-    for item, access_units_value in enumerate(access_unit_counts.tolist()):
-        access_units = int(access_units_value)
-        demands = int(demand_counts[item])
-        samples = int(sample_counts[item])
-        media = int(media_ids[item])
-        if (
-            access_units > maximum_access_units_per_slot
-            or demands > maximum_demands_per_slot
-            or samples > maximum_samples_per_slot
-        ):
-            raise ValueError("one presentation batch exceeds program capacity")
-        saturated = (
-            slot_access_units >= resident_entropy_lanes
-            and slot_demands * reconstruction_blocks_per_demand
-            >= resident_reconstruction_blocks
-        )
-        over_capacity = (
-            slot_access_units + access_units
-            > maximum_access_units_per_slot
-            or slot_demands + demands > maximum_demands_per_slot
-            or slot_samples + samples > maximum_samples_per_slot
-        )
-        if slot_demands > 0 and (
-            media != slot_media or saturated or over_capacity
-        ):
-            slot += 1
-            slot_access_units = 0
-            slot_demands = 0
-            slot_samples = 0
-        if slot_demands == 0:
-            slot_media = media
-        slot_ids[item] = slot
-        slot_access_units += access_units
-        slot_demands += demands
-        slot_samples += samples
-    return slot_ids
-
-
 def _compile_publication_batch_ids(
     program_slot_ids: torch.Tensor,
     coefficient_budgets: torch.Tensor,
@@ -150,34 +91,39 @@ def _compile_publication_batch_ids(
     maximum_samples_per_batch: int,
     maximum_coefficient_rows_per_batch: int,
 ) -> torch.Tensor:
-    """Pack sample work without splitting or replaying its resident program."""
+    """Compile program-local fixed-capacity groups by sort/scan/scatter."""
 
+    maximum_budget = int(coefficient_budgets.max())
+    if maximum_budget > maximum_coefficient_rows_per_batch:
+        raise ValueError("one video sample exceeds publication capacity")
+    documents_per_batch = min(
+        maximum_samples_per_batch,
+        maximum_coefficient_rows_per_batch // max(maximum_budget, 1),
+    )
     order = torch.argsort(program_slot_ids, stable=True)
-    batch_ids = torch.empty_like(program_slot_ids)
-    batch = -1
-    current_program = -1
-    batch_samples = 0
-    batch_coefficients = 0
-    for sample_value in order.tolist():
-        sample = int(sample_value)
-        program = int(program_slot_ids[sample])
-        coefficients = int(coefficient_budgets[sample])
-        if coefficients > maximum_coefficient_rows_per_batch:
-            raise ValueError("one video sample exceeds publication capacity")
-        new_program = program != current_program
-        over_capacity = (
-            batch_samples + 1 > maximum_samples_per_batch
-            or batch_coefficients + coefficients
-            > maximum_coefficient_rows_per_batch
+    ordered_programs = program_slot_ids[order]
+    positions = torch.arange(order.numel(), dtype=torch.int64)
+    program_starts = torch.where(
+        torch.cat((torch.ones(1, dtype=torch.bool),
+                   ordered_programs[1:] != ordered_programs[:-1])),
+        positions,
+        torch.zeros_like(positions),
+    ).cummax(0).values
+    program_local_rows = positions - program_starts
+    groups_per_program = (
+        order.numel() + documents_per_batch - 1
+    ) // documents_per_batch
+    ordered_keys = (
+        ordered_programs * groups_per_program
+        + torch.div(
+            program_local_rows, documents_per_batch, rounding_mode="floor"
         )
-        if batch < 0 or new_program or over_capacity:
-            batch += 1
-            current_program = program
-            batch_samples = 0
-            batch_coefficients = 0
-        batch_ids[sample] = batch
-        batch_samples += 1
-        batch_coefficients += coefficients
+    )
+    _keys, ordered_batch_ids = torch.unique(
+        ordered_keys, sorted=True, return_inverse=True
+    )
+    batch_ids = torch.empty_like(program_slot_ids)
+    batch_ids[order] = ordered_batch_ids
     return batch_ids
 
 
@@ -187,11 +133,8 @@ def compile_video_decode_schedule(
     coefficient_budgets: torch.Tensor,
     machine: VideoDecodeMachineProperties,
     *,
-    maximum_access_units_per_slot: int,
-    maximum_demands_per_slot: int,
-    maximum_samples_per_slot: int,
-    maximum_samples_per_publication_batch: int,
-    maximum_coefficient_rows_per_publication_batch: int,
+    program_window_documents: int,
+    publication_window_documents: int,
     maximum_wave_population: int,
     coefficient_row_bytes: int,
 ) -> CompiledVideoDecodeSchedule:
@@ -204,11 +147,8 @@ def compile_video_decode_schedule(
     if coefficient_budgets.numel() != schedule.sample_ids.numel():
         raise ValueError("every scheduled sample requires one coefficient budget")
     bounds = (
-        maximum_access_units_per_slot,
-        maximum_demands_per_slot,
-        maximum_samples_per_slot,
-        maximum_samples_per_publication_batch,
-        maximum_coefficient_rows_per_publication_batch,
+        program_window_documents,
+        publication_window_documents,
         maximum_wave_population,
         coefficient_row_bytes,
         machine.resident_entropy_lanes,
@@ -218,45 +158,30 @@ def compile_video_decode_schedule(
     if any(value < 1 for value in bounds):
         raise ValueError("compiled video bounds must be positive")
 
-    batch_counts = torch.diff(schedule.batch_offsets)
-    batch_count = batch_counts.numel()
-    sample_batch_ids = torch.arange(
-        batch_count, dtype=torch.int64
-    ).repeat_interleave(batch_counts)
-    batch_demand = compile_access_unit_demand(
-        schedule, media, sample_batch_ids
-    )
-    batch_demand_lengths = torch.diff(
-        batch_demand.demand_access_unit_offsets
-    )
-    batch_access_unit_counts = torch.zeros(batch_count, dtype=torch.int64)
-    batch_access_unit_counts.scatter_add_(
-        0, batch_demand.demand_group_ids, batch_demand_lengths
-    )
-    batch_demand_counts = torch.bincount(
-        batch_demand.demand_group_ids, minlength=batch_count
-    )
-    batch_media_ids = schedule.media_indices[schedule.batch_offsets[:-1]]
     reconstruction_blocks_per_demand = min(
         maximum_wave_population,
         machine.maximum_reconstruction_cluster_blocks,
     )
-    batch_slot_ids = _compile_program_slot_ids(
-        batch_access_unit_counts,
-        batch_media_ids,
-        batch_demand_counts,
-        batch_counts,
-        maximum_access_units_per_slot=maximum_access_units_per_slot,
-        maximum_demands_per_slot=maximum_demands_per_slot,
-        maximum_samples_per_slot=maximum_samples_per_slot,
-        resident_entropy_lanes=machine.resident_entropy_lanes,
-        resident_reconstruction_blocks=machine.resident_reconstruction_blocks,
-        reconstruction_blocks_per_demand=reconstruction_blocks_per_demand,
+    sample_count = schedule.sample_ids.numel()
+    future_window_ids = torch.div(
+        torch.arange(sample_count, dtype=torch.int64),
+        program_window_documents,
+        rounding_mode="floor",
     )
-    sample_slot_ids = batch_slot_ids[sample_batch_ids]
-    demand = compile_access_unit_demand(schedule,media,sample_slot_ids)
-    demand_slot_ids = demand.demand_group_ids
-    slot_count = int(demand_slot_ids[-1]) + 1
+    program_keys = (
+        schedule.media_indices * (future_window_ids[-1] + 1)
+        + future_window_ids
+    )
+    _program_keys, sample_program_ids = torch.unique(
+        program_keys, sorted=True, return_inverse=True
+    )
+    demand = compile_access_unit_demand(
+        schedule, media, sample_program_ids
+    )
+    _demand_keys, demand_slot_ids = torch.unique(
+        demand.demand_group_ids, sorted=True, return_inverse=True
+    )
+    slot_count = _demand_keys.numel()
     demand_lengths = torch.diff(demand.demand_access_unit_offsets)
     slot_demand_counts = torch.bincount(
         demand_slot_ids,minlength=slot_count
@@ -273,9 +198,9 @@ def compile_video_decode_schedule(
     publication_batch_ids = _compile_publication_batch_ids(
         sample_slot_ids,
         coefficient_budgets.reshape(-1),
-        maximum_samples_per_batch=maximum_samples_per_publication_batch,
+        maximum_samples_per_batch=publication_window_documents,
         maximum_coefficient_rows_per_batch=(
-            maximum_coefficient_rows_per_publication_batch
+            publication_window_documents * int(coefficient_budgets.max())
         ),
     )
     publication_count = int(publication_batch_ids.max()) + 1

@@ -10,9 +10,8 @@
     "population_stride": 1099511627776,
     "decode_span": 256,
     "direct_video": {
-      "maximum_access_units_per_slot": 4096,
-      "maximum_demands_per_slot": 128,
-      "maximum_samples_per_slot": 1024,
+      "program_window_documents": 2048,
+      "publication_window_documents": 2048,
       "maximum_wave_population": 16,
       "nal_rows_per_packet": 4,
       "entropy_lanes_per_packet": 2,

@@ -15,6 +15,7 @@ from .video_serial_ring import (
 from .video_serial_cuda import AvcMacroblockPublicationOperand
 from .video_source_plan import (
     DirectVideoSourcePlan,
+    select_avc_program_storage,
     select_direct_video_resident_group,
 )
 from .video_sparse_corpus import DirectVideoCorpus
@@ -54,7 +55,9 @@ def issue_video_sparse_horizon_group(
         )
     corpus = horizon.corpus
     ring = horizon.ring
-    required = horizon.plan.program_storage[program_slot]
+    required = select_avc_program_storage(
+        horizon.plan.program_storage, program_slot
+    )
     available = ring.slots[physical].properties
     if not avc_serial_slot_properties_contain(available, required):
         ring = replace_avc_serial_program_ring_slot(

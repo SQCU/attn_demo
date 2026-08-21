@@ -27,7 +27,7 @@ class DirectVideoSourcePlan(NamedTuple):
 
     sampling: VideoSamplingSchedule
     decoding: CompiledVideoDecodeSchedule
-    program_storage: tuple[AvcSerialSlotCompiledProperties, ...]
+    program_storage: torch.Tensor
 
 
 class DirectVideoResidentGroup(NamedTuple):
@@ -51,15 +51,15 @@ def _selected_packet_rows(
     )
 
 
-def compile_avc_program_storage(
+def compile_avc_program_storage_relation(
     corpus: DirectVideoCorpus,
-    demand: VideoAccessUnitDemand,
+    decoding: CompiledVideoDecodeSchedule,
     *,
     nal_rows_per_packet: int,
     entropy_lanes_per_packet: int,
     program_rows_per_encoded_byte: tuple[int, int, int, int],
-) -> AvcSerialSlotCompiledProperties:
-    """Compile one query-conditioned program arena from encoded width.
+) -> torch.Tensor:
+    """Compile every program arena by segmented reduction over exact demand.
 
     The four ratios are initial growable high-water widths for macroblock,
     prediction, transform, and coefficient relations.  One row per traversed
@@ -70,42 +70,67 @@ def compile_avc_program_storage(
     dimension.
     """
 
+    demand = decoding.demand
     packet_rows = _selected_packet_rows(corpus, demand)
     packet_sizes = corpus.media.packet_sizes[packet_rows]
-    packet_count = int(packet_rows.numel())
-    byte_count = int(packet_sizes.sum())
-    topology_rows = (
-        packet_count
-        * corpus.maximum_macroblock_width
+    packet_ids = torch.arange(packet_rows.numel(), dtype=torch.int64)
+    access_unit_demand_ids = torch.searchsorted(
+        demand.demand_access_unit_offsets[1:], packet_ids, right=True
+    )
+    access_unit_slot_ids = decoding.demand_slot_ids[
+        access_unit_demand_ids
+    ]
+    slot_count = decoding.program_properties.demand_counts.numel()
+    packet_counts = torch.bincount(
+        access_unit_slot_ids, minlength=slot_count
+    )
+    byte_counts = torch.zeros(slot_count, dtype=torch.int64)
+    byte_counts.scatter_add_(0, access_unit_slot_ids, packet_sizes)
+    topology_rows = packet_counts * (
+        corpus.maximum_macroblock_width
         * corpus.maximum_macroblock_height
     )
-    structural_rows = (
-        topology_rows,
-        topology_rows,
-        topology_rows,
-        topology_rows,
+    ratios = torch.tensor(
+        program_rows_per_encoded_byte, dtype=torch.int64
     )
-    row_widths = tuple(
-        max(
-            packet_count,
-            min(structural, byte_count * int(ratio)),
-        )
-        for structural, ratio in zip(
-            structural_rows, program_rows_per_encoded_byte, strict=True
-        )
+    row_widths = torch.maximum(
+        packet_counts[:, None],
+        torch.minimum(topology_rows[:, None], byte_counts[:, None] * ratios),
     )
-    return AvcSerialSlotCompiledProperties(
-        packet_byte_capacity=max(byte_count, 1),
-        packet_capacity=max(packet_count, 1),
-        nal_capacity=max(packet_count * nal_rows_per_packet, 1),
-        entropy_lane_capacity=max(
-            packet_count * entropy_lanes_per_packet, 1
+    one = torch.ones_like(packet_counts)
+    return torch.stack(
+        (
+            torch.maximum(byte_counts, one),
+            torch.maximum(packet_counts, one),
+            torch.maximum(packet_counts * nal_rows_per_packet, one),
+            torch.maximum(packet_counts * entropy_lanes_per_packet, one),
+            row_widths[:, 0],
+            row_widths[:, 1],
+            row_widths[:, 2],
+            row_widths[:, 3],
+            torch.maximum(topology_rows, one),
         ),
-        macroblock_capacity=row_widths[0],
-        prediction_capacity=row_widths[1],
-        transform_capacity=row_widths[2],
-        coefficient_capacity=row_widths[3],
-        topology_macroblock_capacity=max(topology_rows, 1),
+        dim=1,
+    )
+
+
+def select_avc_program_storage(
+    relation: torch.Tensor,
+    slot: int,
+) -> AvcSerialSlotCompiledProperties:
+    """Project one fixed-width compiler row into the ring allocation ABI."""
+
+    row = relation[slot]
+    return AvcSerialSlotCompiledProperties(
+        packet_byte_capacity=int(row[0]),
+        packet_capacity=int(row[1]),
+        nal_capacity=int(row[2]),
+        entropy_lane_capacity=int(row[3]),
+        macroblock_capacity=int(row[4]),
+        prediction_capacity=int(row[5]),
+        transform_capacity=int(row[6]),
+        coefficient_capacity=int(row[7]),
+        topology_macroblock_capacity=int(row[8]),
     )
 
 
@@ -118,11 +143,8 @@ def compile_direct_video_source_plan(
     population_stride: int,
     decode_span: int,
     sampling_seed: int,
-    maximum_access_units_per_slot: int,
-    maximum_demands_per_slot: int,
-    maximum_samples_per_slot: int,
-    maximum_samples_per_publication_batch: int,
-    maximum_coefficient_rows_per_publication_batch: int,
+    program_window_documents: int,
+    publication_window_documents: int,
     maximum_wave_population: int,
     coefficient_row_bytes: int,
     nal_rows_per_packet: int,
@@ -143,28 +165,17 @@ def compile_direct_video_source_plan(
         corpus.media,
         coefficient_budgets,
         machine,
-        maximum_access_units_per_slot=maximum_access_units_per_slot,
-        maximum_demands_per_slot=maximum_demands_per_slot,
-        maximum_samples_per_slot=maximum_samples_per_slot,
-        maximum_samples_per_publication_batch=(
-            maximum_samples_per_publication_batch
-        ),
-        maximum_coefficient_rows_per_publication_batch=(
-            maximum_coefficient_rows_per_publication_batch
-        ),
+        program_window_documents=program_window_documents,
+        publication_window_documents=publication_window_documents,
         maximum_wave_population=maximum_wave_population,
         coefficient_row_bytes=coefficient_row_bytes,
     )
-    slot_count = int(decoding.slot_demand_offsets.numel() - 1)
-    storage = tuple(
-        compile_avc_program_storage(
-            corpus,
-            select_video_decode_slot(decoding, slot),
-            nal_rows_per_packet=nal_rows_per_packet,
-            entropy_lanes_per_packet=entropy_lanes_per_packet,
-            program_rows_per_encoded_byte=program_rows_per_encoded_byte,
-        )
-        for slot in range(slot_count)
+    storage = compile_avc_program_storage_relation(
+        corpus,
+        decoding,
+        nal_rows_per_packet=nal_rows_per_packet,
+        entropy_lanes_per_packet=entropy_lanes_per_packet,
+        program_rows_per_encoded_byte=program_rows_per_encoded_byte,
     )
     return DirectVideoSourcePlan(
         sampling=sampling,
@@ -199,7 +210,8 @@ def select_direct_video_resident_group(
 __all__ = [
     "DirectVideoSourcePlan",
     "DirectVideoResidentGroup",
-    "compile_avc_program_storage",
+    "compile_avc_program_storage_relation",
     "compile_direct_video_source_plan",
+    "select_avc_program_storage",
     "select_direct_video_resident_group",
 ]

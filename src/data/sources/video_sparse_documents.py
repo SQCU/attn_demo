@@ -28,6 +28,7 @@ from src.data.video_serial_cuda import (
 )
 from src.data.video_source_plan import (
     compile_direct_video_source_plan,
+    select_avc_program_storage,
 )
 from src.data.video_sparse_corpus import open_direct_video_corpus
 from src.data.video_sparse_decode import (
@@ -134,11 +135,10 @@ def open_source(
         population_stride=int(values["population_stride"]),
         decode_span=int(values["decode_span"]),
         sampling_seed=int(values["video_sampling_seed"]),
-        maximum_access_units_per_slot=int(
-            direct["maximum_access_units_per_slot"]
+        program_window_documents=int(direct["program_window_documents"]),
+        publication_window_documents=int(
+            direct["publication_window_documents"]
         ),
-        maximum_demands_per_slot=int(direct["maximum_demands_per_slot"]),
-        maximum_samples_per_slot=int(direct["maximum_samples_per_slot"]),
         maximum_wave_population=int(direct["maximum_wave_population"]),
         nal_rows_per_packet=int(direct["nal_rows_per_packet"]),
         entropy_lanes_per_packet=int(direct["entropy_lanes_per_packet"]),
@@ -193,13 +193,8 @@ def plan_sample_ids(
         population_stride=source.population_stride,
         decode_span=source.decode_span,
         sampling_seed=source.sampling_seed,
-        maximum_access_units_per_slot=source.maximum_access_units_per_slot,
-        maximum_demands_per_slot=source.maximum_demands_per_slot,
-        maximum_samples_per_slot=source.maximum_samples_per_slot,
-        maximum_samples_per_publication_batch=sample_ids.shape[1],
-        maximum_coefficient_rows_per_publication_batch=(
-            sample_ids.shape[1] * coefficient_budget
-        ),
+        program_window_documents=source.program_window_documents,
+        publication_window_documents=source.publication_window_documents,
         maximum_wave_population=source.maximum_wave_population,
         coefficient_row_bytes=(
             4 * 3 * 3 * source.serialization.cells_per_brick
@@ -211,12 +206,16 @@ def plan_sample_ids(
         ),
     )
     source.plan = plan
-    initial_program_storage = plan.program_storage[:2]
-    if len(initial_program_storage) == 1:
-        initial_program_storage = (
-            initial_program_storage[0],
-            initial_program_storage[0],
-        )
+    first_program_storage = select_avc_program_storage(
+        plan.program_storage, 0
+    )
+    initial_program_storage = (
+        first_program_storage,
+        select_avc_program_storage(
+            plan.program_storage,
+            min(1, plan.program_storage.shape[0] - 1),
+        ),
+    )
     ring = allocate_avc_serial_program_ring(
         reference,
         slot_properties=initial_program_storage,
@@ -424,7 +423,9 @@ def stage_batch(
                 rejection_minimum_threshold_scale=(
                     source.rejection_family.minimum_threshold_scale
                 ),
-                demand_capacity=source.maximum_demands_per_slot,
+                demand_capacity=(
+                    resident.program.demand_access_unit_offsets.shape[0] - 1
+                ),
             )
         result = decode_avc_sparse_coefficients_out(
             resident.program,
