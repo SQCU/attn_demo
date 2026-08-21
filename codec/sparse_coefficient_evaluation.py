@@ -165,8 +165,8 @@ def sparse_coefficient_reconstruction_relation(
         scale_count,
         dtype=torch.int64,
         device=prediction_values.device,
-    ).scatter_add_(0, expected_scales, expected_valid_counts)
-    scale_scalar_count.scatter_add_(0, predicted_scales, excess_counts)
+    ).scatter_add_(0, expected_scales, expected_valid_counts.to(torch.int64))
+    scale_scalar_count.scatter_add_(0, predicted_scales, excess_counts.to(torch.int64))
     squared_error = scale_squared_error.cumsum(0)
     scalar_count = scale_scalar_count.cumsum(0)
     return SparseCoefficientReconstructionRelation(
