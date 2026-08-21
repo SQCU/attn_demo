@@ -124,14 +124,16 @@ class ContinuationCompilation(NamedTuple):
 
 
 _OBSERVATION_SYSTEM = (
-    "Describe ordered visual evidence literally and temporally. Do not invent "
-    "events that are unsupported by the supplied frames, do not identify a "
-    "series or production, and return prose only."
+    "Reason from ordered visual evidence literally and temporally. Separate "
+    "what each anchor visibly establishes from the transition you infer. Do "
+    "not identify a series or production and do not invent unsupported events. "
+    "Return only the object required by the supplied JSON schema."
 )
 _CONTINUATION_SYSTEM = (
-    "Write a concrete audiovisual continuation from ordered reference frames "
-    "and their factual annotation. Follow the requested intervention exactly "
-    "and return prose only."
+    "Reason from ordered reference frames and their structured factual "
+    "annotation, then write a concrete audiovisual continuation. Preserve the "
+    "established initial facts, follow the requested intervention exactly, and "
+    "return only the object required by the supplied JSON schema."
 )
 
 
@@ -624,10 +626,13 @@ def compile_observation_requests(
                         "one contiguous three-second span. "
                     ),
                     suffix_prompt=(
-                        f"In exactly {sentence_count} sentences, describe the "
+                        "Populate anchor_observations in supplied-image order, "
+                        "then temporal_inference, then sentences. In exactly "
+                        f"{sentence_count} sentence-array elements, describe the "
                         "starting state, ending state, visible subjects, setting, "
                         "composition, art treatment, and only the motion supported "
-                        "between the anchors."
+                        "between the anchors. Each element must be one complete "
+                        "sentence."
                     ),
                     anchor_paths=anchor_paths,
                     anchor_sha256=anchor_sha256,
@@ -685,14 +690,16 @@ def compile_continuation_requests(
     requests: list[QueryRequest] = []
     for parent, result in resolved:
         parent_id = str(parent["query_id"])
-        factual = str(result["parsed_text"]).strip()
+        factual = str(
+            result.get("structured_response_json", result["parsed_text"])
+        ).strip()
         span = {
             **dict(parent),
             "anchor_paths": tuple(parent["anchor_paths"]),
             "anchor_sha256": tuple(parent["anchor_sha256"]),
         }
         prefix = (
-            "The ordered anchors have this factual annotation:\n"
+            "The ordered anchors have this factual annotation object:\n"
             f"{factual}\n\nPreserve those initial facts. "
         )
         for directive in axes.directives:
@@ -710,8 +717,10 @@ def compile_continuation_requests(
                         system_prompt=_CONTINUATION_SYSTEM,
                         prefix_prompt=prefix,
                         suffix_prompt=(
-                            f"{directive.instruction} Write exactly "
-                            f"{sentence_count} sentences."
+                            f"{directive.instruction} Populate retained_facts, "
+                            "then continuation_outline, then sentences. Write "
+                            f"exactly {sentence_count} sentence-array elements, "
+                            "each containing one complete sentence."
                         ),
                         anchor_paths=tuple(
                             str(value) for value in parent["anchor_paths"]

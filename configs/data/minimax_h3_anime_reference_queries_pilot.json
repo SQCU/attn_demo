@@ -100,7 +100,7 @@
     "continuation_rollout_radix": 65536,
     "materialized_continuations_per_span": 40
   },
-  "artifact_root": "/Users/mdot/dox/runs/h3-anime-reference-query-campaign-pilot",
+  "artifact_root": "/Users/mdot/dox/runs/h3-anime-reference-query-campaign-pilot-v2",
   "labeler": {
     "pool_receipt": "/Users/mdot/dox/runs/h3-gemma4-pool-20260821/pool-receipt.json",
     "request_shard_rows": 12,
@@ -108,8 +108,13 @@
     "timeout_seconds": 180,
     "max_attempts": 3,
     "retry_backoff_seconds": 2.0,
-    "temperature": 0.9,
-    "top_p": 0.95,
-    "max_tokens": 768
+    "temperature": 1.0,
+    "top_p": 1.0,
+    "top_k": -1,
+    "min_p": 0.0,
+    "repetition_penalty": 1.0,
+    "frequency_penalty": 0.0,
+    "presence_penalty": 0.0,
+    "max_tokens": 16000
   }
 }

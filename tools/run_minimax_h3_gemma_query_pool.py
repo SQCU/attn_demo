@@ -17,7 +17,6 @@ from itertools import groupby
 import json
 import os
 from pathlib import Path
-import re
 import sys
 import time
 from typing import Any, Iterable, Mapping, NamedTuple, Sequence
@@ -58,6 +57,15 @@ class TransportResult(NamedTuple):
     error: str
     http_status: int
     retryable: bool
+
+
+class StructuredResponse(NamedTuple):
+    parsed_text: str
+    sentences: tuple[str, ...]
+    structured_response_json: str
+    reasoning_trace_json: str
+    parse_status: str
+    error: str
 
 
 class RetryAttempt(NamedTuple):
@@ -211,6 +219,119 @@ def _remote_file_url(replica: Replica, anchor_path: str) -> str:
     return "file://" + str(Path(replica.remote_anchor_root) / relative)
 
 
+_RESPONSE_SCHEMA_VERSION = "minimax_h3_query_response/v1"
+
+
+def _response_schema(row: Mapping[str, Any]) -> dict[str, Any]:
+    phase = str(row["phase"])
+    sentence_count = int(row["sentence_count"])
+    sentence_array = {
+        "type": "array",
+        "items": {"type": "string", "minLength": 1},
+        "minItems": sentence_count,
+        "maxItems": sentence_count,
+    }
+    common = {
+        "schema_version": {
+            "type": "string",
+            "const": _RESPONSE_SCHEMA_VERSION,
+        },
+        "phase": {"type": "string", "const": phase},
+    }
+    if phase == "observation":
+        anchor_count = len(row["anchor_paths"])
+        anchor_roles = (
+            ("start", "end")
+            if anchor_count == 2
+            else ("start", "middle", "end")
+        )
+        properties = {
+            **common,
+            "anchor_observations": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "anchor_ordinal": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": anchor_count - 1,
+                        },
+                        "anchor_role": {
+                            "type": "string",
+                            "enum": list(anchor_roles),
+                        },
+                        "visible_facts": {
+                            "type": "array",
+                            "items": {"type": "string", "minLength": 1},
+                            "minItems": 1,
+                            "maxItems": 32,
+                        },
+                    },
+                    "required": [
+                        "anchor_ordinal",
+                        "anchor_role",
+                        "visible_facts",
+                    ],
+                    "additionalProperties": False,
+                },
+                "minItems": anchor_count,
+                "maxItems": anchor_count,
+            },
+            "temporal_inference": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1},
+                "minItems": 1,
+                "maxItems": 32,
+            },
+            "sentences": sentence_array,
+        }
+        required = [
+            "schema_version",
+            "phase",
+            "anchor_observations",
+            "temporal_inference",
+            "sentences",
+        ]
+    else:
+        properties = {
+            **common,
+            "retained_facts": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1},
+                "minItems": 1,
+                "maxItems": 32,
+            },
+            "continuation_outline": {
+                "type": "array",
+                "items": {"type": "string", "minLength": 1},
+                "minItems": 1,
+                "maxItems": 32,
+            },
+            "sentences": sentence_array,
+        }
+        required = [
+            "schema_version",
+            "phase",
+            "retained_facts",
+            "continuation_outline",
+            "sentences",
+        ]
+    return {
+        "type": "json_schema",
+        "json_schema": {
+            "name": f"minimax_h3_{phase}_{sentence_count}_sentences",
+            "strict": True,
+            "schema": {
+                "type": "object",
+                "properties": properties,
+                "required": required,
+                "additionalProperties": False,
+            },
+        },
+    }
+
+
 def _payload(
     row: Mapping[str, Any], replica: Replica, labeler: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -235,8 +356,14 @@ def _payload(
         ),
         "temperature": float(labeler["temperature"]),
         "top_p": float(labeler["top_p"]),
+        "top_k": int(labeler["top_k"]),
+        "min_p": float(labeler["min_p"]),
+        "repetition_penalty": float(labeler["repetition_penalty"]),
+        "frequency_penalty": float(labeler["frequency_penalty"]),
+        "presence_penalty": float(labeler["presence_penalty"]),
         "max_tokens": int(labeler["max_tokens"]),
         "seed": int(row["sampling_seed"]),
+        "response_format": _response_schema(row),
     }
 
 
@@ -251,14 +378,73 @@ def _response_text(response: Mapping[str, Any]) -> str:
     ).strip()
 
 
-_SENTENCE_END = re.compile(r"(?:[.!?]+)(?:[\"')\]]*)?(?=\s|$)")
-
-
-def _sentence_measure(text: str, expected: int) -> tuple[int, str]:
-    observed = len(_SENTENCE_END.findall(text))
-    if not text:
-        return observed, "empty"
-    return observed, "matched" if observed == expected else "count_mismatch"
+def _structured_response(
+    content: str, row: Mapping[str, Any]
+) -> StructuredResponse:
+    try:
+        document = json.loads(content)
+    except json.JSONDecodeError as error:
+        return StructuredResponse(
+            "", (), "", "", "invalid_json", str(error)
+        )
+    if not isinstance(document, Mapping):
+        return StructuredResponse(
+            "", (), json.dumps(document), "", "invalid_object", ""
+        )
+    canonical = json.dumps(document, sort_keys=True, separators=(",", ":"))
+    phase = str(row["phase"])
+    if document.get("schema_version") != _RESPONSE_SCHEMA_VERSION:
+        return StructuredResponse(
+            "", (), canonical, "", "schema_version_mismatch", ""
+        )
+    if document.get("phase") != phase:
+        return StructuredResponse("", (), canonical, "", "phase_mismatch", "")
+    values = document.get("sentences")
+    if not isinstance(values, list):
+        return StructuredResponse(
+            "", (), canonical, "", "sentences_not_array", ""
+        )
+    if any(not isinstance(value, str) or not value.strip() for value in values):
+        return StructuredResponse(
+            "", (), canonical, "", "sentence_item_invalid", ""
+        )
+    sentences = tuple(value.strip() for value in values)
+    if len(sentences) != int(row["sentence_count"]):
+        return StructuredResponse(
+            " ".join(sentences),
+            sentences,
+            canonical,
+            "",
+            "sentence_count_mismatch",
+            "",
+        )
+    reasoning_keys = (
+        ("anchor_observations", "temporal_inference")
+        if phase == "observation"
+        else ("retained_facts", "continuation_outline")
+    )
+    if any(not isinstance(document.get(key), list) for key in reasoning_keys):
+        return StructuredResponse(
+            " ".join(sentences),
+            sentences,
+            canonical,
+            "",
+            "reasoning_shape_mismatch",
+            "",
+        )
+    reasoning = json.dumps(
+        {key: document[key] for key in reasoning_keys},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return StructuredResponse(
+        " ".join(sentences),
+        sentences,
+        canonical,
+        reasoning,
+        "matched",
+        "",
+    )
 
 
 def _send_once(
@@ -338,8 +524,14 @@ def _run_request(
         row, replica, labeler, _retry_schedule(labeler)
     )
     completed = datetime.now(timezone.utc)
-    observed, parse_status = _sentence_measure(
-        transport.parsed_text, int(row["sentence_count"])
+    structured = _structured_response(
+        transport.parsed_text, row
+    ) if not transport.error else StructuredResponse(
+        "", (), "", "", "transport_error", transport.error
+    )
+    response_schema = _response_schema(row)
+    response_schema_json = json.dumps(
+        response_schema, sort_keys=True, separators=(",", ":")
     )
     prompt_hash = hashlib.sha256(
         "\0".join(
@@ -353,16 +545,26 @@ def _run_request(
     parameters = {
         "temperature": float(labeler["temperature"]),
         "top_p": float(labeler["top_p"]),
+        "top_k": int(labeler["top_k"]),
+        "min_p": float(labeler["min_p"]),
+        "repetition_penalty": float(labeler["repetition_penalty"]),
+        "frequency_penalty": float(labeler["frequency_penalty"]),
+        "presence_penalty": float(labeler["presence_penalty"]),
         "max_tokens": int(labeler["max_tokens"]),
     }
+    status = (
+        "transport_error"
+        if transport.error
+        else "success" if structured.parse_status == "matched" else "schema_error"
+    )
     return {
         "query_id": str(row["query_id"]),
         "span_id": str(row["span_id"]),
         "presentation_id": str(row["presentation_id"]),
         "directive_id": str(row["directive_id"]),
         "expected_sentence_count": int(row["sentence_count"]),
-        "observed_sentence_count": observed,
-        "parse_status": parse_status,
+        "observed_sentence_count": len(structured.sentences),
+        "parse_status": structured.parse_status,
         "sampling_seed": int(row["sampling_seed"]),
         "replica": replica.name,
         "endpoint": replica.url,
@@ -371,16 +573,24 @@ def _run_request(
         "pool_receipt_id": replica.receipt_id,
         "attempts": attempts,
         "http_status": transport.http_status,
-        "status": "success" if not transport.error else "transport_error",
+        "status": status,
         "started_at": started.isoformat(),
         "completed_at": completed.isoformat(),
         "latency_seconds": (completed - started).total_seconds(),
         "request_parameters_json": json.dumps(parameters, sort_keys=True),
+        "response_schema_json": response_schema_json,
+        "response_schema_sha256": hashlib.sha256(
+            response_schema_json.encode("utf-8")
+        ).hexdigest(),
         "prompt_sha256": prompt_hash,
         "anchor_sha256_json": json.dumps(row["anchor_sha256"]),
         "raw_response": transport.raw_response,
-        "parsed_text": transport.parsed_text,
-        "error": transport.error,
+        "response_content": transport.parsed_text,
+        "structured_response_json": structured.structured_response_json,
+        "reasoning_trace_json": structured.reasoning_trace_json,
+        "sentences_json": json.dumps(structured.sentences),
+        "parsed_text": structured.parsed_text,
+        "error": transport.error or structured.error,
         "provenance_json": json.dumps(
             dict(row), sort_keys=True, separators=(",", ":")
         ),
