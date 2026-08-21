@@ -107,3 +107,30 @@ shadow pathway wins (positional basis rendered as content). A correct
 image required both pathways to agree — hence the fragility. With
 position out of the payload there is exactly one pathway, exact,
 depth<=1, quantization-proof; both failure modes lose their mechanism.
+
+## Guarantees audit: swizzle learning is NOT assumed
+
+The depth<=1 gather argument is an existence proof, not a convergence
+proof. Emergent 3-D swizzle recovery (ordinal -> x,y,t bit
+deinterleave) by attention is NOT guaranteed and is not relied upon.
+Resolution: the harness knows every row's coordinates exactly at the
+I/O boundary; the discipline forbids position in the PAYLOAD, not
+position as an OPERATOR on Q/K. Therefore: data-conditioned rotations
+— coordinates deinterleaved in exact integer arithmetic at layout
+time, per-axis rotations on Q/K under an axis-gauge DECLARED IN THE
+HEADER (spacetime anisotropy: bits of t per bit of (x,y); chirp shear
+gauges likewise). Exact at all distances, zero payload, nothing
+learned that is knowable.
+
+Corrected comparison: hard Cartesian n-D RoPE = exact but fixed-metric,
+forks per modality, cannot express per-document gauges; pure
+MortonNoPE = uniform but geometric relations beyond the SWA window are
+learned with no guarantee (mitigated, not proven, by the dense
+geometric supervision the eps/ZTC task supplies); the synthesis
+(header-gauged rotations + NoPE registers + SWA-over-Morton) = exact
+where structure is known, in-context where the document varies,
+learned only for content. Context-length transfer exact by
+construction; multimodal transfer = interpolating header laws over one
+code path. "Always better" is not claimed for any learned component;
+the standing rule remains: nothing load-bearing may depend on an
+emergent capability lacking dense label-parallel gradients.
