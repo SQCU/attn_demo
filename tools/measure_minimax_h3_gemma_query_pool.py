@@ -287,6 +287,14 @@ def _is_real(value: Any) -> bool:
     return isinstance(value, float) and math.isfinite(value)
 
 
+def _is_finite_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+    )
+
+
 def _is_string_sequence(value: Any) -> bool:
     return (
         isinstance(value, (list, tuple))
@@ -712,6 +720,208 @@ def _raw_projection(raw: str) -> RawProjection:
     )
 
 
+ATTEMPT_HISTORY_FIELDS = frozenset(
+    {
+        "ordinal",
+        "delay_seconds",
+        "started_at",
+        "completed_at",
+        "latency_seconds",
+        "http_status",
+        "error_kind",
+        "error",
+        "retryable",
+        "raw_response",
+    }
+)
+
+
+def _timestamp(value: Any) -> datetime | None:
+    try:
+        parsed = value if isinstance(value, datetime) else datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed.utcoffset() is not None else None
+
+
+def _check_attempt_history(
+    result: Mapping[str, Any],
+    labeler: Mapping[str, Any],
+    query_id: str,
+    ledger: ProblemLedger,
+) -> tuple[Mapping[str, Any], ...]:
+    encoded = str(result.get("attempt_history_json", ""))
+    try:
+        value = json.loads(encoded)
+    except Exception as error:  # noqa: BLE001 - malformed history is evidence
+        ledger.add(
+            "attempt_history_json",
+            f"attempt history is not JSON: {type(error).__name__}: {error}",
+            query_id=query_id,
+        )
+        return ()
+    if not isinstance(value, list) or not all(
+        isinstance(attempt, Mapping) for attempt in value
+    ):
+        ledger.add(
+            "attempt_history_shape",
+            "attempt history is not a list of mappings",
+            query_id=query_id,
+        )
+        return ()
+    attempts = tuple(value)
+    if encoded != _canonical(value):
+        ledger.add(
+            "attempt_history_canonical",
+            "attempt history is not canonically encoded",
+            query_id=query_id,
+        )
+    if result.get("attempts") != len(attempts):
+        ledger.add(
+            "attempt_history_count",
+            "attempt count differs from history length",
+            query_id=query_id,
+            recorded=result.get("attempts"),
+            observed=len(attempts),
+        )
+    previous_completed: datetime | None = None
+    for index, attempt in enumerate(attempts):
+        if frozenset(attempt) != ATTEMPT_HISTORY_FIELDS:
+            ledger.add(
+                "attempt_history_fields",
+                "attempt history row has the wrong field set",
+                query_id=query_id,
+                ordinal=index + 1,
+                observed=sorted(str(field) for field in attempt),
+            )
+        expected_delay = (
+            0.0
+            if index == 0
+            else float(labeler["retry_backoff_seconds"]) * index
+        )
+        if attempt.get("ordinal") != index + 1:
+            ledger.add(
+                "attempt_history_ordinal",
+                "attempt ordinal differs from execution order",
+                query_id=query_id,
+                expected=index + 1,
+                observed=attempt.get("ordinal"),
+            )
+        delay = attempt.get("delay_seconds")
+        if not _is_finite_number(delay) or not math.isclose(
+            float(delay), expected_delay, rel_tol=0.0, abs_tol=1.0e-9
+        ):
+            ledger.add(
+                "attempt_history_delay",
+                "attempt delay differs from configured retry schedule",
+                query_id=query_id,
+                ordinal=index + 1,
+                expected=expected_delay,
+                observed=delay,
+            )
+        started = _timestamp(attempt.get("started_at"))
+        completed = _timestamp(attempt.get("completed_at"))
+        latency = attempt.get("latency_seconds")
+        if started is None or completed is None or completed < started:
+            ledger.add(
+                "attempt_history_time",
+                "attempt timestamps are missing, naive, or reversed",
+                query_id=query_id,
+                ordinal=index + 1,
+            )
+        elif not _is_finite_number(latency) or not math.isclose(
+            float(latency),
+            (completed - started).total_seconds(),
+            rel_tol=0.0,
+            abs_tol=2.0e-6,
+        ):
+            ledger.add(
+                "attempt_history_latency",
+                "attempt latency differs from its timestamp interval",
+                query_id=query_id,
+                ordinal=index + 1,
+            )
+        if (
+            previous_completed is not None
+            and started is not None
+            and started < previous_completed
+        ):
+            ledger.add(
+                "attempt_history_order",
+                "attempts overlap or are out of temporal order",
+                query_id=query_id,
+                ordinal=index + 1,
+            )
+        if completed is not None:
+            previous_completed = completed
+        if index + 1 < len(attempts) and attempt.get("retryable") is not True:
+            ledger.add(
+                "attempt_history_retry",
+                "a non-final attempt did not authorize its successor",
+                query_id=query_id,
+                ordinal=index + 1,
+            )
+    if attempts:
+        final = attempts[-1]
+        final_fields = {
+            "raw_response": result.get("raw_response"),
+            "http_status": result.get("http_status"),
+            "error_kind": result.get("transport_error_kind"),
+            "retryable": result.get("transport_retryable"),
+        }
+        for field, expected in final_fields.items():
+            if final.get(field) != expected:
+                ledger.add(
+                    "attempt_history_final_projection",
+                    "top-level transport field differs from the final attempt",
+                    query_id=query_id,
+                    field=field,
+                )
+        if result.get("transport_error_kind") and final.get("error") != result.get(
+            "error"
+        ):
+            ledger.add(
+                "attempt_history_final_error",
+                "top-level transport error differs from the final attempt",
+                query_id=query_id,
+            )
+        expected_exhausted = bool(final.get("error") and final.get("retryable"))
+        if result.get("transport_retry_exhausted") is not expected_exhausted:
+            ledger.add(
+                "transport_retry_exhausted",
+                "retry-exhausted projection differs from the final attempt",
+                query_id=query_id,
+            )
+        outer_started = _timestamp(result.get("started_at"))
+        outer_completed = _timestamp(result.get("completed_at"))
+        first_started = _timestamp(attempts[0].get("started_at"))
+        final_completed = _timestamp(final.get("completed_at"))
+        if (
+            outer_started is None
+            or outer_completed is None
+            or first_started is None
+            or final_completed is None
+            or not outer_started <= first_started <= final_completed <= outer_completed
+        ):
+            ledger.add(
+                "attempt_history_envelope",
+                "attempt history lies outside the result timestamp envelope",
+                query_id=query_id,
+            )
+        elif not _is_finite_number(result.get("latency_seconds")) or not math.isclose(
+            float(result["latency_seconds"]),
+            (outer_completed - outer_started).total_seconds(),
+            rel_tol=0.0,
+            abs_tol=2.0e-6,
+        ):
+            ledger.add(
+                "result_latency",
+                "result latency differs from its timestamp envelope",
+                query_id=query_id,
+            )
+    return attempts
+
+
 def _expected_outcome(
     result: Mapping[str, Any], parse_status: str, count_match: bool
 ) -> str:
@@ -788,6 +998,7 @@ def _check_result(
     attempts = result.get("attempts")
     if not _is_integer(attempts) or not 1 <= int(attempts) <= int(labeler["max_attempts"]):
         ledger.add("retry_attempts", "attempt count is outside the configured transport program", query_id=query_id, observed=attempts)
+    _check_attempt_history(result, labeler, query_id, ledger)
     transport_kind = str(result.get("transport_error_kind", ""))
     if not transport_kind:
         try:
@@ -821,6 +1032,35 @@ def _check_result(
         parse_status = "transport_error"
         descriptive_sentences: tuple[str, ...] = ()
         requesting_sentences: tuple[str, ...] = ()
+        transport_parse_fields = {
+            "parse_status": "transport_error",
+            "block_order": (),
+            "block_order_conformant": None,
+            "response_envelope": "",
+            "wrapper_status": "unavailable",
+            "descriptive_sentences": (),
+            "requesting_sentences": (),
+            "descriptive": "",
+            "requesting": "",
+            "response_final": "",
+            "response_reasoning": "",
+            "response_reasoning_content": "",
+            "reasoning_text": "",
+            "finish_reason": "",
+            "usage_json": "",
+            "prompt_tokens": None,
+            "completion_tokens": None,
+            "total_tokens": None,
+            "reasoning_tokens": None,
+        }
+        for field, expected in transport_parse_fields.items():
+            if _canonical(result.get(field)) != _canonical(expected):
+                ledger.add(
+                    "transport_empty_projection",
+                    "transport failure carries a nonempty response projection",
+                    query_id=query_id,
+                    field=field,
+                )
     else:
         parse_status = parsed.parse_status
         descriptive_sentences = parsed.descriptive_sentences
@@ -865,6 +1105,15 @@ def _check_result(
     expected_outcome = _expected_outcome(result, parse_status, count_match)
     if result.get("outcome") != expected_outcome or result.get("durable_outcome") is not True:
         ledger.add("outcome_projection", "stored terminal outcome differs from its operands", query_id=query_id, expected=expected_outcome, observed=result.get("outcome"))
+    expected_resume_complete = expected_outcome != "transport_retry_exhausted"
+    if result.get("resume_complete") is not expected_resume_complete:
+        ledger.add(
+            "resume_projection",
+            "resume-complete projection differs from the terminal outcome",
+            query_id=query_id,
+            expected=expected_resume_complete,
+            observed=result.get("resume_complete"),
+        )
 
 
 def _normalized_outcome_row(row: Mapping[str, Any]) -> dict[str, str]:
@@ -910,7 +1159,7 @@ def _numeric_summary(values: Iterable[int | float | None]) -> dict[str, Any]:
     materialized = sorted(
         float(value)
         for value in values
-        if value is not None and _is_real(value)
+        if value is not None and _is_finite_number(value)
     )
     if not materialized:
         return {"count": 0}
@@ -1007,31 +1256,90 @@ def _check_results(
     campaign: Mapping[str, Any],
     ledger: ProblemLedger,
 ) -> dict[str, Any]:
-    indexed = _index(rows, "query_id", "query results", ledger)
-    for missing in sorted(set(requests) - set(indexed)):
-        ledger.add("result_missing", "request has no durable result", query_id=missing)
-    for orphan in sorted(set(indexed) - set(requests)):
-        ledger.add("result_orphan", "result has no request", query_id=orphan)
-    for query_id in sorted(set(requests) & set(indexed)):
-        _check_result(
-            indexed[query_id],
-            requests[query_id],
-            replicas,
-            pool,
-            campaign["labeler"],
-            ledger,
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        grouped.setdefault(str(row.get("query_id", "")), []).append(row)
+    for orphan in sorted(set(grouped) - set(requests)):
+        ledger.add(
+            "result_orphan",
+            "result history has no request",
+            query_id=orphan,
+            event_count=len(grouped[orphan]),
         )
+    effective_rows: list[dict[str, Any]] = []
+    retry_history_rows: list[dict[str, Any]] = []
+    missing_effective: list[str] = []
+    multiple_effective: list[str] = []
+    for query_id, request in requests.items():
+        events = grouped.get(query_id, [])
+        for event in events:
+            _check_result(
+                event,
+                request,
+                replicas,
+                pool,
+                campaign["labeler"],
+                ledger,
+            )
+        history = tuple(
+            event for event in events if event.get("resume_complete") is False
+        )
+        effective = tuple(
+            event for event in events if event.get("resume_complete") is True
+        )
+        retry_history_rows.extend(history)
+        for event in history:
+            if event.get("outcome") != "transport_retry_exhausted":
+                ledger.add(
+                    "retry_history_outcome",
+                    "non-resume-complete event is not retry exhaustion",
+                    query_id=query_id,
+                    observed=event.get("outcome"),
+                )
+        if len(effective) == 1:
+            effective_rows.append(effective[0])
+        elif not effective:
+            missing_effective.append(query_id)
+        else:
+            multiple_effective.append(query_id)
+            ledger.add(
+                "multiple_effective_results",
+                "query has more than one resume-complete result",
+                query_id=query_id,
+                observed=len(effective),
+            )
+        ordered = sorted(
+            events,
+            key=lambda event: (
+                _timestamp(event.get("completed_at"))
+                or datetime.min.replace(tzinfo=timezone.utc),
+                str(event.get("outcome", "")),
+            ),
+        )
+        seen_effective = False
+        for event in ordered:
+            if event.get("resume_complete") is True:
+                seen_effective = True
+            elif seen_effective:
+                ledger.add(
+                    "retry_history_order",
+                    "retry-exhausted event occurs after a resume-complete result",
+                    query_id=query_id,
+                )
     transport_outcomes = {
         "transport_retry_exhausted",
         "transport_terminal_error",
         "protocol_error",
     }
-    transport_failures = sum(str(row.get("outcome")) in transport_outcomes for row in rows)
+    effective_transport_failures = sum(
+        str(row.get("outcome")) in transport_outcomes for row in effective_rows
+    )
     route_digest = hashlib.sha256()
     provenance_digest = hashlib.sha256()
     policy_digest = hashlib.sha256()
     raw_digest = hashlib.sha256()
-    for row in sorted(rows, key=lambda value: str(value.get("query_id", ""))):
+    history_digest = hashlib.sha256()
+    for row in sorted(effective_rows, key=lambda value: str(value.get("query_id", ""))):
         route_digest.update(
             (
                 "\0".join(
@@ -1051,14 +1359,42 @@ def _check_results(
         provenance_digest.update(f"{row.get('query_id')}\0{row.get('provenance_sha256')}\n".encode("utf-8"))
         policy_digest.update(f"{row.get('query_id')}\0{row.get('request_policy_sha256')}\n".encode("utf-8"))
         raw_digest.update(f"{row.get('query_id')}\0{_sha256_bytes(str(row.get('raw_response', '')).encode('utf-8'))}\n".encode("utf-8"))
+    for row in sorted(
+        retry_history_rows,
+        key=lambda value: (
+            str(value.get("query_id", "")),
+            str(value.get("completed_at", "")),
+            _sha256_bytes(str(value.get("raw_response", "")).encode("utf-8")),
+        ),
+    ):
+        history_digest.update(
+            (
+                f"{row.get('query_id')}\0{row.get('completed_at')}\0"
+                f"{_sha256_bytes(str(row.get('attempt_history_json', '')).encode('utf-8'))}\n"
+            ).encode("utf-8")
+        )
+    complete = (
+        not missing_effective
+        and not multiple_effective
+        and len(effective_rows) == len(requests)
+    )
     return {
-        "transport_failure_count": transport_failures,
-        "sampling_status": "COMPLETE" if transport_failures == 0 and len(indexed) == len(requests) else "INCOMPLETE",
+        "physical_result_event_count": len(rows),
+        "effective_result_count": len(effective_rows),
+        "retry_history_event_count": len(retry_history_rows),
+        "missing_effective_query_count": len(missing_effective),
+        "missing_effective_query_ids": missing_effective[:MAX_RECORDED_PROBLEMS],
+        "multiple_effective_query_count": len(multiple_effective),
+        "multiple_effective_query_ids": multiple_effective[:MAX_RECORDED_PROBLEMS],
+        "effective_transport_failure_count": effective_transport_failures,
+        "sampling_status": "COMPLETE" if complete else "INCOMPLETE",
         "route_plan_sha256": route_digest.hexdigest(),
         "provenance_population_sha256": provenance_digest.hexdigest(),
         "policy_population_sha256": policy_digest.hexdigest(),
         "raw_response_population_sha256": raw_digest.hexdigest(),
-        "outcomes": _outcome_measurements(rows),
+        "retry_history_population_sha256": history_digest.hexdigest(),
+        "effective_outcomes": _outcome_measurements(effective_rows),
+        "retry_history_outcomes": _outcome_measurements(retry_history_rows),
     }
 
 
@@ -1161,7 +1497,6 @@ def main() -> None:
     requests, request_measurements = _check_requests(
         requests_data.rows, spans, campaign, per_span, ledger
     )
-    _check_count(ledger, "query_result_count", len(results_data.rows), query_count)
     result_measurements = _check_results(
         results_data.rows, requests, replicas, pool, campaign, ledger
     )
@@ -1183,6 +1518,7 @@ def main() -> None:
     runner_path = ROOT / "tools/run_minimax_h3_gemma_query_pool.py"
     evaluator_sha = _sha256_file(evaluator_path)
     pool_sha = _sha256_file(pool_path)
+    runner_sha = _sha256_file(runner_path)
     measurement_seed = "\0".join(
         (
             configuration_sha,
@@ -1191,6 +1527,7 @@ def main() -> None:
             evaluator_sha,
             _sha256_file(compiler_path),
             _sha256_file(parser_path),
+            runner_sha,
         )
     )
     measurement_id = "h3querymeasure-" + hashlib.blake2b(
@@ -1206,7 +1543,7 @@ def main() -> None:
     integrity_status = "PASS" if ledger.total == 0 else "FAIL"
     sampling_status = result_measurements["sampling_status"]
     receipt = {
-        "format": "minimax_h3_gemma_query_pool_measurement/v2",
+        "format": "minimax_h3_gemma_query_pool_measurement/v3",
         "measurement_id": measurement_id,
         "measured_at": datetime.now(timezone.utc).isoformat(),
         "status": "PASS" if integrity_status == "PASS" and sampling_status == "COMPLETE" else "FAIL",
@@ -1228,13 +1565,17 @@ def main() -> None:
             "evaluator": {"path": str(evaluator_path), "sha256": evaluator_sha},
             "query_compiler": {"path": str(compiler_path), "sha256": _sha256_file(compiler_path)},
             "literal_parser": {"path": str(parser_path), "sha256": _sha256_file(parser_path)},
-            "runner": {"path": str(runner_path), "sha256": _sha256_file(runner_path)},
+            "runner": {"path": str(runner_path), "sha256": runner_sha},
         },
         "cardinalities": {
             "configured_spans": span_count,
             "queries_per_span": per_span,
             "expected_queries": query_count,
-            "observed_results": len(results_data.rows),
+            "physical_result_events": len(results_data.rows),
+            "effective_results": result_measurements["effective_result_count"],
+            "retry_history_events": result_measurements[
+                "retry_history_event_count"
+            ],
         },
         "datasets": {
             "spans": _part_document(spans_data, expected_span_parts),
