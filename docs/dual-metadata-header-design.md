@@ -134,3 +134,35 @@ construction; multimodal transfer = interpolating header laws over one
 code path. "Always better" is not claimed for any learned component;
 the standing rule remains: nothing load-bearing may depend on an
 emergent capability lacking dense label-parallel gradients.
+
+## Gradient analysis: NoPE swizzle learnability, quantified
+
+Pure-NoPE index machinery: a constant-logit causal head writes u = 1/i
+(one head, exact); iterated averaging generates the Cesaro basis with
+polynomial resolution. Readout of Morton bit b at sequence scale 2^B
+from that carrier has condition number ~2^(2B-b): two mantissa bits
+lost per length octave, capping reliable fine-bit recovery near 10-12
+index bits — the empirical NoPE context ceiling. Dimensionality d
+enters only as a divisor of the bit budget (per-axis bits = B/d).
+Dispatch: position-selective attention at analytic depth 2 (one layer
+writes the carrier, one applies masked-bit-equality Q/K), width O(d*k).
+
+What moves the wall: (1) a LEARNED embed/unembed positional code with
+an explicit recovery objective onto the featurization vector — the
+carrier becomes a matched multi-scale basis, per-bit readout O(1),
+condition O(1); this is a third learned code system, co-adapted with
+quantizers, and is NOT the banned fixed hand-featurization. (2)
+Contraction: averaging kernels are contractive; timescale matching is
+quasi-convex over a convex family — benign landscapes, reliable
+emergence. (3) Muon-class whitening equalizes the exponentially
+unbalanced timescale gradients, refunding the conditioning penalty.
+(4) Dense tree labels supervise coarse scales explicitly (stronger
+than language). Note: EDM band-flattening removed per-scale content
+statistics and thereby also starved content-driven position inference.
+
+Division of labor by conditioning regime: fine/relative offsets =
+exact header-gauged rotations (kappa-hostile to NoPE, free to
+algebra); coarse/global = NoPE carriers + learned positional code
+(kappa ~ 1, learnable in speedrun time at d <= 4). The swizzle is
+learnable in the corrected geometry — and still should not carry the
+fine scales, because exactness is free there.
