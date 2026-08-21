@@ -43,6 +43,7 @@ def _measure_span(
     scale_count: int,
     warmup_batches: int,
     device: torch.device,
+    profile_cuda: bool,
 ) -> dict[str, object]:
     if span.document_count % batch_size:
         raise ValueError("source span must contain complete physical batches")
@@ -73,28 +74,51 @@ def _measure_span(
     issue_latencies = []
     retirement_latencies = []
     rows = 0
+    profiler = (
+        torch.profiler.profile(
+            activities=(torch.profiler.ProfilerActivity.CUDA,),
+            record_shapes=False,
+            profile_memory=False,
+        )
+        if profile_cuda
+        else None
+    )
     begin = perf_counter()
-    for batch_index in range(batch_count):
-        batch_begin = perf_counter()
-        staged = module.acquire_coefficient_program(batch_size)
-        first = (
-            span.sample_key_start
-            + (warmup_batches + batch_index) * batch_size
-        )
-        torch.arange(first, first + batch_size, out=staged.sample_ids)
-        issue_begin = perf_counter()
-        module.stage_coefficient_program(staged, scale_count)
-        retirement_begin = perf_counter()
-        coefficients = module.retire_coefficient_program(staged)
-        batch_end = perf_counter()
-        module.release_coefficient_program(
-            staged, torch.cuda.current_stream(device)
-        )
-        latencies.append(batch_end - batch_begin)
-        issue_latencies.append(retirement_begin - issue_begin)
-        retirement_latencies.append(batch_end - retirement_begin)
-        rows += coefficients.values.shape[0]
+    if profiler is not None:
+        profiler.start()
+    try:
+        for batch_index in range(batch_count):
+            batch_begin = perf_counter()
+            staged = module.acquire_coefficient_program(batch_size)
+            first = (
+                span.sample_key_start
+                + (warmup_batches + batch_index) * batch_size
+            )
+            torch.arange(first, first + batch_size, out=staged.sample_ids)
+            issue_begin = perf_counter()
+            module.stage_coefficient_program(staged, scale_count)
+            retirement_begin = perf_counter()
+            coefficients = module.retire_coefficient_program(staged)
+            batch_end = perf_counter()
+            module.release_coefficient_program(
+                staged, torch.cuda.current_stream(device)
+            )
+            latencies.append(batch_end - batch_begin)
+            issue_latencies.append(retirement_begin - issue_begin)
+            retirement_latencies.append(batch_end - retirement_begin)
+            rows += coefficients.values.shape[0]
+    finally:
+        if profiler is not None:
+            profiler.stop()
     elapsed = perf_counter() - begin
+    if profiler is not None:
+        print(
+            profiler.key_averages().table(
+                sort_by="self_cuda_time_total",
+                row_limit=40,
+            ),
+            flush=True,
+        )
     ordered = sorted(latencies)
     mean = sum(latencies) / len(latencies)
     variance = sum((value - mean) ** 2 for value in latencies) / len(
@@ -138,6 +162,7 @@ def main() -> None:
     parser.add_argument("--scale-count", type=int, default=4)
     parser.add_argument("--warmup-batches", type=int, default=6)
     parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--profile-cuda", action="store_true")
     args = parser.parse_args()
     configuration = load_configuration(args.experiment_configuration)
     device = torch.device(args.device)
@@ -154,6 +179,7 @@ def main() -> None:
             scale_count=args.scale_count,
             warmup_batches=args.warmup_batches,
             device=device,
+            profile_cuda=args.profile_cuda,
         )
         receipts.append(receipt)
         print(json.dumps({"source_span": receipt}), flush=True)
