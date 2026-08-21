@@ -4,7 +4,8 @@
   "model": {
     "sparse_multilod": {
       "sample_weighting": {
-        "function": "supplied_count_budget"
+        "function": "supplied_count_budget",
+        "count_bounds": null
       }
     }
   },
