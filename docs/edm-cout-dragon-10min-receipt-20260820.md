@@ -107,3 +107,36 @@ MSE/correlation/histogram/KL comparison is pending that repair;
 training-side reference metrics above are complete, and both arms'
 telemetry is mirrored to
 `figures/training_evidence/edm_cout_ablation_ws1/` locally.
+
+## Ground-truth-route control: the collapse is transport, not values
+
+Decoding the same final checkpoints with `--route-mode ground_truth`
+(the dense-limit regime that all pre-campaign "blurry but correct"
+renders lived in) restores the historical property at ten minutes of
+training, in both arms:
+
+| GT-route metric (deepest rate point) | reference | EDM c_out |
+| --- | ---: | ---: |
+| mse | 0.0216 | 0.0270 |
+| spatial correlation | 0.9330 | 0.9321 |
+| color histogram W1 | 0.1041 | 0.1188 |
+| color-support KL | 10.50 | 10.12 |
+
+Against public-route corr 0.17 and public coefficient MSE 6.6 versus
+on-policy training MSE 0.08, the attribution is closed: the value
+pathway, scale-program decode, latent transport, and the c_out change
+are all healthy (GT-route corr 0.93 approximately equals the endorsed
+dense 0.948); the entire public-render collapse lives in the
+estimator-authored route/program transport chain, shared identically by
+both arms.  Historical context: renders that "matched coarse geometry
+and histograms a month ago" were dense/GT-support-regime renders; the
+strict public regime was already collapsed in the 2026-08-11 campaign
+(8-21 percent retention), the continuous-field program exists to repair
+it, and public quality has been UNMEASURABLE since 2026-08-17 because
+the evaluation instrument itself was broken (scatter dtype), then
+crashing (expansion-path illegal access), across nine days of
+transport-chain refactoring.  These arms are the first strict public
+renders since, and they measure that regression rather than any
+property of the EDM ablation.  Evidence:
+`figures/training_evidence/edm_cout_ablation_ws1/gtroute_ref_vs_edm_view0.png`
+and `final_gtroute_ground_truth/` under each arm's strict directory.
