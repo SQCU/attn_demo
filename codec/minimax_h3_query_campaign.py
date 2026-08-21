@@ -200,7 +200,21 @@ def construct_candidate_window_grid(
 
 def _visual_features(rgb_frames: torch.Tensor) -> torch.Tensor:
     normalized = rgb_frames.permute(0, 3, 1, 2).to(torch.float32) / 255.0
-    pooled = functional.adaptive_avg_pool2d(normalized, (8, 8))
+    feature_rows = 8
+    feature_columns = 8
+    padded = functional.pad(
+        normalized,
+        (
+            0,
+            (-normalized.shape[-1]) % feature_columns,
+            0,
+            (-normalized.shape[-2]) % feature_rows,
+        ),
+        mode="replicate",
+    )
+    pooled = functional.adaptive_avg_pool2d(
+        padded, (feature_rows, feature_columns)
+    )
     horizontal = pooled[:, :, :, 1:] - pooled[:, :, :, :-1]
     vertical = pooled[:, :, 1:, :] - pooled[:, :, :-1, :]
     color_mean = normalized.mean(dim=(2, 3))
