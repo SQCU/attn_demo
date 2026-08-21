@@ -536,9 +536,12 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 def _lshr(value: torch.Tensor, shift: int) -> torch.Tensor:
                     return (value >> shift) & ((1 << (64 - shift)) - 1)
 
+                stage_term = torch.tensor(
+                    stage, dtype=torch.int64, device=latents.device
+                ) * _signed(0xBF58476D1CE4E5B9)
                 mixed = (
                     document_index * _signed(0x9E3779B97F4A7C15)
-                    + stage * _signed(0xBF58476D1CE4E5B9)
+                    + stage_term
                     + counter * _signed(0x94D049BB133111EB)
                     + seed
                 )
