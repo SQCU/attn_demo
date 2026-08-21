@@ -1,0 +1,5226 @@
+[
+ {
+  "row_schema": 2,
+  "model": "swinv2_small_window8_256",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "/tmp/round_stage_3735181253/plans/swinv2_small_window8_256.json",
+   "sha256": "d8a5fca618b74947fe5ab3b77cff227caf94042c5d4e044ceb46a6b0369cd8af",
+   "verified": true
+  },
+  "evidence": {
+   "path": "/home/user/attn_demo/figures/vine_lowering/tile_intrinsic_probe_ws1.json",
+   "sha256": "6d92b383ee5c2a6ec662334fc95783920642af23238d1214066c4f40d40a98c7",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787303740,
+   "schema": 1
+  },
+  "plan_sites": [
+   {
+    "site": "timm.layers.mlp:Mlp.forward@48",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.layers.classifier:ClassifierHead.forward@141",
+    "kind": "chain"
+   }
+  ],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 21.49,
+    "ms": 8.217,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "ok",
+    "compile_s": 17.96,
+    "ms": 8.173,
+    "parity_max_rel": 0.02905
+   },
+   "typed-graph": {
+    "status": "ok",
+    "compile_s": 0.01,
+    "ms": 8.019,
+    "parity_max_rel": 0.02905
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 12.77,
+    "ms": 8.129,
+    "parity_max_rel": 0.0
+   },
+   "half": {
+    "status": "ok",
+    "compile_s": 16.44,
+    "ms": 7.71,
+    "parity_max_rel": 0.00467
+   },
+   "half-graph": {
+    "status": "ok",
+    "compile_s": 0.01,
+    "ms": 7.666,
+    "parity_max_rel": 0.00467
+   },
+   "tensorrt": {
+    "status": "skipped",
+    "reason": "torch_tensorrt_unavailable: No module named 'torch_tensorrt'"
+   }
+  },
+  "inductor_kernels": 773,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 2.2456653340948027,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.010532354831797729,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 1.1228326670474014,
+      "threshold_s": 5e-05
+     }
+    }
+   ],
+   "vetoed": [
+    {
+     "kind": "chain",
+     "site": "timm.layers.classifier:ClassifierHead.forward@141",
+     "code": "seam_below_threshold",
+     "detail": "predicted 13.8us saved below 25.0us (4 open instances, 1590864 bytes)"
+    }
+   ],
+   "veto_histogram": {
+    "None": 1
+   }
+  },
+  "rewrites": {
+   "evidence": {
+    "path": "/home/user/attn_demo/figures/vine_lowering/tile_intrinsic_probe_ws1.json",
+    "sha256": "6d92b383ee5c2a6ec662334fc95783920642af23238d1214066c4f40d40a98c7",
+    "device": "NVIDIA GeForce RTX 5090",
+    "unix": 1787303740,
+    "schema": 1
+   },
+   "kernel_dir": "/home/user/attn_demo/figures/vine_lowering/tile_kernels",
+   "decisions": [
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 32768,
+      "k": 48,
+      "n": 96
+     },
+     "node": "x"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 32768,
+      "k": 96,
+      "n": 384
+     },
+     "node": "x_11"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 32768,
+      "k": 96,
+      "n": 384
+     },
+     "node": "x_27"
+    },
+    {
+     "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 8192,
+      "k": 384,
+      "n": 192
+     },
+     "node": "x_36"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 8192,
+      "k": 192,
+      "n": 768
+     },
+     "node": "x_46"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 8192,
+      "k": 192,
+      "n": 768
+     },
+     "node": "x_62"
+    },
+    {
+     "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 2048,
+      "k": 768,
+      "n": 384
+     },
+     "node": "x_71"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_81"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_97"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_112"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_128"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_143"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_159"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_174"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_190"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_205"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_221"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_236"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_252"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_267"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_283"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_298"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_314"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_329"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 2048,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_345"
+    },
+    {
+     "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 512,
+      "k": 1536,
+      "n": 768
+     },
+     "node": "x_354"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 512,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_364"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 512,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_379"
+    }
+   ],
+   "counters": {
+    "declined": 7,
+    "fp8:conv1x1:declined": 1,
+    "reason:ai_veto": 7,
+    "fp8:linear:declined": 6,
+    "fired": 21,
+    "fp8:linear:fired": 21,
+    "rung_fired:fp8_e4m3": 21
+   }
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 8.217,
+    "typed": 8.173,
+    "typed-graph": 8.019,
+    "reduce-overhead": 8.129,
+    "half": 7.71,
+    "half-graph": 7.666
+   },
+   "choice": "half-graph",
+   "gain_vs_inductor": 1.072,
+   "gain_vs_tensorrt": null,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 8.217,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "ok",
+     "ms": 8.173,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "ok",
+     "ms": 8.019,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 8.129,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "half",
+     "status": "ok",
+     "ms": 7.71,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "half-graph",
+     "status": "ok",
+     "ms": 7.666,
+     "excluded_reason": null,
+     "chosen": true
+    },
+    {
+     "candidate": "tensorrt",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: torch_tensorrt_unavailable: No module named 'torch_tensorrt'",
+     "chosen": false
+    }
+   ]
+  },
+  "draw_seed": "3735181253"
+ },
+ {
+  "row_schema": 2,
+  "model": "volo_d2_384",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "/tmp/round_stage_3735181253/plans/volo_d2_384.json",
+   "sha256": "2dd97dadc5ab4ee6ad2791a5d6dae3193e9346e2fbf7388b8ba5e4cf270b39d0",
+   "verified": true
+  },
+  "evidence": {
+   "path": "/home/user/attn_demo/figures/vine_lowering/tile_intrinsic_probe_ws1.json",
+   "sha256": "6d92b383ee5c2a6ec662334fc95783920642af23238d1214066c4f40d40a98c7",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787303740,
+   "schema": 1
+  },
+  "plan_sites": [
+   {
+    "site": "timm.layers.mlp:Mlp.forward@48",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.volo:ClassAttention.forward@366",
+    "kind": "fp8",
+    "rung": "nvfp4"
+   },
+   {
+    "site": "timm.models.volo:ClassAttention.forward@366",
+    "kind": "fp8",
+    "rung": "nvfp4"
+   },
+   {
+    "site": "timm.models.volo:ClassAttention.forward@366",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.volo:OutlookAttention.forward@105",
+    "kind": "fp8",
+    "rung": "nvfp4"
+   },
+   {
+    "site": "timm.models.volo:OutlookAttention.forward@105",
+    "kind": "fp8",
+    "rung": "nvfp4"
+   },
+   {
+    "site": "timm.models.volo:OutlookAttention.forward@105",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.layers.mlp:Mlp.forward@48",
+    "kind": "chain"
+   }
+  ],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 12.57,
+    "ms": 16.725,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "rolled_back",
+    "compile_s": 11.02,
+    "ms": 19.896,
+    "parity_max_rel": 1.38119
+   },
+   "typed-salvage": {
+    "status": "rolled_back",
+    "compile_s": 6.91,
+    "ms": 19.889,
+    "parity_max_rel": 1.38119,
+    "kept_sites": [
+     "timm.layers.mlp:Mlp.forward@48",
+     "timm.models.volo:ClassAttention.forward@366",
+     "timm.models.volo:OutlookAttention.forward@105"
+    ],
+    "dropped_sites": [
+     "timm.models.volo:ClassAttention.forward@366",
+     "timm.models.volo:ClassAttention.forward@366",
+     "timm.models.volo:OutlookAttention.forward@105",
+     "timm.models.volo:OutlookAttention.forward@105"
+    ],
+    "rewrites": {
+     "evidence": {
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_intrinsic_probe_ws1.json",
+      "sha256": "6d92b383ee5c2a6ec662334fc95783920642af23238d1214066c4f40d40a98c7",
+      "device": "NVIDIA GeForce RTX 5090",
+      "unix": 1787303740,
+      "schema": 1
+     },
+     "kernel_dir": "/home/user/attn_demo/figures/vine_lowering/tile_kernels",
+     "decisions": [
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_1"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_7"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 26
+       },
+       "node": "x_7"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 18432,
+        "k": 256,
+        "n": 768
+       },
+       "node": "x_7"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_6"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_18"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 27
+       },
+       "node": "x_18"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 18432,
+        "k": 256,
+        "n": 768
+       },
+       "node": "x_18"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_11"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_29"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 28
+       },
+       "node": "x_29"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 18432,
+        "k": 256,
+        "n": 768
+       },
+       "node": "x_29"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_16"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_40"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 29
+       },
+       "node": "x_40"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 18432,
+        "k": 256,
+        "n": 768
+       },
+       "node": "x_40"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_21"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_51"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 30
+       },
+       "node": "x_51"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 18432,
+        "k": 256,
+        "n": 768
+       },
+       "node": "x_51"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_26"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_62"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 31
+       },
+       "node": "x_62"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 18432,
+        "k": 256,
+        "n": 768
+       },
+       "node": "x_62"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_78"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 32
+       },
+       "node": "x_78"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_78"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_89"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 33
+       },
+       "node": "x_89"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_89"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_100"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 34
+       },
+       "node": "x_100"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_100"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_111"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 35
+       },
+       "node": "x_111"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_111"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_122"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 36
+       },
+       "node": "x_122"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_122"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_133"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 37
+       },
+       "node": "x_133"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_133"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_144"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 38
+       },
+       "node": "x_144"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_144"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_155"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 39
+       },
+       "node": "x_155"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_155"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_166"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 40
+       },
+       "node": "x_166"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_166"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_177"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 41
+       },
+       "node": "x_177"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_177"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_188"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 42
+       },
+       "node": "x_188"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_188"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_199"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 43
+       },
+       "node": "x_199"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_199"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_210"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 44
+       },
+       "node": "x_210"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_210"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_221"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 45
+       },
+       "node": "x_221"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_221"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_232"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 46
+       },
+       "node": "x_232"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_232"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_243"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 47
+       },
+       "node": "x_243"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_243"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_254"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 48
+       },
+       "node": "x_254"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_254"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_265"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 49
+       },
+       "node": "x_265"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_265"
+      },
+      {
+       "site": "timm.models.volo:ClassAttention.forward@366",
+       "plan_rung": "fp8_e4m3",
+       "kind": null,
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "no_recognizer",
+       "basis": {
+        "target": "getitem"
+       },
+       "node": "getitem_57"
+      },
+      {
+       "site": "timm.models.volo:ClassAttention.forward@366",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8,
+        "k": 512,
+        "n": 512
+       },
+       "node": "linear_103"
+      },
+      {
+       "site": "timm.models.volo:ClassAttention.forward@366",
+       "plan_rung": "fp8_e4m3",
+       "kind": null,
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "no_recognizer",
+       "basis": {
+        "target": "mul"
+       },
+       "node": "q_18"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_273"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 50
+       },
+       "node": "x_273"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8,
+        "k": 512,
+        "n": 1536
+       },
+       "node": "x_273"
+      },
+      {
+       "site": "timm.models.volo:ClassAttention.forward@366",
+       "plan_rung": "fp8_e4m3",
+       "kind": null,
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "no_recognizer",
+       "basis": {
+        "target": "getitem"
+       },
+       "node": "getitem_62"
+      },
+      {
+       "site": "timm.models.volo:ClassAttention.forward@366",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8,
+        "k": 512,
+        "n": 512
+       },
+       "node": "linear_108"
+      },
+      {
+       "site": "timm.models.volo:ClassAttention.forward@366",
+       "plan_rung": "fp8_e4m3",
+       "kind": null,
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "no_recognizer",
+       "basis": {
+        "target": "mul"
+       },
+       "node": "q_19"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_279"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 51
+       },
+       "node": "x_279"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8,
+        "k": 512,
+        "n": 1536
+       },
+       "node": "x_279"
+      }
+     ],
+     "counters": {
+      "declined": 60,
+      "fp8:linear:declined": 34,
+      "reason:not_16_aligned": 6,
+      "vendor:linear:declined": 26,
+      "reason:multi_op_chain": 26,
+      "fired": 26,
+      "tile:linear:fired": 26,
+      "rung_fired:fp8_e4m3": 26,
+      "reason:ai_veto": 10,
+      "reason:displaced": 18,
+      "inapplicable": 4,
+      "none:none:inapplicable": 4,
+      "reason:no_recognizer": 4
+     }
+    }
+   },
+   "typed-graph": {
+    "status": "skipped",
+    "reason": "no_typed_survivor"
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 7.06,
+    "ms": 16.649,
+    "parity_max_rel": 0.0
+   },
+   "half": {
+    "status": "ok",
+    "compile_s": 10.34,
+    "ms": 16.157,
+    "parity_max_rel": 0.01083
+   },
+   "half-graph": {
+    "status": "ok",
+    "compile_s": 0.02,
+    "ms": 16.086,
+    "parity_max_rel": 0.01083
+   },
+   "tensorrt": {
+    "status": "skipped",
+    "reason": "torch_tensorrt_unavailable: No module named 'torch_tensorrt'"
+   }
+  },
+  "inductor_kernels": 506,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "open_instances": 104,
+     "fused_instances": 52,
+     "predicted_seam_bytes_saved": 620586112,
+     "predicted_us_saved": 1005.4
+    }
+   ],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 6.7369960022844095,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.volo:ClassAttention.forward@366",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.004393679802017895,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.volo:ClassAttention.forward@366",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.004393679802017895,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.volo:ClassAttention.forward@366",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.004393679802017895,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.volo:OutlookAttention.forward@105",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 1.4210850942318676,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.volo:OutlookAttention.forward@105",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 1.4210850942318676,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.volo:OutlookAttention.forward@105",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 1.4210850942318676,
+      "threshold_s": 5e-05
+     }
+    }
+   ],
+   "vetoed": [],
+   "veto_histogram": {}
+  },
+  "rewrites": {
+   "evidence": {
+    "path": "/home/user/attn_demo/figures/vine_lowering/tile_intrinsic_probe_ws1.json",
+    "sha256": "6d92b383ee5c2a6ec662334fc95783920642af23238d1214066c4f40d40a98c7",
+    "device": "NVIDIA GeForce RTX 5090",
+    "unix": 1787303740,
+    "schema": 1
+   },
+   "kernel_dir": "/home/user/attn_demo/figures/vine_lowering/tile_kernels",
+   "decisions": [
+    {
+     "site": "timm.models.volo:OutlookAttention.forward@105",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 256,
+      "n": 648
+     },
+     "node": "linear_1"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_7"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 0
+     },
+     "node": "x_7"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 18432,
+      "k": 256,
+      "n": 768
+     },
+     "node": "x_7"
+    },
+    {
+     "site": "timm.models.volo:OutlookAttention.forward@105",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 256,
+      "n": 648
+     },
+     "node": "linear_6"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_18"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 1
+     },
+     "node": "x_18"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 18432,
+      "k": 256,
+      "n": 768
+     },
+     "node": "x_18"
+    },
+    {
+     "site": "timm.models.volo:OutlookAttention.forward@105",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 256,
+      "n": 648
+     },
+     "node": "linear_11"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_29"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 2
+     },
+     "node": "x_29"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 18432,
+      "k": 256,
+      "n": 768
+     },
+     "node": "x_29"
+    },
+    {
+     "site": "timm.models.volo:OutlookAttention.forward@105",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 256,
+      "n": 648
+     },
+     "node": "linear_16"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_40"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 3
+     },
+     "node": "x_40"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 18432,
+      "k": 256,
+      "n": 768
+     },
+     "node": "x_40"
+    },
+    {
+     "site": "timm.models.volo:OutlookAttention.forward@105",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 256,
+      "n": 648
+     },
+     "node": "linear_21"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_51"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 4
+     },
+     "node": "x_51"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 18432,
+      "k": 256,
+      "n": 768
+     },
+     "node": "x_51"
+    },
+    {
+     "site": "timm.models.volo:OutlookAttention.forward@105",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 256,
+      "n": 648
+     },
+     "node": "linear_26"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_62"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 5
+     },
+     "node": "x_62"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 18432,
+      "k": 256,
+      "n": 768
+     },
+     "node": "x_62"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_78"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 6
+     },
+     "node": "x_78"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_78"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_89"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 7
+     },
+     "node": "x_89"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_89"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_100"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 8
+     },
+     "node": "x_100"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_100"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_111"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 9
+     },
+     "node": "x_111"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_111"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_122"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 10
+     },
+     "node": "x_122"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_122"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_133"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 11
+     },
+     "node": "x_133"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_133"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_144"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 12
+     },
+     "node": "x_144"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_144"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_155"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 13
+     },
+     "node": "x_155"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_155"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_166"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 14
+     },
+     "node": "x_166"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_166"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_177"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 15
+     },
+     "node": "x_177"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_177"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_188"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 16
+     },
+     "node": "x_188"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_188"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_199"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 17
+     },
+     "node": "x_199"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_199"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_210"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 18
+     },
+     "node": "x_210"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_210"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_221"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 19
+     },
+     "node": "x_221"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_221"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_232"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 20
+     },
+     "node": "x_232"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_232"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_243"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 21
+     },
+     "node": "x_243"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_243"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_254"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 22
+     },
+     "node": "x_254"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_254"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_265"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 23
+     },
+     "node": "x_265"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 1536,
+      "displaced_by": "tile"
+     },
+     "node": "x_265"
+    },
+    {
+     "site": "timm.models.volo:ClassAttention.forward@366",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "getitem"
+     },
+     "node": "getitem_57"
+    },
+    {
+     "site": "timm.models.volo:ClassAttention.forward@366",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 8,
+      "k": 512,
+      "n": 512
+     },
+     "node": "linear_103"
+    },
+    {
+     "site": "timm.models.volo:ClassAttention.forward@366",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "q_18"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_273"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 24
+     },
+     "node": "x_273"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 8,
+      "k": 512,
+      "n": 1536
+     },
+     "node": "x_273"
+    },
+    {
+     "site": "timm.models.volo:ClassAttention.forward@366",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "getitem"
+     },
+     "node": "getitem_62"
+    },
+    {
+     "site": "timm.models.volo:ClassAttention.forward@366",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 8,
+      "k": 512,
+      "n": 512
+     },
+     "node": "linear_108"
+    },
+    {
+     "site": "timm.models.volo:ClassAttention.forward@366",
+     "plan_rung": "fp8_e4m3",
+     "kind": null,
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "no_recognizer",
+     "basis": {
+      "target": "mul"
+     },
+     "node": "q_19"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_279"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 25
+     },
+     "node": "x_279"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 8,
+      "k": 512,
+      "n": 1536
+     },
+     "node": "x_279"
+    }
+   ],
+   "counters": {
+    "declined": 60,
+    "fp8:linear:declined": 34,
+    "reason:not_16_aligned": 6,
+    "vendor:linear:declined": 26,
+    "reason:multi_op_chain": 26,
+    "fired": 26,
+    "tile:linear:fired": 26,
+    "rung_fired:fp8_e4m3": 26,
+    "reason:ai_veto": 10,
+    "reason:displaced": 18,
+    "inapplicable": 4,
+    "none:none:inapplicable": 4,
+    "reason:no_recognizer": 4
+   }
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 16.725,
+    "reduce-overhead": 16.649,
+    "half": 16.157,
+    "half-graph": 16.086
+   },
+   "choice": "half-graph",
+   "gain_vs_inductor": 1.04,
+   "gain_vs_tensorrt": null,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 16.725,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "rolled_back",
+     "ms": 19.896,
+     "excluded_reason": "parity 1.38119 > 0.05",
+     "chosen": false
+    },
+    {
+     "candidate": "typed-salvage",
+     "status": "rolled_back",
+     "ms": 19.889,
+     "excluded_reason": "parity 1.38119 > 0.05",
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: no_typed_survivor",
+     "chosen": false
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 16.649,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "half",
+     "status": "ok",
+     "ms": 16.157,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "half-graph",
+     "status": "ok",
+     "ms": 16.086,
+     "excluded_reason": null,
+     "chosen": true
+    },
+    {
+     "candidate": "tensorrt",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: torch_tensorrt_unavailable: No module named 'torch_tensorrt'",
+     "chosen": false
+    }
+   ]
+  },
+  "draw_seed": "3735181253"
+ },
+ {
+  "row_schema": 2,
+  "model": "coatnet_rmlp_1_rw_224",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "/tmp/round_stage_3735181253/plans/coatnet_rmlp_1_rw_224.json",
+   "sha256": "1713ff3118acc75f3e0d8411df8666f6a1bec517e0afcae0aa50bf9de2ed26f0",
+   "verified": true
+  },
+  "evidence": {
+   "path": "/home/user/attn_demo/figures/vine_lowering/tile_intrinsic_probe_ws1.json",
+   "sha256": "6d92b383ee5c2a6ec662334fc95783920642af23238d1214066c4f40d40a98c7",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787303740,
+   "schema": 1
+  },
+  "plan_sites": [
+   {
+    "site": "timm.layers.mlp:Mlp.forward@48",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.layers.classifier:ClassifierHead.forward@141",
+    "kind": "chain"
+   }
+  ],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 15.0,
+    "ms": 6.853,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "ok",
+    "compile_s": 6.78,
+    "ms": 6.84,
+    "parity_max_rel": 0.0
+   },
+   "typed-graph": {
+    "status": "ok",
+    "compile_s": 0.01,
+    "ms": 6.841,
+    "parity_max_rel": 0.0
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 7.35,
+    "ms": 6.804,
+    "parity_max_rel": 0.0
+   },
+   "half": {
+    "status": "ok",
+    "compile_s": 11.58,
+    "ms": 4.244,
+    "parity_max_rel": 0.00883
+   },
+   "half-graph": {
+    "status": "ok",
+    "compile_s": 0.0,
+    "ms": 4.218,
+    "parity_max_rel": 0.00883
+   },
+   "tensorrt": {
+    "status": "skipped",
+    "reason": "torch_tensorrt_unavailable: No module named 'torch_tensorrt'"
+   }
+  },
+  "inductor_kernels": 555,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.006245002855511136,
+      "threshold_s": 5e-05
+     }
+    }
+   ],
+   "vetoed": [
+    {
+     "kind": "chain",
+     "site": "timm.layers.classifier:ClassifierHead.forward@141",
+     "code": "seam_below_threshold",
+     "detail": "predicted 13.8us saved below 25.0us (4 open instances, 1615440 bytes)"
+    }
+   ],
+   "veto_histogram": {
+    "None": 1
+   }
+  },
+  "rewrites": {
+   "evidence": {
+    "path": "/home/user/attn_demo/figures/vine_lowering/tile_intrinsic_probe_ws1.json",
+    "sha256": "6d92b383ee5c2a6ec662334fc95783920642af23238d1214066c4f40d40a98c7",
+    "device": "NVIDIA GeForce RTX 5090",
+    "unix": 1787303740,
+    "schema": 1
+   },
+   "kernel_dir": "/home/user/attn_demo/figures/vine_lowering/tile_kernels",
+   "decisions": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_104"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_124"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_144"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_164"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_184"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_204"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_224"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_244"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_264"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_284"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_304"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_324"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_344"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_364"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_387"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "not_16_aligned",
+     "basis": {
+      "k": 2,
+      "n": 384
+     },
+     "node": "x_407"
+    }
+   ],
+   "counters": {
+    "declined": 16,
+    "fp8:linear:declined": 16,
+    "reason:not_16_aligned": 16
+   }
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 6.853,
+    "typed": 6.84,
+    "typed-graph": 6.841,
+    "reduce-overhead": 6.804,
+    "half": 4.244,
+    "half-graph": 4.218
+   },
+   "choice": "half-graph",
+   "gain_vs_inductor": 1.625,
+   "gain_vs_tensorrt": null,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 6.853,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "ok",
+     "ms": 6.84,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "ok",
+     "ms": 6.841,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 6.804,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "half",
+     "status": "ok",
+     "ms": 4.244,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "half-graph",
+     "status": "ok",
+     "ms": 4.218,
+     "excluded_reason": null,
+     "chosen": true
+    },
+    {
+     "candidate": "tensorrt",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: torch_tensorrt_unavailable: No module named 'torch_tensorrt'",
+     "chosen": false
+    }
+   ]
+  },
+  "draw_seed": "3735181253"
+ },
+ {
+  "row_schema": 2,
+  "model": "samvit_base_patch16_224",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "/tmp/round_stage_3735181253/plans/samvit_base_patch16_224.json",
+   "sha256": "c34480a4bd4c129e79a22ece6eacdf652f1e197d36e973b95ec3802dba491653",
+   "verified": true
+  },
+  "evidence": {
+   "path": "/home/user/attn_demo/figures/vine_lowering/tile_intrinsic_probe_ws1.json",
+   "sha256": "6d92b383ee5c2a6ec662334fc95783920642af23238d1214066c4f40d40a98c7",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787303740,
+   "schema": 1
+  },
+  "plan_sites": [
+   {
+    "site": "timm.layers.mlp:Mlp.forward@48",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.layers.classifier:ClassifierHead.forward@141",
+    "kind": "chain"
+   },
+   {
+    "site": "timm.layers.mlp:Mlp.forward@48",
+    "kind": "chain"
+   }
+  ],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 9.04,
+    "ms": 7.802,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "rolled_back",
+    "compile_s": 8.56,
+    "ms": 7.905,
+    "parity_max_rel": 0.89429
+   },
+   "typed-salvage": {
+    "status": "rolled_back",
+    "compile_s": 6.75,
+    "ms": 7.974,
+    "parity_max_rel": 0.89506,
+    "kept_sites": [
+     "timm.layers.mlp:Mlp.forward@48"
+    ],
+    "dropped_sites": [
+     "timm.layers.patch_embed:PatchEmbed.forward@136"
+    ],
+    "rewrites": {
+     "evidence": {
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_intrinsic_probe_ws1.json",
+      "sha256": "6d92b383ee5c2a6ec662334fc95783920642af23238d1214066c4f40d40a98c7",
+      "device": "NVIDIA GeForce RTX 5090",
+      "unix": 1787303740,
+      "schema": 1
+     },
+     "kernel_dir": "/home/user/attn_demo/figures/vine_lowering/tile_kernels",
+     "decisions": [
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_17"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 12
+       },
+       "node": "x_17"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_17"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_38"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 13
+       },
+       "node": "x_38"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_38"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_54"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 14
+       },
+       "node": "x_54"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_54"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_75"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 15
+       },
+       "node": "x_75"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_75"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_96"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 16
+       },
+       "node": "x_96"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_96"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_112"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 17
+       },
+       "node": "x_112"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_112"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_133"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 18
+       },
+       "node": "x_133"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_133"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_154"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 19
+       },
+       "node": "x_154"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_154"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_170"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 20
+       },
+       "node": "x_170"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_170"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_191"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 21
+       },
+       "node": "x_191"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_191"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_212"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 22
+       },
+       "node": "x_212"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_212"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_228"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 23
+       },
+       "node": "x_228"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_228"
+      }
+     ],
+     "counters": {
+      "declined": 24,
+      "vendor:linear:declined": 12,
+      "reason:multi_op_chain": 12,
+      "fired": 12,
+      "tile:linear:fired": 12,
+      "rung_fired:fp8_e4m3": 12,
+      "fp8:linear:declined": 12,
+      "reason:displaced": 12
+     }
+    }
+   },
+   "typed-graph": {
+    "status": "skipped",
+    "reason": "no_typed_survivor"
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 5.48,
+    "ms": 7.733,
+    "parity_max_rel": 0.0
+   },
+   "half": {
+    "status": "ok",
+    "compile_s": 7.52,
+    "ms": 7.496,
+    "parity_max_rel": 0.00617
+   },
+   "half-graph": {
+    "status": "ok",
+    "compile_s": 0.01,
+    "ms": 7.497,
+    "parity_max_rel": 0.00617
+   },
+   "tensorrt": {
+    "status": "skipped",
+    "reason": "torch_tensorrt_unavailable: No module named 'torch_tensorrt'"
+   }
+  },
+  "inductor_kernels": 350,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "open_instances": 48,
+     "fused_instances": 24,
+     "predicted_seam_bytes_saved": 215792384,
+     "predicted_us_saved": 385.1
+    }
+   ],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 6.877350085665334,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 6.877350085665334,
+      "threshold_s": 5e-05
+     }
+    }
+   ],
+   "vetoed": [
+    {
+     "kind": "chain",
+     "site": "timm.layers.classifier:ClassifierHead.forward@141",
+     "code": "seam_below_threshold",
+     "detail": "predicted 13.8us saved below 25.0us (4 open instances, 1615440 bytes)"
+    }
+   ],
+   "veto_histogram": {
+    "None": 1
+   }
+  },
+  "rewrites": {
+   "evidence": {
+    "path": "/home/user/attn_demo/figures/vine_lowering/tile_intrinsic_probe_ws1.json",
+    "sha256": "6d92b383ee5c2a6ec662334fc95783920642af23238d1214066c4f40d40a98c7",
+    "device": "NVIDIA GeForce RTX 5090",
+    "unix": 1787303740,
+    "schema": 1
+   },
+   "kernel_dir": "/home/user/attn_demo/figures/vine_lowering/tile_kernels",
+   "decisions": [
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 768
+     },
+     "node": "x"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_17"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 0
+     },
+     "node": "x_17"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 3072,
+      "displaced_by": "tile"
+     },
+     "node": "x_17"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_38"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 1
+     },
+     "node": "x_38"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 3072,
+      "displaced_by": "tile"
+     },
+     "node": "x_38"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_54"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 2
+     },
+     "node": "x_54"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 3072,
+      "displaced_by": "tile"
+     },
+     "node": "x_54"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_75"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 3
+     },
+     "node": "x_75"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 3072,
+      "displaced_by": "tile"
+     },
+     "node": "x_75"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_96"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 4
+     },
+     "node": "x_96"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 3072,
+      "displaced_by": "tile"
+     },
+     "node": "x_96"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_112"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 5
+     },
+     "node": "x_112"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 3072,
+      "displaced_by": "tile"
+     },
+     "node": "x_112"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_133"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 6
+     },
+     "node": "x_133"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 3072,
+      "displaced_by": "tile"
+     },
+     "node": "x_133"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_154"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 7
+     },
+     "node": "x_154"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 3072,
+      "displaced_by": "tile"
+     },
+     "node": "x_154"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_170"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 8
+     },
+     "node": "x_170"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 3072,
+      "displaced_by": "tile"
+     },
+     "node": "x_170"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_191"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 9
+     },
+     "node": "x_191"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 3072,
+      "displaced_by": "tile"
+     },
+     "node": "x_191"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_212"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 10
+     },
+     "node": "x_212"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 3072,
+      "displaced_by": "tile"
+     },
+     "node": "x_212"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "vendor",
+     "outcome": "declined",
+     "reason_code": "multi_op_chain",
+     "basis": {
+      "chain_len": 2
+     },
+     "node": "x_228"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "tile",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "sig": "d7c69698385f",
+      "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+      "chain_len": 2,
+      "kernel_index": 11
+     },
+     "node": "x_228"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "displaced",
+     "basis": {
+      "m": 1568,
+      "k": 768,
+      "n": 3072,
+      "displaced_by": "tile"
+     },
+     "node": "x_228"
+    }
+   ],
+   "counters": {
+    "fired": 13,
+    "fp8:conv1x1:fired": 1,
+    "rung_fired:fp8_e4m3": 13,
+    "declined": 24,
+    "vendor:linear:declined": 12,
+    "reason:multi_op_chain": 12,
+    "tile:linear:fired": 12,
+    "fp8:linear:declined": 12,
+    "reason:displaced": 12
+   }
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 7.802,
+    "reduce-overhead": 7.733,
+    "half": 7.496,
+    "half-graph": 7.497
+   },
+   "choice": "half",
+   "gain_vs_inductor": 1.041,
+   "gain_vs_tensorrt": null,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 7.802,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "rolled_back",
+     "ms": 7.905,
+     "excluded_reason": "parity 0.89429 > 0.05",
+     "chosen": false
+    },
+    {
+     "candidate": "typed-salvage",
+     "status": "rolled_back",
+     "ms": 7.974,
+     "excluded_reason": "parity 0.89506 > 0.05",
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: no_typed_survivor",
+     "chosen": false
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 7.733,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "half",
+     "status": "ok",
+     "ms": 7.496,
+     "excluded_reason": null,
+     "chosen": true
+    },
+    {
+     "candidate": "half-graph",
+     "status": "ok",
+     "ms": 7.497,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "tensorrt",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: torch_tensorrt_unavailable: No module named 'torch_tensorrt'",
+     "chosen": false
+    }
+   ]
+  },
+  "draw_seed": "3735181253"
+ },
+ {
+  "row_schema": 2,
+  "model": "mobilenet_edgetpu_100",
+  "excluded": "plan_missing: no precision plan artifact (static stage failed or no GEMM sites \u2014 indistinguishable here)"
+ },
+ {
+  "row_schema": 2,
+  "model": "starnet_s2",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "/tmp/round_stage_3735181253/plans/starnet_s2.json",
+   "sha256": "567f92832e0ef7af04bafd1eff87e6742ac19679fd6eb70198f4f8052b4a8e71",
+   "verified": true
+  },
+  "evidence": {
+   "path": "/home/user/attn_demo/figures/vine_lowering/tile_intrinsic_probe_ws1.json",
+   "sha256": "6d92b383ee5c2a6ec662334fc95783920642af23238d1214066c4f40d40a98c7",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787303740,
+   "schema": 1
+  },
+  "plan_sites": [],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 5.31,
+    "ms": 2.719,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "skipped",
+    "reason": "no_authorized_interventions (correct null behavior)"
+   },
+   "typed-graph": {
+    "status": "skipped",
+    "reason": "no_typed_survivor"
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 1.78,
+    "ms": 2.706,
+    "parity_max_rel": 0.0
+   },
+   "half": {
+    "status": "ok",
+    "compile_s": 4.3,
+    "ms": 2.646,
+    "parity_max_rel": 0.00412
+   },
+   "half-graph": {
+    "status": "ok",
+    "compile_s": 0.0,
+    "ms": 2.643,
+    "parity_max_rel": 0.00412
+   },
+   "tensorrt": {
+    "status": "skipped",
+    "reason": "torch_tensorrt_unavailable: No module named 'torch_tensorrt'"
+   }
+  },
+  "inductor_kernels": 173,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [],
+   "vetoed": [],
+   "veto_histogram": {}
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 2.719,
+    "reduce-overhead": 2.706,
+    "half": 2.646,
+    "half-graph": 2.643
+   },
+   "choice": "half-graph",
+   "gain_vs_inductor": 1.029,
+   "gain_vs_tensorrt": null,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 2.719,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: no_authorized_interventions (correct null behavior)",
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: no_typed_survivor",
+     "chosen": false
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 2.706,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "half",
+     "status": "ok",
+     "ms": 2.646,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "half-graph",
+     "status": "ok",
+     "ms": 2.643,
+     "excluded_reason": null,
+     "chosen": true
+    },
+    {
+     "candidate": "tensorrt",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: torch_tensorrt_unavailable: No module named 'torch_tensorrt'",
+     "chosen": false
+    }
+   ]
+  },
+  "draw_seed": "3735181253"
+ }
+]

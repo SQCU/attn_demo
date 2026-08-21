@@ -1,0 +1,2793 @@
+{
+ "schema": 1,
+ "round_output": "/tmp/backend_round_3735181253.json",
+ "evidence": {
+  "path": "/home/user/attn_demo/figures/vine_lowering/tile_intrinsic_probe_ws1.json",
+  "sha256": "6d92b383ee5c2a6ec662334fc95783920642af23238d1214066c4f40d40a98c7",
+  "device": "NVIDIA GeForce RTX 5090",
+  "unix": 1787303740,
+  "schema": 1
+ },
+ "models": [
+  {
+   "model": "swinv2_small_window8_256",
+   "row_outcome": "measured",
+   "sites": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "kind": "fp8",
+     "rung": "fp8_e4m3",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 32768,
+        "k": 96,
+        "n": 384
+       },
+       "node": "x_11"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 32768,
+        "k": 96,
+        "n": 384
+       },
+       "node": "x_27"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8192,
+        "k": 192,
+        "n": 768
+       },
+       "node": "x_46"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8192,
+        "k": 192,
+        "n": 768
+       },
+       "node": "x_62"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_81"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_97"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_112"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_128"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_143"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_159"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_174"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_190"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_205"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_221"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_236"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_252"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_267"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_283"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_298"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_314"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_329"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 2048,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_345"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 512,
+        "k": 768,
+        "n": 3072
+       },
+       "node": "x_364"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 512,
+        "k": 768,
+        "n": 3072
+       },
+       "node": "x_379"
+      }
+     ],
+     "fired": true,
+     "parity": "survived",
+     "residual": null
+    },
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "kind": "fp8",
+     "rung": "fp8_e4m3",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 32768,
+        "k": 48,
+        "n": 96
+       },
+       "node": "x"
+      }
+     ],
+     "fired": false,
+     "residual": "declined:fp8=declined:ai_veto"
+    },
+    {
+     "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+     "kind": "fp8",
+     "rung": "fp8_e4m3",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8192,
+        "k": 384,
+        "n": 192
+       },
+       "node": "x_36"
+      },
+      {
+       "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 2048,
+        "k": 768,
+        "n": 384
+       },
+       "node": "x_71"
+      },
+      {
+       "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 512,
+        "k": 1536,
+        "n": 768
+       },
+       "node": "x_354"
+      }
+     ],
+     "fired": true,
+     "parity": "survived",
+     "residual": null
+    },
+    {
+     "site": "timm.layers.classifier:ClassifierHead.forward@141",
+     "kind": "chain",
+     "certified": true,
+     "authorized": false,
+     "veto_reason": "None",
+     "residual": "vetoed:None"
+    }
+   ]
+  },
+  {
+   "model": "volo_d2_384",
+   "row_outcome": "measured",
+   "sites": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "kind": "fp8",
+     "rung": "fp8_e4m3",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 18432,
+        "k": 256,
+        "n": 768
+       },
+       "node": "x_7"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 18432,
+        "k": 256,
+        "n": 768
+       },
+       "node": "x_18"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 18432,
+        "k": 256,
+        "n": 768
+       },
+       "node": "x_29"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 18432,
+        "k": 256,
+        "n": 768
+       },
+       "node": "x_40"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 18432,
+        "k": 256,
+        "n": 768
+       },
+       "node": "x_51"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 18432,
+        "k": 256,
+        "n": 768
+       },
+       "node": "x_62"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_78"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_89"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_100"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_111"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_122"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_133"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_144"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_155"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_166"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_177"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_188"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_199"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_210"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_221"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_232"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_243"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_254"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 4608,
+        "k": 512,
+        "n": 1536,
+        "displaced_by": "tile"
+       },
+       "node": "x_265"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8,
+        "k": 512,
+        "n": 1536
+       },
+       "node": "x_273"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8,
+        "k": 512,
+        "n": 1536
+       },
+       "node": "x_279"
+      }
+     ],
+     "fired": false,
+     "residual": "declined:fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced"
+    },
+    {
+     "site": "timm.models.volo:ClassAttention.forward@366",
+     "kind": "fp8",
+     "rung": "nvfp4",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.models.volo:ClassAttention.forward@366",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8,
+        "k": 512,
+        "n": 512
+       },
+       "node": "linear_103"
+      },
+      {
+       "site": "timm.models.volo:ClassAttention.forward@366",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8,
+        "k": 512,
+        "n": 512
+       },
+       "node": "linear_108"
+      }
+     ],
+     "fired": false,
+     "residual": "declined:fp8=declined:ai_veto,fp8=declined:ai_veto"
+    },
+    {
+     "site": "timm.models.volo:ClassAttention.forward@366",
+     "kind": "fp8",
+     "rung": "nvfp4",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.models.volo:ClassAttention.forward@366",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8,
+        "k": 512,
+        "n": 512
+       },
+       "node": "linear_103"
+      },
+      {
+       "site": "timm.models.volo:ClassAttention.forward@366",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8,
+        "k": 512,
+        "n": 512
+       },
+       "node": "linear_108"
+      }
+     ],
+     "fired": false,
+     "residual": "declined:fp8=declined:ai_veto,fp8=declined:ai_veto"
+    },
+    {
+     "site": "timm.models.volo:ClassAttention.forward@366",
+     "kind": "fp8",
+     "rung": "fp8_e4m3",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.models.volo:ClassAttention.forward@366",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8,
+        "k": 512,
+        "n": 512
+       },
+       "node": "linear_103"
+      },
+      {
+       "site": "timm.models.volo:ClassAttention.forward@366",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 8,
+        "k": 512,
+        "n": 512
+       },
+       "node": "linear_108"
+      }
+     ],
+     "fired": false,
+     "residual": "declined:fp8=declined:ai_veto,fp8=declined:ai_veto"
+    },
+    {
+     "site": "timm.models.volo:OutlookAttention.forward@105",
+     "kind": "fp8",
+     "rung": "nvfp4",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_1"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_6"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_11"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_16"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_21"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_26"
+      }
+     ],
+     "fired": false,
+     "residual": "declined:fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned"
+    },
+    {
+     "site": "timm.models.volo:OutlookAttention.forward@105",
+     "kind": "fp8",
+     "rung": "nvfp4",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_1"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_6"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_11"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_16"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_21"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_26"
+      }
+     ],
+     "fired": false,
+     "residual": "declined:fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned"
+    },
+    {
+     "site": "timm.models.volo:OutlookAttention.forward@105",
+     "kind": "fp8",
+     "rung": "fp8_e4m3",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_1"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_6"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_11"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_16"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_21"
+      },
+      {
+       "site": "timm.models.volo:OutlookAttention.forward@105",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 256,
+        "n": 648
+       },
+       "node": "linear_26"
+      }
+     ],
+     "fired": false,
+     "residual": "declined:fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "kind": "chain",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_7"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 0
+       },
+       "node": "x_7"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_18"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 1
+       },
+       "node": "x_18"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_29"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 2
+       },
+       "node": "x_29"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_40"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 3
+       },
+       "node": "x_40"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_51"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 4
+       },
+       "node": "x_51"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_62"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 5
+       },
+       "node": "x_62"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_78"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 6
+       },
+       "node": "x_78"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_89"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 7
+       },
+       "node": "x_89"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_100"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 8
+       },
+       "node": "x_100"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_111"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 9
+       },
+       "node": "x_111"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_122"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 10
+       },
+       "node": "x_122"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_133"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 11
+       },
+       "node": "x_133"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_144"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 12
+       },
+       "node": "x_144"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_155"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 13
+       },
+       "node": "x_155"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_166"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 14
+       },
+       "node": "x_166"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_177"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 15
+       },
+       "node": "x_177"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_188"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 16
+       },
+       "node": "x_188"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_199"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 17
+       },
+       "node": "x_199"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_210"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 18
+       },
+       "node": "x_210"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_221"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 19
+       },
+       "node": "x_221"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_232"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 20
+       },
+       "node": "x_232"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_243"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 21
+       },
+       "node": "x_243"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_254"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 22
+       },
+       "node": "x_254"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_265"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 23
+       },
+       "node": "x_265"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_273"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 24
+       },
+       "node": "x_273"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_279"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 25
+       },
+       "node": "x_279"
+      }
+     ],
+     "fired": true,
+     "parity": "rolled_back",
+     "residual": "parity_rolled_back"
+    }
+   ]
+  },
+  {
+   "model": "coatnet_rmlp_1_rw_224",
+   "row_outcome": "measured",
+   "sites": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "kind": "fp8",
+     "rung": "fp8_e4m3",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_104"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_124"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_144"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_164"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_184"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_204"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_224"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_244"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_264"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_284"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_304"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_324"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_344"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_364"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_387"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "not_16_aligned",
+       "basis": {
+        "k": 2,
+        "n": 384
+       },
+       "node": "x_407"
+      }
+     ],
+     "fired": false,
+     "residual": "declined:fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned"
+    },
+    {
+     "site": "timm.layers.classifier:ClassifierHead.forward@141",
+     "kind": "chain",
+     "certified": true,
+     "authorized": false,
+     "veto_reason": "None",
+     "residual": "vetoed:None"
+    }
+   ]
+  },
+  {
+   "model": "samvit_base_patch16_224",
+   "row_outcome": "measured",
+   "sites": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "kind": "fp8",
+     "rung": "fp8_e4m3",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_17"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_38"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_54"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_75"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_96"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_112"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_133"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_154"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_170"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_191"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_212"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "displaced",
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 3072,
+        "displaced_by": "tile"
+       },
+       "node": "x_228"
+      }
+     ],
+     "fired": false,
+     "residual": "declined:fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced"
+    },
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "kind": "fp8",
+     "rung": "fp8_e4m3",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1568,
+        "k": 768,
+        "n": 768
+       },
+       "node": "x"
+      }
+     ],
+     "fired": true,
+     "parity": "rolled_back",
+     "residual": "parity_rolled_back"
+    },
+    {
+     "site": "timm.layers.classifier:ClassifierHead.forward@141",
+     "kind": "chain",
+     "certified": true,
+     "authorized": false,
+     "veto_reason": "None",
+     "residual": "vetoed:None"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "kind": "chain",
+     "certified": true,
+     "authorized": true,
+     "fx_matched": true,
+     "decisions": [
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_17"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 0
+       },
+       "node": "x_17"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_38"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 1
+       },
+       "node": "x_38"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_54"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 2
+       },
+       "node": "x_54"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_75"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 3
+       },
+       "node": "x_75"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_96"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 4
+       },
+       "node": "x_96"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_112"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 5
+       },
+       "node": "x_112"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_133"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 6
+       },
+       "node": "x_133"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_154"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 7
+       },
+       "node": "x_154"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_170"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 8
+       },
+       "node": "x_170"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_191"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 9
+       },
+       "node": "x_191"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_212"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 10
+       },
+       "node": "x_212"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "vendor",
+       "outcome": "declined",
+       "reason_code": "multi_op_chain",
+       "basis": {
+        "chain_len": 2
+       },
+       "node": "x_228"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "tile",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "sig": "d7c69698385f",
+        "path": "/home/user/attn_demo/figures/vine_lowering/tile_kernels/k_d7c69698385f.py",
+        "chain_len": 2,
+        "kernel_index": 11
+       },
+       "node": "x_228"
+      }
+     ],
+     "fired": true,
+     "parity": "rolled_back",
+     "residual": "parity_rolled_back"
+    }
+   ]
+  },
+  {
+   "model": "mobilenet_edgetpu_100",
+   "row_outcome": "excluded: plan_missing: no precision plan artifact (static stage failed or no GEMM sites \u2014 indistinguishable here)",
+   "sites": []
+  },
+  {
+   "model": "starnet_s2",
+   "row_outcome": "measured",
+   "sites": []
+  }
+ ],
+ "aggregate": {
+  "models": 6,
+  "certified_sites": 18,
+  "authorized": 15,
+  "fx_matched": 15,
+  "fired": 5,
+  "parity_survived": 2,
+  "residual_counts": {
+   "declined:fp8=declined:ai_veto": 1,
+   "declined:fp8=declined:ai_veto,fp8=declined:ai_veto": 3,
+   "declined:fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:ai_veto,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced": 1,
+   "declined:fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced,fp8=declined:displaced": 1,
+   "declined:fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned": 3,
+   "declined:fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned,fp8=declined:not_16_aligned": 1,
+   "parity_rolled_back": 3,
+   "vetoed:None": 3
+  },
+  "unexplained_residual": 0
+ }
+}
