@@ -69,7 +69,7 @@ FILE_LINE = re.compile(r'File "([^"]+)", line (\d+)')
 # A device fact in spirit — it belongs beside BOUNDARY_US/MIN_SEAM_SAVED_US
 # in device_model (cross-ownership; tracked) — but it is at least a NAMED
 # constant here, not an inline literal buried in a comparison.
-FP8_MIN_EST_RUNTIME_S = 5e-5
+from device_model import FP8_MIN_EST_RUNTIME_S  # noqa: E402 — canonical home
 
 # Version of the prediction/veto record vocabulary, stamped into the
 # returned table so rows can be selected by the rule set that produced
@@ -79,6 +79,7 @@ PREDICTION_SCHEMA = 2
 # The closed veto vocabulary (aggregation keys on these, never on prose):
 VETO_CODES = (
     "snapshot_empty",        # capture produced no kernels / only errors
+    "site_identity_missing",  # plan record carries no site to match on
     "no_kernel_match",       # no inductor kernel carries the site's origin
     "act_line_missing",      # plan chain lacks act_line — detection gap, not all-open
     "seam_fused",            # inductor fused the seam in every instance
@@ -364,7 +365,7 @@ def predict_interventions(plan: dict, snapshot: dict) -> dict:
     for chain in chains:
         site = chain.get("site")
         if site is None:
-            _veto(table, "chain", None, "no_kernel_match",
+            _veto(table, "chain", None, "site_identity_missing",
                   "chain record carries no site identity")
             continue
         location = site_location(site)
@@ -426,7 +427,7 @@ def predict_interventions(plan: dict, snapshot: dict) -> dict:
     for entry in fp8_entries:
         site = entry.get("site")
         if site is None:
-            _veto(table, "fp8", None, "no_kernel_match",
+            _veto(table, "fp8", None, "site_identity_missing",
                   "plan entry carries no site identity")
             continue
         location = site_location(site)

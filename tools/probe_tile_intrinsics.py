@@ -1,20 +1,32 @@
-"""Device probe: prove cuTile intrinsics and vocabulary ops, dump the evidence.
+"""Device probe: prove cuTile intrinsics and vendor epilogues, dump the evidence.
 
 The partnering mapper for tile_synthesis's rejection reasons: every
 ``intrinsic_unavailable`` names an intrinsic this probe tries ON DEVICE
 (tiny elementwise kernels, compiled and launched, numerics checked
-against torch references). The dump (tile_intrinsic_probe.json) is the
-metadata the vocabulary resolver consumes — after a probe run, every op
-whose intrinsics proved AND whose end-to-end numerics passed synthesizes;
-rejection filters stay meaningful because this mapper keeps converting
-their reject set into acceptances.
+against torch references). The dump (schema-stamped, consumed ONLY
+through ``lowering_evidence.load_evidence``) is the evidence value the
+synthesis and admission layers run on — after a probe run, every traced
+chain whose required intrinsics proved synthesizes; rejection filters
+stay meaningful because this mapper keeps converting their reject set
+into acceptances.
 
 Two phases: (1) intrinsic probes (does ct.maximum exist / compile /
-compute right?), (2) op probes — resolve the vocabulary against phase-1
-evidence and prove each resolved op's full tile expression against its
-torch.nn.functional reference. Ops that are expressible but device-wrong
-are recorded refuted and stay out of the vocabulary: acceptance is
-evidence-backed, never optimistic.
+compute right?) — the probe surface is checked against the union of
+``PRIM_TILE`` requires, so a primitive the derived vocabulary can need
+but this probe cannot prove is a LOUD coverage gap in the dump, never a
+silent forever-unavailable; (2) vendor epilogues (torch._addmm_activation,
+iterating the ONE ``lowering_evidence.VENDOR_FLAG`` table) proven with
+numerics AND a micro speed ratio versus the unfused pair. There is no
+op-vocabulary phase any more: op admission is derived per call site by
+``lowering_semantics.trace_semantics`` against phase-1 intrinsic
+evidence, so probing a hand-enumerated op list would re-create the
+table this restructure deleted. The vendor-vs-cutile comparison builds
+its transient Evidence from THIS run's phase-1 verdicts — never from a
+previously dumped file (the old refuted-forever feedback loop).
+
+``--out`` is REQUIRED: where the evidence lands is the caller's named
+decision, echoed into round records — no layout-derived default for a
+discovery pass to guess at later.
 """
 
 from __future__ import annotations
@@ -28,12 +40,11 @@ import time
 import torch
 
 from direct_style import attempt, error_string, write_json_atomic
-from tile_synthesis import (
-    PROBE_DUMP,
-    POINTWISE_CANDIDATES,
-    PROVEN_BASELINE,
-    resolve_vocabulary,
-)
+from lowering_evidence import Evidence, PROVEN_BASELINE, VENDOR_FLAG
+from lowering_semantics import PRIM_TILE, trace_semantics
+from tile_synthesis import load_kernel, write_kernel
+
+PROBE_SCHEMA = 1  # stamped into the dump; load_evidence refuses unknown versions
 
 TM, TN = 128, 128
 TOLERANCE = 0.03  # bf16 store rounding plus transcendental approximation slack
@@ -63,29 +74,11 @@ TORCH_INTRINSIC_REFERENCE = {
     "erf": torch.erf,
 }
 
-TORCH_OP_REFERENCE = {
-    "identity": lambda x: x,
-    "gelu": lambda x: torch.nn.functional.gelu(x),
-    "gelu_tanh": lambda x: torch.nn.functional.gelu(x, approximate="tanh"),
-    "quick_gelu": lambda x: x * torch.sigmoid(1.702 * x),
-    "silu": torch.nn.functional.silu,
-    "swish": torch.nn.functional.silu,
-    "sigmoid": torch.sigmoid,
-    "tanh": torch.tanh,
-    "exp": torch.exp,
+# torch references for the vendor epilogue ops named by VENDOR_FLAG (the
+# API-surface table itself lives ONCE in lowering_evidence).
+VENDOR_REFERENCE = {
     "relu": torch.nn.functional.relu,
-    "relu6": torch.nn.functional.relu6,
-    "hardtanh": torch.nn.functional.hardtanh,
-    "hardsigmoid": torch.nn.functional.hardsigmoid,
-    "hardswish": torch.nn.functional.hardswish,
-    "leaky_relu": lambda x: torch.nn.functional.leaky_relu(x, 0.01),
-    "elu": torch.nn.functional.elu,
-    "mish": torch.nn.functional.mish,
-    "softplus": torch.nn.functional.softplus,
-    "log_sigmoid": torch.nn.functional.logsigmoid,
-    "abs": torch.abs,
-    "sqrt": torch.sqrt,
-    "erf": torch.erf,
+    "gelu": torch.nn.functional.gelu,
 }
 
 
@@ -147,11 +140,28 @@ def judge(row: dict, reference: torch.Tensor) -> dict:
 
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=PROBE_DUMP)
+    parser.add_argument("--out", type=Path, required=True,
+                        help="where the evidence dump lands — a named boundary "
+                             "decision, never a layout-derived default")
     arguments = parser.parse_args()
     work_dir = Path(tempfile.mkdtemp(prefix="tile_probe_"))
+    device_name = torch.cuda.get_device_name(0)
     torch.manual_seed(0)
     base = torch.randn(TM, TN, device="cuda") * 3.0
+
+    # Coverage check: the probe surface must contain every intrinsic any
+    # PRIM_TILE primitive can require. A gap is recorded LOUDLY in the
+    # dump — the affected primitives would otherwise be
+    # 'intrinsic_unavailable' forever with a reject reason pointing at a
+    # probe that never tries them.
+    required = set()
+    for entry in PRIM_TILE.values():
+        required.update(entry.get("requires", ()))
+    coverage_gap = sorted(required - set(INTRINSIC_PROBES))
+    if coverage_gap:
+        print(json.dumps({"probe_coverage_gap": coverage_gap,
+                          "note": "PRIM_TILE requires intrinsics this probe has no expression for"}),
+              flush=True)
 
     intrinsics = {}
     for name, (expr, domain) in INTRINSIC_PROBES.items():
@@ -163,34 +173,24 @@ def main() -> None:
                           "max_rel": row.get("max_rel"), "error": row.get("error")}), flush=True)
 
     proven = set(PROVEN_BASELINE) | {k for k, r in intrinsics.items() if r["available"]}
-    vocabulary = resolve_vocabulary(proven=proven)
-    ops = {}
-    for op, entry in vocabulary.items():
-        reference_fn = TORCH_OP_REFERENCE.get(op)
-        if reference_fn is None:
-            ops[op] = {"passed": None, "error": "no torch reference registered"}
-            continue
-        domain = "positive" if op in ("sqrt", "log") else "any"
-        x = (base.abs() + 0.5) if domain == "positive" else base
-        row = probe_expression(entry["expr"].format(x="x"), domain, work_dir, f"op_{op}")
-        row = judge(row, reference_fn(x.to(torch.bfloat16).float()))
-        row["passed"] = row.pop("available")
-        row["requires"] = entry["requires"]
-        ops[op] = row
-        print(json.dumps({"op": op, "passed": row["passed"],
-                          "max_rel": row.get("max_rel"), "error": row.get("error")}), flush=True)
 
-    # Phase 3: VENDOR epilogues — the intersection choice. Inductor's
+    # Phase 2: VENDOR epilogues — the intersection choice. Inductor's
     # decomposition is extern cuBLAS GEMM + separate pointwise kernel (the
     # open seam); ours was fused-but-naive GEMM. cuBLASLt's native GEMM
     # epilogues (torch._addmm_activation) are vendor GEMM AND closed seam.
     # Proven here with numerics AND a micro speed ratio vs the unfused
-    # pair, so the lowering ladder prefers vendor only on evidence.
+    # pair, so the lowering ladder prefers vendor only on evidence. The op
+    # set iterates lowering_evidence.VENDOR_FLAG — the ONE declaration of
+    # torch._addmm_activation's API surface.
     vendor = {}
-    for op_name, use_gelu, reference_fn in (
-        ("relu", False, lambda z: torch.nn.functional.relu(z)),
-        ("gelu", True, lambda z: torch.nn.functional.gelu(z)),
-    ):
+    for op_name, use_gelu in VENDOR_FLAG.items():
+        reference_fn = VENDOR_REFERENCE.get(op_name)
+        if reference_fn is None:
+            vendor[op_name] = {"passed": False,
+                               "error": f"no torch reference registered for vendor op {op_name}"}
+            print(json.dumps({"vendor_epilogue": op_name, **vendor[op_name]}), flush=True)
+            continue
+
         def vendor_probe():
             # Multi-shape evidence (review: one shape was doing all-shapes
             # work): transformer-MLP, small-M tail, and conv-like M=N*H*W.
@@ -225,28 +225,40 @@ def main() -> None:
                                   "speed_ratio": round(unfused_s / fused_s, 3)})
             # Vendor-vs-synthesis evidence at the tile-eligible shape (review:
             # the displaced alternative was never timed). Best-effort: cuTile
-            # synthesis of the same single-op epilogue, bias variant.
+            # synthesis of the traced single-op epilogue, bias variant. The
+            # transient Evidence is built from THIS run's phase-1 verdicts —
+            # never from a previously dumped file (no refuted-forever loop).
             cutile_us = None
             try:
-                from tile_synthesis import load_kernel as _lk, write_kernel as _wk
                 from cutile_kernels import tile_epilogue_forward as _fwd
-                import tempfile as _tf
 
-                path_k, _sig, err = _wk((op_name if op_name != "gelu" else "gelu",), True,
-                                        Path(_tf.mkdtemp(prefix="vendor_vs_")))
-                if path_k is not None:
-                    kern, load_err = _lk(path_k)
-                    if kern is not None:
-                        m, k, n = shapes[0]
-                        torch.manual_seed(0)
-                        x = torch.randn(m, k, device="cuda", dtype=torch.bfloat16)
-                        w = torch.randn(n, k, device="cuda", dtype=torch.bfloat16) * 0.02
-                        b = torch.randn(n, device="cuda", dtype=torch.bfloat16)
-                        wt = w.t().contiguous()
-                        b2 = b.reshape(1, -1).contiguous()
-                        _fwd(x, wt, b2, kern)  # compile before timing
-                        cutile_s = timed(lambda: _fwd(x, wt, b2, kern))
-                        cutile_us = round(cutile_s * 1e6, 1)
+                traced, trace_reason = trace_semantics(reference_fn)
+                if traced is None:
+                    cutile_us = f"unavailable: {trace_reason[:80]}"
+                else:
+                    in_run_evidence = Evidence(
+                        probe={},
+                        identity={"path": "<in-run phase-1 evidence>", "sha256": None,
+                                  "device": device_name, "unix": int(time.time()),
+                                  "schema": PROBE_SCHEMA},
+                        kernel_dir=Path(tempfile.mkdtemp(prefix="vendor_vs_")),
+                        proven=set(proven), vendor={})
+                    path_k, _sig, err = write_kernel([traced], True, in_run_evidence)
+                    if path_k is not None:
+                        kern, load_err = load_kernel(path_k)
+                        if kern is not None:
+                            m, k, n = shapes[0]
+                            torch.manual_seed(0)
+                            x = torch.randn(m, k, device="cuda", dtype=torch.bfloat16)
+                            w = torch.randn(n, k, device="cuda", dtype=torch.bfloat16) * 0.02
+                            b = torch.randn(n, device="cuda", dtype=torch.bfloat16)
+                            wt = w.t().contiguous()
+                            b2 = b.reshape(1, -1).contiguous()
+                            _fwd(x, wt, b2, kern)  # compile before timing
+                            cutile_s = timed(lambda: _fwd(x, wt, b2, kern))
+                            cutile_us = round(cutile_s * 1e6, 1)
+                    else:
+                        cutile_us = f"unavailable: {str(err)[:80]}"
             except Exception as probe_error:
                 cutile_us = f"unavailable: {error_string(probe_error)[:80]}"
             return {"max_rel": round(worst_rel, 5), "passed": worst_rel < TOLERANCE,
@@ -260,16 +272,18 @@ def main() -> None:
         print(json.dumps({"vendor_epilogue": op_name, **{k: v for k, v in row.items() if k != "raw"}}), flush=True)
 
     dump = {
-        "device": torch.cuda.get_device_name(0),
+        "schema": PROBE_SCHEMA,
+        "device": device_name,
         "unix": int(time.time()),
         "tolerance": TOLERANCE,
+        "probe_coverage_gap": coverage_gap,
         "intrinsics": intrinsics,
-        "ops": ops,
         "vendor_epilogues": vendor,
     }
     write_json_atomic(arguments.out, dump)
-    proven_ops = sorted(k for k, r in ops.items() if r.get("passed"))
-    print(json.dumps({"proven_intrinsics": sorted(proven), "proven_ops": proven_ops,
+    print(json.dumps({"proven_intrinsics": sorted(proven),
+                      "vendor_passed": sorted(k for k, r in vendor.items() if r.get("passed")),
+                      "probe_coverage_gap": coverage_gap,
                       "out": str(arguments.out)}))
 
 

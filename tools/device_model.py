@@ -20,3 +20,7 @@ RIDGE_MARGIN = 2.0             # fp8 authorization: intensity must clear margin 
 # intermediate's write+readback traffic plus one kernel launch boundary.
 HBM_BW_BYTES_PER_US = 1.79e6   # ~1.79 TB/s device bandwidth
 MIN_SEAM_SAVED_US = 25.0       # authorize fusion only above this predicted saving
+
+# fp8 authorization: minimum Inductor-estimated GEMM runtime that can
+# amortize dynamic quantization (the live fp8 gate's contract).
+FP8_MIN_EST_RUNTIME_S = 5e-5

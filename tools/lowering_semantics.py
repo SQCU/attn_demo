@@ -31,7 +31,7 @@ _CORE_DECOMP = core_aten_decompositions()
 
 from direct_style import error_string
 
-SEMANTICS_VERSION = 1
+SEMANTICS_VERSION = 2  # v2: identity-prims propagate; bump REQUIRED on any PRIM_TILE expr change
 
 # THE owned table: primitive -> (tile expression over SSA arg slots, intrinsics).
 # {0},{1} are argument slots (SSA names or inlined scalar constants).
@@ -68,7 +68,10 @@ PRIM_TILE: dict[str, dict] = {
 
 # Allocation prims some decomps emit for scalar constants; codegen folds
 # them to inline scalars rather than rejecting the op.
-_CONSTANT_PRIMS = {"full_like", "full", "empty_strided", "scalar_tensor", "clone", "_to_copy", "copy"}
+_CONSTANT_PRIMS = {"full_like", "full", "empty_strided", "scalar_tensor"}
+# Value-PRESERVING prims propagate their input's SSA identity (folding them
+# to a constant 0.0 was a miscompile-shaped hole caught in review).
+_IDENTITY_PRIMS = {"clone", "_to_copy", "copy", "contiguous", "detach", "alias", "view"}
 
 
 def _prim_name(target) -> str:
@@ -123,6 +126,10 @@ def trace_semantics(callable_or_target, extra_args=(), extra_kwargs=None) -> tup
             env[node.name] = "x"
         elif node.op == "call_function":
             name = _prim_name(node.target)
+            if name in _IDENTITY_PRIMS:
+                source = node.args[0]
+                env[node.name] = env.get(source.name, source.name) if hasattr(source, "name") else 0.0
+                continue
             if name in _CONSTANT_PRIMS:
                 # constant construction: fold fill value if recoverable
                 value = None
