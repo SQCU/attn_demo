@@ -1,0 +1,1075 @@
+{
+ "macrokernels": [
+  {
+   "providers": [
+    "trt:custom_layer"
+   ],
+   "nodes": [
+    1,
+    [
+     "layer_0"
+    ],
+    [
+     "layer_0"
+    ]
+   ],
+   "sections": 1,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:kgen"
+   ],
+   "nodes": [
+    1,
+    [
+     "/patch_embed/proj/Conv"
+    ],
+    [
+     "/patch_embed/proj/Conv"
+    ]
+   ],
+   "sections": 1,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:correlation",
+    "trt:kgen"
+   ],
+   "nodes": [
+    7,
+    [
+     "/patch_embed/proj/Conv",
+     "/patch_embed/Reshape]\u001e[ONNX Layer: /patch_embed/Transpose",
+     "/Concat"
+    ],
+    [
+     "/blocks/blocks.0/norm1/LayerNormalization",
+     "/Add",
+     "/blocks/blocks.0/norm1/LayerNormalization"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 4.704679329608939,
+   "mediated_seams": [
+    "cast Half->Float",
+    "cast Float->Half"
+   ]
+  },
+  {
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    42,
+    [
+     "/blocks/blocks.0/attn/qkv/MatMul",
+     "/blocks/blocks.0/attn/qkv/Add",
+     "/blocks/blocks.0/attn/qkv/Add"
+    ],
+    [
+     "/blocks/blocks.0/Add_1",
+     "/blocks/blocks.1/norm1/LayerNormalization",
+     "/blocks/blocks.1/norm1/LayerNormalization"
+    ]
+   ],
+   "sections": 12,
+   "transition_us": 2.3523396648044694,
+   "mediated_seams": [
+    "cast Half->Float",
+    "cast Float->Half"
+   ]
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    23,
+    [
+     "/blocks/blocks.1/attn/qkv/MatMul",
+     "/blocks/blocks.1/attn/qkv/Add",
+     "/blocks/blocks.1/attn/qkv/Add"
+    ],
+    [
+     "/blocks/blocks.1/attn/MatMul_1",
+     "/blocks/blocks.1/attn/Softmax",
+     "/blocks/blocks.1/attn/MatMul"
+    ]
+   ],
+   "sections": 6,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    12,
+    [
+     "/blocks/blocks.1/attn/proj/MatMul",
+     "/blocks/blocks.1/attn/proj/Add",
+     "/blocks/blocks.1/ls1/Mul"
+    ],
+    [
+     "/blocks/blocks.1/mlp/act/Div",
+     "/blocks/blocks.1/mlp/act/Erf",
+     "/blocks/blocks.1/mlp/fc1/Add"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    5,
+    [
+     "/blocks/blocks.1/mlp/fc2/MatMul",
+     "/blocks/blocks.1/mlp/fc2/Add",
+     "/blocks/blocks.1/ls2/Mul"
+    ],
+    [
+     "/blocks/blocks.1/ls2/Mul",
+     "/blocks/blocks.1/Add_1",
+     "/blocks/blocks.2/norm1/LayerNormalization"
+    ]
+   ],
+   "sections": 2,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    23,
+    [
+     "/blocks/blocks.2/attn/qkv/MatMul",
+     "/blocks/blocks.2/attn/qkv/Add",
+     "/blocks/blocks.2/attn/qkv/Add"
+    ],
+    [
+     "/blocks/blocks.2/attn/MatMul_1",
+     "/blocks/blocks.2/attn/Softmax",
+     "/blocks/blocks.2/attn/MatMul"
+    ]
+   ],
+   "sections": 6,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    12,
+    [
+     "/blocks/blocks.2/attn/proj/MatMul",
+     "/blocks/blocks.2/attn/proj/Add",
+     "/blocks/blocks.2/ls1/Mul"
+    ],
+    [
+     "/blocks/blocks.2/mlp/act/Div",
+     "/blocks/blocks.2/mlp/act/Erf",
+     "/blocks/blocks.2/mlp/fc1/Add"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    5,
+    [
+     "/blocks/blocks.2/mlp/fc2/MatMul",
+     "/blocks/blocks.2/mlp/fc2/Add",
+     "/blocks/blocks.2/ls2/Mul"
+    ],
+    [
+     "/blocks/blocks.2/ls2/Mul",
+     "/blocks/blocks.2/Add_1",
+     "/blocks/blocks.3/norm1/LayerNormalization"
+    ]
+   ],
+   "sections": 2,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    23,
+    [
+     "/blocks/blocks.3/attn/qkv/MatMul",
+     "/blocks/blocks.3/attn/qkv/Add",
+     "/blocks/blocks.3/attn/qkv/Add"
+    ],
+    [
+     "/blocks/blocks.3/attn/MatMul_1",
+     "/blocks/blocks.3/attn/Softmax",
+     "/blocks/blocks.3/attn/MatMul"
+    ]
+   ],
+   "sections": 6,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    12,
+    [
+     "/blocks/blocks.3/attn/proj/MatMul",
+     "/blocks/blocks.3/attn/proj/Add",
+     "/blocks/blocks.3/ls1/Mul"
+    ],
+    [
+     "/blocks/blocks.3/mlp/act/Div",
+     "/blocks/blocks.3/mlp/act/Erf",
+     "/blocks/blocks.3/mlp/fc1/Add"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    5,
+    [
+     "/blocks/blocks.3/mlp/fc2/MatMul",
+     "/blocks/blocks.3/mlp/fc2/Add",
+     "/blocks/blocks.3/ls2/Mul"
+    ],
+    [
+     "/blocks/blocks.3/ls2/Mul",
+     "/blocks/blocks.3/Add_1",
+     "/blocks/blocks.4/norm1/LayerNormalization"
+    ]
+   ],
+   "sections": 2,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    23,
+    [
+     "/blocks/blocks.4/attn/qkv/MatMul",
+     "/blocks/blocks.4/attn/qkv/Add",
+     "/blocks/blocks.4/attn/qkv/Add"
+    ],
+    [
+     "/blocks/blocks.4/attn/MatMul_1",
+     "/blocks/blocks.4/attn/Softmax",
+     "/blocks/blocks.4/attn/MatMul"
+    ]
+   ],
+   "sections": 6,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    12,
+    [
+     "/blocks/blocks.4/attn/proj/MatMul",
+     "/blocks/blocks.4/attn/proj/Add",
+     "/blocks/blocks.4/ls1/Mul"
+    ],
+    [
+     "/blocks/blocks.4/mlp/act/Div",
+     "/blocks/blocks.4/mlp/act/Erf",
+     "/blocks/blocks.4/mlp/fc1/Add"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    5,
+    [
+     "/blocks/blocks.4/mlp/fc2/MatMul",
+     "/blocks/blocks.4/mlp/fc2/Add",
+     "/blocks/blocks.4/ls2/Mul"
+    ],
+    [
+     "/blocks/blocks.4/ls2/Mul",
+     "/blocks/blocks.4/Add_1",
+     "/blocks/blocks.5/norm1/LayerNormalization"
+    ]
+   ],
+   "sections": 2,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    23,
+    [
+     "/blocks/blocks.5/attn/qkv/MatMul",
+     "/blocks/blocks.5/attn/qkv/Add",
+     "/blocks/blocks.5/attn/qkv/Add"
+    ],
+    [
+     "/blocks/blocks.5/attn/MatMul_1",
+     "/blocks/blocks.5/attn/Softmax",
+     "/blocks/blocks.5/attn/MatMul"
+    ]
+   ],
+   "sections": 6,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    12,
+    [
+     "/blocks/blocks.5/attn/proj/MatMul",
+     "/blocks/blocks.5/attn/proj/Add",
+     "/blocks/blocks.5/ls1/Mul"
+    ],
+    [
+     "/blocks/blocks.5/mlp/act/Div",
+     "/blocks/blocks.5/mlp/act/Erf",
+     "/blocks/blocks.5/mlp/fc1/Add"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    5,
+    [
+     "/blocks/blocks.5/mlp/fc2/MatMul",
+     "/blocks/blocks.5/mlp/fc2/Add",
+     "/blocks/blocks.5/ls2/Mul"
+    ],
+    [
+     "/blocks/blocks.5/ls2/Mul",
+     "/blocks/blocks.5/Add_1",
+     "/blocks/blocks.6/norm1/LayerNormalization"
+    ]
+   ],
+   "sections": 2,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    23,
+    [
+     "/blocks/blocks.6/attn/qkv/MatMul",
+     "/blocks/blocks.6/attn/qkv/Add",
+     "/blocks/blocks.6/attn/qkv/Add"
+    ],
+    [
+     "/blocks/blocks.6/attn/MatMul_1",
+     "/blocks/blocks.6/attn/Softmax",
+     "/blocks/blocks.6/attn/MatMul"
+    ]
+   ],
+   "sections": 6,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    12,
+    [
+     "/blocks/blocks.6/attn/proj/MatMul",
+     "/blocks/blocks.6/attn/proj/Add",
+     "/blocks/blocks.6/ls1/Mul"
+    ],
+    [
+     "/blocks/blocks.6/mlp/act/Div",
+     "/blocks/blocks.6/mlp/act/Erf",
+     "/blocks/blocks.6/mlp/fc1/Add"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    5,
+    [
+     "/blocks/blocks.6/mlp/fc2/MatMul",
+     "/blocks/blocks.6/mlp/fc2/Add",
+     "/blocks/blocks.6/ls2/Mul"
+    ],
+    [
+     "/blocks/blocks.6/ls2/Mul",
+     "/blocks/blocks.6/Add_1",
+     "/blocks/blocks.7/norm1/LayerNormalization"
+    ]
+   ],
+   "sections": 2,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    23,
+    [
+     "/blocks/blocks.7/attn/qkv/MatMul",
+     "/blocks/blocks.7/attn/qkv/Add",
+     "/blocks/blocks.7/attn/qkv/Add"
+    ],
+    [
+     "/blocks/blocks.7/attn/MatMul_1",
+     "/blocks/blocks.7/attn/Softmax",
+     "/blocks/blocks.7/attn/MatMul"
+    ]
+   ],
+   "sections": 6,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    12,
+    [
+     "/blocks/blocks.7/attn/proj/MatMul",
+     "/blocks/blocks.7/attn/proj/Add",
+     "/blocks/blocks.7/ls1/Mul"
+    ],
+    [
+     "/blocks/blocks.7/mlp/act/Div",
+     "/blocks/blocks.7/mlp/act/Erf",
+     "/blocks/blocks.7/mlp/fc1/Add"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    5,
+    [
+     "/blocks/blocks.7/mlp/fc2/MatMul",
+     "/blocks/blocks.7/mlp/fc2/Add",
+     "/blocks/blocks.7/ls2/Mul"
+    ],
+    [
+     "/blocks/blocks.7/ls2/Mul",
+     "/blocks/blocks.7/Add_1",
+     "/blocks/blocks.8/norm1/LayerNormalization"
+    ]
+   ],
+   "sections": 2,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    23,
+    [
+     "/blocks/blocks.8/attn/qkv/MatMul",
+     "/blocks/blocks.8/attn/qkv/Add",
+     "/blocks/blocks.8/attn/qkv/Add"
+    ],
+    [
+     "/blocks/blocks.8/attn/MatMul_1",
+     "/blocks/blocks.8/attn/Softmax",
+     "/blocks/blocks.8/attn/MatMul"
+    ]
+   ],
+   "sections": 6,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    12,
+    [
+     "/blocks/blocks.8/attn/proj/MatMul",
+     "/blocks/blocks.8/attn/proj/Add",
+     "/blocks/blocks.8/ls1/Mul"
+    ],
+    [
+     "/blocks/blocks.8/mlp/act/Div",
+     "/blocks/blocks.8/mlp/act/Erf",
+     "/blocks/blocks.8/mlp/fc1/Add"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    5,
+    [
+     "/blocks/blocks.8/mlp/fc2/MatMul",
+     "/blocks/blocks.8/mlp/fc2/Add",
+     "/blocks/blocks.8/ls2/Mul"
+    ],
+    [
+     "/blocks/blocks.8/ls2/Mul",
+     "/blocks/blocks.8/Add_1",
+     "/blocks/blocks.9/norm1/LayerNormalization"
+    ]
+   ],
+   "sections": 2,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    23,
+    [
+     "/blocks/blocks.9/attn/qkv/MatMul",
+     "/blocks/blocks.9/attn/qkv/Add",
+     "/blocks/blocks.9/attn/qkv/Add"
+    ],
+    [
+     "/blocks/blocks.9/attn/MatMul_1",
+     "/blocks/blocks.9/attn/Softmax",
+     "/blocks/blocks.9/attn/MatMul"
+    ]
+   ],
+   "sections": 6,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    12,
+    [
+     "/blocks/blocks.9/attn/proj/MatMul",
+     "/blocks/blocks.9/attn/proj/Add",
+     "/blocks/blocks.9/ls1/Mul"
+    ],
+    [
+     "/blocks/blocks.9/mlp/act/Div",
+     "/blocks/blocks.9/mlp/act/Erf",
+     "/blocks/blocks.9/mlp/fc1/Add"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    5,
+    [
+     "/blocks/blocks.9/mlp/fc2/MatMul",
+     "/blocks/blocks.9/mlp/fc2/Add",
+     "/blocks/blocks.9/ls2/Mul"
+    ],
+    [
+     "/blocks/blocks.9/ls2/Mul",
+     "/blocks/blocks.9/Add_1",
+     "/blocks/blocks.10/norm1/LayerNormalization"
+    ]
+   ],
+   "sections": 2,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    23,
+    [
+     "/blocks/blocks.10/attn/qkv/MatMul",
+     "/blocks/blocks.10/attn/qkv/Add",
+     "/blocks/blocks.10/attn/qkv/Add"
+    ],
+    [
+     "/blocks/blocks.10/attn/MatMul_1",
+     "/blocks/blocks.10/attn/Softmax",
+     "/blocks/blocks.10/attn/MatMul"
+    ]
+   ],
+   "sections": 6,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    12,
+    [
+     "/blocks/blocks.10/attn/proj/MatMul",
+     "/blocks/blocks.10/attn/proj/Add",
+     "/blocks/blocks.10/ls1/Mul"
+    ],
+    [
+     "/blocks/blocks.10/mlp/act/Div",
+     "/blocks/blocks.10/mlp/act/Erf",
+     "/blocks/blocks.10/mlp/fc1/Add"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    5,
+    [
+     "/blocks/blocks.10/mlp/fc2/MatMul",
+     "/blocks/blocks.10/mlp/fc2/Add",
+     "/blocks/blocks.10/ls2/Mul"
+    ],
+    [
+     "/blocks/blocks.10/ls2/Mul",
+     "/blocks/blocks.10/Add_1",
+     "/blocks/blocks.11/norm1/LayerNormalization"
+    ]
+   ],
+   "sections": 2,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    23,
+    [
+     "/blocks/blocks.11/attn/qkv/MatMul",
+     "/blocks/blocks.11/attn/qkv/Add",
+     "/blocks/blocks.11/attn/qkv/Add"
+    ],
+    [
+     "/blocks/blocks.11/attn/MatMul_1",
+     "/blocks/blocks.11/attn/Softmax",
+     "/blocks/blocks.11/attn/MatMul"
+    ]
+   ],
+   "sections": 6,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:fusion",
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    12,
+    [
+     "/blocks/blocks.11/attn/proj/MatMul",
+     "/blocks/blocks.11/attn/proj/Add",
+     "/blocks/blocks.11/ls1/Mul"
+    ],
+    [
+     "/blocks/blocks.11/mlp/act/Div",
+     "/blocks/blocks.11/mlp/act/Erf",
+     "/blocks/blocks.11/mlp/fc1/Add"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:gemm",
+    "trt:kgen"
+   ],
+   "nodes": [
+    8,
+    [
+     "/blocks/blocks.11/mlp/fc2/MatMul",
+     "/blocks/blocks.11/mlp/fc2/Add",
+     "/blocks/blocks.11/ls2/Mul"
+    ],
+    [
+     "/ReduceMean",
+     "/ReduceMean",
+     "/fc_norm/LayerNormalization"
+    ]
+   ],
+   "sections": 3,
+   "transition_us": 0.0
+  },
+  {
+   "providers": [
+    "trt:custom_layer",
+    "trt:gemm"
+   ],
+   "nodes": [
+    2,
+    [
+     "/head/Gemm",
+     "layer_140"
+    ],
+    [
+     "/head/Gemm",
+     "layer_140"
+    ]
+   ],
+   "sections": 2,
+   "transition_us": 0.008938547486033519,
+   "mediated_seams": [
+    "cast Half->?"
+   ]
+  }
+ ],
+ "obstructions": [
+  {
+   "after": "trt:custom_layer",
+   "nodes_tail": [
+    "layer_0"
+   ],
+   "reason": "provider_opaque: TRT custom layer (its stalk, not gluable by us)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/patch_embed/proj/Conv"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.0/norm1/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.1/norm1/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.1/attn/MatMul"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:fusion",
+   "nodes_tail": [
+    "/blocks/blocks.1/mlp/fc1/Add"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.2/norm1/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.2/attn/MatMul"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:fusion",
+   "nodes_tail": [
+    "/blocks/blocks.2/mlp/fc1/Add"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.3/norm1/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.3/attn/MatMul"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:fusion",
+   "nodes_tail": [
+    "/blocks/blocks.3/mlp/fc1/Add"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.4/norm1/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.4/attn/MatMul"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:fusion",
+   "nodes_tail": [
+    "/blocks/blocks.4/mlp/fc1/Add"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.5/norm1/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.5/attn/MatMul"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:fusion",
+   "nodes_tail": [
+    "/blocks/blocks.5/mlp/fc1/Add"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.6/norm1/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.6/attn/MatMul"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:fusion",
+   "nodes_tail": [
+    "/blocks/blocks.6/mlp/fc1/Add"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.7/norm1/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.7/attn/MatMul"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:fusion",
+   "nodes_tail": [
+    "/blocks/blocks.7/mlp/fc1/Add"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.8/norm1/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.8/attn/MatMul"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:fusion",
+   "nodes_tail": [
+    "/blocks/blocks.8/mlp/fc1/Add"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.9/norm1/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.9/attn/MatMul"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:fusion",
+   "nodes_tail": [
+    "/blocks/blocks.9/mlp/fc1/Add"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.10/norm1/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.10/attn/MatMul"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:fusion",
+   "nodes_tail": [
+    "/blocks/blocks.10/mlp/fc1/Add"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.11/norm1/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/blocks/blocks.11/attn/MatMul"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:fusion",
+   "nodes_tail": [
+    "/blocks/blocks.11/mlp/fc1/Add"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  },
+  {
+   "after": "trt:kgen",
+   "nodes_tail": [
+    "/fc_norm/LayerNormalization"
+   ],
+   "reason": "k_boundary: cross-tile dependency into a contraction (relaxable by resident-state morphism)"
+  }
+ ],
+ "internalized_seams": 103
+}
