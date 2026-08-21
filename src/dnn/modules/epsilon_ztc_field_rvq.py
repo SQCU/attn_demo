@@ -206,6 +206,42 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 )
                 * self.fsq_dims**-0.5
             )
+            # Shared bilinear decode form: the per-id atoms are a FUNCTION
+            # of the arithmetic dequant table, not free parameters.  A free
+            # [stages, vocabulary] embedding only receives its own cells'
+            # row gradients and, under Adam's ~lr-per-step trust region,
+            # cannot travel from a 0.01-scale init to field scale inside a
+            # short run -- the measured 5000x base_field/atom gradient gap.
+            # Pooling all rows into one dense form removes that entirely,
+            # and makes the codebook literally an embedding space over the
+            # k-tree field program: any vocabulary size, same form.
+            self.field_program_form = nn.Parameter(
+                torch.randn(
+                    document_latent_dim,
+                    8,
+                    document_latent_dim,
+                    device=device,
+                    dtype=torch.float32,
+                )
+                * (0.1 / document_latent_dim)
+            )
+            self.field_program_bias_form = nn.Parameter(
+                torch.zeros(
+                    document_latent_dim,
+                    8,
+                    device=device,
+                    dtype=torch.float32,
+                )
+            )
+            codes = torch.arange(codebook_size, device=device)[:, None]
+            lanes = torch.arange(self.fsq_dims, device=device)[None, :]
+            digits = (codes // self.fsq_levels ** lanes) % self.fsq_levels
+            self.register_buffer(
+                "fsq_value_table",
+                digits.to(torch.float32) * (2.0 / (self.fsq_levels - 1))
+                - 1.0,
+                persistent=False,
+            )
         nn.init.normal_(
             self.position_embeddings.weight,
             mean=0.0,
@@ -307,6 +343,29 @@ class EpsilonZTCFieldRVQ(nn.Module):
             )
             self.atom_codes[:, 0].zero_()
             self.atom_biases[:, 0].zero_()
+
+
+    def _program_atoms(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """Per-id decode atoms: learned table or computed bilinear form."""
+
+        if self.quantizer != "finite_scalar_residual":
+            return self.atom_codes, self.atom_biases
+        latent_table = torch.einsum(
+            "kf,sfd->skd",
+            self.fsq_value_table,
+            self.fsq_up,
+        )
+        codes = torch.einsum(
+            "skd,dfe->skfe",
+            latent_table,
+            self.field_program_form,
+        )
+        biases = torch.einsum(
+            "skd,df->skf",
+            latent_table,
+            self.field_program_bias_form,
+        )
+        return codes + self.atom_codes, biases + self.atom_biases
 
     @staticmethod
     def _document_ids(
@@ -682,8 +741,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             token_ids,
             token_document_offsets,
             active_stage_counts,
-            self.atom_codes,
-            self.atom_biases,
+            *self._program_atoms(),
         )
 
     def _decode_stage_ids(
@@ -737,8 +795,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 token_ids,
                 token_document_offsets,
                 active_stage_counts,
-                self.atom_codes,
-                self.atom_biases,
+                *self._program_atoms(),
                 logical_row_count,
                 output=workspace.program_contributions,
             ),
@@ -825,8 +882,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             token_ids,
             token_document_offsets,
             active_stage_counts,
-            self.atom_codes,
-            self.atom_biases,
+            *self._program_atoms(),
             logical_row_count,
             output=workspace.program_contributions,
         )
@@ -1058,8 +1114,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             token_ids,
             token_offsets,
             quantized.active_stage_counts,
-            self.atom_codes,
-            self.atom_biases,
+            *self._program_atoms(),
             logical_row_count,
             output=workspace.program_contributions,
         )
