@@ -10,7 +10,7 @@ import torch
 from de_fault_transformer.factorized_projection import IndependentProjectionConfig
 from src.dnn.modules.epsilon_ztc_field_rvq import EpsilonZTCFieldRVQ
 
-ckpt = os.path.expanduser("~/attn_demo-edm/runs/sit_sparse_multilod_rvq_overfit_2min/final.pt")
+ckpt = os.path.expanduser(os.environ.get("RVQ_PROBE_CKPT", "~/attn_demo-edm/runs/sit_sparse_multilod_rvq_overfit_2min/final.pt"))
 sd = torch.load(ckpt, map_location="cuda", weights_only=False)
 state = sd["model_state"]
 m = EpsilonZTCFieldRVQ(
@@ -24,7 +24,7 @@ missing, unexpected = m.load_state_dict(sub, strict=False)
 print("missing:", [x for x in missing][:4], "unexpected:", [x for x in unexpected][:4])
 
 base = os.path.expanduser("~/attn_demo-edm/figures/training_evidence/sit_sparse_multilod_rvq_overfit_2min")
-evals = sorted(glob.glob(base + "/final_*_live_b_only_draw_00/eval.json"))
+evals = sorted(glob.glob(os.environ.get("RVQ_PROBE_EVAL", base + "/final_*_live_b_only_draw_00/eval.json")))
 d = json.load(open(evals[-1]))
 transport = d["compact_route_transport"]
 tokens = transport.get("rvq_token_ids_by_document")
@@ -88,9 +88,7 @@ for doc, ids in enumerate(tokens):
         strip = Image.new("L", (192 * len(tiles) + 4 * (len(tiles) - 1), 192), 255)
         for i, t in enumerate(tiles):
             strip.paste(t, (i * 196, 0))
-        out = os.path.expanduser(
-            f"~/attn_demo-edm/figures/rvq_threshold_family_doc{doc}.png"
-        )
+        out = os.path.expanduser(os.environ.get("RVQ_PROBE_OUT", "~/attn_demo-edm/figures")) + f"/rvq_threshold_family_doc{doc}.png"
         strip.save(out)
         print("wrote", out, "(panels: eps=0.03,0.1,0.3,1.0,3.0 RMS, then tau surface)")
     except ImportError:
