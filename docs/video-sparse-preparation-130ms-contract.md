@@ -52,12 +52,20 @@ Current implementation review, before the next end-to-end execution:
 | `reconstruct_avc_sparse_sample_program_out` | one keyed program/superwindow | pending |
 | `compile_avc_moment_demand_out` | batch-local moment contributions | pending |
 | `publish_avc_sparse_coefficients_from_samples_out` | shared Haar/ZTC/rejection | pending |
+| `compile_video_sparse_publication_program` | construction-time straight-line higher-order call; no runtime publication loop | pending |
+| `issue_sample_superwindow` | exact ring high-water plus borrowed sample/publication arenas | pending |
 | `stage_batch` / `retire_batch` | selects a prepared publication and waits by stream event | pending |
 
 “Pending” means the source code has the required relation but has not passed
 the sole complete 16,384-frame execution below.  A future “rejected” entry
 means the calling context violates the rubric and must be changed before that
 run; it cannot be hidden by a locally successful leaf.
+
+The implementation may not promote a locally timed leaf to “accepted.”  The
+only promotion event is the complete execution below.  In particular,
+construction of a reusable slot, compilation of the straight-line publication
+call, and successful AOT loading are implementation prerequisites rather than
+performance receipts.
 
 ## 1. Future relation compiler
 
@@ -169,6 +177,46 @@ Functions: `stage_batch`, `retire_batch`, and `release_batch`.
 - Synchronization: `stage_batch` and `retire_batch` contain no host wait.
   Consumers return ownership by recording one event.
 - Budget: less than 1 ms of total CPU dispatch per 16,384-frame horizon.
+
+## 8. Publication call compiler
+
+Function: `compile_video_sparse_publication_program`.
+
+- Input: the compiler-known number of coefficient publications consumed from
+  one resident video program.
+- Output: one higher-order straight-line callable over a publication leaf, its
+  runtime tensor product, and an optional prior physical slot.
+- Work: generate the fixed sequence once.  Each emitted call invokes the same
+  imported publication leaf; no Haar, ZTC, rejection, or source behavior is
+  reimplemented in the generated body.
+- Storage: source text and one callable only.  Tensor operands and output
+  arenas are owned by the two physical source slots.
+- Forbidden: a runtime Python publication loop, one callback type per source,
+  inline source-specific transforms, or allocation caused by a changing
+  logical packet/document count that still fits the compiled physical bound.
+- Budget: construction is outside steady preparation; steady invocation adds
+  less than 0.1 ms of CPU dispatch per 2,048-document program.
+
+## 9. Physical slot issuance
+
+Function: `issue_sample_superwindow`.
+
+- Input: one compiled resident-program ordinal and one of two physical ring
+  parities.
+- Output: the complete keyed sample relation and all trainer publications for
+  that program, plus one readiness event.
+- Work: reuse the prior parity's query, sample, moment, Haar, ZTC, and rejection
+  arenas whenever the plan-derived physical signature is unchanged.  Packet
+  capacity comes from the exact maximum future demand for that parity, not the
+  current logical packet count.
+- Storage: exactly two grow-only physical slots.  Program ordering is compiled
+  from global media/decode order across the whole future horizon, rather than
+  restarting grouping at every trainer-window boundary.
+- Forbidden: allocation at trainer-batch grain, reconstruction at presentation
+  time, speculative horizon-sized coefficient storage, or changing program
+  identity to suit an allocation.
+- Budget: one complete program must enter the pipeline every 12 ms; ordinary
+  same-signature reuse performs no device allocation.
 
 ## Composition acceptance
 
