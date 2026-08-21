@@ -54,10 +54,10 @@ def build_engine(onnx_bytes: bytes) -> tuple:
 
     logger = trt.Logger(trt.Logger.ERROR)
     builder = trt.Builder(logger)
-    try:
-        flags = 1 << int(trt.NetworkDefinitionCreationFlag.EXPLICIT_BATCH)
-    except Exception:
-        flags = 0  # TRT >=10: explicit batch is the only mode
+    # TRT 11: networks are STRONGLY TYPED — precision comes from the
+    # network's own dtypes (the fp16 export), not builder flags (FP16/
+    # BF16 flags were removed from the API surface, introspected).
+    flags = 1 << int(trt.NetworkDefinitionCreationFlag.STRONGLY_TYPED)
     network = builder.create_network(flags)
     parser = trt.OnnxParser(network, logger)
     if not parser.parse(onnx_bytes):
@@ -65,15 +65,13 @@ def build_engine(onnx_bytes: bytes) -> tuple:
         return None, {}, f"onnx_parse_failed: {errors}"
     config = builder.create_builder_config()
     config.builder_optimization_level = 5
-    config.set_flag(trt.BuilderFlag.FP16)
-    if hasattr(trt.BuilderFlag, "BF16"):
-        config.set_flag(trt.BuilderFlag.BF16)
+    if hasattr(trt.BuilderFlag, "TF32"):
+        config.set_flag(trt.BuilderFlag.TF32)
     config.set_memory_pool_limit(trt.MemoryPoolType.WORKSPACE, WORKSPACE_BYTES)
     cache_bytes = TIMING_CACHE.read_bytes() if TIMING_CACHE.exists() else b""
     cache = config.create_timing_cache(cache_bytes)
     config.set_timing_cache(cache, ignore_mismatch=True)
-    record = {"optimization_level": 5, "fp16": True,
-              "bf16": hasattr(trt.BuilderFlag, "BF16"),
+    record = {"optimization_level": 5, "precision": "fp16-strongly-typed",
               "workspace_gb": WORKSPACE_BYTES >> 30,
               "tensorrt": trt.__version__, "path": "native_onnx_whole_network"}
     serialized = builder.build_serialized_network(network, config)
@@ -126,7 +124,12 @@ class NativeTrtRunner:
 def native_trt_callable(model, example: torch.Tensor) -> tuple:
     """``(runner, config_record, None)`` or ``(None, record, labeled_reason)``."""
 
-    onnx_bytes, export_reason = export_onnx(model, example)
+    # Strongly-typed TRT 11: reduced precision enters through the export.
+    import copy
+
+    half_model = copy.deepcopy(model).half().eval()
+    half_example = example.half()
+    onnx_bytes, export_reason = export_onnx(half_model, half_example)
     if onnx_bytes is None:
         return None, {"path": "native_onnx_whole_network"}, export_reason
     engine, record, build_reason = build_engine(onnx_bytes)
