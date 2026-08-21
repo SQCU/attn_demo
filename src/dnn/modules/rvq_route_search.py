@@ -208,7 +208,15 @@ def _finite_scalar_residual_route_kernel(
                 ((mixed >> 40) & 0xFFFFFF).to(tl.float32) + 0.5
             ) * (1.0 / 16777216.0)
             logistic = tl.log(uniform) - tl.log(1.0 - uniform)
-            enabled = (logit + temperature * residual_rms * logistic) >= 0.0
+            # The temperature schedule was calibrated for token-level
+            # sampling (one perturbed choice per stage).  Independent
+            # per-bit flips compound across INDEX_BITS decisions, so the
+            # per-bit noise is scaled down by the bit count to keep the
+            # per-stage program perturbation at the calibrated level.
+            enabled = (
+                logit
+                + temperature * residual_rms * logistic / INDEX_BITS
+            ) >= 0.0
             code |= enabled.to(tl.int64) << bit
         tl.store(
             route_ids + document * STAGE_COUNT + stage,
