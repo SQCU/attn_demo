@@ -82,7 +82,8 @@ def _empty_slot(source: VideoSparseDocumentSource) -> SimpleNamespace:
         ),
         batch=None,
         execution=None,
-        signature=None,
+        batch_signature=None,
+        execution_signature=None,
         status_event=torch.cuda.Event(blocking=False),
         reuse_event=torch.cuda.Event(blocking=False),
         host_status=torch.empty(8, dtype=torch.int32, pin_memory=True),
@@ -244,16 +245,14 @@ def _stage_batch_operands(
     )
     budget = int(source.rejection_family.budget_bounds[1])
     packet_count = source.plan.program_storage.packet_capacity
-    demand_count = demand.demand_access_unit_offsets.numel() - 1
-    signature = (
+    batch_signature = (
         staged.document_count,
         staged.maximum_scale_count,
         media_id,
         packet_count,
-        demand_count,
         budget,
     )
-    if slot.signature != signature:
+    if slot.batch_signature != batch_signature:
         slot.batch = allocate_video_sparse_batch_workspace(
             torch.empty((), dtype=torch.float32, device=source.device),
             document_count=staged.document_count,
@@ -276,7 +275,8 @@ def _stage_batch_operands(
             ),
         )
         slot.execution = None
-        slot.signature = signature
+        slot.batch_signature = batch_signature
+        slot.execution_signature = None
     batch = slot.batch
     batch.sample_ids.copy_(staged.sample_ids, non_blocking=True)
     document_packet_ids = (
@@ -374,7 +374,11 @@ def stage_batch(
         program = await_avc_serial_program(
             source.ring, staged_program, source.stream
         )
-        if slot.execution is None:
+        execution_signature = (
+            demand.demand_access_unit_offsets.numel() - 1,
+            program.demand_access_unit_offsets.data_ptr(),
+        )
+        if slot.execution_signature != execution_signature:
             slot.execution = allocate_video_sparse_execution_workspace(
                 program,
                 batch,
@@ -395,6 +399,7 @@ def stage_batch(
                     source.rejection_family.minimum_threshold_scale
                 ),
             )
+            slot.execution_signature = execution_signature
         result = decode_avc_sparse_coefficients_out(
             program,
             batch.queries,
