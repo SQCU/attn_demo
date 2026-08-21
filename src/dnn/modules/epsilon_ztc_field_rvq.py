@@ -1182,17 +1182,37 @@ class EpsilonZTCFieldRVQ(nn.Module):
                         (a_ * b_).sum()
                         / (a_.norm() * b_.norm()).clamp_min(1.0e-6)
                     ).item()
+                scales_live = positions[0][:live]
+                ordinals_live = positions[1][:live]
+                feats_live = features[:live].float()
+                scale_means = []
+                for scale_value in range(int(scales_live.max().item()) + 1):
+                    sel = scales_live == scale_value
+                    if sel.any():
+                        scale_means.append(
+                            f"s{scale_value}:{s[sel][:, :4].mean().item():.3f}"
+                            f"(n={int(sel.sum())})"
+                        )
+                docs = token_offsets.shape[0] - 1
+                id_strings = []
+                for di in range(min(docs, 4)):
+                    lo, hi = int(token_offsets[di]), int(token_offsets[di + 1])
+                    id_strings.append(
+                        "-".join(str(int(v)) for v in token_ids[lo:hi])
+                    )
+                feat_row_var = feats_live.var(dim=0).mean().item()
                 print(
                     "RVQ_FIT_DEBUG "
                     f"rows={live} corr={_corr(sc, rc):.4f} "
                     f"eps_corr={_corr(sc[:, :4], rc[:, :4]):.4f} "
                     f"prec_corr={_corr(sc[:, 4:], rc[:, 4:]):.4f} "
                     f"eps_var={sc[:, :4].square().mean().item():.4f} "
-                    f"prec_var={sc[:, 4:].square().mean().item():.4f} "
-                    f"eps_mse={(s - r)[:, :4].square().mean().item():.4f} "
-                    f"prec_mse={(s - r)[:, 4:].square().mean().item():.4f} "
                     f"base_mse={(s - b).square().mean().item():.4f} "
-                    f"decode_mse={(s - r).square().mean().item():.4f}",
+                    f"decode_mse={(s - r).square().mean().item():.4f} "
+                    f"feat_row_var={feat_row_var:.4f} "
+                    f"scale_hist=[{' '.join(scale_means)}] "
+                    f"ord_range=({int(ordinals_live.min())},{int(ordinals_live.max())}) "
+                    f"ids={';'.join(id_strings)}",
                     flush=True,
                 )
         counted_rows = torch.arange(
