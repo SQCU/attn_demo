@@ -14,6 +14,12 @@ module turns that record into an executable call:
   tail sliced off after the launch (cutile_kernels' capacity
   discipline). N and K must divide TN/TK exactly; a violation is a
   NAMED refusal, never a wrong launch.
+* batched contractions — a payload whose contraction is batched
+  launches with grid axis 2 over batch: A / B / element operands are
+  3-D (B, M, K) / (B, K, N) / (B, M, N) frames (>3-D A roots
+  view-collapse onto the batch axis, same .view discipline), rows view
+  to (1, 1, N), and ONLY the M axis pads. Rank and batch-extent
+  violations are named refusals.
 * ``alias_tail`` — trailing as_strided steps replay on the output's
   STORAGE (as_strided reads storage + offset, so the traced sizes/
   strides apply to our contiguous (M, N) buffer exactly). The recorded
@@ -72,6 +78,7 @@ def bind(kernel_path: Path, device: str = "cuda") -> tuple:
     alias_tail = payload.get("alias_tail", [])
     out_dtype = _DTYPE[payload.get("out_dtype", "bfloat16")]
     dtypes = payload["dtypes"]
+    batched = bool((payload.get("contraction") or {}).get("batched"))
     # Placeholder order is the trace's placeholder list — recover it from
     # the contraction/roles ordering recorded in the payload.
     placeholders = payload.get("placeholders")
@@ -89,28 +96,43 @@ def bind(kernel_path: Path, device: str = "cuda") -> tuple:
         a = values[a_root]
         if a_root in collapse:
             try:
-                a = a.view(-1, a.shape[-1])
+                # Batched collapse target is (B, M, K): leading dims view
+                # onto the batch axis; 2D stays (M, K).
+                a = a.view(-1, a.shape[-2], a.shape[-1]) if batched else a.view(-1, a.shape[-1])
             except Exception as error:
                 return None, f"collapse_contract_violated: {error_string(error, 120)}"
-        if a.dim() != 2:
+        if batched:
+            if a.dim() != 3:
+                return None, f"a_operand_not_3d_after_collapse: {tuple(a.shape)}"
+        elif a.dim() != 2:
             return None, f"a_operand_not_2d_after_collapse: {tuple(a.shape)}"
 
         b = values[b_root]
         if bake_transpose_b:
-            b = b.t().contiguous()
-        if b.dim() != 2:
+            b = (b.transpose(-2, -1) if batched else b.t()).contiguous()
+        if batched:
+            if b.dim() != 3:
+                return None, f"b_operand_not_3d_batched: {tuple(b.shape)}"
+            if b.shape[0] != a.shape[0]:
+                return None, f"batch_extent_mismatch: A batch={a.shape[0]} B batch={b.shape[0]}"
+        elif b.dim() != 2:
             return None, f"b_operand_not_2d: {tuple(b.shape)}"
 
-        rows, k_dim = a.shape
-        n_dim = b.shape[1]
-        if b.shape[0] != k_dim:
-            return None, f"contraction_axis_mismatch: A K={k_dim} B K={b.shape[0]}"
+        batch = a.shape[0] if batched else 1
+        rows, k_dim = a.shape[-2], a.shape[-1]
+        n_dim = b.shape[-1]
+        if b.shape[-2] != k_dim:
+            return None, f"contraction_axis_mismatch: A K={k_dim} B K={b.shape[-2]}"
         if k_dim % TK or n_dim % TN:
             return None, f"tile_divisible_violation: K={k_dim}%{TK} N={n_dim}%{TN}"
         padded = (rows + TM - 1) // TM * TM
-        if padded != rows:
-            buffer = b.new_zeros((padded, k_dim), dtype=a.dtype)
-            buffer[:rows] = a
+        if padded != rows:  # pad ONLY the M axis
+            if batched:
+                buffer = b.new_zeros((batch, padded, k_dim), dtype=a.dtype)
+                buffer[:, :rows] = a
+            else:
+                buffer = b.new_zeros((padded, k_dim), dtype=a.dtype)
+                buffer[:rows] = a
             a = buffer
 
         launch_args = []
@@ -123,10 +145,20 @@ def bind(kernel_path: Path, device: str = "cuda") -> tuple:
                 side = values[name]
                 if name in collapse:
                     try:
-                        side = side.view(-1, side.shape[-1])
+                        side = (side.view(-1, side.shape[-2], side.shape[-1]) if batched
+                                else side.view(-1, side.shape[-1]))
                     except Exception as error:
                         return None, f"collapse_contract_violated: {error_string(error, 120)}"
-                if side.dim() == 2 and side.shape[0] == rows:  # element operand pads with A
+                if batched:
+                    if side.dim() == 3 and side.shape[1] == rows:  # element pads with A
+                        buffer = side.new_zeros((batch, padded, side.shape[2]))
+                        buffer[:, :rows] = side
+                        side = buffer
+                    elif side.dim() == 1:
+                        side = side.view(1, 1, -1)
+                    elif side.dim() == 2 and side.shape[0] == 1:  # traced (1, N) row
+                        side = side.view(1, 1, -1)
+                elif side.dim() == 2 and side.shape[0] == rows:  # element operand pads with A
                     buffer = side.new_zeros((padded, side.shape[1]))
                     buffer[:rows] = side
                     side = buffer
@@ -134,16 +166,17 @@ def bind(kernel_path: Path, device: str = "cuda") -> tuple:
                     side = side.view(1, -1)
                 launch_args.append(side)
 
-        out = torch.empty((padded, n_dim), device=a.device, dtype=out_dtype)
+        out_shape = (batch, padded, n_dim) if batched else (padded, n_dim)
+        out = torch.empty(out_shape, device=a.device, dtype=out_dtype)
         import cuda.tile as ct_runtime
 
-        grid = (padded // TM, n_dim // TN, 1)
+        grid = (padded // TM, n_dim // TN, batch if batched else 1)
         try:
             ct_runtime.launch(torch.cuda.current_stream(), grid, kernel,
                               tuple(launch_args) + (out, TM, TN, TK))
         except Exception as error:
             return None, f"launch: {error_string(error, 200)}"
-        result = out[:rows]
+        result = out[:, :rows] if batched else out[:rows]
 
         # Tail replay on STORAGE: valid exactly at the traced leading shape.
         tail_values = {}

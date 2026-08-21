@@ -11,7 +11,8 @@ stay meaningful because this mapper keeps converting their reject set
 into acceptances.
 
 Two phases: (1) intrinsic probes (does ct.maximum exist / compile /
-compute right?) — the probe surface is checked against the union of
+compute right? — including the 3D tile-load forms tile_load_3d_index /
+tile_load_3d_flat, the batched-contraction schema's enabling evidence) — the probe surface is checked against the union of
 ``PRIM_TILE`` requires, so a primitive the derived vocabulary can need
 but this probe cannot prove is a LOUD coverage gap in the dump, never a
 silent forever-unavailable; (2) vendor epilogues (torch._addmm_activation,
@@ -78,6 +79,111 @@ TORCH_INTRINSIC_REFERENCE = {
     "log": torch.log,
     "erf": torch.erf,
 }
+
+# 3D tile-load probes: the enabling evidence for the batched-contraction
+# (bmm) schema in tile_synthesis. Two plausible forms, each its own
+# named entry so the dump records which form the device actually
+# accepts (an absence is a finding, exactly like erf's):
+#   index — a 3D grid axis for batch (ct.bid(2)) with 3D ct.load /
+#           ct.store indexing and (1, tm, tk) tiles feeding ct.mma;
+#   flat  — already-proven 2D loads over batch-offset flattened
+#           (B*M, K) / (B*K, N) views, the batch arithmetic riding
+#           ct.bid(2) in tile-row units.
+# Each probe is a miniature bmm judged against a torch.bmm slice
+# reference — 3D-load evidence that never fed ct.mma would be too weak
+# to license the synthesis schema that consumes it.
+B3, M3, N3, K3 = 4, 128, 128, 128
+TM3, TN3, TK3 = 64, 64, 64
+
+LOAD_3D_EXPR = {
+    "tile_load_3d_index": "ct.load(A, index=(bz, bi, k), shape=(1, tm, tk))",
+    "tile_load_3d_flat": "ct.load(A2d, index=(bz * mt + bi, k), shape=(tm, tk))",
+}
+
+LOAD_3D_SOURCES = {
+    "tile_load_3d_index": "\n".join([
+        "import cuda.tile as ct",
+        "",
+        "",
+        "@ct.kernel",
+        "def kernel(A, B, C, tm: ct.Constant, tn: ct.Constant, tk: ct.Constant):",
+        "    bi = ct.bid(0)",
+        "    bj = ct.bid(1)",
+        "    bz = ct.bid(2)",
+        "    acc = ct.zeros((1, tm, tn), dtype=ct.float32)",
+        "    for k in range(ct.num_tiles(A, axis=2, shape=(1, tm, tk))):",
+        "        a = ct.load(A, index=(bz, bi, k), shape=(1, tm, tk))",
+        "        b = ct.load(B, index=(bz, k, bj), shape=(1, tk, tn))",
+        "        acc = ct.mma(a, b, acc)",
+        "    ct.store(C, index=(bz, bi, bj), tile=ct.astype(acc, ct.bfloat16))",
+        "",
+    ]),
+    "tile_load_3d_flat": "\n".join([
+        "import cuda.tile as ct",
+        "",
+        "",
+        "@ct.kernel",
+        "def kernel(A, B, C, mt: ct.Constant, kt: ct.Constant,",
+        "           tm: ct.Constant, tn: ct.Constant, tk: ct.Constant):",
+        "    bi = ct.bid(0)",
+        "    bj = ct.bid(1)",
+        "    bz = ct.bid(2)",
+        "    acc = ct.zeros((tm, tn), dtype=ct.float32)",
+        "    for k in range(kt):",
+        "        a = ct.load(A, index=(bz * mt + bi, k), shape=(tm, tk))",
+        "        b = ct.load(B, index=(bz * kt + k, bj), shape=(tk, tn))",
+        "        acc = ct.mma(a, b, acc)",
+        "    ct.store(C, index=(bz * mt + bi, bj), tile=ct.astype(acc, ct.bfloat16))",
+        "",
+    ]),
+}
+
+
+def load_3d_operands() -> tuple:
+    """Seeded (B, M, K) x (B, K, N) bf16 operands — one construction
+    shared by every 3D probe form and by main's torch.bmm reference."""
+
+    torch.manual_seed(0)
+    a = (torch.randn(B3, M3, K3, device="cuda") * 0.5).to(torch.bfloat16)
+    b = (torch.randn(B3, K3, N3, device="cuda") * 0.5).to(torch.bfloat16)
+    return a, b
+
+
+def probe_load_3d(name: str, work_dir: Path) -> dict:
+    """Compile+launch one 3D tile-load probe form (a miniature bmm);
+    numerics are judged by the caller against the torch.bmm reference."""
+
+    import cuda.tile as ct
+
+    path = work_dir / f"probe_{name}.py"
+    path.write_text(LOAD_3D_SOURCES[name])
+
+    def run():
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(f"probe_{name}", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        a, b = load_3d_operands()
+        # NaN-filled output: a form whose batch axis is dead leaves
+        # foreign batches unwritten, and NaN refutes the numerics
+        # instead of comparing against stale allocator bytes.
+        out = torch.full((B3, M3, N3), float("nan"), device="cuda", dtype=torch.bfloat16)
+        grid = (M3 // TM3, N3 // TN3, B3)
+        if name == "tile_load_3d_flat":
+            args = (a.view(B3 * M3, K3), b.view(B3 * K3, N3), out.view(B3 * M3, N3),
+                    M3 // TM3, K3 // TK3, TM3, TN3, TK3)
+        else:
+            args = (a, b, out, TM3, TN3, TK3)
+        ct.launch(torch.cuda.current_stream(), grid, module.kernel, args)
+        torch.cuda.synchronize()
+        return out.float()
+
+    result, error = attempt(run)
+    if error is not None:
+        return {"available": False, "error": error, "expr": LOAD_3D_EXPR[name]}
+    return {"available": None, "raw": result, "expr": LOAD_3D_EXPR[name]}
+
 
 # torch references for the vendor epilogue ops named by VENDOR_FLAG (the
 # API-surface table itself lives ONCE in lowering_evidence).
@@ -180,6 +286,17 @@ def main() -> None:
         else:
             reference = TORCH_INTRINSIC_REFERENCE[name](x.to(torch.bfloat16).float())
         row = judge(row, reference)
+        intrinsics[name] = row
+        print(json.dumps({"intrinsic": name, "available": row["available"],
+                          "max_rel": row.get("max_rel"), "error": row.get("error")}), flush=True)
+
+    # 3D tile-load forms land in the SAME intrinsics table, so
+    # load_evidence admits a proven form with no loader change; a
+    # failing form is a recorded finding, never a silent absence.
+    bmm_a, bmm_b = load_3d_operands()
+    load_3d_reference = torch.bmm(bmm_a.float(), bmm_b.float())
+    for name in LOAD_3D_SOURCES:
+        row = judge(probe_load_3d(name, work_dir), load_3d_reference)
         intrinsics[name] = row
         print(json.dumps({"intrinsic": name, "available": row["available"],
                           "max_rel": row.get("max_rel"), "error": row.get("error")}), flush=True)

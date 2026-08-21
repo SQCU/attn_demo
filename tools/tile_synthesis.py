@@ -238,8 +238,10 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
     broadcast placement, and loop-invariant hoisting are all read off
     the traced graph's dataflow; the only structural contribution is the
     contraction-primitive translation rule (mm/addmm -> the tile K-loop;
-    bmm additionally requires the unprobed 3D-load evidence and rejects
-    itself by name until the probe proves it).
+    bmm -> the same K-loop under a batch grid axis, emitted in the
+    3D-index form and licensed only by the tile_load_3d_index /
+    tile_load_3d_flat probe evidence — an unproven device gets a named
+    rejection carrying both probe forms and the evidence identity).
     """
 
     from lowering_semantics import (
@@ -254,8 +256,19 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
     shapes = dict(zip(placeholders, program["shapes"]))
     dtypes = dict(zip(placeholders, program["dtypes"]))
 
-    if contraction["batched"]:
-        return None, None, "intrinsic_unavailable: tile_load_3d (bmm schema needs the 3D tile-load probe)"
+    batched = bool(contraction["batched"])
+    # The bmm schema is gated on device evidence for a 3D tile load:
+    # either probed form licenses entry (the emitted schema's own form
+    # is still enforced through ``required`` below); with neither
+    # proven, the rejection names BOTH probe forms and the identity of
+    # the evidence that failed to prove them.
+    if batched and not ({"tile_load_3d_index", "tile_load_3d_flat"} & set(evidence.proven)):
+        identity = evidence.identity
+        return None, None, (
+            "intrinsic_unavailable: tile_load_3d (bmm schema needs the 3D tile-load "
+            "probe: neither tile_load_3d_index nor tile_load_3d_flat is proven; "
+            f"evidence sha256={str(identity.get('sha256', '?'))[:12]} "
+            f"path={identity.get('path')} device={identity.get('device')})")
 
     # Resolve identity/alias chains to producing values.
     def resolve(name, transpose_box=None):
@@ -308,24 +321,45 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
     if a_transposed:
         return None, None, "transposed_A_operand_unsupported"
 
-    # Contraction frame (M, K, N) read off the roots. B must be 2-D
-    # storage; bake_transpose_b says the wrapper feeds (K, N) orientation.
-    b_shape = shapes.get(b_root, ())
-    if len(b_shape) != 2:
-        return None, None, f"b_root_not_2d: {b_root} shape={b_shape}"
-    k_dim, n_dim = (b_shape[1], b_shape[0]) if bake_transpose_b else (b_shape[0], b_shape[1])
-    a_shape = shapes.get(a_root, ())
-    if not a_shape or a_shape[-1] != k_dim:
-        return None, None, f"a_root_contraction_axis_mismatch: {a_root} shape={a_shape} K={k_dim}"
-    m_dim = 1
-    for extent in a_shape[:-1]:
-        m_dim *= extent
-    # >2-D activation roots are a COLLAPSE fact: torch's own trace views
-    # them to (M, K); the wrapper feeds that view (a .view — torch throws
-    # if the runtime tensor is not viewable, which IS the claim).
+    # Contraction frame read off the roots: (M, K, N) for the 2D
+    # schema, (Batch, M, K, N) for the batched one. B must be exactly
+    # frame-rank storage; bake_transpose_b says the wrapper feeds (K, N)
+    # (batched: (B, K, N)) orientation.
     wrapper_collapse: dict = {}
-    if len(a_shape) != 2:
-        wrapper_collapse[a_root] = [m_dim, k_dim]
+    b_shape = shapes.get(b_root, ())
+    a_shape = shapes.get(a_root, ())
+    batch_dim = 1
+    if batched:
+        if len(b_shape) != 3:
+            return None, None, f"b_root_not_3d_batched: {b_root} shape={b_shape}"
+        batch_dim = b_shape[0]
+        k_dim, n_dim = (b_shape[2], b_shape[1]) if bake_transpose_b else (b_shape[1], b_shape[2])
+        if len(a_shape) < 3:
+            return None, None, f"a_root_not_batched: {a_root} shape={a_shape} (bmm frame needs (B, M, K))"
+        if a_shape[-1] != k_dim:
+            return None, None, f"a_root_contraction_axis_mismatch: {a_root} shape={a_shape} K={k_dim}"
+        m_dim = a_shape[-2]
+        # >3-D A roots are a COLLAPSE fact: leading dims view onto the
+        # batch axis, (B, M, K) — the same .view discipline as 2D.
+        if math.prod(a_shape[:-2]) != batch_dim:
+            return None, None, (f"batch_extent_mismatch: {a_root} shape={a_shape} collapses to "
+                                f"batch {math.prod(a_shape[:-2])}, {b_root} carries batch {batch_dim}")
+        if len(a_shape) != 3:
+            wrapper_collapse[a_root] = [batch_dim, m_dim, k_dim]
+    else:
+        if len(b_shape) != 2:
+            return None, None, f"b_root_not_2d: {b_root} shape={b_shape}"
+        k_dim, n_dim = (b_shape[1], b_shape[0]) if bake_transpose_b else (b_shape[0], b_shape[1])
+        if not a_shape or a_shape[-1] != k_dim:
+            return None, None, f"a_root_contraction_axis_mismatch: {a_root} shape={a_shape} K={k_dim}"
+        m_dim = 1
+        for extent in a_shape[:-1]:
+            m_dim *= extent
+        # >2-D activation roots are a COLLAPSE fact: torch's own trace views
+        # them to (M, K); the wrapper feeds that view (a .view — torch throws
+        # if the runtime tensor is not viewable, which IS the claim).
+        if len(a_shape) != 2:
+            wrapper_collapse[a_root] = [m_dim, k_dim]
 
     # Epilogue = steps ordered after the contraction node. A TRAILING run
     # of pure-alias prims (as_strided head splits etc.) writes no kernel
@@ -343,10 +377,15 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
     required: set = set()
     if dtypes.get(a_root) == "float8_e4m3fn" or dtypes.get(b_root) == "float8_e4m3fn":
         required.add("fp8_load")
+    if batched:
+        # The emitted batched schema is the 3D-index form; a device that
+        # proved only the flat form leaves this named in the gap check.
+        required.add("tile_load_3d_index")
 
-    # Side operands classified by SHAPE FACT against the (M, N) frame:
-    # scalar; row broadcast (1, N)/(N,); or full element operand whose
-    # collapse matches the output tile frame. Anything else is named.
+    # Side operands classified by SHAPE FACT against the output frame
+    # ((M, N); batched (B, M, N)): scalar; row broadcast (N,)/(1, N)
+    # (batched (1, 1, N)); or full element operand whose collapse
+    # matches the output tile frame. Anything else is named.
     side_params = [p for p in placeholders if p not in (a_root, b_root)]
     side_class: dict = {}
     for p in side_params:
@@ -355,6 +394,15 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
             side_class[p] = "scalar"
         elif shape[-1] == n_dim and all(e == 1 for e in shape[:-1]):
             side_class[p] = "row"
+        elif batched:
+            if (len(shape) >= 3 and shape[-1] == n_dim and shape[-2] == m_dim
+                    and math.prod(shape[:-2]) == batch_dim):
+                side_class[p] = "element"
+                if len(shape) != 3:
+                    wrapper_collapse[p] = [batch_dim, m_dim, n_dim]
+            else:
+                return None, None, (f"operand_role_unsupported_batched: {p} shape={shape} "
+                                    f"frame=({batch_dim},{m_dim},{n_dim})")
         elif len(shape) >= 2 and shape[-1] == n_dim and                 math.prod(shape[:-1]) == m_dim:
             side_class[p] = "element"
             if len(shape) != 2:
@@ -369,7 +417,10 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
         if side_class[p] == "scalar":
             load = p.upper()
         elif side_class[p] == "row":
-            load = f"ct.load({p.upper()}, index=(0, bj), shape=(1, tn))"
+            load = (f"ct.load({p.upper()}, index=(0, 0, bj), shape=(1, 1, tn))" if batched
+                    else f"ct.load({p.upper()}, index=(0, bj), shape=(1, tn))")
+        elif batched:
+            load = f"ct.load({p.upper()}, index=(bz, bi, bj), shape=(1, tm, tn))"
         else:
             load = f"ct.load({p.upper()}, index=(bi, bj), shape=(tm, tn))"
         invariant_lines.append(f"    {var} = ct.astype({load}, ct.float32)")
@@ -397,14 +448,23 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
             rename[name] = tile_var
         return None
 
-    body = [
-        f"    for k in range(ct.num_tiles({a_root.upper()}, axis=1, shape=(tm, tk))):",
-        f"        a = ct.load({a_root.upper()}, index=(bi, k), shape=(tm, tk))",
-    ]
+    if batched:
+        body = [
+            f"    for k in range(ct.num_tiles({a_root.upper()}, axis=2, shape=(1, tm, tk))):",
+            f"        a = ct.load({a_root.upper()}, index=(bz, bi, k), shape=(1, tm, tk))",
+        ]
+    else:
+        body = [
+            f"    for k in range(ct.num_tiles({a_root.upper()}, axis=1, shape=(tm, tk))):",
+            f"        a = ct.load({a_root.upper()}, index=(bi, k), shape=(tm, tk))",
+        ]
     chain_err = emit_chain(a_chain, "a", body, "        ")
     if chain_err:
         return None, None, chain_err
-    body.append(f"        b = ct.load({b_root.upper()}, index=(k, bj), shape=(tk, tn))")
+    if batched:
+        body.append(f"        b = ct.load({b_root.upper()}, index=(bz, k, bj), shape=(1, tk, tn))")
+    else:
+        body.append(f"        b = ct.load({b_root.upper()}, index=(k, bj), shape=(tk, tn))")
     chain_err = emit_chain(b_chain, "b", body, "        ")
     if chain_err:
         return None, None, chain_err
@@ -461,6 +521,8 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
         "contraction": contraction, "roles": [a_root, b_root, side_params],
         "bake_transpose_b": bake_transpose_b,
         "dtypes": program["dtypes"]}
+    if batched:
+        program_payload["batched_form"] = "index"
     if wrapper_collapse:
         program_payload["wrapper_collapse"] = wrapper_collapse
     if alias_tail:
@@ -500,10 +562,12 @@ def synthesize_program_kernel(program: dict, evidence) -> tuple:
         f"def kernel({params}, C, tm: ct.Constant, tn: ct.Constant, tk: ct.Constant):",
         "    bi = ct.bid(0)",
         "    bj = ct.bid(1)",
-    ] + invariant_lines + [
-        "    acc = ct.zeros((tm, tn), dtype=ct.float32)",
+    ] + (["    bz = ct.bid(2)"] if batched else []) + invariant_lines + [
+        "    acc = ct.zeros((1, tm, tn), dtype=ct.float32)" if batched
+        else "    acc = ct.zeros((tm, tn), dtype=ct.float32)",
     ] + body + ([] if epilogue_lines else ["    x = ct.astype(acc, ct.float32)"]) + epilogue_lines + [
-        f"    ct.store(C, index=(bi, bj), tile=ct.astype({out_var if epilogue_lines else 'x'}, {store_ct}))",
+        f"    ct.store(C, index=({'bz, bi, bj' if batched else 'bi, bj'}), "
+        f"tile=ct.astype({out_var if epilogue_lines else 'x'}, {store_ct}))",
         "",
     ]
     return "\n".join(lines), sig, None
