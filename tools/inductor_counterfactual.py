@@ -14,29 +14,42 @@ runtime. ``predict_interventions(plan, snapshot)`` then applies the
 composition rule: an intervention is authorized only when the cross-IR
 analysis predicts a win —
 
-* **fused region (cuTile)**: only if the chain's producer and consumer
-  land in *different* Inductor kernels (Inductor failed to fuse the seam)
-  and the intermediate write bytes exceed a threshold; if Inductor already
-  fused them, the seam is closed and we must not reopen it.
-* **fp8 GEMM**: only if the site's GEMM is compute-bound (arithmetic
-  intensity above the device bf16 ridge with margin), so halving compute
-  can pay for quantization traffic.
+* **fused region (cuTile)**: only if at least one instance of the chain
+  leaves the producer and the epilogue in *different* Inductor kernels
+  (an open seam), and the predicted saving IN TIME across all open
+  instances — write+readback traffic of the intermediates at device
+  bandwidth plus one launch boundary per open instance — clears
+  ``device_model.MIN_SEAM_SAVED_US``. That total-time rule IS the
+  contract (an older per-seam byte threshold is gone); if Inductor
+  already fused every instance, the seam is closed and we must not
+  reopen it.
+* **fp8 GEMM**: the documented contract is Inductor's own runtime
+  estimate — a site is authorized iff the largest matched kernel's
+  estimated runtime exceeds ``FP8_MIN_EST_RUNTIME_S`` (below that,
+  dynamic quantization cannot amortize). A prior shape-evidence tier
+  (arithmetic intensity over ``ai_pays``) was DEAD on the live path —
+  no caller ever passed shapes — so the estimate rule is promoted to
+  the contract instead of masquerading as a fallback. ``ai_pays``
+  remains exported: it is the FX-time gate typed_backend applies with
+  real dims.
 
 No prediction, no rewrite. ``restrict_plan`` is the enforcement of that
 rule: the round harness restricts a plan to the authorized site sets
 here, beside the predictor, instead of with inline copies.
 
-Error-channel semantics: every per-kernel field is read through
-``direct_style.attempt``. A failed read leaves the field ``None``
-(unknown — never a fabricated 0 or a partial sum) and lands the labeled
-error string in the kernel record's ``errors`` list.
-``predict_interventions`` keeps *unknown* distinct from *measured
-small*: a seam whose write bytes could not be captured is vetoed as
-"seam bytes unknown (capture error: ...)", not "below threshold", and a
-site with no runtime estimate because estimation raised is vetoed as
-"no runtime estimate (capture error)", never "runtime too small".
-``capture()`` yields a fresh snapshot list per invocation — data and
-error records travel in the yielded value, not through a module global.
+Decision records, not prose: every evaluated alternative lands in the
+returned table — ``cutile_chain`` / ``fp8`` entries carry structured
+``basis``/evidence fields, and every ``vetoed`` entry is
+``{kind, site, code, detail}`` with a stable ``code`` from
+``VETO_CODES`` (aggregation keys on the code; the detail is display).
+Unknown stays distinct from measured-small: a seam whose bytes could
+not be captured is ``seam_bytes_unknown``, never ``seam_below_threshold``;
+a site with no runtime estimate is ``no_estimate``, never
+``estimate_below_threshold``; a chain record arriving without an
+``act_line`` (a plan-stage detection gap) is vetoed ``act_line_missing``
+rather than silently treated as all-open; an empty or error-bearing
+snapshot vetoes everything as ``snapshot_empty`` rather than letting
+zero kernels read as "nothing matched".
 """
 
 from __future__ import annotations
@@ -52,7 +65,28 @@ from direct_style import attempt, error_string
 
 FILE_LINE = re.compile(r'File "([^"]+)", line (\d+)')
 
-SEAM_BYTES_THRESHOLD = 1 << 20  # 1 MiB intermediate: below this a seam is noise
+# fp8 authorization threshold on Inductor's own runtime estimate (seconds).
+# A device fact in spirit — it belongs beside BOUNDARY_US/MIN_SEAM_SAVED_US
+# in device_model (cross-ownership; tracked) — but it is at least a NAMED
+# constant here, not an inline literal buried in a comparison.
+FP8_MIN_EST_RUNTIME_S = 5e-5
+
+# Version of the prediction/veto record vocabulary, stamped into the
+# returned table so rows can be selected by the rule set that produced
+# them when the contract evolves.
+PREDICTION_SCHEMA = 2
+
+# The closed veto vocabulary (aggregation keys on these, never on prose):
+VETO_CODES = (
+    "snapshot_empty",        # capture produced no kernels / only errors
+    "no_kernel_match",       # no inductor kernel carries the site's origin
+    "act_line_missing",      # plan chain lacks act_line — detection gap, not all-open
+    "seam_fused",            # inductor fused the seam in every instance
+    "seam_bytes_unknown",    # write bytes uncapturable (unknown, not small)
+    "seam_below_threshold",  # predicted total saving under MIN_SEAM_SAVED_US
+    "no_estimate",           # no runtime estimate (unknown, not measured-zero)
+    "estimate_below_threshold",  # estimated runtime under FP8_MIN_EST_RUNTIME_S
+)
 
 
 def _node_record(node) -> dict:
@@ -112,59 +146,87 @@ def _node_record(node) -> dict:
     return record
 
 
-@contextlib.contextmanager
-def capture():
-    """Snapshot Inductor's post-fusion plan into a fresh local list and
-    yield it: ``with capture() as snapshots:``. One invocation, one list —
-    nested or repeated captures never share state, and the module-global
-    Error records
-    (``{"error": ...}``) land in the same yielded list as data snapshots,
-    so callers see capture failures instead of silently losing them.
-    Forces cache-off within the scope: a warm FX-graph-cache compile
-    constructs no Scheduler, which would otherwise yield an empty
-    snapshot that downstream logic could misread as "nothing to do"
-    (silent wrong science)."""
+_ABSENT = object()  # sentinel: distinguishes "attribute absent" from "was None"
 
+
+@contextlib.contextmanager
+def capture(token=None):
+    """Snapshot Inductor's post-fusion plan into a fresh local list and
+    yield it: ``with capture(token=...) as snapshots:``. One invocation,
+    one list — nested or repeated captures never share state. Error
+    records (``{"error": ...}``) land in the same yielded list as data
+    snapshots, so callers see capture failures instead of silently losing
+    them. Each snapshot is identity-stamped with the caller's ``token``
+    (the harness passes one per compile, so a snapshot from any OTHER
+    compile that lands in the process during the scope is discernible)
+    and ``torch_version``. Config save/restore goes through a sentinel so
+    "attribute absent" and "was None" restore differently — an original
+    ``None`` is put back, never abandoned. Forces cache-off within the
+    scope: a warm FX-graph-cache compile constructs no Scheduler, which
+    would otherwise yield an empty snapshot that downstream logic could
+    misread as "nothing to do" (silent wrong science)."""
+
+    import torch
     import torch._inductor.config as inductor_config
     from torch._inductor.scheduler import Scheduler
 
     snapshots: list[dict] = []
     original = Scheduler.__init__
     saved_cache_flags = (
-        getattr(inductor_config, "fx_graph_cache", None),
-        getattr(inductor_config, "fx_graph_remote_cache", None),
+        getattr(inductor_config, "fx_graph_cache", _ABSENT),
+        getattr(inductor_config, "fx_graph_remote_cache", _ABSENT),
     )
-    if hasattr(inductor_config, "fx_graph_cache"):
+    if saved_cache_flags[0] is not _ABSENT:
         inductor_config.fx_graph_cache = False
-    if hasattr(inductor_config, "fx_graph_remote_cache"):
+    if saved_cache_flags[1] is not _ABSENT:
         inductor_config.fx_graph_remote_cache = False
+    torch_version = getattr(torch, "__version__", None)
 
     def wrapped(self, nodes):
         original(self, nodes)
         try:
             snapshots.append({
+                "token": token,
+                "torch_version": torch_version,
                 "kernels": [_node_record(n) for n in self.nodes],
             })
         except Exception as error:
-            snapshots.append({"error": error_string(error)})
+            snapshots.append({"token": token, "torch_version": torch_version,
+                              "error": error_string(error)})
 
     Scheduler.__init__ = wrapped
     try:
         yield snapshots
     finally:
         Scheduler.__init__ = original
-        if hasattr(inductor_config, "fx_graph_cache") and saved_cache_flags[0] is not None:
+        if saved_cache_flags[0] is not _ABSENT:
             inductor_config.fx_graph_cache = saved_cache_flags[0]
-        if hasattr(inductor_config, "fx_graph_remote_cache") and saved_cache_flags[1] is not None:
+        if saved_cache_flags[1] is not _ABSENT:
             inductor_config.fx_graph_remote_cache = saved_cache_flags[1]
+
+
+def build_site(function, line) -> tuple:
+    """The ONE builder of the site micro-format ``module:Qual.fn@line``.
+
+    Returns ``(site, None)`` or ``(None, reason)`` — a missing function
+    or line refuses loudly instead of minting ``"None@None"``, which
+    ``site_location`` would happily parse into an identity that silently
+    never matches any FX trace or Inductor origin.
+    """
+
+    if not function:
+        return None, "site_unbuildable: node carries no function key"
+    if line is None:
+        return None, f"site_unbuildable: no source line for {function}"
+    return f"{function}@{line}", None
 
 
 def site_location(site: str) -> tuple[str, str]:
     """Parse a plan site string ``module:Qual.fn@line`` to (file suffix, line).
 
-    Single authority for the site micro-format written by
-    infer_numeric_refinements; consumers import this instead of keeping
-    their own copies.
+    Single authority for the site micro-format built by ``build_site``
+    (written into plans by infer_numeric_refinements); consumers import
+    this instead of keeping their own copies.
     """
 
     function, _, line = site.rpartition("@")
@@ -175,15 +237,28 @@ def site_location(site: str) -> tuple[str, str]:
 _site_location = site_location  # compatibility alias for existing callers
 
 
-def _kernels_at(snapshot: dict, location: tuple[str, str]) -> list[dict]:
+def site_matches(origins, location) -> bool:
+    """Does this parsed origin set contain this plan site?
+
+    The ONE spelling of the relation (previously duplicated between
+    ``_kernels_at`` here and typed_backend's FX-trace matcher):
+    ``origins`` is a list of ``(file_path, line)`` pairs as produced by
+    ``FILE_LINE.findall``; ``location`` is ``site_location(site)``. Line
+    values are coerced to strings on both sides here — the int/str
+    regime lives inside this authority, not in each consumer's head.
+    """
+
     file_suffix, line = location
-    hits = []
-    for kernel in snapshot.get("kernels", []):
-        for file_path, kernel_line in kernel["origins"]:
-            if file_path.endswith(file_suffix) and kernel_line == line:
-                hits.append(kernel)
-                break
-    return hits
+    line = str(line)
+    for file_path, origin_line in origins:
+        if str(file_path).endswith(file_suffix) and str(origin_line) == line:
+            return True
+    return False
+
+
+def _kernels_at(snapshot: dict, location) -> list[dict]:
+    return [kernel for kernel in snapshot.get("kernels", [])
+            if site_matches(kernel.get("origins", []), location)]
 
 
 def gemm_intensity(m: int, k: int, n: int) -> float:
@@ -199,7 +274,9 @@ def gemm_intensity(m: int, k: int, n: int) -> float:
 
 def ai_pays(m: int, k: int, n: int) -> bool:
     """True when the GEMM is compute-bound enough for fp8 to pay:
-    intensity above RIDGE_MARGIN x the device bf16 ridge."""
+    intensity above RIDGE_MARGIN x the device bf16 ridge. This is the
+    FX-time gate (typed_backend applies it with real dims); the static
+    predictor's contract is the Inductor-estimate rule."""
 
     return gemm_intensity(m, k, n) > RIDGE_MARGIN * BF16_RIDGE_FLOPS_PER_BYTE
 
@@ -238,89 +315,150 @@ def _capture_errors(kernels: list[dict], prefix: str = "") -> str:
     return joined[:200]
 
 
-def predict_interventions(plan: dict, snapshot: dict, shapes: dict | None = None) -> dict:
-    """Authorize interventions only where the composed analysis predicts a win."""
+def _veto(table: dict, kind: str, site, code: str, detail: str) -> None:
+    table["vetoed"].append({"kind": kind, "site": site, "code": code, "detail": detail})
 
-    authorized = {"cutile_chain": [], "fp8": [], "vetoed": []}
+
+def predict_interventions(plan: dict, snapshot: dict) -> dict:
+    """Authorize interventions only where the composed analysis predicts a win.
+
+    Returns the decision table::
+
+        {"prediction_schema": 2,
+         "cutile_chain": [{site, open_instances, fused_instances,
+                           predicted_seam_bytes_saved, predicted_us_saved}],
+         "fp8":          [{site, basis: {code, estimated_runtime_s, threshold_s}}],
+         "vetoed":       [{kind, site, code, detail}]}
+
+    Every chain and every fp8-rung plan entry lands in exactly one of
+    the three lists; veto ``code`` values come from ``VETO_CODES`` so
+    downstream histograms key on the code, never on prose.
+    """
+
+    table = {"prediction_schema": PREDICTION_SCHEMA,
+             "cutile_chain": [], "fp8": [], "vetoed": []}
+    chains = plan.get("fused_chains", [])
+    fp8_entries = [entry for entry in plan.get("plan", [])
+                   if entry.get("rung") in FP8_RUNGS]
+
+    kernels_all = snapshot.get("kernels", [])
+    if not kernels_all:
+        # Deciding over a known-empty capture is the device-probe incident
+        # class: veto everything with the CAPTURE named as the reason,
+        # never "no kernel matched" (which blames the site).
+        snapshot_errors = snapshot.get("errors") or snapshot.get("snapshot_errors") or []
+        detail = ("capture produced zero kernels"
+                  + (f"; capture errors: {str(snapshot_errors)[:160]}" if snapshot_errors else ""))
+        for chain in chains:
+            _veto(table, "chain", chain.get("site"), "snapshot_empty", detail)
+        for entry in fp8_entries:
+            _veto(table, "fp8", entry.get("site"), "snapshot_empty", detail)
+        return table
+
     origin_errors = sum(
-        1 for kernel in snapshot.get("kernels", [])
+        1 for kernel in kernels_all
         if any(error.startswith("origins:") for error in kernel.get("errors", []))
     )
     no_match_note = f"; {origin_errors} kernels had origin capture errors" if origin_errors else ""
-    for chain in plan.get("fused_chains", []):
-        if "site" not in chain:
+
+    for chain in chains:
+        site = chain.get("site")
+        if site is None:
+            _veto(table, "chain", None, "no_kernel_match",
+                  "chain record carries no site identity")
             continue
-        location = site_location(chain["site"])
+        location = site_location(site)
         kernels = _kernels_at(snapshot, location)
         if not kernels:
-            authorized["vetoed"].append({"kind": "chain", "site": chain["site"], "reason": "no inductor kernel matched (site not executed or provenance missing)" + no_match_note})
+            _veto(table, "chain", site, "no_kernel_match",
+                  "no inductor kernel matched (site not executed or provenance missing)" + no_match_note)
             continue
         # Per-INSTANCE certification: one source line matches every repeated
         # block's kernels, so kernel count says nothing. The seam is open in
         # an instance iff a kernel contains the producer line but not the
-        # activation line; it is fused iff a kernel contains both.
-        act_line = str(chain.get("act_line") or "")
+        # epilogue's first line; it is fused iff a kernel contains both.
+        act_line = chain.get("act_line")
+        if act_line is None:
+            # Absent act_line is an EVIDENCE GAP (plan-stage detection),
+            # not a license to treat every instance as an open seam.
+            _veto(table, "chain", site, "act_line_missing",
+                  "plan chain carries no act_line (detection gap); refusing the all-open assumption")
+            continue
+        act_line = str(act_line)
         producer_only = []
         fused_instances = 0
         for kernel in kernels:
-            lines = {line for _f, line in kernel["origins"]}
-            if act_line and act_line in lines:
+            lines = {str(line) for _f, line in kernel.get("origins", [])}
+            if act_line in lines:
                 fused_instances += 1
             else:
                 producer_only.append(kernel)
-        if act_line and not producer_only:
-            authorized["vetoed"].append({"kind": "chain", "site": chain["site"], "reason": f"inductor fused the seam in all {fused_instances} instances"})
+        if not producer_only:
+            _veto(table, "chain", site, "seam_fused",
+                  f"inductor fused the seam in all {fused_instances} instances")
             continue
-        open_kernels = producer_only if act_line else kernels
-        unknown = [kernel for kernel in open_kernels if kernel.get("write_bytes") is None]
+        unknown = [kernel for kernel in producer_only if kernel.get("write_bytes") is None]
         if unknown:
             detail = _capture_errors(unknown, "write_bytes:") or "no byte hint recorded"
-            authorized["vetoed"].append({"kind": "chain", "site": chain["site"], "reason": f"seam bytes unknown (capture error: {detail})"})
+            _veto(table, "chain", site, "seam_bytes_unknown",
+                  f"capture error: {detail}")
             continue
         # Profitability in TIME across ALL open instances (device_model):
         # each closed seam saves the intermediate's write+readback traffic
         # plus one launch boundary. The old per-instance byte threshold
         # vetoed many-small-seam chains whose TOTAL saving is real — the
         # 10-50ms window-attention regime the expectation ranking flags.
-        total_bytes = sum(kernel["write_bytes"] for kernel in open_kernels)
-        predicted_us = (2 * total_bytes) / HBM_BW_BYTES_PER_US + len(open_kernels) * BOUNDARY_US
+        total_bytes = sum(kernel["write_bytes"] for kernel in producer_only)
+        predicted_us = (2 * total_bytes) / HBM_BW_BYTES_PER_US + len(producer_only) * BOUNDARY_US
         if predicted_us < MIN_SEAM_SAVED_US:
-            authorized["vetoed"].append({"kind": "chain", "site": chain["site"], "reason": f"predicted {predicted_us:.1f}us saved below {MIN_SEAM_SAVED_US}us ({len(open_kernels)} open instances, {total_bytes} bytes)"})
+            _veto(table, "chain", site, "seam_below_threshold",
+                  f"predicted {predicted_us:.1f}us saved below {MIN_SEAM_SAVED_US}us "
+                  f"({len(producer_only)} open instances, {total_bytes} bytes)")
             continue
-        authorized["cutile_chain"].append({
-            "site": chain["site"],
-            "open_instances": len(open_kernels),
+        table["cutile_chain"].append({
+            "site": site,
+            "open_instances": len(producer_only),
             "fused_instances": fused_instances,
             "predicted_seam_bytes_saved": total_bytes,
             "predicted_us_saved": round(predicted_us, 1),
         })
-    for entry in plan.get("plan", []):
-        if entry.get("rung") not in FP8_RUNGS:
+
+    for entry in fp8_entries:
+        site = entry.get("site")
+        if site is None:
+            _veto(table, "fp8", None, "no_kernel_match",
+                  "plan entry carries no site identity")
             continue
-        location = site_location(entry["site"])
+        location = site_location(site)
         kernels = _kernels_at(snapshot, location)
         if not kernels:
-            authorized["vetoed"].append({"kind": "fp8", "site": entry["site"], "reason": "no inductor kernel matched" + no_match_note})
+            _veto(table, "fp8", site, "no_kernel_match",
+                  "no inductor kernel matched" + no_match_note)
             continue
-        shape = (shapes or {}).get(entry["site"])
-        if shape is None:
-            # Without shapes, use Inductor's own estimate: only large GEMMs
-            # (estimated runtime above 50us) can amortize dynamic quant.
-            runtimes = [kernel["estimated_runtime"] for kernel in kernels if kernel.get("estimated_runtime") is not None]
-            if not runtimes and any(kernel.get("errors") for kernel in kernels):
-                detail = _capture_errors(kernels)
-                authorized["vetoed"].append({"kind": "fp8", "site": entry["site"], "reason": f"no runtime estimate (capture error: {detail})"})
-                continue
-            runtime = max(runtimes) if runtimes else 0
-            if runtime and runtime > 5e-5:
-                authorized["fp8"].append({"site": entry["site"], "basis": f"inductor est {runtime:.2e}s"})
-            else:
-                authorized["vetoed"].append({"kind": "fp8", "site": entry["site"], "reason": f"inductor est runtime {runtime} too small to amortize quantization"})
+        # THE contract (the former shape tier was dead — no caller ever
+        # passed shapes — so the estimate rule is documented as the rule):
+        # only sites whose largest matched kernel Inductor estimates above
+        # FP8_MIN_EST_RUNTIME_S can amortize dynamic quantization.
+        runtimes = [kernel["estimated_runtime"] for kernel in kernels
+                    if kernel.get("estimated_runtime") is not None]
+        if not runtimes:
+            # Unknown stays unknown: never a fabricated 0 compared as
+            # measured-small. With capture errors the detail names them;
+            # without, the estimator simply produced nothing.
+            detail = _capture_errors(kernels)
+            _veto(table, "fp8", site, "no_estimate",
+                  f"capture error: {detail}" if detail
+                  else "matched kernels carry no runtime estimate and no capture error")
             continue
-        m, k, n = shape
-        intensity = gemm_intensity(m, k, n)
-        if ai_pays(m, k, n):
-            authorized["fp8"].append({"site": entry["site"], "basis": f"AI {intensity:.0f} > {RIDGE_MARGIN:g}x ridge"})
+        runtime = max(runtimes)
+        if runtime > FP8_MIN_EST_RUNTIME_S:
+            table["fp8"].append({"site": site, "basis": {
+                "code": "inductor_estimate",
+                "estimated_runtime_s": runtime,
+                "threshold_s": FP8_MIN_EST_RUNTIME_S,
+            }})
         else:
-            authorized["vetoed"].append({"kind": "fp8", "site": entry["site"], "reason": f"AI {intensity:.0f} below {RIDGE_MARGIN:g}x ridge (memory-bound; fp8 cannot pay)"})
-    return authorized
+            _veto(table, "fp8", site, "estimate_below_threshold",
+                  f"inductor est runtime {runtime:.2e}s <= {FP8_MIN_EST_RUNTIME_S:.0e}s "
+                  "too small to amortize quantization")
+    return table

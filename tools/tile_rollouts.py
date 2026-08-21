@@ -11,6 +11,19 @@ retrospective review. Rejected candidates are data, not waste: a rejected
 intrinsic is a probe target; a rejected shape discipline is a vocabulary
 gap.
 
+Evidence is a value here too: the admission allowlist is DERIVED from a
+``lowering_evidence.Evidence`` the DRIVER loaded at its boundary
+(``ct_allowlist(evidence)``) — never from an ambient probe-dump search —
+so the same candidate cannot be accepted on one host and rejected on
+another without the ledger rows naming the differing evidence. There is
+no hand cap on the proven set: structural intrinsics plus EVERY
+device-proven compute intrinsic (through the declared probe-name ->
+ct-name alias map) are admissible, so the filter grows with the
+evidence, by construction. ``log_rollout`` takes the ledger path from
+the caller, stamps schema + evidence identity + time into every record,
+and appends under an exclusive lock (concurrent rollout processes no
+longer lose each other's records).
+
 Acceptance here means "admitted to the candidate set": device truth is
 still decided by the measure harness's parity gate and portfolio floor on
 a FRESH draw — never by this validator alone.
@@ -19,48 +32,56 @@ a FRESH draw — never by this validator alone.
 from __future__ import annotations
 
 import ast
+import fcntl
 import hashlib
 import json
+import time
 from pathlib import Path
 
+from cutile_kernels import TK, TM, TN
 from direct_style import write_json_atomic
+from lowering_evidence import Evidence
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-ROLLOUT_LEDGER = PROJECT_ROOT / "figures" / "vine_lowering" / "tile_rollouts.json"
+ROLLOUT_SCHEMA = 1
 
-# Intrinsics our committed kernels prove on-device, plus tile arithmetic.
-# Anything outside is rejected as unproven_intrinsic — a probe queue, not sin.
+# Structural intrinsics: the kernel scaffold itself (loads, stores, mma,
+# tile arithmetic). Compute intrinsics are NOT listed here — they come
+# from the evidence.
 CT_STRUCTURAL = {
     "kernel", "load", "store", "mma", "zeros", "astype",
     "num_tiles", "bid", "float32", "bfloat16", "Constant",
 }
 
+# The declared probe-name -> ct-attribute alias map (the where_compare
+# joint probe proves ct.where plus tile comparison). Aliases live HERE,
+# once — not as a consumer branch.
+PROBE_TO_CT = {"where_compare": "where"}
 
-def ct_allowlist() -> set:
+
+def ct_allowlist(evidence: Evidence) -> set:
     """Structural intrinsics plus every device-PROVEN compute intrinsic.
 
-    Coupled to the probe evidence (tile_synthesis.proven_intrinsics), so
-    the admission filter's accepted set grows with the same metadata that
-    grows the synthesis vocabulary — filters and mappers move together,
-    by construction.
+    ``evidence`` is the value the driver loaded once at its boundary
+    (``lowering_evidence.load_evidence``); the admission set is derived
+    from ``evidence.proven`` through ``PROBE_TO_CT`` — no hand list caps
+    it, so a newly probed-and-proven intrinsic is admissible immediately.
     """
 
-    from tile_synthesis import proven_intrinsics
-
-    proven = proven_intrinsics()
-    if "where_compare" in proven:  # the joint probe proves ct.where + tile compare
-        proven = proven | {"where"}
-    named = {"tanh", "exp", "maximum", "minimum", "where", "abs", "sqrt", "log", "erf"}
-    return CT_STRUCTURAL | (named & proven)
+    return CT_STRUCTURAL | {PROBE_TO_CT.get(name, name) for name in evidence.proven}
 
 
 def cell_document(region: dict, kernel_source: str, sample: str) -> str:
-    """The boring canonical cell representation a rollout receives."""
+    """The boring canonical cell representation a rollout receives.
+
+    The contract text renders tile shapes from the live constants
+    (cutile_kernels.TM/TN/TK) and the region's structured obligation
+    records — never hand-copied prose that a shape change would strand.
+    """
 
     return "\n".join([
         f"# Tile cell: {sample} :: {region.get('site')}",
         f"owner: {region.get('owner')}  rung: {region.get('rung')}  ops: {region.get('ops')}",
-        f"obligations: {region.get('obligations')}",
+        f"obligations: {json.dumps(region.get('obligations'))}",
         "",
         "## Current synthesized kernel (cuTile-level IR)",
         "```python",
@@ -73,17 +94,21 @@ def cell_document(region: dict, kernel_source: str, sample: str) -> str:
         "## Contract",
         "- inputs: A (M,K) bf16 activations; B (K,N) bf16 weight (pre-transposed);",
         "  optional Bias (1,N) bf16; C (M,N) bf16 out; fp32 accumulate.",
-        "- tiles: TM,TN,TK = 128,128,64; grid covers padded M and full N.",
+        f"- tiles: TM,TN,TK = {TM},{TN},{TK}; grid covers padded M and full N.",
         "- semantics must remain: C = epilogue(A @ B + bias); any absorbed",
         "  neighbor must preserve its dependency relation (pointwise absorbs",
         "  freely; anything else must be justified as a relation-class claim).",
     ])
 
 
-def validate_candidate(source: str, allowlist: set | None = None) -> tuple:
-    """Static in-IR admission: ``(ok, reasons)``. Re-parse, never run."""
+def validate_candidate(source: str, allowlist: set) -> tuple:
+    """Static in-IR admission: ``(ok, reasons)``. Re-parse, never run.
 
-    allowlist = ct_allowlist() if allowlist is None else allowlist
+    ``allowlist`` is REQUIRED — build it with ``ct_allowlist(evidence)``
+    at the driver boundary. There is no ambient default: an admission
+    decision always names the evidence that authorized it.
+    """
+
     reasons: list[str] = []
     try:
         tree = ast.parse(source)
@@ -145,12 +170,34 @@ def validate_candidate(source: str, allowlist: set | None = None) -> tuple:
     return (not reasons), sorted(set(reasons))
 
 
-def log_rollout(record: dict) -> None:
-    """Append one candidate outcome to the AOT rollout ledger."""
+def log_rollout(record: dict, ledger_path: Path, evidence: Evidence) -> None:
+    """Append one candidate outcome to the AOT rollout ledger.
 
-    ledger = json.loads(ROLLOUT_LEDGER.read_text()) if ROLLOUT_LEDGER.exists() else {"rollouts": []}
-    ledger["rollouts"].append(record)
-    write_json_atomic(ROLLOUT_LEDGER, ledger)
+    The ledger PATH is the caller's (driver/CLI boundary — no __file__
+    layout ambience: repo and flat-deploy runs write wherever the driver
+    says, and the driver says so on the record of the round). Every
+    record is stamped with the rollout schema version, the evidence
+    identity that produced its verdict, and the wall time — accept/reject
+    statistics never again aggregate across silently different admission
+    sets. The read-modify-write runs under an exclusive flock so
+    concurrent rollout processes cannot lose each other's records.
+    """
+
+    ledger_path = Path(ledger_path)
+    stamped = dict(record)
+    stamped.setdefault("schema", ROLLOUT_SCHEMA)
+    stamped.setdefault("unix", int(time.time()))
+    stamped.setdefault("evidence", dict(evidence.identity))
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = ledger_path.with_suffix(ledger_path.suffix + ".lock")
+    with open(lock_path, "w") as lock_handle:
+        fcntl.flock(lock_handle, fcntl.LOCK_EX)
+        try:
+            ledger = json.loads(ledger_path.read_text()) if ledger_path.exists() else {"rollouts": []}
+            ledger["rollouts"].append(stamped)
+            write_json_atomic(ledger_path, ledger)
+        finally:
+            fcntl.flock(lock_handle, fcntl.LOCK_UN)
 
 
 def source_hash(source: str) -> str:

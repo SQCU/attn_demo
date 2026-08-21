@@ -31,8 +31,11 @@ __global__ void accumulate_avc_query_child_moments_kernel(
     std::int64_t unique_capacity,
     const std::int64_t* image_sizes,
     std::int64_t packet_capacity,
+    const std::int64_t* sample_rows,
+    std::int64_t macroblocks_per_packet,
     const std::uint8_t* sample_values,
     const std::uint8_t* sample_states,
+    std::int64_t sample_capacity,
     const float* color_transform,
     std::int64_t work_capacity,
     std::int64_t document_capacity,
@@ -49,7 +52,7 @@ __global__ void accumulate_avc_query_child_moments_kernel(
   const std::int64_t query = contribution_query_ids[contribution];
   const std::int64_t unique = contribution_unique_rows[contribution];
   if (query < 0 || query >= query_capacity ||
-      unique < 0 || unique >= unique_capacity || sample_states[unique] < 2) {
+      unique < 0 || unique >= unique_capacity) {
     if (threadIdx.x == 0) atomicCAS(status,0,2);
     return;
   }
@@ -64,6 +67,16 @@ __global__ void accumulate_avc_query_child_moments_kernel(
   const std::int64_t key = unique_keys[unique];
   const std::int64_t packet = key >> 32;
   const int address = static_cast<int>(key & 0xffffffffll);
+  const std::int64_t direct_row =
+      packet * macroblocks_per_packet + address;
+  const std::int64_t sample =
+      direct_row >= 0 && direct_row < packet_capacity * macroblocks_per_packet
+      ? sample_rows[direct_row]
+      : -1;
+  if (sample < 0 || sample >= sample_capacity || sample_states[sample] < 2) {
+    if (threadIdx.x == 0) atomicCAS(status,0,2);
+    return;
+  }
   const std::int64_t document = query_document_ids[query];
   if (packet < 0 || packet >= packet_capacity || document < 0 ||
       document >= document_capacity) {
@@ -98,7 +111,7 @@ __global__ void accumulate_avc_query_child_moments_kernel(
     const int local_y = y - macroblock_y * 16;
     const int local_x = x - macroblock_x * 16;
     const std::uint8_t* values =
-        sample_values + unique * kAvcMacroblockSampleCount;
+        sample_values + sample * kAvcMacroblockSampleCount;
     const float luma = static_cast<float>(values[local_y * 16 + local_x]);
     const int chroma_y = local_y >> 1;
     const int chroma_x = local_x >> 1;
@@ -220,6 +233,8 @@ void avc_query_child_moments_cuda_out(
     const at::Tensor& contribution_count,
     const at::Tensor& unique_keys,
     const at::Tensor& image_sizes,
+    const at::Tensor& sample_rows,
+    std::int64_t macroblocks_per_packet,
     const at::Tensor& sample_values,
     const at::Tensor& sample_states,
     const at::Tensor& work_group_ids,
@@ -263,12 +278,14 @@ void avc_query_child_moments_cuda_out(
           image_sizes.size(1) == 2,
       "AVC child moment contribution relation is invalid");
   TORCH_CHECK(
-      sample_values.is_cuda() && sample_values.scalar_type() == at::kByte &&
+      sample_rows.is_cuda() && sample_rows.scalar_type() == at::kLong &&
+          macroblocks_per_packet > 0 &&
+          sample_rows.numel() == image_sizes.size(0) * macroblocks_per_packet &&
+          sample_values.is_cuda() && sample_values.scalar_type() == at::kByte &&
           sample_values.dim() == 2 &&
-          sample_values.size(0) == unique_keys.numel() &&
           sample_values.size(1) == kAvcMacroblockSampleCount &&
           sample_states.is_cuda() && sample_states.scalar_type() == at::kByte &&
-          sample_states.numel() == unique_keys.numel() &&
+          sample_states.numel() == sample_values.size(0) &&
           color_transform.is_cuda() &&
           color_transform.scalar_type() == at::kFloat &&
           color_transform.dim() == 3 && color_transform.size(0) ==
@@ -334,8 +351,10 @@ void avc_query_child_moments_cuda_out(
       contribution_count.data_ptr<std::int64_t>(),
       contribution_unique_rows.numel(),unique_keys.data_ptr<std::int64_t>(),
       unique_keys.numel(),image_sizes.data_ptr<std::int64_t>(),
-      image_sizes.size(0),sample_values.data_ptr<std::uint8_t>(),
-      sample_states.data_ptr<std::uint8_t>(),color_transform.data_ptr<float>(),
+      image_sizes.size(0),sample_rows.data_ptr<std::int64_t>(),
+      macroblocks_per_packet,sample_values.data_ptr<std::uint8_t>(),
+      sample_states.data_ptr<std::uint8_t>(),sample_values.size(0),
+      color_transform.data_ptr<float>(),
       child_sums.size(0),document_capacity,child_sums.size(1),
       child_sums.data_ptr<float>(),
       pixel_square_sums.data_ptr<float>(),pixel_counts.data_ptr<std::int64_t>(),
@@ -376,8 +395,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor query_bounds, Tensor query_normalization_spans, "
       "Tensor query_valid, Tensor contribution_query_ids, "
       "Tensor contribution_unique_rows, Tensor contribution_count, "
-      "Tensor unique_keys, Tensor image_sizes, Tensor sample_values, "
-      "Tensor sample_states, "
+      "Tensor unique_keys, Tensor image_sizes, Tensor sample_rows, "
+      "int macroblocks_per_packet, Tensor sample_values, Tensor sample_states, "
       "Tensor work_group_ids, Tensor active_scale_count, "
       "Tensor color_transform, int document_capacity, "
       "Tensor(a!) child_sums, Tensor(b!) normalization_spans, "

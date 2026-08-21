@@ -9,6 +9,7 @@ import torch
 from .sparse_haar_moment_relation import HaarCoefficientMomentRelation
 from .video_moment_query import AvcMomentQueryWorkspace
 from .video_sample_reconstruction import AvcMacroblockSampleRelation
+from .video_sample_schedule import AvcSampleScheduleRelation
 
 
 class AvcQueryChildMomentWorkspace(NamedTuple):
@@ -64,6 +65,7 @@ def allocate_avc_query_child_moment_workspace(
 
 def avc_query_child_moments_out(
     queries: AvcMomentQueryWorkspace,
+    schedule: AvcSampleScheduleRelation,
     samples: AvcMacroblockSampleRelation,
     image_sizes: torch.Tensor,
     work_group_ids: torch.Tensor,
@@ -87,6 +89,8 @@ def avc_query_child_moments_out(
         relation.contribution_count,
         relation.unique_macroblock_keys,
         image_sizes,
+        schedule.sample_rows,
+        schedule.macroblocks_per_packet,
         samples.values,
         samples.states,
         work_group_ids,

@@ -74,18 +74,32 @@ def quantize_rowwise_fp8(weight):
     return (weight.detach() / scale).to(torch.float8_e4m3fn), scale
 
 
+def quantize_rowwise_act(x, dim: int = 1):
+    """Dynamic activation quantization -> ``(quant, scale)``.
+
+    Amax over ``dim`` (1 = per row, 0 = per column), clamped at
+    ``FP8_ACT_EPS``, ``scale = amax / FP8_MAX``, values stored e4m3.
+    The ONE spelling of the runtime range witness — census: the matmul
+    op carried an inline copy that escaped this authority; every fp8
+    consumer calls this instead.
+    """
+
+    amax = x.abs().amax(dim=dim, keepdim=True).clamp(min=FP8_ACT_EPS).float()
+    scale = amax / FP8_MAX
+    return (x / scale.to(x.dtype)).to(torch.float8_e4m3fn), scale
+
+
 def fp8_rowwise_forward(x, w8, w_scale, bias):
     """Rowwise-scaled fp8 GEMM: dynamic act quant + ``torch._scaled_mm``.
 
     Activations quantize per row with dynamic scales (the runtime
-    witness), accumulation in fp32, bias (optional) added after the mm.
+    witness, ``quantize_rowwise_act``), accumulation in fp32, bias
+    (optional) added after the mm.
     """
 
     shape = x.shape
     flat = x.reshape(-1, shape[-1])
-    amax = flat.abs().amax(dim=1, keepdim=True).clamp(min=FP8_ACT_EPS).float()
-    scale = amax / FP8_MAX
-    quant = (flat / scale.to(flat.dtype)).to(torch.float8_e4m3fn)
+    quant, scale = quantize_rowwise_act(flat, dim=1)
     out = torch._scaled_mm(
         quant, w8.t(), scale_a=scale, scale_b=w_scale.t(),
         out_dtype=x.dtype if x.dtype in (torch.bfloat16, torch.float16) else torch.bfloat16,

@@ -194,6 +194,7 @@ def decode_avc_sparse_coefficients_out(
     )
     moments = avc_query_child_moments_out(
         queries,
+        workspace.schedule,
         samples,
         packet_image_sizes,
         workspace.publication.work_group_ids,

@@ -17,23 +17,48 @@ discharge, from graph context alone:
 * **accumulators** stay fp32 (hardware mma contract), epilogue dtype
   bf16.
 
-Output: per-site plan {site, kind, rung, scale_plan, certificate} plus a
-program summary. The plan is input to the applier/lowerer; nothing here
-executes. The per-sample ``precision_plan.json`` (PLAN_FILENAME from
+Fused-chain derivation is DATAFLOW-DERIVED for EVERY plan entry,
+regardless of source spelling: pointwise membership is decided by
+tracing the candidate op through ``lowering_semantics.trace_semantics``
+(torch's own ``Tag.pointwise``), never by hand-authored activation
+lists (the old ACTIVATION_TIR / ACTIVATION_LABELS / ACT_NOMINAL chain
+gates are gone — functional-style models chain exactly like module
+spellings now). ``SELF_ATTR`` only DECORATES chain records with the
+receiver attribute; it never gates chain existence. Every plan entry
+yields a chain-candidate record ``{site, formed, reason_code, ...}`` —
+a chainless GEMM names its reason (no_consumers /
+non_pointwise_frontier / horizon), and untaken fanout branches are
+recorded as evidence instead of silently dropped.
+
+Chain records carry the epilogue as a SUFFIX SEQUENCE
+``[{name, line}, ...]`` (the maximal traced-pointwise frontier, in
+dataflow order) with ``act_line`` = the first suffix line; downstream
+(form_tile_regions, the counterfactual, the FX backend) consume the
+sequence, so plan, region, and FX chains share one schema.
+
+Output: per-site plan {site, rung, basis, ...} plus a program summary.
+The plan is input to the applier/lowerer; nothing here executes. The
+per-sample ``precision_plan.json`` (PLAN_FILENAME from
 build_measure_manifest, the handoff authority) is the canonical seam
-artifact consumed by build_measure_manifest — written by the CLI below
-and by run_dynamic_round.stage_plan alike.
+artifact consumed by build_measure_manifest — written through
+``write_plan`` (the ONE write predicate) by the CLI below and intended
+for run_dynamic_round.stage_plan alike.
 """
 
 from __future__ import annotations
 
+import time
 from argparse import ArgumentParser
 from collections import defaultdict, deque
 from pathlib import Path
 
+import torch
+
 from build_measure_manifest import PLAN_FILENAME
 from direct_style import write_json_atomic
 from gemm_pipeline_analysis import NORM_TIR, classify
+from inductor_counterfactual import build_site
+from lowering_semantics import trace_semantics
 from pair_analysis_common import (
     PairGraph,
     SELF_ATTR,
@@ -43,6 +68,8 @@ from pair_analysis_common import (
     site_owner,
 )
 from sample_benchmark_callgraphs import OUT_ROOT, SUITE_DYNAMIC
+
+PLAN_SCHEMA = 2  # 2: suffix-sequence chains + basis + chain_candidates
 
 ABSORBING_LABELS = {
     "F.layer_norm", "F.softmax", "method:softmax", "F.batch_norm",
@@ -54,6 +81,38 @@ ABSORBING_LABELS = {
 ABSORBING_TIR = NORM_TIR
 SENSITIVE_LABELS = {"method:sum", "torch.sum", "method:norm", "torch.linalg"}
 
+# Chain-walk horizon: hops past which the walk STOPS AND SAYS SO — the
+# stop lands in the chain-candidate record as reason_code 'horizon'
+# (the old cap of 5 was a silent decline).
+CHAIN_HORIZON = 8
+
+
+def _resolve_torch_callable(name: str):
+    """``name`` -> a torch callable, or None. Mechanical lookup only —
+    torch.nn.functional first, then torch — no alias tables."""
+
+    fn = getattr(torch.nn.functional, name, None)
+    if fn is None:
+        fn = getattr(torch, name, None)
+    return fn if callable(fn) else None
+
+
+def _pointwise_traceable(name: str, memo: dict) -> bool:
+    """Derived pointwise membership: does ``name`` resolve to a torch
+    callable whose unary trace classifies pointwise (torch's own
+    ``Tag.pointwise`` via ``trace_semantics``)? Memoized per analyze()
+    call — a pure classification, not evidence."""
+
+    if name in memo:
+        return memo[name]
+    fn = _resolve_torch_callable(name)
+    verdict = False
+    if fn is not None:
+        traced, _reason = trace_semantics(fn)
+        verdict = traced is not None
+    memo[name] = verdict
+    return verdict
+
 
 def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | None:
     """Precision plan for one sample directory.
@@ -61,9 +120,12 @@ def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | N
     ``owners`` (a set of owner-class simple names, or None for no
     restriction) is applied per site BEFORE fused-chain derivation and
     the rung summary, so plan, fused_chains, rungs, and gemm_sites always
-    agree for the same owner set. This absorbs the post-hoc re-filter and
-    re-count run_dynamic_round.stage_plan used to perform on the returned
-    dict (which omitted fused-chain rung consistency).
+    agree for the same owner set.
+
+    Returns ``None`` only when the pygraph artifact is absent (static
+    evidence missing — callers must not conflate this with an analyzed
+    empty plan, which returns a dict with ``gemm_sites == 0`` and
+    ``status == "ok"``).
     """
 
     if not artifact_path(sample_dir, "pygraph").exists():
@@ -73,6 +135,7 @@ def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | N
     succs = graph.succs
     preds = graph.preds
     tir_by_node = graph.tir
+    pointwise_memo: dict[str, bool] = {}
 
     entry_functions = {
         e.split(":")[-1].split(".")[-1] for e in graph.manifest.get("entries", [])
@@ -159,7 +222,6 @@ def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | N
     LINEAR_TIR = ("T_Linear", "T_Conv1d", "T_Conv2d", "T_Conv3d", "T_NDLinear")
     LINEAR_NOMINAL = ("Linear", "Conv1d", "Conv2d", "Conv3d", "NDLinear")
     NORM_NOMINAL = ("LayerNorm", "RmsNorm", "BatchNorm", "GroupNorm", "RMSNorm")
-    ACT_NOMINAL = ("GELU", "QuickGELU", "SiLU", "ReLU", "Hardswish", "Sigmoid", "Tanh")
 
     def receiver_nominal(node) -> str | None:
         match = SELF_ATTR.match(node.get("text") or "")
@@ -171,29 +233,50 @@ def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | N
         owner = site_owner(node.get("function") or "")
         return graph.attribute_nominals.get((owner, match.group(1)))
 
-    def is_gemm_site(node_id: int, node) -> bool:
+    def gemm_basis(node_id: int, node) -> dict | None:
+        """The evidence tier that certifies this node as a GEMM site, or
+        None. Recording WHICH tier admitted a site makes miscertification
+        traceable and tier-precision statistics readable off the plan.
+        Activation-module receivers are rejected by the DERIVED pointwise
+        classification (traced), not a hand list."""
+
         nominal = receiver_nominal(node)
         if nominal is not None:
-            if any(nominal.startswith(n) for n in NORM_NOMINAL + ACT_NOMINAL):
-                return False
+            if any(nominal.startswith(n) for n in NORM_NOMINAL):
+                return None
+            if _pointwise_traceable(nominal.lower(), pointwise_memo):
+                return None  # a pointwise module receiver is not a contraction
             if any(nominal.startswith(n) for n in LINEAR_NOMINAL):
-                return True
+                return {"tier": "nominal", "value": nominal}
         kind = classify(node, tir_by_node.get(node_id, []))
         if kind == "norm" or is_absorbing(node_id):
-            return False
+            return None
         if kind == "gemm":
-            return True
+            return {"tier": "tir_classify", "value": kind}
         text = node.get("text") or ""
         if node["kind"] in ("call", "leaf") and "(" in text and "norm" not in text.split("(")[0].lower():
-            return any(t.startswith(LINEAR_TIR) for t in graph.pred_tir(node_id))
-        return False
+            hits = [t for t in graph.pred_tir(node_id) if t.startswith(LINEAR_TIR)]
+            if hits:
+                return {"tier": "pred_tir", "value": hits[0]}
+        return None
 
     plan = []
+    excluded = []
     site_node: dict[int, int] = {}
     for node_id, node in nodes.items():
-        if not is_gemm_site(node_id, node):
+        basis = gemm_basis(node_id, node)
+        if basis is None:
             continue
-        site = f"{node.get('function')}@{(node.get('py') or {}).get('line')}"
+        site, site_reason = build_site(node.get("function"),
+                                       (node.get("py") or {}).get("line"))
+        if site is None:
+            # A site without buildable identity can never be matched by
+            # any downstream mechanism — recorded, not silently minted
+            # as "None@None".
+            excluded.append({"reason_code": "site_identity_missing",
+                             "detail": site_reason,
+                             "statement": (node.get("text") or "")[:70]})
+            continue
         if owners is not None and site_owner(site) not in owners:
             continue
         weight_static = any(
@@ -209,95 +292,158 @@ def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | N
             rung = "fp8_e4m3"
         else:
             rung = "bf16"
+        attr_match = SELF_ATTR.match(node.get("text") or "")
         entry = {
             "site": site,
+            # Presentation ONLY — nothing dispatches on this field (the
+            # receiver attribute is carried explicitly as linear_attr).
             "statement": (node.get("text") or "")[:70],
+            "linear_attr": attr_match.group(1) if attr_match else None,
             "rung": rung,
             "weight_static": weight_static,
             "certificate": certificate,
+            "basis": basis,
         }
         site_node[len(plan)] = node_id
         plan.append(entry)
 
-    ACTIVATION_TIR = ("T_GELU", "T_SiLU", "T_ReLU", "T_Hardswish", "T_QuickGELU")
-    ACTIVATION_LABELS = {"F.gelu", "F.silu", "F.relu", "torch.sigmoid", "F.sigmoid"}
+    def suffix_candidates(node_id: int, node) -> list[str]:
+        """Mechanical op-name candidates for one node, no alias tables:
+        receiver nominal (lowercased), operator label with its F./torch./
+        method: prefix stripped, and TIR type names with T_ stripped.
+        Resolution + traced classification decide membership."""
 
-    def activation_name(node_id: int) -> str | None:
-        nominal = receiver_nominal(nodes[node_id])
-        if nominal is not None and any(nominal.startswith(a) for a in ACT_NOMINAL):
-            return nominal.lower()
-        label = operator_label(nodes[node_id])
-        if label in ACTIVATION_LABELS:
-            return label.split(".")[-1]
-        for t in tir_by_node.get(node_id, ()):
-            for prefix in ACTIVATION_TIR:
-                if t.startswith(prefix):
-                    return prefix[2:].lower()
-        for t in graph.pred_tir(node_id):
-            for prefix in ACTIVATION_TIR:
-                if t.startswith(prefix):
-                    return prefix[2:].lower()
+        names: list[str] = []
+        nominal = receiver_nominal(node)
+        if nominal:
+            names.append(nominal.lower())
+        label = operator_label(node) or ""
+        for prefix in ("F.", "torch.", "method:"):
+            if label.startswith(prefix):
+                names.append(label[len(prefix):])
+        for t in list(tir_by_node.get(node_id, ())) + list(graph.pred_tir(node_id)):
+            if t.startswith("T_"):
+                names.append(t[2:].split("(")[0].split("[")[0].lower())
+        seen: set[str] = set()
+        ordered = []
+        for name in names:
+            if name and name not in seen:
+                seen.add(name)
+                ordered.append(name)
+        return ordered
+
+    def pointwise_name(node_id: int) -> str | None:
+        for name in suffix_candidates(node_id, nodes[node_id]):
+            if _pointwise_traceable(name, pointwise_memo):
+                return name
         return None
 
+    # DATAFLOW-derived fused chains, for EVERY plan entry (no SELF_ATTR
+    # gate, no activation vocabulary): walk consumers to the maximal
+    # traced-pointwise frontier. Every entry yields a candidate record;
+    # a chain exists iff the suffix is nonempty.
     fused_chains = []
+    chain_candidates = []
     for index, entry in enumerate(plan):
-        match = SELF_ATTR.match(entry["statement"])
-        if not match:
-            continue
+        suffix = []
+        untaken = []
+        stop = None
+        visited = {site_node[index]}
         current = site_node[index]
-        for _hop in range(5):
-            consumers = succs.get(current, ())
-            if not consumers or len(consumers) > 2:
+        for _hop in range(CHAIN_HORIZON):
+            consumers = [c for c in succs.get(current, ()) if c not in visited]
+            if not consumers:
+                stop = ("no_consumers", None)
                 break
-            current = consumers[0]
-            act = activation_name(current)
-            if act:
-                act_match = SELF_ATTR.match(nodes[current].get("text") or "")
-                fused_chains.append({
-                    "owner": site_owner(entry["site"]),
-                    "linear_attr": match.group(1),
-                    "activation": act,
-                    "activation_attr": act_match.group(1) if act_match else None,
-                    "rung": entry["rung"],
-                    "site": entry["site"],
-                    "act_line": (nodes[current].get("py") or {}).get("line"),
-                })
+            chosen = None
+            for consumer in consumers:
+                name = pointwise_name(consumer)
+                if name is not None and chosen is None:
+                    chosen = (consumer, name)
+                elif chosen is not None:
+                    untaken.append({
+                        "node": consumer,
+                        "line": (nodes[consumer].get("py") or {}).get("line"),
+                        "label": operator_label(nodes[consumer]),
+                    })
+            if chosen is None:
+                stop = ("non_pointwise_frontier",
+                        operator_label(nodes[consumers[0]]))
                 break
+            current, name = chosen
+            visited.add(current)
+            suffix.append({"name": name,
+                           "line": (nodes[current].get("py") or {}).get("line")})
+        else:
+            stop = ("horizon", f"walk capped at {CHAIN_HORIZON} hops")
+        candidate = {
+            "site": entry["site"],
+            "formed": bool(suffix),
+            "reason_code": "ok" if suffix else stop[0],
+            "detail": stop[1],
+            "suffix_len": len(suffix),
+            "untaken_branches": untaken,
+        }
+        chain_candidates.append(candidate)
+        if suffix:
+            fused_chains.append({
+                "owner": site_owner(entry["site"]),
+                "linear_attr": entry["linear_attr"],  # decoration, never a gate
+                "suffix": suffix,
+                "act_line": suffix[0]["line"],
+                "rung": entry["rung"],
+                "site": entry["site"],
+            })
 
     summary = defaultdict(int)
     for entry in plan:
         summary[entry["rung"]] += 1
     return {
+        "schema": PLAN_SCHEMA,
+        "status": "ok",
         "sample": Path(sample_dir).name,
+        "produced_unix": int(time.time()),
         "gemm_sites": len(plan),
         "rungs": dict(summary),
         "fused_chains": fused_chains,
+        "chain_candidates": chain_candidates,
+        "excluded": excluded,
         "plan": plan,
     }
+
+
+def write_plan(sample_dir: Path, report: dict) -> bool:
+    """The ONE write predicate for the per-dir seam artifact: write iff
+    the plan carries sites or chains (a zero-site artifact would let the
+    manifest queue JITs for models with nothing planned). Both drivers —
+    this CLI and run_dynamic_round.stage_plan — are meant to call this
+    instead of keeping divergent inline predicates. Returns whether the
+    artifact was written."""
+
+    if report and (report.get("gemm_sites") or report.get("fused_chains")):
+        write_json_atomic(Path(sample_dir) / PLAN_FILENAME, report)
+        return True
+    return False
 
 
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--suite", default=SUITE_DYNAMIC)
+    parser.add_argument("--out-root", type=Path, default=OUT_ROOT,
+                        help="data root for the suite aggregate (default: the "
+                             "imported OUT_ROOT authority)")
     arguments = parser.parse_args()
     reports = []
     for _suite, sample_dir in iter_sample_dirs(suites=(arguments.suite,)):
         report = analyze(sample_dir)
         if report is None:
             continue
-        # The canonical per-dir seam artifact build_measure_manifest reads;
-        # previously only run_dynamic_round.stage_plan wrote it, so a
-        # standalone plan pass produced nothing the manifest could see.
-        # Written only when the plan carries sites or chains (matching
-        # stage_plan): a zero-site artifact would let the manifest queue
-        # JITs for models with nothing planned.
-        if report["gemm_sites"] or report.get("fused_chains"):
-            write_json_atomic(sample_dir / PLAN_FILENAME, report)
+        write_plan(sample_dir, report)
         if report["gemm_sites"]:
             reports.append(report)
             print(f"{report['sample'][:55]:55s} sites={report['gemm_sites']:3d} rungs={report['rungs']}")
     # The suite aggregate is derived from the per-dir reports written above.
-    out = OUT_ROOT / arguments.suite / "precision_plans.json"
+    out = arguments.out_root / arguments.suite / "precision_plans.json"
     write_json_atomic(out, reports)
     print(f"wrote {out}")
 
