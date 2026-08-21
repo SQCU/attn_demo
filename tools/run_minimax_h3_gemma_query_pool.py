@@ -5,12 +5,12 @@ The Mac owns every experimental coordinate.  Gemma sees ordered reference
 images and one prose request, reasons for as long as needed, then emits only a
 descriptive sentence list and a requesting sentence list in the prompt-selected
 literal format.  Raw API envelopes, reasoning, final text, and locally parsed
-blocks are continuously published as no-clobber Parquet parts.
+blocks are continuously published as no-clobber Parquet parts.  A deterministic
+selection receipt is durably published before any API transport begins.
 """
 
 from argparse import ArgumentParser
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -20,7 +20,7 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 import socket
 import sys
-from threading import Event
+from threading import Event, Thread
 import time
 from typing import Any, Iterable, Mapping, NamedTuple, Sequence
 import urllib.error
@@ -969,7 +969,7 @@ def _dispatch_replica(
         for row in rows:
             if not _queue_put(request_queue, row, cancellation):
                 break
-    except Exception as error:  # noqa: BLE001 - forwarded to the owner thread
+    except BaseException as error:  # thread failures belong to the owner
         error_message = f"{replica.name}: {type(error).__name__}: {error}"
     if error_message:
         _queue_put(
@@ -1007,7 +1007,7 @@ def _run_replica_worker(
                     Arrival("result", result, ""),
                     cancellation,
                 )
-    except Exception as error:  # noqa: BLE001 - forwarded to the owner thread
+    except BaseException as error:  # thread failures belong to the owner
         error_message = f"{replica.name}: {type(error).__name__}: {error}"
     if error_message:
         _queue_put(
@@ -1081,7 +1081,7 @@ def _publish_result_rows(
             destination,
             part,
             metadata={
-                "format": "minimax_h3_query_results_v2",
+                "format": "minimax_h3_query_results_v3",
                 "phase": "queries",
             },
         )
@@ -1113,15 +1113,6 @@ def _publish_ready_rows(
             flush_remainder and bool(unpublished)
         )
     return result_part_ordinal
-
-
-def _finished_future_error(futures: Sequence[Any]) -> BaseException | None:
-    errors = tuple(
-        future.exception()
-        for future in futures
-        if future.done() and future.exception() is not None
-    )
-    return errors[0] if errors else None
 
 
 def _run_queries(
@@ -1172,52 +1163,56 @@ def _run_queries(
     result_part_ordinal = 0
     completed_workers = 0
     fatal_error: BaseException | None = None
-    executor = ThreadPoolExecutor(max_workers=worker_count + len(replicas))
-    worker_futures = tuple(
-        executor.submit(
-            _run_replica_worker,
-            replica,
-            request_queues[replica.name],
-            labeler,
-            arrivals,
-            cancellation,
-        )
-        for replica in replicas
-        for _worker in range(replica.lanes)
-    )
-    dispatcher_futures = tuple(
-        executor.submit(
-            _dispatch_replica,
-            replica,
-            _replica_request_rows(
+    worker_threads = tuple(
+        Thread(
+            target=_run_replica_worker,
+            args=(
                 replica,
-                request_directory,
-                complete,
-                replicas,
+                request_queues[replica.name],
                 labeler,
-                selected,
+                arrivals,
+                cancellation,
             ),
-            request_queues[replica.name],
-            arrivals,
-            cancellation,
+            name=f"h3-query-{replica.name}-{worker}",
+            daemon=True,
+        )
+        for replica in replicas
+        for worker in range(replica.lanes)
+    )
+    dispatcher_threads = tuple(
+        Thread(
+            target=_dispatch_replica,
+            args=(
+                replica,
+                _replica_request_rows(
+                    replica,
+                    request_directory,
+                    complete,
+                    replicas,
+                    labeler,
+                    selected,
+                ),
+                request_queues[replica.name],
+                arrivals,
+                cancellation,
+            ),
+            name=f"h3-query-dispatch-{replica.name}",
+            daemon=True,
         )
         for replica in replicas
     )
+    for thread in (*worker_threads, *dispatcher_threads):
+        thread.start()
     try:
         while completed_workers < worker_count and not failures:
             try:
                 arrival = arrivals.get(timeout=0.25)
             except Empty:
-                future_error = _finished_future_error(
-                    (*worker_futures, *dispatcher_futures)
-                )
-                if future_error is not None:
-                    raise future_error
                 completed_workers += _drain_arrivals(
-+                    arrivals,
-+                    unpublished,
-+                    failures,
-+                )
+                    arrivals,
+                    unpublished,
+                    failures,
+                )
             else:
                 completed_workers += _accept_arrival(
                     arrival,
@@ -1232,13 +1227,12 @@ def _run_queries(
                 flush_remainder=False,
             )
         if not failures:
-            tuple(future.result() for future in dispatcher_futures)
-            tuple(future.result() for future in worker_futures)
+            tuple(thread.join() for thread in dispatcher_threads)
+            tuple(thread.join() for thread in worker_threads)
     except BaseException as error:  # owner coordinates cancellation and flush
         fatal_error = error
     finally:
         cancellation.set()
-        executor.shutdown(wait=False, cancel_futures=True)
         _drain_arrivals(arrivals, unpublished, failures)
         try:
             _publish_ready_rows(
@@ -1264,6 +1258,7 @@ def _run_queries(
 
 def _query_action(context: RunContext) -> None:
     _run_queries(
+        context.artifact_root,
         context.artifact_root / "requests/queries",
         context.artifact_root / "results/queries",
         context.replicas,
@@ -1273,6 +1268,7 @@ def _query_action(context: RunContext) -> None:
             for value in context.campaign["query_design"]["output_formats"]
         ),
         context.maximum_new_queries,
+        context.selection_only,
     )
 
 
@@ -1294,6 +1290,11 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--selection-only",
+        action="store_true",
+        help="publish the deterministic selection receipt without API calls",
+    )
+    parser.add_argument(
         "operation",
         choices=("queries",),
     )
@@ -1311,6 +1312,7 @@ def main() -> None:
         artifact_root,
         replicas,
         arguments.maximum_new_queries,
+        arguments.selection_only,
     )
     _query_action(context)
 
