@@ -113,7 +113,7 @@
     "pool_receipt": "/Users/mdot/dox/runs/h3-gemma4-pool-20260821/pool-receipt.json",
     "request_shard_rows": 12,
     "result_part_rows": 12,
-    "timeout_seconds": 180,
+    "timeout_seconds": 900,
     "max_attempts": 3,
     "retry_backoff_seconds": 2.0,
     "temperature": 1.0,

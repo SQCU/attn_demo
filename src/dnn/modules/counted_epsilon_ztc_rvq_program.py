@@ -93,6 +93,9 @@ def _count_program_ids_kernel(
     document_step = tl.num_programs(0)
     while document < DOCUMENTS:
         code = tl.load(stage_ids + document * STAGES + stage).to(tl.int64)
+        # Wide finite-scalar ids span up to 63 bits; usage telemetry bins
+        # them per byte vocabulary so the histogram stays CODEBOOK_SIZE.
+        code = code % CODEBOOK_SIZE
         active = stage < tl.load(active_stage_counts + document)
         tl.atomic_add(
             entropy_counts + stage * CODEBOOK_SIZE + code,

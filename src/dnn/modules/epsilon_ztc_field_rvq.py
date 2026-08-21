@@ -182,12 +182,18 @@ class EpsilonZTCFieldRVQ(nn.Module):
             # 256-way stage vocabulary the decomposition is 4 dims x 4
             # levels (FORCED arithmetic: 256 = 4**4; L=2 sign codes are
             # FSQ's degenerate worst case and are not admitted).
-            self.fsq_dims = 4
-            self.fsq_levels = 4
-            if self.fsq_levels ** self.fsq_dims != codebook_size:
+            # Stage geometry comes from the configured id width
+            # (rvq_index_bits), NOT the byte-vocabulary constant: 3 bits
+            # per dim at 8 levels (FSQ sweet spot), so index_bits=63 gives
+            # 21 quantized dims and per-stage ids that fill int64 exactly.
+            # codebook_size remains the byte vocabulary used for prefix
+            # embeddings and usage telemetry (ids are binned per byte).
+            if index_bits % 3 != 0 or index_bits < 3 or index_bits > 63:
                 raise ValueError(
-                    "finite-scalar stage vocabulary must equal levels**dims"
+                    "finite-scalar index bits must be a multiple of 3 in [3, 63]"
                 )
+            self.fsq_levels = 8
+            self.fsq_dims = index_bits // 3
             self.fsq_down = nn.Parameter(
                 torch.randn(
                     stage_count,
@@ -235,49 +241,16 @@ class EpsilonZTCFieldRVQ(nn.Module):
                     dtype=torch.float32,
                 )
             )
-            codes = torch.arange(codebook_size, device=device)[:, None]
-            lanes = torch.arange(self.fsq_dims, device=device)[None, :]
-            digits = (codes // self.fsq_levels ** lanes) % self.fsq_levels
-            self.register_buffer(
-                "fsq_value_table",
-                digits.to(torch.float32) * (2.0 / (self.fsq_levels - 1))
-                - 1.0,
-                persistent=False,
-            )
         nn.init.normal_(
             self.position_embeddings.weight,
             mean=0.0,
             std=document_latent_dim**-0.5,
         )
         with torch.no_grad():
-            if quantizer == "finite_scalar_residual":
-                index_bits = (codebook_size - 1).bit_length()
-                if 1 << index_bits != codebook_size:
-                    raise ValueError(
-                        "finite-scalar route codebook size must be a power of two"
-                    )
-                # route_codes are telemetry/init geometry only on this
-                # path (ids come from arithmetic rounding): store the FSQ
-                # dequant table so progressive-atom alignment matches the
-                # actual quantization cells.
-                codes = torch.arange(codebook_size, device=device)[:, None]
-                lanes = torch.arange(self.fsq_dims, device=device)[None, :]
-                digits = (
-                    codes // self.fsq_levels ** lanes
-                ) % self.fsq_levels
-                values = (
-                    digits.to(torch.float32)
-                    * (2.0 / (self.fsq_levels - 1))
-                    - 1.0
-                )
-                self.route_codes.copy_(
-                    torch.einsum(
-                        "kf,sfd->skd",
-                        values,
-                        self.fsq_up.to(torch.float32),
-                    )
-                )
-            else:
+            if True:
+                # route_codes serve only the learned_residual_vq path; the
+                # finite-scalar path derives everything from arithmetic
+                # dequantization and keeps this table as inert geometry.
                 self.route_codes.normal_()
                 self.route_codes.div_(
                     self.route_codes.norm(dim=-1, keepdim=True).clamp_min(1.0e-12)
@@ -316,9 +289,20 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 # participant at step zero instead of starting at 1% and
                 # crawling under Adam's ~lr-per-step trust region.
                 latent_dim = self.fsq_up.shape[-1]
+                sample_digits = torch.randint(
+                    0,
+                    self.fsq_levels,
+                    (1024, self.stage_count, self.fsq_dims),
+                    device=self.fsq_up.device,
+                )
+                sample_values = (
+                    sample_digits.to(torch.float32)
+                    * (2.0 / (self.fsq_levels - 1))
+                    - 1.0
+                )
                 table = torch.einsum(
-                    "kf,sfd->skd",
-                    self.fsq_value_table,
+                    "ksf,sfd->ksd",
+                    sample_values,
                     self.fsq_up.float(),
                 )
                 table_rms = table.pow(2).mean().sqrt().clamp_min(1.0e-6)
@@ -336,6 +320,10 @@ class EpsilonZTCFieldRVQ(nn.Module):
                     std=float(spread / (latent_dim * table_rms)),
                 )
                 self.field_program_bias_form.zero_()
+                # The learned-table alignment below serves only the
+                # learned_residual_vq path; the finite-scalar decode is
+                # fully derived from the dequant arithmetic.
+                return
             directions = self.route_codes / self.route_codes.norm(
                 dim=-1,
                 keepdim=True,
@@ -375,27 +363,68 @@ class EpsilonZTCFieldRVQ(nn.Module):
             self.atom_biases[:, 0].zero_()
 
 
-    def _program_atoms(self) -> tuple[torch.Tensor, torch.Tensor]:
-        """Per-id decode atoms: learned table or computed bilinear form."""
+    def _dequantize_stage_ids(self, ids: torch.Tensor) -> torch.Tensor:
+        """Arithmetic per-id dequantization: [*] int64 -> [*, dims] values."""
+
+        shifts = 3 * torch.arange(
+            self.fsq_dims, dtype=torch.int64, device=ids.device
+        )
+        digits = (ids[..., None] >> shifts) & 7
+        return digits.to(torch.float32) * (2.0 / (self.fsq_levels - 1)) - 1.0
+
+    def _program_atoms(
+        self,
+        token_ids: torch.Tensor,
+        token_document_offsets: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Decode atoms for one token stream.
+
+        learned_residual_vq: the learned [stages, vocabulary] tables with
+        the caller's token ids untouched.
+
+        finite_scalar_residual: no vocabulary table can exist (ids span
+        the full configured id width, up to 63 bits), and none is needed:
+        atoms are the shared bilinear form applied to the arithmetic
+        dequant of each document's published ids.  The kernel keeps its
+        ABI by receiving a per-document table [stages, documents, 8, dim]
+        and surrogate token ids equal to each token's document index.
+        """
 
         if self.quantizer != "finite_scalar_residual":
-            return self.atom_codes, self.atom_biases
-        latent_table = torch.einsum(
-            "kf,sfd->skd",
-            self.fsq_value_table,
-            self.fsq_up,
+            return self.atom_codes, self.atom_biases, token_ids
+        documents = token_document_offsets.shape[0] - 1
+        capacity = token_ids.shape[0]
+        limit = torch.tensor(
+            capacity - 1, dtype=torch.int64, device=token_ids.device
         )
+        stage_index = torch.arange(
+            self.stage_count, dtype=torch.int64, device=token_ids.device
+        )
+        gather_index = torch.minimum(
+            token_document_offsets[:-1, None] + stage_index[None, :],
+            limit,
+        )
+        ids_dense = token_ids.gather(0, gather_index.reshape(-1)).reshape(
+            documents, self.stage_count
+        )
+        values = self._dequantize_stage_ids(ids_dense)  # [docs, S, dims]
+        latents = torch.einsum("dsf,sfe->dse", values, self.fsq_up)
         codes = torch.einsum(
-            "skd,dfe->skfe",
-            latent_table,
-            self.field_program_form,
+            "dse,eco->sdco", latents, self.field_program_form
         )
         biases = torch.einsum(
-            "skd,df->skf",
-            latent_table,
-            self.field_program_bias_form,
+            "dse,ec->sdc", latents, self.field_program_bias_form
         )
-        return codes + self.atom_codes, biases + self.atom_biases
+        positions = torch.arange(
+            capacity, dtype=token_document_offsets.dtype,
+            device=token_ids.device,
+        )
+        surrogate = (
+            torch.searchsorted(
+                token_document_offsets, positions, right=True
+            ) - 1
+        ).clamp(0, documents - 1).to(token_ids.dtype)
+        return codes.contiguous(), biases.contiguous(), surrogate
 
     @staticmethod
     def _document_ids(
@@ -763,15 +792,20 @@ class EpsilonZTCFieldRVQ(nn.Module):
     ) -> torch.Tensor:
         """Project every retained row without gathered row-by-atom tensors."""
 
+        program_codes, program_biases, program_tokens = self._program_atoms(
+            token_ids,
+            token_document_offsets,
+        )
         return sparse_epsilon_ztc_program_contributions(
             features,
             document_ids,
             document_offsets,
             document_offsets.new_zeros(()),
-            token_ids,
+            program_tokens,
             token_document_offsets,
             active_stage_counts,
-            *self._program_atoms(),
+            program_codes,
+            program_biases,
         )
 
     def _decode_stage_ids(
@@ -816,16 +850,21 @@ class EpsilonZTCFieldRVQ(nn.Module):
             logical_row_count,
             workspace,
         )
+        program_codes, program_biases, program_tokens = self._program_atoms(
+            token_ids,
+            token_document_offsets,
+        )
         return counted_bias(
             sparse_epsilon_ztc_program_contributions(
                 features,
                 document_ids,
                 document_offsets,
                 row_base,
-                token_ids,
+                program_tokens,
                 token_document_offsets,
                 active_stage_counts,
-                *self._program_atoms(),
+                program_codes,
+                program_biases,
                 logical_row_count,
                 output=workspace.program_contributions,
             ),
@@ -904,15 +943,20 @@ class EpsilonZTCFieldRVQ(nn.Module):
             logical_row_count,
             workspace,
         )
+        program_codes, program_biases, program_tokens = self._program_atoms(
+            token_ids,
+            token_document_offsets,
+        )
         contributions = sparse_epsilon_ztc_program_contributions(
             features,
             document_ids,
             bounded_offsets,
             bounded_offsets[:1],
-            token_ids,
+            program_tokens,
             token_document_offsets,
             active_stage_counts,
-            *self._program_atoms(),
+            program_codes,
+            program_biases,
             logical_row_count,
             output=workspace.program_contributions,
         )
@@ -1022,7 +1066,9 @@ class EpsilonZTCFieldRVQ(nn.Module):
             dtype=torch.int64,
             device=stage_ids.device,
         )
-        flat_stage_ids = (stage_ids + stage_offsets).reshape(-1)
+        flat_stage_ids = (
+            stage_ids.remainder(self.codebook_size) + stage_offsets
+        ).reshape(-1)
         active_stage_ids = torch.arange(
             self.stage_count,
             dtype=quantized.active_stage_counts.dtype,
@@ -1144,15 +1190,20 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 quantized.active_stage_counts,
             )
         )
+        program_codes, program_biases, program_tokens = self._program_atoms(
+            token_ids,
+            token_offsets,
+        )
         contributions = sparse_epsilon_ztc_program_contributions(
             features,
             document_ids,
             bounded_offsets,
             bounded_offsets[:1],
-            token_ids,
+            program_tokens,
             token_offsets,
             quantized.active_stage_counts,
-            *self._program_atoms(),
+            program_codes,
+            program_biases,
             logical_row_count,
             output=workspace.program_contributions,
         )

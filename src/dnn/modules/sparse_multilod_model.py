@@ -679,9 +679,13 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         """Embed public RVQ IDs with their stage identity for causal prefixes."""
 
         codebook_size = self.config.epsilon_ztc_field.rvq_codebook_size
+        # Wide finite-scalar ids exceed the byte vocabulary; the causal
+        # prefix embeds each token's low byte (TODO: full 8-byte radix
+        # embedding of the id, matching the position-embedding treatment
+        # of 63-bit Morton ordinals).
         filled_ids = fill_route_embedding_ids(
             workspace,
-            code.token_ids,
+            code.token_ids.remainder(codebook_size),
             code.token_document_offsets,
             code.active_stage_counts,
             output_ids,

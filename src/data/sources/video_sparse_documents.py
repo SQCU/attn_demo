@@ -305,19 +305,20 @@ def _stage_batch_operands(
         slot.execution = None
         slot.batch_signature = batch_signature
     batch = slot.batch
-    batch.sample_ids.copy_(staged.sample_ids, non_blocking=True)
-    batch.document_packet_ids.copy_(
+    query = batch.query
+    query.sample_ids.copy_(staged.sample_ids, non_blocking=True)
+    query.document_packet_ids.copy_(
         resident.plan.document_packet_ids[group_document_rows],
         non_blocking=True,
     )
-    batch.packet_image_sizes.fill_(0)
-    batch.packet_image_sizes[:, 0].fill_(image_height)
-    batch.packet_image_sizes[:, 1].fill_(image_width)
+    query.packet_image_sizes.fill_(0)
+    query.packet_image_sizes[:, 0].fill_(image_height)
+    query.packet_image_sizes[:, 1].fill_(image_width)
     batch.analysis_relative_epsilon.fill_(
         2.0**source.epsilon_minimum_log2
     )
     fill_source_epsilon_schedule(
-        batch.sample_ids,
+        query.sample_ids,
         source.epsilon_anchors,
         batch.relative_epsilon,
         batch.log_relative_epsilon,
@@ -327,7 +328,7 @@ def _stage_batch_operands(
         maximum_log2=source.epsilon_maximum_log2,
     )
     rejection = draw_rejection_operands(
-        batch.sample_ids,
+        query.sample_ids,
         sampling_seed=source.rejection_family.sampling_seed,
         w_own_bounds=source.rejection_family.w_own_bounds,
         w_sibling_deviation_bounds=(
@@ -341,7 +342,7 @@ def _stage_batch_operands(
     batch.rejection_w_concentration.copy_(rejection[2])
     batch.rejection_budget.copy_(rejection[3])
     batch.rejection_tiebreak_seed.copy_(rejection[4])
-    batch.provenance_i64[:, 0].copy_(batch.sample_ids)
+    batch.provenance_i64[:, 0].copy_(query.sample_ids)
     batch.provenance_i64[:, 1].fill_(media_id)
     batch.provenance_i64[:, 2].copy_(
         resident.plan.demand.sampled_packet_ids[group_document_rows]
@@ -387,15 +388,15 @@ def stage_batch(
         )
         batch = slot.batch
         compile_avc_moment_demand_out(
-            batch.queries,
-            image_sizes=batch.image_sizes,
-            levels=batch.levels,
-            document_packet_ids=batch.document_packet_ids,
-            active_document_count=batch.active_document_count,
-            active_scale_count=batch.active_scale_count,
+            batch.query.queries,
+            image_sizes=batch.query.image_sizes,
+            levels=batch.query.levels,
+            document_packet_ids=batch.query.document_packet_ids,
+            active_document_count=batch.query.active_document_count,
+            active_scale_count=batch.query.active_scale_count,
             work_group_ids=batch.publication.work_group_ids,
             work_local_units=batch.publication.work_local_units,
-            publish_topology=batch.publish_topology,
+            publish_topology=batch.query.publish_topology,
             topology_macroblocks_per_packet=(
                 source.corpus.maximum_macroblock_width
                 * source.corpus.maximum_macroblock_height
@@ -429,10 +430,10 @@ def stage_batch(
             )
         result = decode_avc_sparse_coefficients_out(
             resident.program,
-            batch.queries,
-            batch.packet_image_sizes,
-            batch.document_packet_ids,
-            batch.active_document_count,
+            batch.query.queries,
+            batch.query.packet_image_sizes,
+            batch.query.document_packet_ids,
+            batch.query.active_document_count,
             source.corpus.device_picture_values[resident.plan.media_id],
             slot.execution,
         )

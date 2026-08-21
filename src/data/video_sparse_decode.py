@@ -55,6 +55,7 @@ from .video_sample_schedule import (
     compile_avc_sample_schedule_out,
 )
 from .video_serial_ring import AvcScheduledVideoProgram
+from .video_sparse_decode_types import AvcSparseSampleProgram
 from .video_sparse_coefficient_publication import (
     AvcSparseCoefficientPublicationContinuation,
     AvcSparseCoefficientPublicationOperands,
@@ -89,12 +90,6 @@ class AvcSparseDecodeWorkspace(NamedTuple):
 
     sample: AvcSparseSampleWorkspace
     publication: AvcSparsePublicationWorkspace
-
-
-class AvcSparseSampleProgram(NamedTuple):
-    """Resident direct-address sparse samples reusable by publications."""
-
-    samples: AvcMacroblockSampleRelation
 
 
 class AvcSparseDecodeResult(NamedTuple):
@@ -256,6 +251,9 @@ def reconstruct_avc_sparse_sample_program_out(
     )
     return AvcSparseSampleProgram(
         samples=samples,
+        unique_macroblock_keys=queries.relation.unique_macroblock_keys,
+        identity_hash_keys=queries.identity_hash_keys,
+        identity_hash_rows=queries.identity_hash_rows,
     )
 
 
@@ -279,7 +277,7 @@ def publish_avc_sparse_coefficients_from_samples_out(
     )
     moments = avc_query_child_moments_out(
         queries,
-        sample_program.samples,
+        sample_program,
         packet_image_sizes,
         workspace.publication.work_group_ids,
         workspace.publication.active_scale_count,

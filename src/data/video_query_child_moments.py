@@ -8,7 +8,7 @@ import torch
 
 from .sparse_haar_moment_relation import HaarCoefficientMomentRelation
 from .video_moment_query import AvcMomentQueryWorkspace
-from .video_sample_reconstruction import AvcMacroblockSampleRelation
+from .video_sparse_decode_types import AvcSparseSampleProgram
 
 
 class AvcQueryChildMomentWorkspace(NamedTuple):
@@ -69,7 +69,7 @@ def allocate_avc_query_child_moment_workspace(
 
 def avc_query_child_moments_out(
     queries: AvcMomentQueryWorkspace,
-    samples: AvcMacroblockSampleRelation,
+    sample_program: AvcSparseSampleProgram,
     image_sizes: torch.Tensor,
     work_group_ids: torch.Tensor,
     active_scale_count: torch.Tensor,
@@ -79,6 +79,7 @@ def avc_query_child_moments_out(
     """Publish exact requested RGB child moments from reconstructed AVC rows."""
 
     relation = queries.relation
+    samples = sample_program.samples
     torch.ops.attn_demo_video_cuda.avc_query_child_moments_out(
         relation.document_ids,
         relation.work_ids,
@@ -91,6 +92,8 @@ def avc_query_child_moments_out(
         relation.contribution_unique_rows,
         relation.contribution_count,
         relation.unique_macroblock_keys,
+        sample_program.identity_hash_keys,
+        sample_program.identity_hash_rows,
         image_sizes,
         samples.values,
         samples.states,
