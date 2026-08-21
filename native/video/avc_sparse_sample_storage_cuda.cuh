@@ -1,6 +1,7 @@
 #pragma once
 
 #include "avc_program_cuda.cuh"
+#include "avc_sparse_demand_cuda.cuh"
 #include <cstdint>
 
 namespace attn_demo::video {
@@ -12,8 +13,9 @@ constexpr int kAvcPredeblockSamples = 1;
 constexpr int kAvcDeblockedSamples = 2;
 
 struct AvcSparseSampleStorage {
-  const std::int64_t* sample_rows;
-  std::int64_t sample_row_capacity;
+  const std::int64_t* hash_keys;
+  const std::int64_t* hash_rows;
+  std::int64_t hash_capacity;
   const std::int64_t* unique_keys;
   const std::int32_t* requirements;
   std::int64_t unique_capacity;
@@ -35,10 +37,9 @@ __device__ inline std::int64_t avc_sample_storage_row(
       address >= storage.macroblocks_per_packet) {
     return -1;
   }
-  const std::int64_t position =
-      packet * storage.macroblocks_per_packet + address;
-  return position < storage.sample_row_capacity
-      ? storage.sample_rows[position] : -1;
+  return avc_sparse_demand_find(
+      (packet << 32) | (static_cast<std::int64_t>(address) & 0xffffffffll),
+      storage.hash_keys,storage.hash_rows,storage.hash_capacity);
 }
 
 __device__ inline bool avc_sample_macroblock_available(

@@ -6,6 +6,8 @@
 #include <c10/cuda/CUDAStream.h>
 #include <torch/library.h>
 
+#include <cub/device/device_scan.cuh>
+
 #include <algorithm>
 #include <cstdint>
 
@@ -66,7 +68,7 @@ __global__ void initialize_avc_moment_query_kernel(
     std::int64_t hash_capacity,
     std::uint8_t* query_valid,
     std::int64_t* query_contribution_begins,
-    std::int32_t* query_contribution_lengths,
+    std::int64_t* query_contribution_lengths,
     std::int64_t query_capacity,
     std::int64_t* contribution_count,
     std::int64_t* unique_count,
@@ -114,23 +116,7 @@ __global__ void compile_avc_moment_queries_kernel(
     std::int32_t* query_bounds,
     float* query_normalization_spans,
     std::uint8_t* query_valid,
-    std::int64_t* query_contribution_begins,
-    std::int32_t* query_contribution_lengths,
-    std::int64_t* contribution_unique_rows,
-    std::int64_t* contribution_query_ids,
-    std::int64_t contribution_capacity,
-    std::int64_t* contribution_count,
-    std::int64_t* unique_keys,
-    std::int64_t* unique_program_rows,
-    std::int32_t* unique_sample_requirements,
-    std::int64_t unique_capacity,
-    std::int64_t* unique_count,
-    std::int64_t* hash_keys,
-    std::int64_t* hash_rows,
-    std::int64_t hash_capacity,
-    const std::uint8_t* publish_topology,
-    std::int64_t topology_macroblocks_per_packet,
-    std::int32_t* status) {
+    std::int64_t* query_contribution_lengths) {
   const std::int64_t query =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   if (query >= query_capacity) return;
@@ -206,15 +192,65 @@ __global__ void compile_avc_moment_queries_kernel(
     column_count = column_terminal - column_begin;
     count = (row_terminal - row_begin) * column_count;
   }
-  const std::int64_t begin = count == 0 ? 0 : atomicAdd(
-      reinterpret_cast<unsigned long long*>(contribution_count),
-      static_cast<unsigned long long>(count));
-  query_contribution_begins[query] = begin;
-  query_contribution_lengths[query] = static_cast<std::int32_t>(count);
-  if (begin + count > contribution_capacity) atomicExch(status,1);
-  const std::int64_t packet = live ? document_packet_ids[document] : 0;
+  query_contribution_lengths[query] = count;
+}
+
+__global__ void finish_avc_moment_query_scan_kernel(
+    const std::int64_t* contribution_lengths,
+    std::int64_t query_capacity,
+    std::int64_t contribution_capacity,
+    std::int64_t* contribution_begins,
+    std::int64_t* contribution_count,
+    std::int32_t* status) {
+  if (blockIdx.x != 0 || threadIdx.x != 0) return;
+  const std::int64_t count = query_capacity == 0
+      ? 0
+      : contribution_begins[query_capacity - 1] +
+          contribution_lengths[query_capacity - 1];
+  contribution_begins[query_capacity] = count;
+  *contribution_count = count;
+  if (count > contribution_capacity) atomicExch(status,1);
+}
+
+__global__ void scatter_avc_moment_contributions_kernel(
+    const std::int64_t* image_sizes,
+    const std::int64_t* document_packet_ids,
+    const std::int64_t* query_document_ids,
+    const std::int32_t* query_bounds,
+    const std::uint8_t* query_valid,
+    const std::int64_t* query_contribution_begins,
+    const std::int64_t* query_contribution_lengths,
+    std::int64_t query_capacity,
+    std::int64_t* contribution_unique_rows,
+    std::int64_t* contribution_query_ids,
+    std::int64_t contribution_capacity,
+    std::int64_t* unique_keys,
+    std::int64_t* unique_program_rows,
+    std::int32_t* unique_sample_requirements,
+    std::int64_t unique_capacity,
+    std::int64_t* unique_count,
+    std::int64_t* hash_keys,
+    std::int64_t* hash_rows,
+    std::int64_t hash_capacity,
+    const std::uint8_t* publish_topology,
+    std::int64_t topology_macroblocks_per_packet,
+    std::int32_t* status) {
+  const std::int64_t warp =
+      (static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x) >> 5;
+  const int lane = threadIdx.x & 31;
+  if (warp >= query_capacity || query_valid[warp] == 0) return;
+  const std::int64_t document = query_document_ids[warp];
+  const std::int64_t width = image_sizes[document * 2 + 1];
+  const std::int64_t row_begin = query_bounds[warp * 4] >> 4;
+  const std::int64_t column_begin = query_bounds[warp * 4 + 1] >> 4;
+  const std::int64_t column_terminal =
+      (static_cast<std::int64_t>(query_bounds[warp * 4 + 3]) + 15) >> 4;
+  const std::int64_t column_count = column_terminal - column_begin;
+  const std::int64_t count = query_contribution_lengths[warp];
+  const std::int64_t begin = query_contribution_begins[warp];
+  const std::int64_t packet = document_packet_ids[document];
   const std::int64_t macroblock_width = (width + 15) >> 4;
-  for (std::int64_t local = 0; local < count; ++local) {
+  for (std::int64_t local = lane; local < count; local += 32) {
     const std::int64_t row = row_begin + local / column_count;
     const std::int64_t column = column_begin + local % column_count;
     const std::int64_t address = row * macroblock_width + column;
@@ -232,7 +268,7 @@ __global__ void compile_avc_moment_queries_kernel(
     const std::int64_t target = begin + local;
     if (target < contribution_capacity) {
       contribution_unique_rows[target] = unique;
-      contribution_query_ids[target] = query;
+      contribution_query_ids[target] = warp;
     }
   }
 }
@@ -270,6 +306,7 @@ void compile_avc_moment_demand_cuda_out(
     const at::Tensor& contribution_unique_rows,
     const at::Tensor& contribution_query_ids,
     const at::Tensor& contribution_count,
+    const at::Tensor& contribution_scan_workspace,
     const at::Tensor& unique_keys,
     const at::Tensor& unique_program_rows,
     const at::Tensor& unique_sample_requirements,
@@ -307,6 +344,14 @@ void compile_avc_moment_demand_cuda_out(
                   unique_sample_requirements.numel() == unique_keys.numel() &&
                   processed_sample_requirements.numel() == unique_keys.numel(),
               "AVC moment sparse identity/requirement carriers are invalid");
+  TORCH_CHECK(
+      query_contribution_begins.scalar_type() == at::kLong &&
+          query_contribution_begins.numel() == query_valid.numel() + 1 &&
+          query_contribution_lengths.scalar_type() == at::kLong &&
+          query_contribution_lengths.numel() == query_valid.numel() &&
+          contribution_scan_workspace.is_cuda() &&
+          contribution_scan_workspace.scalar_type() == at::kByte,
+      "AVC moment contribution scan carriers are invalid");
   TORCH_CHECK(hash_keys.scalar_type() == at::kLong &&
                   hash_rows.scalar_type() == at::kLong &&
                   hash_keys.numel() == hash_rows.numel() &&
@@ -336,7 +381,7 @@ void compile_avc_moment_demand_cuda_out(
       hash_keys.data_ptr<std::int64_t>(),hash_rows.data_ptr<std::int64_t>(),
       hash_keys.numel(),query_valid.data_ptr<std::uint8_t>(),
       query_contribution_begins.data_ptr<std::int64_t>(),
-      query_contribution_lengths.data_ptr<std::int32_t>(),query_capacity,
+      query_contribution_lengths.data_ptr<std::int64_t>(),query_capacity,
       contribution_count.data_ptr<std::int64_t>(),
       unique_count.data_ptr<std::int64_t>(),status.data_ptr<std::int32_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
@@ -356,11 +401,32 @@ void compile_avc_moment_demand_cuda_out(
       query_work_ids.data_ptr<std::int64_t>(),query_cells.data_ptr<std::int32_t>(),
       query_quadrants.data_ptr<std::int32_t>(),query_bounds.data_ptr<std::int32_t>(),
       query_normalization_spans.data_ptr<float>(),query_valid.data_ptr<std::uint8_t>(),
+      query_contribution_lengths.data_ptr<std::int64_t>());
+  std::size_t scan_bytes = contribution_scan_workspace.numel();
+  cub::DeviceScan::ExclusiveSum(
+      contribution_scan_workspace.data_ptr(),scan_bytes,
+      query_contribution_lengths.data_ptr<std::int64_t>(),
+      query_contribution_begins.data_ptr<std::int64_t>(),query_capacity,stream);
+  finish_avc_moment_query_scan_kernel<<<1,1,0,stream>>>(
+      query_contribution_lengths.data_ptr<std::int64_t>(),query_capacity,
+      contribution_unique_rows.numel(),
       query_contribution_begins.data_ptr<std::int64_t>(),
-      query_contribution_lengths.data_ptr<std::int32_t>(),
+      contribution_count.data_ptr<std::int64_t>(),status.data_ptr<std::int32_t>());
+  constexpr int kContributionScatterThreads = 128;
+  constexpr int kContributionWarps = kContributionScatterThreads / 32;
+  scatter_avc_moment_contributions_kernel<<<
+      static_cast<unsigned>((query_capacity + kContributionWarps - 1) /
+          kContributionWarps),
+      kContributionScatterThreads,0,stream>>>(
+      image_sizes.data_ptr<std::int64_t>(),
+      document_packet_ids.data_ptr<std::int64_t>(),
+      query_document_ids.data_ptr<std::int64_t>(),
+      query_bounds.data_ptr<std::int32_t>(),query_valid.data_ptr<std::uint8_t>(),
+      query_contribution_begins.data_ptr<std::int64_t>(),
+      query_contribution_lengths.data_ptr<std::int64_t>(),query_capacity,
       contribution_unique_rows.data_ptr<std::int64_t>(),
       contribution_query_ids.data_ptr<std::int64_t>(),
-      contribution_unique_rows.numel(),contribution_count.data_ptr<std::int64_t>(),
+      contribution_unique_rows.numel(),
       unique_keys.data_ptr<std::int64_t>(),
       unique_program_rows.data_ptr<std::int64_t>(),
       unique_sample_requirements.data_ptr<std::int32_t>(),unique_keys.numel(),
@@ -370,6 +436,21 @@ void compile_avc_moment_demand_cuda_out(
       topology_macroblocks_per_packet,
       status.data_ptr<std::int32_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
+std::int64_t avc_moment_query_scan_workspace_bytes_cuda(
+    const at::Tensor& contribution_lengths) {
+  TORCH_CHECK(
+      contribution_lengths.is_cuda() &&
+          contribution_lengths.scalar_type() == at::kLong,
+      "AVC moment scan sizing requires CUDA int64 lengths");
+  const auto guard = c10::cuda::CUDAGuard(contribution_lengths.device());
+  const auto stream = c10::cuda::getCurrentCUDAStream();
+  std::size_t bytes = 0;
+  cub::DeviceScan::ExclusiveSum(
+      nullptr,bytes,static_cast<const std::int64_t*>(nullptr),
+      static_cast<std::int64_t*>(nullptr),contribution_lengths.numel(),stream);
+  return static_cast<std::int64_t>(bytes);
 }
 
 void resolve_avc_moment_queries_cuda_out(
@@ -391,6 +472,9 @@ void resolve_avc_moment_queries_cuda_out(
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
+      "avc_moment_query_scan_workspace_bytes(Tensor contribution_lengths) "
+      "-> int");
+  library.def(
       "compile_avc_moment_demand_out(Tensor image_sizes, Tensor levels, "
       "Tensor document_packet_ids, Tensor active_document_count, "
       "Tensor active_scale_count, Tensor work_group_ids, "
@@ -402,6 +486,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(i!) query_contribution_lengths, "
       "Tensor(j!) contribution_unique_rows, "
       "Tensor(k!) contribution_query_ids, Tensor(l!) contribution_count, "
+      "Tensor contribution_scan_workspace, "
       "Tensor(m!) unique_keys, Tensor(n!) unique_program_rows, "
       "Tensor(o!) unique_sample_requirements, "
       "Tensor(p!) processed_sample_requirements, Tensor(q!) unique_count, "
@@ -413,6 +498,9 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
+  library.impl(
+      "avc_moment_query_scan_workspace_bytes",
+      &attn_demo::video::avc_moment_query_scan_workspace_bytes_cuda);
   library.impl(
       "compile_avc_moment_demand_out",
       &attn_demo::video::compile_avc_moment_demand_cuda_out);

@@ -34,6 +34,7 @@ class AvcMomentQueryWorkspace(NamedTuple):
     relation: AvcMomentQueryRelation
     identity_hash_keys: torch.Tensor
     identity_hash_rows: torch.Tensor
+    contribution_scan_workspace: torch.Tensor
     publish_all: torch.Tensor
     document_capacity: int
     cells_per_brick: int
@@ -57,8 +58,10 @@ def allocate_avc_moment_query_workspace(
     device = reference.device
     query_capacity = work_capacity * cells_per_brick * 4
     hash_capacity = _power_of_two_at_least(2 * unique_macroblock_capacity)
-    return AvcMomentQueryWorkspace(
-        relation=AvcMomentQueryRelation(
+    contribution_lengths = torch.empty(
+        query_capacity, dtype=torch.int64, device=device
+    )
+    relation = AvcMomentQueryRelation(
             document_ids=torch.empty(
                 query_capacity, dtype=torch.int64, device=device
             ),
@@ -81,11 +84,9 @@ def allocate_avc_moment_query_workspace(
                 query_capacity, dtype=torch.uint8, device=device
             ),
             contribution_begins=torch.empty(
-                query_capacity, dtype=torch.int64, device=device
+                query_capacity + 1, dtype=torch.int64, device=device
             ),
-            contribution_lengths=torch.empty(
-                query_capacity, dtype=torch.int32, device=device
-            ),
+            contribution_lengths=contribution_lengths,
             contribution_unique_rows=torch.empty(
                 contribution_capacity, dtype=torch.int64, device=device
             ),
@@ -109,12 +110,22 @@ def allocate_avc_moment_query_workspace(
             ),
             unique_count=torch.empty((), dtype=torch.int64, device=device),
             status=torch.empty((), dtype=torch.int32, device=device),
-        ),
+        )
+    scan_workspace_bytes = int(
+        torch.ops.attn_demo_video_cuda.avc_moment_query_scan_workspace_bytes(
+            contribution_lengths
+        )
+    )
+    return AvcMomentQueryWorkspace(
+        relation=relation,
         identity_hash_keys=torch.empty(
             hash_capacity, dtype=torch.int64, device=device
         ),
         identity_hash_rows=torch.empty(
             hash_capacity, dtype=torch.int64, device=device
+        ),
+        contribution_scan_workspace=torch.empty(
+            scan_workspace_bytes, dtype=torch.uint8, device=device
         ),
         publish_all=torch.zeros((), dtype=torch.uint8, device=device),
         document_capacity=document_capacity,
@@ -160,6 +171,7 @@ def compile_avc_moment_demand_out(
         output.contribution_unique_rows,
         output.contribution_query_ids,
         output.contribution_count,
+        workspace.contribution_scan_workspace,
         output.unique_macroblock_keys,
         output.unique_program_rows,
         output.unique_sample_requirements,

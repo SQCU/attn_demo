@@ -144,7 +144,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& unique_count,
     const at::Tensor& unique_keys,
     const at::Tensor& unique_requirements,
-    const at::Tensor& sample_rows,
+    const at::Tensor& hash_keys,
+    const at::Tensor& hash_rows,
     const at::Tensor& wave_offsets,
     const at::Tensor& wave_rows,
     std::int64_t wave_count,
@@ -179,7 +180,10 @@ void reconstruct_avc_sparse_samples_cuda_out(
       unique_requirements.is_cuda() &&
           unique_requirements.scalar_type() == at::kInt &&
           unique_requirements.numel() == unique_keys.numel() &&
-          sample_rows.is_cuda() && sample_rows.scalar_type() == at::kLong,
+          hash_keys.is_cuda() && hash_keys.scalar_type() == at::kLong &&
+          hash_rows.is_cuda() && hash_rows.scalar_type() == at::kLong &&
+          hash_rows.numel() == hash_keys.numel() &&
+          (hash_keys.numel() & (hash_keys.numel() - 1)) == 0,
       "AVC sparse reconstruction key storage is invalid");
   TORCH_CHECK(
       wave_offsets.is_cuda() && wave_offsets.scalar_type() == at::kLong &&
@@ -192,7 +196,6 @@ void reconstruct_avc_sparse_samples_cuda_out(
   TORCH_CHECK(
       topology.is_cuda() && topology.scalar_type() == at::kByte &&
           topology.size(1) == sizeof(AvcMacroblockTopologyRow) &&
-          sample_rows.numel() == topology.size(0) &&
           predictions.is_cuda() && predictions.scalar_type() == at::kByte &&
           predictions.size(1) == sizeof(AvcPredictionProgramRow) &&
           transforms.is_cuda() && transforms.scalar_type() == at::kByte &&
@@ -228,7 +231,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
       demand_status.data_ptr(),0,
       demand_status.numel() * sizeof(std::int32_t),stream));
   AvcSparseSampleStorage storage{
-      sample_rows.data_ptr<std::int64_t>(),sample_rows.numel(),
+      hash_keys.data_ptr<std::int64_t>(),hash_rows.data_ptr<std::int64_t>(),
+      hash_keys.numel(),
       unique_keys.data_ptr<std::int64_t>(),
       unique_requirements.data_ptr<std::int32_t>(),unique_keys.numel(),
       sample_values.data_ptr<std::uint8_t>(),
@@ -357,7 +361,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
       "reconstruct_avc_sparse_samples_out(Tensor demand_offsets, "
       "Tensor unique_count, Tensor unique_keys, Tensor unique_requirements, "
-      "Tensor sample_rows, Tensor wave_offsets, "
+      "Tensor hash_keys, Tensor hash_rows, Tensor wave_offsets, "
       "Tensor wave_rows, int wave_count, int macroblocks_per_packet, "
       "Tensor image_sizes, Tensor topology, Tensor predictions, "
       "Tensor transforms, Tensor slices, Tensor pictures, "

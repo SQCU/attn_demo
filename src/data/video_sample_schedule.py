@@ -10,7 +10,6 @@ from .video_moment_query import AvcMomentQueryRelation
 
 
 class AvcSampleScheduleRelation(NamedTuple):
-    sample_rows: torch.Tensor
     wave_counts: torch.Tensor
     wave_offsets: torch.Tensor
     wave_cursors: torch.Tensor
@@ -46,11 +45,6 @@ def allocate_avc_sample_schedule_relation(
         .avc_sample_schedule_workspace_bytes(wave_counts)
     )
     return AvcSampleScheduleRelation(
-        sample_rows=torch.empty(
-            packet_capacity * macroblocks_per_packet,
-            dtype=torch.int64,
-            device=wave_counts.device,
-        ),
         wave_counts=wave_counts,
         wave_offsets=torch.empty(
             bucket_count + 1,
@@ -87,7 +81,6 @@ def compile_avc_sample_schedule_out(
         output.packet_capacity,
         output.macroblocks_per_packet,
         output.wave_count,
-        output.sample_rows,
         output.wave_counts,
         output.wave_offsets,
         output.wave_cursors,
