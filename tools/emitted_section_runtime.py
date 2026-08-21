@@ -106,6 +106,25 @@ def bind(kernel_path: Path, device: str = "cuda", baked: dict | None = None) -> 
         baked_values[name] = value
     live_placeholders = [p for p in placeholders if p not in baked_values]
 
+    pad_cache: dict = {}
+
+    def padded_copy(key, tensor, padded_leading):
+        """Persistent zero-tailed pad buffer per operand: allocated once at
+        first (warmup) call, ONE copy kernel per call thereafter — the
+        zeros fill never re-enters a captured graph (tail rows are never
+        written by any call, so zero stays zero)."""
+
+        shape = (padded_leading,) + tuple(tensor.shape[1:]) if tensor.dim() != 3 else                 (tensor.shape[0], padded_leading) + tuple(tensor.shape[2:])
+        buffer = pad_cache.get(key)
+        if buffer is None or tuple(buffer.shape) != shape or buffer.dtype != tensor.dtype:
+            buffer = tensor.new_zeros(shape)
+            pad_cache[key] = buffer
+        if tensor.dim() == 3:
+            buffer[:, :tensor.shape[1]].copy_(tensor)
+        else:
+            buffer[:tensor.shape[0]].copy_(tensor)
+        return buffer
+
     def section_call(*externals) -> tuple:
         if len(externals) != len(live_placeholders):
             return None, (f"arity_mismatch: {len(externals)} externals for "
@@ -149,13 +168,7 @@ def bind(kernel_path: Path, device: str = "cuda", baked: dict | None = None) -> 
             return None, f"tile_divisible_violation: K={k_dim}%{TK} N={n_dim}%{TN}"
         padded = (rows + TM - 1) // TM * TM
         if padded != rows:  # pad ONLY the M axis
-            if batched:
-                buffer = b.new_zeros((batch, padded, k_dim), dtype=a.dtype)
-                buffer[:, :rows] = a
-            else:
-                buffer = b.new_zeros((padded, k_dim), dtype=a.dtype)
-                buffer[:rows] = a
-            a = buffer
+            a = padded_copy(("a", a_root), a, padded)
 
         launch_args = []
         for name in placeholders:
@@ -180,10 +193,8 @@ def bind(kernel_path: Path, device: str = "cuda", baked: dict | None = None) -> 
                         side = side.view(1, 1, -1)
                     elif side.dim() == 2 and side.shape[0] == 1:  # traced (1, N) row
                         side = side.view(1, 1, -1)
-                elif side.dim() == 2 and side.shape[0] == rows:  # element operand pads with A
-                    buffer = side.new_zeros((padded, side.shape[1]))
-                    buffer[:rows] = side
-                    side = buffer
+                elif side.dim() == 2 and side.shape[0] == rows and padded != rows:
+                    side = padded_copy(("side", name), side, padded)  # element operand pads with A
                 elif side.dim() == 1:
                     side = side.view(1, -1)
                 launch_args.append(side)
