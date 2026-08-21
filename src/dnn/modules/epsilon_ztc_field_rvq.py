@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import os
+
 import torch
 
 from src.dnn.modules.counted_document_ids import counted_document_ids
@@ -1167,6 +1169,26 @@ class EpsilonZTCFieldRVQ(nn.Module):
             logical_row_count,
             workspace,
         )
+        if os.environ.get("RVQ_FIT_DEBUG"):
+            with torch.no_grad():
+                live = int(logical_row_count.item())
+                s = source[:live].float()
+                r = reconstructed[:live].float()
+                b = self.base_field.float()[None, :]
+                sc = s - s.mean(0, keepdim=True)
+                rc = r - r.mean(0, keepdim=True)
+                corr = (sc * rc).sum() / (
+                    sc.norm() * rc.norm()
+                ).clamp_min(1.0e-6)
+                print(
+                    "RVQ_FIT_DEBUG "
+                    f"rows={live} corr={corr.item():.4f} "
+                    f"base_mse={(s - b).square().mean().item():.4f} "
+                    f"decode_mse={(s - r).square().mean().item():.4f} "
+                    f"src_ms={s.square().mean().item():.4f} "
+                    f"contrib_ms={(r - b).square().mean().item():.4f}",
+                    flush=True,
+                )
         counted_rows = torch.arange(
             source.shape[0], dtype=torch.int64, device=source.device
         )
