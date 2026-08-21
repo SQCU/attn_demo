@@ -350,22 +350,39 @@ def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | N
         stop = None
         visited = {site_node[index]}
         current = site_node[index]
+        seed_line = None
+        if "@" in entry["site"]:
+            tail = entry["site"].rsplit("@", 1)[1]
+            seed_line = int(tail) if tail.isdigit() else None
         for _hop in range(CHAIN_HORIZON):
             consumers = [c for c in succs.get(current, ()) if c not in visited]
             if not consumers:
                 stop = ("no_consumers", None)
                 break
             chosen = None
+            passthrough = None
             for consumer in consumers:
+                line = (nodes[consumer].get("py") or {}).get("line")
+                # Same-line consumers are the seed expression's own call/leaf
+                # twin, never a frontier: pass through them transparently.
+                # (Restructure regression caught by the waterfall: the
+                # classifying walk stopped at 'method:fc1' — the twin.)
+                if seed_line is not None and line == seed_line:
+                    passthrough = consumer
+                    continue
                 name = pointwise_name(consumer)
                 if name is not None and chosen is None:
                     chosen = (consumer, name)
                 elif chosen is not None:
                     untaken.append({
                         "node": consumer,
-                        "line": (nodes[consumer].get("py") or {}).get("line"),
+                        "line": line,
                         "label": operator_label(nodes[consumer]),
                     })
+            if chosen is None and passthrough is not None:
+                visited.add(passthrough)
+                current = passthrough
+                continue
             if chosen is None:
                 stop = ("non_pointwise_frontier",
                         operator_label(nodes[consumers[0]]))
