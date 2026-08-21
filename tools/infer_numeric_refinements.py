@@ -397,10 +397,8 @@ def analyze(sample_dir: Path, owners=None, absorb_horizon: int = 24) -> dict | N
                    for x in a_section.region for y in b_section.region)
 
     def _classify(value, path, left, right, a_section, b_section):
-        if path and path[0] == 2:
-            return "loop_carry"
         if path and path[0] == 1:
-            return "access_pattern"
+            return "loop_carry"
         return "type"
 
     glued_sections, sheaf_obstructions = sheafify(sheaf_sections, _adjacent, _classify)

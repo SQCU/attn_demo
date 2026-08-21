@@ -88,9 +88,14 @@ def build_sections(sample_dir: Path) -> tuple:
         node_id = node["id"]
         features = {}
         for value in incident.get(node_id, ()):  # one term per incident value
+            # Interface terms describe the VALUE: its type and carry fact.
+            # Access patterns are NODE-local (a producer writes, a consumer
+            # reads — that asymmetry is dataflow, not disagreement) and
+            # therefore never enter the interface; encoding them there made
+            # every write->read seam a false obstruction and no chain could
+            # ever extend past its own GEMM.
             features[value] = (
                 type_term(node_types.get(node_id), fresh),
-                node_access.get(node_id, Var(f"acc{next(fresh)}")),
                 ("carried", carried[value]) if value in carried else ("free",),
             )
         if not features:
@@ -197,10 +202,8 @@ def main() -> None:
                    for x in a.region for y in b.region)
 
     def classify(value, path, left, right, a, b) -> str:
-        if path and path[0] == 2:
-            return "loop_carry"
         if path and path[0] == 1:
-            return "access_pattern"
+            return "loop_carry"
         return "type"
 
     glued, obstructions = sheafify(sections, adjacent, classify)
