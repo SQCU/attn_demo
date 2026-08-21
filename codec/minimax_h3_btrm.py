@@ -46,11 +46,11 @@ class H3MaskedTrajectoryProgram(NamedTuple):
     pairs: H3BTRMPairProgram
 
 
-class H3MaskedTrajectoryRollout(NamedTuple):
-    """Every mixed-window state and every completed teacher-suffix result."""
+class H3ProjectedMaskedTrajectoryRollout(NamedTuple):
+    """Compact features for every window prefix and completed mask endpoint."""
 
-    window_states: torch.Tensor
-    final_states: torch.Tensor
+    window_features: torch.Tensor
+    final_features: torch.Tensor
 
 
 class H3BTRMArchive(NamedTuple):
@@ -138,41 +138,39 @@ def construct_masked_h3_trajectory_program(
     return H3MaskedTrajectoryProgram(prefix, window, suffix, pairs)
 
 
-def run_masked_h3_trajectory(
+def run_projected_masked_h3_trajectory(
     initial_state: torch.Tensor,
     context: H3DenoisingContext,
     program: H3MaskedTrajectoryProgram,
     teacher_policy: torch.nn.Module,
     student_policy: torch.nn.Module,
-) -> H3MaskedTrajectoryRollout:
-    """Execute the complete short mask hypercube inside one ordinary trajectory."""
+    feature_map: "H3BTRMFeatureMap",
+) -> H3ProjectedMaskedTrajectoryRollout:
+    """Execute each unique cube edge once and retain only projected frontiers."""
 
     prefix_state = initial_state
     for step in program.prefix:
         prefix_state = teacher_policy(prefix_state, context, step)
 
     mask_count = program.pairs.masks.shape[0]
-    state = prefix_state[:, None].expand(
-        prefix_state.shape[0],
-        mask_count,
-        *prefix_state.shape[1:],
-    )
-    states = [state]
-    state_tail = (1,) * (state.ndim - 2)
-    for ordinal, step in enumerate(program.window):
+    state = prefix_state[:, None]
+    projected = feature_map.project_mask_states(state)
+    features = [projected.repeat(1, mask_count, 1)]
+    for step in program.window:
         teacher_state = teacher_policy(state, context, step)
         student_state = student_policy(state, context, step)
-        teacher_bit = program.pairs.masks[:, ordinal].reshape(
-            1,
-            mask_count,
-            *state_tail,
+        state = torch.cat((student_state, teacher_state), dim=1)
+        projected = feature_map.project_mask_states(state)
+        features.append(
+            projected.repeat(1, mask_count // projected.shape[1], 1)
         )
-        state = torch.where(teacher_bit, teacher_state, student_state)
-        states.append(state)
 
     for step in program.suffix:
         state = teacher_policy(state, context, step)
-    return H3MaskedTrajectoryRollout(torch.stack(states, dim=0), state)
+    return H3ProjectedMaskedTrajectoryRollout(
+        torch.stack(features, dim=0),
+        feature_map.project_mask_states(state),
+    )
 
 
 def append_btrm_archive(
@@ -225,27 +223,25 @@ class H3BTRMFeatureMap(torch.nn.Module):
         self.register_buffer("projection", projection)
         self.register_buffer("feature_radius", torch.tensor(float(feature_radius)))
 
-    def forward(self, rollout: H3MaskedTrajectoryRollout) -> torch.Tensor:
-        window = torch.einsum(
-            "tbm...h,hr->tbm...r",
-            rollout.window_states,
-            self.projection,
-        )
-        final = torch.einsum(
+    def project_mask_states(self, states: torch.Tensor) -> torch.Tensor:
+        """Project and pool a ``[batch, mask, ..., hidden]`` frontier."""
+
+        projected = torch.einsum(
             "bm...h,hr->bm...r",
-            rollout.final_states,
+            states,
             self.projection,
         )
-        window_reduce_dims = tuple(range(3, window.ndim - 1))
-        final_reduce_dims = tuple(range(2, final.ndim - 1))
-        pooled_window = window.mean(dim=window_reduce_dims)
-        pooled_final = final.mean(dim=final_reduce_dims)
-        increments = pooled_window[1:] - pooled_window[:-1]
-        start = pooled_window[0]
+        reduce_dims = tuple(range(2, projected.ndim - 1))
+        return projected.mean(dim=reduce_dims)
+
+    def forward(self, rollout: H3ProjectedMaskedTrajectoryRollout) -> torch.Tensor:
+        window = rollout.window_features
+        increments = window[1:] - window[:-1]
+        start = window[0]
         features = torch.cat(
             (
                 start,
-                pooled_final,
+                rollout.final_features,
                 increments.permute(1, 2, 0, 3).reshape(
                     start.shape[0],
                     start.shape[1],
@@ -407,7 +403,7 @@ __all__ = [
     "H3DenoisingContext",
     "H3FlowTransition",
     "H3MaskedTrajectoryProgram",
-    "H3MaskedTrajectoryRollout",
+    "H3ProjectedMaskedTrajectoryRollout",
     "H3BTRMFeatureMap",
     "LinearH3BTRMHeads",
     "append_btrm_archive",
@@ -415,5 +411,5 @@ __all__ = [
     "construct_masked_h3_trajectory_program",
     "online_h3_btrm_objectives",
     "online_newton_btrm_head_step",
-    "run_masked_h3_trajectory",
+    "run_projected_masked_h3_trajectory",
 ]

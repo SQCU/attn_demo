@@ -30,11 +30,11 @@ from codec.minimax_h3_btrm import (
     H3BTRMObjectives,
     H3DenoisingContext,
     H3MaskedTrajectoryProgram,
-    H3MaskedTrajectoryRollout,
+    H3ProjectedMaskedTrajectoryRollout,
     LinearH3BTRMHeads,
     online_h3_btrm_objectives,
     online_newton_btrm_head_step,
-    run_masked_h3_trajectory,
+    run_projected_masked_h3_trajectory,
 )
 from codec.minimax_h3_output_compiler import (
     refit_adaln_free_output_heads,
@@ -217,7 +217,7 @@ class H3BTRMRuntime(NamedTuple):
 class H3BTRMStep(NamedTuple):
     """One complete online BTRM game step before the student role update."""
 
-    rollout: H3MaskedTrajectoryRollout
+    rollout: H3ProjectedMaskedTrajectoryRollout
     features: torch.Tensor
     objectives: H3BTRMObjectives
     head_update: H3BTRMHeadUpdate
@@ -786,12 +786,13 @@ def run_h3_btrm_step(
 ) -> H3BTRMStep:
     """Execute every mask, form both game losses, and update online heads."""
 
-    rollout = run_masked_h3_trajectory(
+    rollout = run_projected_masked_h3_trajectory(
         initial_state,
         context,
         program.trajectory,
         program.teacher_policy,
         student_policy,
+        program.feature_map,
     )
     features = program.feature_map(rollout)
     objectives = online_h3_btrm_objectives(
