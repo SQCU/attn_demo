@@ -80,35 +80,34 @@ class BalancedSpanSchedule(NamedTuple):
     maximum_step_ratio: float
 
 
-class ContinuationDirective(NamedTuple):
+class SemanticDirective(NamedTuple):
     directive_id: str
+    semantic_relation: str
     instruction: str
 
 
 class QueryAxes(NamedTuple):
     presentations: tuple[str, ...]
-    sentence_counts: tuple[int, ...]
-    directives: tuple[ContinuationDirective, ...]
-    observation_rollout_radix: int
-    continuation_rollout_radix: int
-    materialized_continuations_per_span: int
+    block_sentence_counts: tuple[int, ...]
+    directives: tuple[SemanticDirective, ...]
+    output_formats: tuple[str, ...]
 
 
 class QueryRequest(NamedTuple):
     query_id: str
-    phase: str
     span_id: str
     collection_id: str
     media_id: str
     presentation_id: str
-    parent_query_id: str
     directive_id: str
-    sentence_count: int
-    rollout_ordinal: int
+    semantic_relation: str
+    length_pair_ordinal: int
+    descriptive_sentence_count: int
+    requesting_sentence_count: int
+    output_format: str
     sampling_seed: int
     system_prompt: str
-    prefix_prompt: str
-    suffix_prompt: str
+    user_prompt: str
     prompt_sha256: str
     anchor_paths: tuple[str, ...]
     anchor_sha256: tuple[str, ...]
@@ -118,23 +117,52 @@ class QueryRequest(NamedTuple):
     end_seconds: float
 
 
-class ContinuationCompilation(NamedTuple):
-    requests: tuple[QueryRequest, ...]
-    unresolved_parent_query_ids: tuple[str, ...]
+_QUERY_SYSTEM = (
+    "You are writing one multimodal query for a video synthesis model. Study "
+    "the supplied images together as ordered temporal evidence. Decide what "
+    "the sequence means, then decide what video should be synthesized in the "
+    "requested semantic relationship to that meaning. You may use as much "
+    "private autoregressive deliberation as is useful before committing to the "
+    "answer. The final payload has exactly two contiguous blocks: descriptive "
+    "first and requesting second. Each block is a list of complete sentence "
+    "strings in the requested transport format."
+)
 
 
-_OBSERVATION_SYSTEM = (
-    "Reason from ordered visual evidence literally and temporally. Separate "
-    "what each anchor visibly establishes from the transition you infer. Do "
-    "not identify a series or production and do not invent unsupported events. "
-    "Return only the object required by the supplied JSON schema."
-)
-_CONTINUATION_SYSTEM = (
-    "Reason from ordered reference frames and their structured factual "
-    "annotation, then write a concrete audiovisual continuation. Preserve the "
-    "established initial facts, follow the requested intervention exactly, and "
-    "return only the object required by the supplied JSON schema."
-)
+_OUTPUT_FORMAT_INSTRUCTIONS = {
+    "yaml": (
+        "Emit one valid YAML mapping with exactly two keys in this order: "
+        "descriptive, then requesting. Each value is a YAML sequence of "
+        "double-quoted sentence strings. Do not use a document preamble, tags, "
+        "comments, or a Markdown code fence."
+    ),
+    "xml": (
+        "Emit one valid XML <response> element containing exactly one "
+        "<descriptive> element followed by exactly one <requesting> element. "
+        "Each block contains only <sentence> elements, one complete sentence "
+        "per element. Escape XML text and emit no declaration, attributes, "
+        "comments, or Markdown code fence."
+    ),
+    "markdown": (
+        "Emit Markdown with exactly the heading ## Descriptive, its unordered "
+        "list of sentence strings, then the heading ## Requesting and its "
+        "unordered list of sentence strings. Every list item begins with '- ' "
+        "and contains one complete sentence. Emit no other headings, prose, "
+        "metadata, or code fence."
+    ),
+    "json": (
+        "Emit one valid JSON object with exactly two keys in this order: "
+        '"descriptive", then "requesting". Each value is an array of JSON '
+        "strings with one complete sentence per element. Emit no Markdown code "
+        "fence or surrounding commentary."
+    ),
+    "tagged_text": (
+        "Emit exactly [DESCRIPTIVE] on its own line, then one '- ' list item "
+        "per descriptive sentence, then [/DESCRIPTIVE] on its own line, then "
+        "[REQUESTING] on its own line, one '- ' list item per requesting "
+        "sentence, and [/REQUESTING] on its own line. Emit nothing else."
+    ),
+}
 
 
 def _digest(*parts: object, size: int = 16) -> str:
@@ -506,19 +534,18 @@ def construct_balanced_span_schedule(
 def construct_query_axes(mapping: Mapping[str, Any]) -> QueryAxes:
     return QueryAxes(
         presentations=tuple(str(value) for value in mapping["presentations"]),
-        sentence_counts=tuple(int(value) for value in mapping["sentence_counts"]),
+        block_sentence_counts=tuple(
+            int(value) for value in mapping["block_sentence_counts"]
+        ),
         directives=tuple(
-            ContinuationDirective(
+            SemanticDirective(
                 directive_id=str(value["directive_id"]),
+                semantic_relation=str(value["semantic_relation"]),
                 instruction=str(value["instruction"]),
             )
             for value in mapping["directives"]
         ),
-        observation_rollout_radix=int(mapping["observation_rollout_radix"]),
-        continuation_rollout_radix=int(mapping["continuation_rollout_radix"]),
-        materialized_continuations_per_span=int(
-            mapping["materialized_continuations_per_span"]
-        ),
+        output_formats=tuple(str(value) for value in mapping["output_formats"]),
     )
 
 
@@ -531,53 +558,129 @@ def _presentation_anchors(
     return paths, hashes
 
 
+_PRESENTATION_INSTRUCTIONS = {
+    "start_end": (
+        "Two images are supplied. The first is the beginning of one contiguous "
+        "three-second video span and the second is its end; the temporal middle "
+        "is deliberately unshown. Infer the intervening action from those "
+        "ordered endpoints."
+    ),
+    "start_middle_end": (
+        "Three images are supplied in temporal order from one contiguous "
+        "three-second video span: beginning, temporal middle, then end. Read "
+        "them as one sequence rather than three unrelated still images."
+    ),
+}
+
+
+def _keyed_permutation(
+    values: Sequence[Any],
+    campaign_seed: int,
+    namespace: str,
+    *coordinates: object,
+) -> tuple[Any, ...]:
+    indexed = tuple(enumerate(values))
+    return tuple(
+        value
+        for _, value in sorted(
+            indexed,
+            key=lambda item: (
+                _digest(
+                    campaign_seed,
+                    namespace,
+                    *coordinates,
+                    item[0],
+                    item[1],
+                    size=16,
+                ),
+                item[0],
+            ),
+        )
+    )
+
+
+def _query_prompt(
+    presentation_id: str,
+    directive: SemanticDirective,
+    descriptive_sentence_count: int,
+    requesting_sentence_count: int,
+    output_format: str,
+) -> str:
+    return (
+        f"{_PRESENTATION_INSTRUCTIONS[presentation_id]}\n\n"
+        "The descriptive block tells the downstream MiniMax H3 model what this "
+        "input image sequence means. Write exactly "
+        f"{descriptive_sentence_count} complete sentence strings that form a "
+        "coherent interpretation of the visible subjects, setting, temporal "
+        "change, implied action, and salient audiovisual meaning. Ground the "
+        "interpretation in the supplied images, but do not reduce it to an "
+        "inventory of frames.\n\n"
+        "The requesting block tells MiniMax H3 what video to synthesize relative "
+        "to that interpretation. Write exactly "
+        f"{requesting_sentence_count} complete sentence strings that together "
+        "form concrete video-synthesis guidance. Apply this semantic relation "
+        f"between the interpreted input and requested output: {directive.instruction}\n\n"
+        "Privately reason back and forth between the visual interpretation and "
+        "the counterfactual request for as long as useful before emitting the "
+        "final blocks. Do not expose scratch work as a third block. The final "
+        "payload must not echo query, span, collection, media, presentation, or "
+        "directive identifiers; filenames; hashes; timestamps; image ordinals "
+        "or role labels; sentence-count fields; schema versions; or other "
+        "experimental metadata. The only labels may be the two transport-level "
+        "block names required below.\n\n"
+        f"{_OUTPUT_FORMAT_INSTRUCTIONS[output_format]}"
+    )
+
+
 def _request(
     *,
-    phase: str,
     span: Mapping[str, Any],
     presentation_id: str,
-    parent_query_id: str,
-    directive_id: str,
-    sentence_count: int,
-    rollout_ordinal: int,
+    directive: SemanticDirective,
+    length_pair_ordinal: int,
+    descriptive_sentence_count: int,
+    requesting_sentence_count: int,
+    output_format: str,
     campaign_seed: int,
-    system_prompt: str,
-    prefix_prompt: str,
-    suffix_prompt: str,
     anchor_paths: tuple[str, ...],
     anchor_sha256: tuple[str, ...],
 ) -> QueryRequest:
+    user_prompt = _query_prompt(
+        presentation_id,
+        directive,
+        descriptive_sentence_count,
+        requesting_sentence_count,
+        output_format,
+    )
     query_id = "h3query-" + _digest(
         campaign_seed,
-        phase,
         span["span_id"],
         presentation_id,
-        parent_query_id,
-        directive_id,
-        sentence_count,
-        rollout_ordinal,
+        directive.directive_id,
+        length_pair_ordinal,
+        descriptive_sentence_count,
+        requesting_sentence_count,
+        output_format,
         size=16,
     )
     prompt_sha256 = hashlib.sha256(
-        "\0".join((system_prompt, prefix_prompt, suffix_prompt)).encode(
-            "utf-8"
-        )
+        "\0".join((_QUERY_SYSTEM, user_prompt)).encode("utf-8")
     ).hexdigest()
     return QueryRequest(
         query_id=query_id,
-        phase=phase,
         span_id=str(span["span_id"]),
         collection_id=str(span["collection_id"]),
         media_id=str(span["media_id"]),
         presentation_id=presentation_id,
-        parent_query_id=parent_query_id,
-        directive_id=directive_id,
-        sentence_count=sentence_count,
-        rollout_ordinal=rollout_ordinal,
+        directive_id=directive.directive_id,
+        semantic_relation=directive.semantic_relation,
+        length_pair_ordinal=length_pair_ordinal,
+        descriptive_sentence_count=descriptive_sentence_count,
+        requesting_sentence_count=requesting_sentence_count,
+        output_format=output_format,
         sampling_seed=_seed(campaign_seed, "sampling", query_id),
-        system_prompt=system_prompt,
-        prefix_prompt=prefix_prompt,
-        suffix_prompt=suffix_prompt,
+        system_prompt=_QUERY_SYSTEM,
+        user_prompt=user_prompt,
         prompt_sha256=prompt_sha256,
         anchor_paths=anchor_paths,
         anchor_sha256=anchor_sha256,
@@ -588,152 +691,72 @@ def _request(
     )
 
 
-def compile_observation_requests(
+def compile_query_requests(
     spans: Sequence[Mapping[str, Any]],
-    query_axes: QueryAxes,
-    campaign_seed: int,
-) -> tuple[QueryRequest, ...]:
-    """Compile exactly one factual request per span/presentation pair."""
-
-    requests: list[QueryRequest] = []
-    for span in spans:
-        for presentation_id in query_axes.presentations:
-            anchor_paths, anchor_sha256 = _presentation_anchors(
-                span, presentation_id
-            )
-            anchor_roles = (
-                ("start", "end")
-                if len(anchor_paths) == 2
-                else ("start", "middle", "end")
-            )
-            sentence_count = query_axes.sentence_counts[
-                _seed(
-                    campaign_seed,
-                    "observation-sentences",
-                    span["span_id"],
-                    presentation_id,
-                )
-                % len(query_axes.sentence_counts)
-            ]
-            requests.append(
-                _request(
-                    phase="observation",
-                    span=span,
-                    presentation_id=presentation_id,
-                    parent_query_id="",
-                    directive_id="factual_observation",
-                    sentence_count=sentence_count,
-                    rollout_ordinal=0,
-                    campaign_seed=campaign_seed,
-                    system_prompt=_OBSERVATION_SYSTEM,
-                    prefix_prompt=(
-                        "The supplied images are ordered temporal anchors from "
-                        "one contiguous three-second span. "
-                    ),
-                    suffix_prompt=(
-                        "Populate anchor_observations using exactly the role "
-                        f"keys {', '.join(anchor_roles)}; then "
-                        "temporal_inference, then sentences. In exactly "
-                        f"{sentence_count} sentence-array elements, describe the "
-                        "starting state, ending state, visible subjects, setting, "
-                        "composition, art treatment, and only the motion supported "
-                        "between the anchors. Each element must be one complete "
-                        "sentence."
-                    ),
-                    anchor_paths=anchor_paths,
-                    anchor_sha256=anchor_sha256,
-                )
-            )
-    return tuple(requests)
-
-
-def _successful_results(
-    observation_results: Sequence[Mapping[str, Any]],
-) -> dict[str, Mapping[str, Any]]:
-    ordered = sorted(
-        (
-            result
-            for result in observation_results
-            if str(result["status"]) == "success"
-            and str(result["parsed_text"]).strip()
-        ),
-        key=lambda result: (
-            str(result["query_id"]),
-            str(result["completed_at"]),
-        ),
-    )
-    return {str(result["query_id"]): result for result in ordered}
-
-
-def compile_continuation_requests(
-    observation_requests: Sequence[Mapping[str, Any]],
-    observation_results: Sequence[Mapping[str, Any]],
     query_axes: QueryAxes | Mapping[str, Any],
     campaign_seed: int,
-) -> ContinuationCompilation:
-    """Compile twenty variants per successful factual parent.
-
-    Missing parents remain explicit addresses in ``unresolved_parent_query_ids``;
-    they are never converted into fabricated continuation prompts.
-    """
+) -> tuple[QueryRequest, ...]:
+    """Compile the forty one-pass, two-block requests for every span."""
 
     axes = (
         query_axes
         if isinstance(query_axes, QueryAxes)
         else construct_query_axes(query_axes)
     )
-    successes = _successful_results(observation_results)
-    unresolved = tuple(
-        str(request["query_id"])
-        for request in observation_requests
-        if str(request["query_id"]) not in successes
-    )
-    resolved = tuple(
-        (parent, successes[str(parent["query_id"])])
-        for parent in observation_requests
-        if str(parent["query_id"]) in successes
-    )
     requests: list[QueryRequest] = []
-    for parent, result in resolved:
-        parent_id = str(parent["query_id"])
-        factual = str(
-            result.get("structured_response_json", result["parsed_text"])
-        ).strip()
-        span = {
-            **dict(parent),
-            "anchor_paths": tuple(parent["anchor_paths"]),
-            "anchor_sha256": tuple(parent["anchor_sha256"]),
-        }
-        prefix = (
-            "The ordered anchors have this factual annotation object:\n"
-            f"{factual}\n\nPreserve those initial facts. "
-        )
-        for directive in axes.directives:
-            for sentence_count in axes.sentence_counts:
-                requests.append(
+    for span in spans:
+        for presentation_id in axes.presentations:
+            anchor_paths, anchor_sha256 = _presentation_anchors(
+                span, presentation_id
+            )
+            for directive in axes.directives:
+                descriptive_counts = _keyed_permutation(
+                    axes.block_sentence_counts,
+                    campaign_seed,
+                    "descriptive-counts",
+                    span["span_id"],
+                    presentation_id,
+                    directive.directive_id,
+                )
+                requesting_counts = _keyed_permutation(
+                    axes.block_sentence_counts,
+                    campaign_seed,
+                    "requesting-counts",
+                    span["span_id"],
+                    presentation_id,
+                    directive.directive_id,
+                )
+                output_formats = _keyed_permutation(
+                    axes.output_formats,
+                    campaign_seed,
+                    "output-formats",
+                    span["span_id"],
+                    presentation_id,
+                    directive.directive_id,
+                )
+                requests.extend(
                     _request(
-                        phase="continuation",
                         span=span,
-                        presentation_id=str(parent["presentation_id"]),
-                        parent_query_id=parent_id,
-                        directive_id=directive.directive_id,
-                        sentence_count=sentence_count,
-                        rollout_ordinal=0,
+                        presentation_id=presentation_id,
+                        directive=directive,
+                        length_pair_ordinal=length_pair_ordinal,
+                        descriptive_sentence_count=descriptive_sentence_count,
+                        requesting_sentence_count=requesting_sentence_count,
+                        output_format=output_format,
                         campaign_seed=campaign_seed,
-                        system_prompt=_CONTINUATION_SYSTEM,
-                        prefix_prompt=prefix,
-                        suffix_prompt=(
-                            f"{directive.instruction} Populate retained_facts, "
-                            "then continuation_outline, then sentences. Write "
-                            f"exactly {sentence_count} sentence-array elements, "
-                            "each containing one complete sentence."
-                        ),
-                        anchor_paths=tuple(
-                            str(value) for value in parent["anchor_paths"]
-                        ),
-                        anchor_sha256=tuple(
-                            str(value) for value in parent["anchor_sha256"]
-                        ),
+                        anchor_paths=anchor_paths,
+                        anchor_sha256=anchor_sha256,
+                    )
+                    for length_pair_ordinal, (
+                        descriptive_sentence_count,
+                        requesting_sentence_count,
+                        output_format,
+                    ) in enumerate(
+                        zip(
+                            descriptive_counts,
+                            requesting_counts,
+                            output_formats,
+                        )
                     )
                 )
-    return ContinuationCompilation(tuple(requests), unresolved)
+    return tuple(requests)

@@ -131,6 +131,26 @@ def read_packet_descriptors_out(
     )
 
 
+def enqueue_packet_descriptors_out(
+    reference: torch.Tensor,
+    descriptors: torch.Tensor,
+    packet_media_ids: torch.Tensor,
+    packet_file_offsets: torch.Tensor,
+    packet_sizes: torch.Tensor,
+    output_offsets: torch.Tensor,
+    output_bytes: torch.Tensor,
+) -> None:
+    torch.ops.attn_demo_video_bitstream.enqueue_packet_descriptors_out(
+        reference,
+        descriptors,
+        packet_media_ids,
+        packet_file_offsets,
+        packet_sizes,
+        output_offsets,
+        output_bytes,
+    )
+
+
 def index_length_prefixed_nals(
     packet_bytes: torch.Tensor,
     packet_offsets: torch.Tensor,
@@ -242,4 +262,5 @@ __all__ = [
     "parse_avc_slice_headers",
     "read_packet_bytes_out",
     "read_packet_descriptors_out",
+    "enqueue_packet_descriptors_out",
 ]

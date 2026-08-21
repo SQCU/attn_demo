@@ -11,7 +11,6 @@ import torch
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.source_epsilon_sampling_triton import fill_source_epsilon_schedule
 from src.data.sparse_coefficient_rejection_kernels import (
-    compact_sampled_epsilon_publication,
     draw_rejection_operands,
 )
 from src.data.video_decode_compiler import (
@@ -57,6 +56,7 @@ class StagedVideoSparseBatch:
     def __init__(self, slot_index: int, sample_ids: torch.Tensor) -> None:
         self.slot_index = slot_index
         self.sample_ids = sample_ids
+        self.presentation_begin = 0
         self.document_count = 0
         self.maximum_scale_count = 0
         self.program = None
@@ -89,12 +89,7 @@ def _empty_slot(source: VideoSparseDocumentSource) -> SimpleNamespace:
         batch=None,
         execution=None,
         batch_signature=None,
-        status_event=torch.cuda.Event(blocking=False),
         reuse_event=torch.cuda.Event(blocking=False),
-        host_status=torch.empty(8, dtype=torch.int32, pin_memory=True),
-        host_logical_row_count=torch.empty(
-            (), dtype=torch.int64, pin_memory=True
-        ),
         acquired=False,
     )
 
@@ -126,6 +121,7 @@ def open_source(
         stages=(),
         slots=(),
         next_slot=0,
+        next_presentation_row=0,
         document_capacity=int(workspace["initial_document_capacity"]),
         scale_capacity=int(workspace["initial_scale_capacity"]),
         target_coarsest_dimension=int(
@@ -206,6 +202,7 @@ def plan_sample_ids(
         ),
     )
     source.plan = plan
+    source.next_presentation_row = 0
     first_program_storage = select_avc_program_storage(
         plan.program_storage, 0
     )
@@ -250,6 +247,8 @@ def acquire_batch(
     source.next_slot = (index + 1) % len(source.slots)
     staged = source.stages[index]
     staged.sample_ids = slot.sample_ids[:document_count]
+    staged.presentation_begin = source.next_presentation_row
+    source.next_presentation_row += document_count
     staged.document_count = document_count
     staged.program = None
     staged.coefficients = None
@@ -361,11 +360,13 @@ def stage_batch(
     staged.maximum_scale_count = maximum_scale_count
     if source.plan is None:
         plan_sample_ids(source, staged.sample_ids[None], maximum_scale_count)
-    sample_rows = torch.searchsorted(
-        source.plan.sampling.sample_ids,
-        staged.sample_ids,
+    presentation = slice(
+        staged.presentation_begin,
+        staged.presentation_begin + staged.document_count,
     )
-    demand_ids = source.plan.decoding.demand.sampled_demand_ids[sample_rows]
+    demand_ids = (
+        source.plan.decoding.demand.sampled_demand_ids[presentation]
+    )
     program_slots = source.plan.decoding.demand_slot_ids[demand_ids]
     program_slot = int(program_slots[0])
     slot = source.slots[staged.slot_index]
@@ -375,9 +376,8 @@ def stage_batch(
                 source.resident_horizon, program_slot
             )
         )
-        group_document_rows = torch.searchsorted(
-            resident.plan.sample_rows,
-            sample_rows,
+        group_document_rows = (
+            source.plan.decoding.sample_program_rows[presentation]
         )
         slot = _stage_batch_operands(
             source,
@@ -439,20 +439,6 @@ def stage_batch(
         staged.program = resident.staged_program
         staged.execution = slot.execution
         staged.coefficients = result.coefficients
-        statuses = (
-            batch.queries.relation.status,
-            slot.execution.sample.direct_prediction_status,
-            slot.execution.publication.color.status,
-            slot.execution.sample.schedule.status,
-            slot.execution.publication.moments.status,
-            slot.execution.publication.haar.status,
-        )
-        for index, status in enumerate(statuses):
-            slot.host_status[index].copy_(status, non_blocking=True)
-        slot.host_logical_row_count.copy_(
-            result.coefficients.logical_row_count, non_blocking=True
-        )
-        slot.status_event.record(source.stream)
         next_program_slot = program_slot + 1
         program_count = source.plan.decoding.slot_demand_offsets.numel() - 1
         if next_program_slot < program_count:
@@ -464,14 +450,8 @@ def stage_batch(
 
 
 def retire_batch(source: VideoSparseDocumentSource, staged):
-    slot = source.slots[staged.slot_index]
-    slot.status_event.synchronize()
-    status = tuple(int(value) for value in slot.host_status[:6])
-    if any(value != 0 for value in status):
-        raise RuntimeError(f"direct video sparse decode statuses {status}")
-    return compact_sampled_epsilon_publication(
-        staged.coefficients, int(slot.host_logical_row_count)
-    )
+    del source
+    return staged.coefficients
 
 
 def release_batch(source, staged, consumer_stream: torch.cuda.Stream) -> None:

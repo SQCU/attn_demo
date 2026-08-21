@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Run the immutable Minimax H3 anime query pool against the Gemma replicas.
+"""Sample the immutable Minimax H3 two-block query pool from Gemma replicas.
 
-The Mac remains the authority for requests and results.  A replica sees only
-the finite start/middle/end anchor tree, while every completed transport batch
-is published locally as a no-clobber Parquet part.  Scheduling is by immutable
-``(span, presentation)`` groups so the forty requests derived from one span
-remain on one replica and reuse its multimodal prefix cache.
+The Mac owns every experimental coordinate.  Gemma sees ordered reference
+images and one prose request, reasons for as long as needed, then emits only a
+descriptive sentence list and a requesting sentence list in the prompt-selected
+literal format.  Raw API envelopes, reasoning, final text, and locally parsed
+blocks are continuously published as no-clobber Parquet parts.
 """
 
 from argparse import ArgumentParser
@@ -17,22 +17,23 @@ from itertools import groupby
 import json
 import os
 from pathlib import Path
+from queue import Queue
+import re
 import sys
 import time
 from typing import Any, Iterable, Mapping, NamedTuple, Sequence
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as element_tree
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import yaml
 
 from direct_style import admit_open_file_capacity
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-
-from codec.minimax_h3_query_campaign import compile_continuation_requests
-
 
 class Replica(NamedTuple):
     name: str
@@ -55,17 +56,19 @@ class RequestGroup(NamedTuple):
 
 class TransportResult(NamedTuple):
     raw_response: str
-    parsed_text: str
+    response_content: str
+    response_reasoning: str
+    response_reasoning_content: str
     error: str
     http_status: int
     retryable: bool
 
 
-class StructuredResponse(NamedTuple):
-    parsed_text: str
-    sentences: tuple[str, ...]
-    structured_response_json: str
-    reasoning_trace_json: str
+class ParsedBlocks(NamedTuple):
+    descriptive: str
+    requesting: str
+    descriptive_sentences: tuple[str, ...]
+    requesting_sentences: tuple[str, ...]
     parse_status: str
     error: str
 
@@ -227,102 +230,6 @@ def _remote_file_url(replica: Replica, anchor_path: str) -> str:
     return "file://" + str(Path(replica.remote_anchor_root) / relative)
 
 
-_RESPONSE_SCHEMA_VERSION = "minimax_h3_query_response/v1"
-
-
-def _response_schema(row: Mapping[str, Any]) -> dict[str, Any]:
-    phase = str(row["phase"])
-    sentence_count = int(row["sentence_count"])
-    sentence_array = {
-        "type": "array",
-        "items": {"type": "string", "minLength": 1},
-        "minItems": sentence_count,
-        "maxItems": sentence_count,
-    }
-    common = {
-        "schema_version": {
-            "type": "string",
-            "const": _RESPONSE_SCHEMA_VERSION,
-        },
-        "phase": {"type": "string", "const": phase},
-    }
-    if phase == "observation":
-        anchor_count = len(row["anchor_paths"])
-        anchor_roles = (
-            ("start", "end")
-            if anchor_count == 2
-            else ("start", "middle", "end")
-        )
-        visible_facts = {
-            "type": "array",
-            "items": {"type": "string", "minLength": 1},
-            "minItems": 1,
-            "maxItems": 32,
-        }
-        properties = {
-            **common,
-            "anchor_observations": {
-                "type": "object",
-                "properties": {
-                    role: visible_facts for role in anchor_roles
-                },
-                "required": list(anchor_roles),
-                "additionalProperties": False,
-            },
-            "temporal_inference": {
-                "type": "array",
-                "items": {"type": "string", "minLength": 1},
-                "minItems": 1,
-                "maxItems": 32,
-            },
-            "sentences": sentence_array,
-        }
-        required = [
-            "schema_version",
-            "phase",
-            "anchor_observations",
-            "temporal_inference",
-            "sentences",
-        ]
-    else:
-        properties = {
-            **common,
-            "retained_facts": {
-                "type": "array",
-                "items": {"type": "string", "minLength": 1},
-                "minItems": 1,
-                "maxItems": 32,
-            },
-            "continuation_outline": {
-                "type": "array",
-                "items": {"type": "string", "minLength": 1},
-                "minItems": 1,
-                "maxItems": 32,
-            },
-            "sentences": sentence_array,
-        }
-        required = [
-            "schema_version",
-            "phase",
-            "retained_facts",
-            "continuation_outline",
-            "sentences",
-        ]
-    return {
-        "type": "json_schema",
-        "json_schema": {
-            "name": f"minimax_h3_{phase}_{sentence_count}_sentences",
-            "strict": True,
-            "schema": {
-                "type": "object",
-                "properties": properties,
-                "required": required,
-                "additionalProperties": False,
-            },
-        },
-    }
-
-
 def _payload(
     row: Mapping[str, Any], replica: Replica, labeler: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -333,12 +240,7 @@ def _payload(
         }
         for anchor_path in row["anchor_paths"]
     ]
-    content.extend(
-        (
-            {"type": "text", "text": str(row["prefix_prompt"])},
-            {"type": "text", "text": str(row["suffix_prompt"])},
-        )
-    )
+    content.append({"type": "text", "text": str(row["user_prompt"])})
     return {
         "model": replica.model,
         "messages": (
@@ -352,96 +254,28 @@ def _payload(
         "repetition_penalty": float(labeler["repetition_penalty"]),
         "frequency_penalty": float(labeler["frequency_penalty"]),
         "presence_penalty": float(labeler["presence_penalty"]),
-        "max_tokens": int(labeler["max_tokens"]),
+        "max_completion_tokens": int(labeler["max_completion_tokens"]),
         "seed": int(row["sampling_seed"]),
-        "response_format": _response_schema(row),
+        "chat_template_kwargs": {
+            "enable_thinking": True,
+            "preserve_thinking": False,
+        },
+        "include_reasoning": True,
     }
 
 
-def _response_text(response: Mapping[str, Any]) -> str:
-    content = response["choices"][0]["message"]["content"]
-    if isinstance(content, str):
-        return content.strip()
-    return "".join(
-        str(item["text"])
-        for item in content
-        if isinstance(item, Mapping) and "text" in item
-    ).strip()
-
-
-def _structured_response(
-    content: str, row: Mapping[str, Any]
-) -> StructuredResponse:
-    try:
-        document = json.loads(content)
-    except json.JSONDecodeError as error:
-        return StructuredResponse(
-            "", (), "", "", "invalid_json", str(error)
+def _message_text(value: Any) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, Sequence):
+        return "".join(
+            str(item["text"])
+            for item in value
+            if isinstance(item, Mapping) and "text" in item
         )
-    if not isinstance(document, Mapping):
-        return StructuredResponse(
-            "", (), json.dumps(document), "", "invalid_object", ""
-        )
-    canonical = json.dumps(document, sort_keys=True, separators=(",", ":"))
-    phase = str(row["phase"])
-    if document.get("schema_version") != _RESPONSE_SCHEMA_VERSION:
-        return StructuredResponse(
-            "", (), canonical, "", "schema_version_mismatch", ""
-        )
-    if document.get("phase") != phase:
-        return StructuredResponse("", (), canonical, "", "phase_mismatch", "")
-    values = document.get("sentences")
-    if not isinstance(values, list):
-        return StructuredResponse(
-            "", (), canonical, "", "sentences_not_array", ""
-        )
-    if any(not isinstance(value, str) or not value.strip() for value in values):
-        return StructuredResponse(
-            "", (), canonical, "", "sentence_item_invalid", ""
-        )
-    sentences = tuple(value.strip() for value in values)
-    if len(sentences) != int(row["sentence_count"]):
-        return StructuredResponse(
-            " ".join(sentences),
-            sentences,
-            canonical,
-            "",
-            "sentence_count_mismatch",
-            "",
-        )
-    reasoning_keys = (
-        ("anchor_observations", "temporal_inference")
-        if phase == "observation"
-        else ("retained_facts", "continuation_outline")
-    )
-    reasoning_valid = (
-        isinstance(document.get("anchor_observations"), Mapping)
-        and isinstance(document.get("temporal_inference"), list)
-        if phase == "observation"
-        else all(isinstance(document.get(key), list) for key in reasoning_keys)
-    )
-    if not reasoning_valid:
-        return StructuredResponse(
-            " ".join(sentences),
-            sentences,
-            canonical,
-            "",
-            "reasoning_shape_mismatch",
-            "",
-        )
-    reasoning = json.dumps(
-        {key: document[key] for key in reasoning_keys},
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return StructuredResponse(
-        " ".join(sentences),
-        sentences,
-        canonical,
-        reasoning,
-        "matched",
-        "",
-    )
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def _send_once(

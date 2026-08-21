@@ -1,0 +1,290 @@
+{
+ "sample": "transformers_models_cohere2_moe_modeling_cohere2_moe__Cohere2MoeRMSNorm_forward",
+ "trt_leg_sections": 0,
+ "seed_sections": 20,
+ "glued_sections": 14,
+ "sections": [
+  {
+   "nodes": [
+    12,
+    14,
+    15
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "hidden_states",
+    "t_5",
+    "t_6",
+    "t_7",
+    "t_8",
+    "variance"
+   ]
+  },
+  {
+   "nodes": [
+    0,
+    20
+   ],
+   "provider": "vir:assign+vir:call",
+   "values": [
+    "hidden_states",
+    "input_dtype",
+    "t_0"
+   ]
+  },
+  {
+   "nodes": [
+    2,
+    7
+   ],
+   "provider": "vir:assign+vir:call",
+   "values": [
+    "hidden_states",
+    "t_1"
+   ]
+  },
+  {
+   "nodes": [
+    6,
+    8
+   ],
+   "provider": "vir:call+vir:leaf",
+   "values": [
+    "t_2",
+    "t_3"
+   ]
+  },
+  {
+   "nodes": [
+    18,
+    21
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_10",
+    "t_11",
+    "t_9"
+   ]
+  },
+  {
+   "nodes": [
+    1
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_0"
+   ]
+  },
+  {
+   "nodes": [
+    4
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_1"
+   ]
+  },
+  {
+   "nodes": [
+    5
+   ],
+   "provider": "vir:assign",
+   "values": [
+    "t_4",
+    "variance"
+   ]
+  },
+  {
+   "nodes": [
+    9
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_3"
+   ]
+  },
+  {
+   "nodes": [
+    10
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_4"
+   ]
+  },
+  {
+   "nodes": [
+    11
+   ],
+   "provider": "vir:assign",
+   "values": [
+    "hidden_states",
+    "t_8"
+   ]
+  },
+  {
+   "nodes": [
+    16
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_5"
+   ]
+  },
+  {
+   "nodes": [
+    17
+   ],
+   "provider": "vir:return",
+   "values": [
+    "t_11"
+   ]
+  },
+  {
+   "nodes": [
+    19
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_9"
+   ]
+  }
+ ],
+ "obstructions": [
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_0",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_0",
+   "path": [
+    0
+   ],
+   "left_term": "('any0',)",
+   "right_term": "('ty', 'T_Tensor')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:assign",
+   "value": "hidden_states",
+   "path": [
+    0
+   ],
+   "left_term": "('any37',)",
+   "right_term": "('ty', 'T_Tensor')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_1",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "hidden_states",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_4",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "variance",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:call+vir:leaf",
+   "right_provider": "vir:leaf",
+   "value": "t_3",
+   "path": [
+    0
+   ],
+   "left_term": "('any10',)",
+   "right_term": "('ty', 'N32')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:leaf",
+   "right_provider": "vir:leaf",
+   "value": "t_5",
+   "path": [
+    0,
+    1
+   ],
+   "left_term": "'T_Tensor'",
+   "right_term": "'T_Cohere2MoeRMSNorm'",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:return",
+   "right_provider": "vir:leaf",
+   "value": "t_11",
+   "path": [
+    1
+   ],
+   "left_term": "('Invoke:Read',)",
+   "right_term": "('Invoke:BarrierWrite', 'Invoke:Read')",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:leaf",
+   "right_provider": "vir:leaf",
+   "value": "t_9",
+   "path": [
+    0,
+    1
+   ],
+   "left_term": "'T_Tensor'",
+   "right_term": "'T_Cohere2MoeRMSNorm'",
+   "kind": "type"
+  }
+ ],
+ "obstruction_kinds": {
+  "access_pattern": 6,
+  "type": 5
+ },
+ "glued_providers": {
+  "vir": 14
+ }
+}

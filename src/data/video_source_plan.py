@@ -13,6 +13,12 @@ from .video_decode_compiler import (
     select_video_decode_slot,
     select_video_decode_slot_sample_rows,
 )
+from .video_packet_transport import (
+    EncodedAccessUnitDemand,
+    EncodedAccessUnitPlan,
+    compile_encoded_access_unit_plan,
+    select_encoded_access_unit_demand,
+)
 from .video_sampling_schedule import (
     VideoSamplingSchedule,
     compile_video_sampling_schedule,
@@ -27,6 +33,7 @@ class DirectVideoSourcePlan(NamedTuple):
 
     sampling: VideoSamplingSchedule
     decoding: CompiledVideoDecodeSchedule
+    encoded: EncodedAccessUnitPlan
     program_storage: torch.Tensor
 
 
@@ -37,6 +44,7 @@ class DirectVideoResidentGroup(NamedTuple):
     sample_rows: torch.Tensor
     sample_ids: torch.Tensor
     demand: VideoAccessUnitDemand
+    encoded: EncodedAccessUnitDemand
     document_packet_ids: torch.Tensor
     media_id: int
 
@@ -180,6 +188,7 @@ def compile_direct_video_source_plan(
     return DirectVideoSourcePlan(
         sampling=sampling,
         decoding=decoding,
+        encoded=compile_encoded_access_unit_plan(corpus.media, decoding),
         program_storage=storage,
     )
 
@@ -202,6 +211,9 @@ def select_direct_video_resident_group(
         sample_rows=sample_rows,
         sample_ids=plan.sampling.sample_ids[sample_rows],
         demand=demand,
+        encoded=select_encoded_access_unit_demand(
+            plan.encoded, plan.decoding, slot
+        ),
         document_packet_ids=document_packet_ids,
         media_id=int(demand.demand_media_ids[0]),
     )

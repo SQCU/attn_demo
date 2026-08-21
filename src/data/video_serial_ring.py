@@ -46,9 +46,6 @@ class AvcSerialProgramSlot(NamedTuple):
     producer_stream: torch.cuda.Stream
     ready: torch.cuda.Event
     reusable: torch.cuda.Event
-    host_slice_count: torch.Tensor
-    host_program_page_counts: torch.Tensor
-    host_decode_status: torch.Tensor
 
 
 class AvcSerialProgramRing(NamedTuple):
@@ -150,13 +147,6 @@ def _allocate_program_slot(
         producer_stream=producer_stream,
         ready=ready,
         reusable=reusable,
-        host_slice_count=torch.empty((), dtype=torch.int64, pin_memory=True),
-        host_program_page_counts=torch.empty(
-            4, dtype=torch.int64, pin_memory=True
-        ),
-        host_decode_status=torch.empty(
-            (), dtype=torch.int32, pin_memory=True
-        ),
     )
 
 
@@ -255,17 +245,6 @@ def stage_avc_serial_program(
             slot.workspace,
             length_size=length_size,
         )
-        slot.host_slice_count.copy_(
-            slot.workspace.entropy.slice_count, non_blocking=True
-        )
-        slot.host_program_page_counts.copy_(
-            slot.workspace.entropy.program.page_counts,
-            non_blocking=True,
-        )
-        slot.host_decode_status.copy_(
-            slot.workspace.entropy.overflow_status,
-            non_blocking=True,
-        )
         program = AvcScheduledVideoProgram(
             demand_access_unit_offsets=device_demand_offsets,
             decoded=lowered,
@@ -278,37 +257,6 @@ def stage_avc_serial_program(
         packet_count=packet_count,
         demand_count=demand_count,
         byte_count=byte_count,
-    )
-
-
-def required_avc_serial_slot_properties(
-    ring: AvcSerialProgramRing,
-    staged: StagedAvcSerialProgram,
-) -> AvcSerialSlotCompiledProperties | None:
-    """Return the exact larger page envelope requested by a failed lowering."""
-
-    slot = ring.slots[staged.slot_ordinal % len(ring.slots)]
-    slot.ready.synchronize()
-    status = int(slot.host_decode_status)
-    if status == 0:
-        return None
-    if status not in (-10, -20):
-        raise RuntimeError(f"direct AVC serial lowering status {status}")
-    current = slot.properties
-    pages = tuple(int(value) for value in slot.host_program_page_counts)
-    return AvcSerialSlotCompiledProperties(
-        packet_byte_capacity=current.packet_byte_capacity,
-        packet_capacity=current.packet_capacity,
-        nal_capacity=current.nal_capacity,
-        entropy_lane_capacity=max(
-            current.entropy_lane_capacity,
-            int(slot.host_slice_count),
-        ),
-        macroblock_capacity=max(current.macroblock_capacity, pages[0] * 64),
-        prediction_capacity=max(current.prediction_capacity, pages[1] * 64),
-        transform_capacity=max(current.transform_capacity, pages[2] * 64),
-        coefficient_capacity=max(current.coefficient_capacity, pages[3] * 64),
-        topology_macroblock_capacity=current.topology_macroblock_capacity,
     )
 
 
@@ -369,7 +317,6 @@ __all__ = [
     "host_packet_slot",
     "release_avc_serial_program",
     "replace_avc_serial_program_ring_slot",
-    "required_avc_serial_slot_properties",
     "stage_avc_serial_program",
     "union_avc_serial_slot_properties",
 ]

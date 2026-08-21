@@ -1,5 +1,6 @@
 {
  "sample": "timm_models_vision_transformer_sam__VisionTransformerSAM_forward",
+ "trt_leg_sections": 0,
  "seed_sections": 756,
  "glued_sections": 551,
  "sections": [
@@ -2498,7 +2499,7 @@
    "path": [
     0
    ],
-   "left_term": "('any20',)",
+   "left_term": "('any22',)",
    "right_term": "('ty', 'T_SelectAdaptivePool2d')",
    "kind": "type"
   },
@@ -3409,7 +3410,7 @@
    "path": [
     0
    ],
-   "left_term": "('any385',)",
+   "left_term": "('any389',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -3420,7 +3421,7 @@
    "path": [
     0
    ],
-   "left_term": "('any381',)",
+   "left_term": "('any379',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -3431,7 +3432,7 @@
    "path": [
     0
    ],
-   "left_term": "('any379',)",
+   "left_term": "('any375',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -3442,7 +3443,7 @@
    "path": [
     0
    ],
-   "left_term": "('any389',)",
+   "left_term": "('any381',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -3453,7 +3454,7 @@
    "path": [
     1
    ],
-   "left_term": "('acc412',)",
+   "left_term": "('acc416',)",
    "right_term": "('Invoke:Read', 'Invoke:Write')",
    "kind": "access_pattern"
   },
@@ -3461,6 +3462,17 @@
    "left_provider": "vir:assign+vir:call+vir:call+vir:call+vir:call+vir:call",
    "right_provider": "vir:leaf",
    "value": "t_6",
+   "path": [
+    0
+   ],
+   "left_term": "('any413',)",
+   "right_term": "('ty', 'Bool')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "call",
    "path": [
     0
    ],
@@ -3475,18 +3487,7 @@
    "path": [
     0
    ],
-   "left_term": "('any413',)",
-   "right_term": "('ty', 'Bool')",
-   "kind": "type"
-  },
-  {
-   "left_provider": "vir:assign+vir:call+vir:call+vir:call+vir:call+vir:call",
-   "right_provider": "vir:leaf",
-   "value": "call",
-   "path": [
-    0
-   ],
-   "left_term": "('any413',)",
+   "left_term": "('any417',)",
    "right_term": "('ty', 'T_Attention')",
    "kind": "type"
   },
@@ -3497,7 +3498,7 @@
    "path": [
     0
    ],
-   "left_term": "('any428',)",
+   "left_term": "('any434',)",
    "right_term": "('ty', 'T_Attention')",
    "kind": "type"
   },
@@ -3508,7 +3509,7 @@
    "path": [
     0
    ],
-   "left_term": "('any430',)",
+   "left_term": "('any438',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -3519,7 +3520,7 @@
    "path": [
     0
    ],
-   "left_term": "('any413',)",
+   "left_term": "('any417',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -3542,7 +3543,7 @@
    "path": [
     0
    ],
-   "left_term": "('any375',)",
+   "left_term": "('any385',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -3553,7 +3554,7 @@
    "path": [
     1
    ],
-   "left_term": "('acc668',)",
+   "left_term": "('acc660',)",
    "right_term": "('Invoke:Read', 'Invoke:Write')",
    "kind": "access_pattern"
   },
@@ -3564,7 +3565,7 @@
    "path": [
     0
    ],
-   "left_term": "('any661',)",
+   "left_term": "('any663',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -3575,7 +3576,7 @@
    "path": [
     0
    ],
-   "left_term": "('any659',)",
+   "left_term": "('any661',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -3586,7 +3587,7 @@
    "path": [
     0
    ],
-   "left_term": "('any413',)",
+   "left_term": "('any417',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -3597,7 +3598,7 @@
    "path": [
     0
    ],
-   "left_term": "('any653',)",
+   "left_term": "('any645',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -3609,7 +3610,7 @@
     1,
     0
    ],
-   "left_term": "'acc668'",
+   "left_term": "'acc660'",
    "right_term": "'Invoke:Write'",
    "kind": "access_pattern"
   },
@@ -3620,7 +3621,7 @@
    "path": [
     0
    ],
-   "left_term": "('any714',)",
+   "left_term": "('any706',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -3631,7 +3632,7 @@
    "path": [
     0
    ],
-   "left_term": "('any413',)",
+   "left_term": "('any417',)",
    "right_term": "('ty', 'T_Format')",
    "kind": "type"
   },
@@ -3643,8 +3644,8 @@
     0,
     0
    ],
-   "left_term": "'any411'",
-   "right_term": "'any467'",
+   "left_term": "'any415'",
+   "right_term": "'any469'",
    "kind": "type"
   },
   {
@@ -3654,7 +3655,7 @@
    "path": [
     0
    ],
-   "left_term": "('any469',)",
+   "left_term": "('any463',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -3665,7 +3666,7 @@
    "path": [
     1
    ],
-   "left_term": "('acc464',)",
+   "left_term": "('acc466',)",
    "right_term": "('Invoke:BarrierWrite', 'Invoke:Read')",
    "kind": "access_pattern"
   },
@@ -3676,7 +3677,7 @@
    "path": [
     0
    ],
-   "left_term": "('any471',)",
+   "left_term": "('any467',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -3687,7 +3688,7 @@
    "path": [
     0
    ],
-   "left_term": "('any465',)",
+   "left_term": "('any471',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -3838,8 +3839,8 @@
     0,
     0
    ],
-   "left_term": "'any415'",
-   "right_term": "'any477'",
+   "left_term": "'any411'",
+   "right_term": "'any473'",
    "kind": "type"
   },
   {
@@ -3850,7 +3851,7 @@
     0,
     0
    ],
-   "left_term": "'any463'",
+   "left_term": "'any465'",
    "right_term": "'any475'",
    "kind": "type"
   },
@@ -4048,7 +4049,7 @@
    "path": [
     0
    ],
-   "left_term": "('any592',)",
+   "left_term": "('any590',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -4059,7 +4060,7 @@
    "path": [
     0
    ],
-   "left_term": "('any592',)",
+   "left_term": "('any590',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -4070,7 +4071,7 @@
    "path": [
     0
    ],
-   "left_term": "('any586',)",
+   "left_term": "('any592',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -4209,7 +4210,7 @@
    "path": [
     0
    ],
-   "left_term": "('any612',)",
+   "left_term": "('any616',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -4220,7 +4221,7 @@
    "path": [
     0
    ],
-   "left_term": "('any614',)",
+   "left_term": "('any612',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -4231,7 +4232,7 @@
    "path": [
     0
    ],
-   "left_term": "('any616',)",
+   "left_term": "('any614',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -4253,7 +4254,7 @@
    "path": [
     0
    ],
-   "left_term": "('any627',)",
+   "left_term": "('any625',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -4400,7 +4401,7 @@
    "path": [
     0
    ],
-   "left_term": "('any731',)",
+   "left_term": "('any735',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -4411,7 +4412,7 @@
    "path": [
     0
    ],
-   "left_term": "('any727',)",
+   "left_term": "('any725',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -4422,7 +4423,7 @@
    "path": [
     0
    ],
-   "left_term": "('any725',)",
+   "left_term": "('any721',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -4433,7 +4434,7 @@
    "path": [
     0
    ],
-   "left_term": "('any735',)",
+   "left_term": "('any727',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -4444,7 +4445,7 @@
    "path": [
     0
    ],
-   "left_term": "('any721',)",
+   "left_term": "('any731',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -4455,7 +4456,7 @@
    "path": [
     1
    ],
-   "left_term": "('acc806',)",
+   "left_term": "('acc804',)",
    "right_term": "('Invoke:Read', 'Invoke:Write')",
    "kind": "access_pattern"
   },
@@ -4466,7 +4467,7 @@
    "path": [
     0
    ],
-   "left_term": "('any721',)",
+   "left_term": "('any731',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -4477,7 +4478,7 @@
    "path": [
     0
    ],
-   "left_term": "('any807',)",
+   "left_term": "('any811',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -4488,7 +4489,7 @@
    "path": [
     0
    ],
-   "left_term": "('any803',)",
+   "left_term": "('any805',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -4500,7 +4501,7 @@
     1,
     0
    ],
-   "left_term": "'acc806'",
+   "left_term": "'acc804'",
    "right_term": "'Invoke:Write'",
    "kind": "access_pattern"
   },
@@ -4511,7 +4512,7 @@
    "path": [
     0
    ],
-   "left_term": "('any848',)",
+   "left_term": "('any846',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -4522,7 +4523,7 @@
    "path": [
     0
    ],
-   "left_term": "('any803',)",
+   "left_term": "('any805',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -5195,7 +5196,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1001',)",
+   "left_term": "('any1003',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -5597,7 +5598,7 @@
    "path": [
     1
    ],
-   "left_term": "('acc1193',)",
+   "left_term": "('acc1187',)",
    "right_term": "('Invoke:Read', 'Invoke:Write')",
    "kind": "access_pattern"
   },
@@ -5608,7 +5609,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1186',)",
+   "left_term": "('any1192',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -5763,7 +5764,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1228',)",
+   "left_term": "('any1222',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -5774,7 +5775,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1226',)",
+   "left_term": "('any1224',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -5785,7 +5786,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1222',)",
+   "left_term": "('any1226',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -5796,7 +5797,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1224',)",
+   "left_term": "('any1230',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -5807,7 +5808,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1251',)",
+   "left_term": "('any1255',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -5818,7 +5819,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1253',)",
+   "left_term": "('any1257',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -5829,7 +5830,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1249',)",
+   "left_term": "('any1245',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -5840,7 +5841,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1247',)",
+   "left_term": "('any1241',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -5851,7 +5852,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1257',)",
+   "left_term": "('any1249',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -5862,7 +5863,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1241',)",
+   "left_term": "('any1253',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -5884,7 +5885,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1306',)",
+   "left_term": "('any1300',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -5895,7 +5896,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1241',)",
+   "left_term": "('any1253',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -5917,7 +5918,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1300',)",
+   "left_term": "('any1306',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -5928,7 +5929,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1310',)",
+   "left_term": "('any1308',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -5939,7 +5940,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1304',)",
+   "left_term": "('any1310',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -6162,7 +6163,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1354',)",
+   "left_term": "('any1352',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -6263,7 +6264,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1381',)",
+   "left_term": "('any1383',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -6274,7 +6275,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1379',)",
+   "left_term": "('any1385',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -6285,7 +6286,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1385',)",
+   "left_term": "('any1379',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -6296,7 +6297,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1383',)",
+   "left_term": "('any1387',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -6425,7 +6426,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1444',)",
+   "left_term": "('any1442',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -6436,7 +6437,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1467',)",
+   "left_term": "('any1463',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -6447,7 +6448,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1467',)",
+   "left_term": "('any1463',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -6458,7 +6459,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1463',)",
+   "left_term": "('any1465',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -6469,7 +6470,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1482',)",
+   "left_term": "('any1484',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -6537,7 +6538,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1544',)",
+   "left_term": "('any1546',)",
    "right_term": "('List', ('ty', 'N32'))",
    "kind": "type"
   },
@@ -6548,7 +6549,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1553',)",
+   "left_term": "('any1551',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -6570,7 +6571,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1626',)",
+   "left_term": "('any1628',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -6581,7 +6582,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1626',)",
+   "left_term": "('any1628',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -6592,7 +6593,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1583',)",
+   "left_term": "('any1591',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -6835,7 +6836,7 @@
     0
    ],
    "left_term": "('ty', 'Bool')",
-   "right_term": "('any1706',)",
+   "right_term": "('any1714',)",
    "kind": "type"
   },
   {
@@ -6845,7 +6846,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1708',)",
+   "left_term": "('any1706',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -6881,7 +6882,7 @@
     0
    ],
    "left_term": "('ty', 'Bool')",
-   "right_term": "('any1739',)",
+   "right_term": "('any1737',)",
    "kind": "type"
   },
   {
@@ -7065,7 +7066,7 @@
    "path": [
     1
    ],
-   "left_term": "('acc1927',)",
+   "left_term": "('acc1923',)",
    "right_term": "('Invoke:BarrierWrite', 'Invoke:Read')",
    "kind": "access_pattern"
   },
@@ -7087,7 +7088,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1928',)",
+   "left_term": "('any1926',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -7098,7 +7099,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1926',)",
+   "left_term": "('any1922',)",
    "right_term": "('ty', 'T_Tensor')",
    "kind": "type"
   },
@@ -7106,6 +7107,17 @@
    "left_provider": "vir:assign+vir:call",
    "right_provider": "vir:leaf",
    "value": "t_13",
+   "path": [
+    0
+   ],
+   "left_term": "('any1928',)",
+   "right_term": "('ty', 'Bool')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:call+vir:leaf",
+   "value": "call",
    "path": [
     0
    ],
@@ -7118,22 +7130,11 @@
    "right_provider": "vir:call+vir:leaf",
    "value": "call",
    "path": [
-    0
-   ],
-   "left_term": "('any1926',)",
-   "right_term": "('ty', 'Bool')",
-   "kind": "type"
-  },
-  {
-   "left_provider": "vir:assign+vir:call",
-   "right_provider": "vir:call+vir:leaf",
-   "value": "call",
-   "path": [
     0,
     0
    ],
-   "left_term": "'any1926'",
-   "right_term": "'any1872'",
+   "left_term": "'any1922'",
+   "right_term": "'any1874'",
    "kind": "type"
   },
   {
@@ -7143,7 +7144,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1874',)",
+   "left_term": "('any1872',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -7154,7 +7155,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1872',)",
+   "left_term": "('any1874',)",
    "right_term": "('ty', 'N32')",
    "kind": "type"
   },
@@ -7176,7 +7177,7 @@
    "path": [
     0
    ],
-   "left_term": "('any1905',)",
+   "left_term": "('any1907',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -7338,5 +7339,8 @@
  "obstruction_kinds": {
   "access_pattern": 124,
   "type": 301
+ },
+ "glued_providers": {
+  "vir": 551
  }
 }

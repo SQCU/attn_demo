@@ -1,0 +1,167 @@
+{
+ "schema": 1,
+ "device": "NVIDIA GeForce RTX 5090",
+ "unix": 1787303847,
+ "tolerance": 0.03,
+ "probe_coverage_gap": [],
+ "intrinsics": {
+  "tanh": {
+   "available": true,
+   "expr": "ct.tanh(x)",
+   "max_rel": 0.0
+  },
+  "exp": {
+   "available": true,
+   "expr": "ct.exp(x)",
+   "max_rel": 0.0
+  },
+  "maximum": {
+   "available": true,
+   "expr": "ct.maximum(x, 0.0)",
+   "max_rel": 0.0
+  },
+  "minimum": {
+   "available": true,
+   "expr": "ct.minimum(x, 0.5)",
+   "max_rel": 0.0
+  },
+  "where_compare": {
+   "available": true,
+   "expr": "ct.where(x > 0.0, x, 0.0 * x)",
+   "max_rel": 0.0
+  },
+  "abs": {
+   "available": true,
+   "expr": "ct.abs(x)",
+   "max_rel": 0.0
+  },
+  "sqrt": {
+   "available": true,
+   "expr": "ct.sqrt(x)",
+   "max_rel": 0.0
+  },
+  "log": {
+   "available": true,
+   "expr": "ct.log(x)",
+   "max_rel": 0.0
+  },
+  "erf": {
+   "available": false,
+   "error": "TileTypeError: Module 'cuda.tile' has no attribute 'erf'\n  \"/tmp/tile_probe_ro25k9zf/probe_erf.py\", line 9, col 9-14, in kernel:\n        y = ct.erf(x)\n            ^^^^^^\n",
+   "expr": "ct.erf(x)"
+  },
+  "fp8_load": {
+   "available": true,
+   "expr": "x",
+   "max_rel": 0.0
+  },
+  "sum": {
+   "available": true,
+   "expr": "x - ct.sum(x, axis=1, keepdims=True) * (1.0 / tn)",
+   "max_rel": 0.0
+  },
+  "var": {
+   "available": false,
+   "error": "TileTypeError: Module 'cuda.tile' has no attribute 'var'\n  \"/tmp/tile_probe_ro25k9zf/probe_var.py\", line 9, col 14-19, in kernel:\n        y = x / (ct.var(x, axis=1) + 1.0)\n                 ^^^^^^\n",
+   "expr": "x / (ct.var(x, axis=1) + 1.0)"
+  },
+  "rsqrt": {
+   "available": true,
+   "expr": "ct.rsqrt(x)",
+   "max_rel": 0.0
+  },
+  "row_broadcast": {
+   "available": true,
+   "expr": "x * (0.001 * ct.sum(x, axis=1, keepdims=True) + 1.0)",
+   "max_rel": 0.0
+  },
+  "tile_load_3d_index": {
+   "available": true,
+   "expr": "ct.load(A, index=(bz, bi, k), shape=(1, tm, tk))",
+   "max_rel": 0.0025
+  },
+  "tile_load_3d_flat": {
+   "available": true,
+   "expr": "ct.load(A2d, index=(bz * mt + bi, k), shape=(tm, tk))",
+   "max_rel": 0.0025
+  }
+ },
+ "vendor_epilogues": {
+  "relu": {
+   "max_rel": 0.00685,
+   "passed": true,
+   "speed_ratio": 1.037,
+   "per_shape": [
+    {
+     "shape": [
+      1568,
+      768,
+      3072
+     ],
+     "max_rel": 0.0,
+     "fused_us": 40.8,
+     "speed_ratio": 1.068
+    },
+    {
+     "shape": [
+      128,
+      768,
+      3072
+     ],
+     "max_rel": 0.0,
+     "fused_us": 43.7,
+     "speed_ratio": 1.037
+    },
+    {
+     "shape": [
+      6272,
+      192,
+      768
+     ],
+     "max_rel": 0.00685,
+     "fused_us": 15.4,
+     "speed_ratio": 2.154
+    }
+   ],
+   "cutile_us_at_shape0": 45.3
+  },
+  "gelu": {
+   "max_rel": 0.00687,
+   "passed": true,
+   "speed_ratio": 1.121,
+   "per_shape": [
+    {
+     "shape": [
+      1568,
+      768,
+      3072
+     ],
+     "max_rel": 0.00612,
+     "fused_us": 39.5,
+     "speed_ratio": 1.121
+    },
+    {
+     "shape": [
+      128,
+      768,
+      3072
+     ],
+     "max_rel": 0.00583,
+     "fused_us": 11.5,
+     "speed_ratio": 3.95
+    },
+    {
+     "shape": [
+      6272,
+      192,
+      768
+     ],
+     "max_rel": 0.00687,
+     "fused_us": 14.0,
+     "speed_ratio": 2.427
+    }
+   ],
+   "cutile_us_at_shape0": 46.5
+  }
+ }
+}

@@ -6,12 +6,19 @@
 #include <ATen/ATen.h>
 #include <ATen/Parallel.h>
 #include <torch/library.h>
+
+#include <c10/cuda/CUDAGuard.h>
+#include <c10/cuda/CUDAException.h>
+#include <c10/cuda/CUDAStream.h>
 #include <torch/types.h>
 
 #include <cerrno>
+#include <cstdio>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <fcntl.h>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <sys/types.h>
@@ -299,10 +306,8 @@ void read_packet_descriptors_out(
               "packet media relation width disagrees");
   TORCH_CHECK(packet_file_offsets.numel() == packet_count,
               "packet file relation width disagrees");
-  TORCH_CHECK(output_offsets.numel() == packet_count + 1,
-              "output offsets need one terminal");
-  const std::int64_t terminal = output_offsets.data_ptr<std::int64_t>()[packet_count];
-  TORCH_CHECK(terminal <= output_bytes.numel(), "packet output capacity is too small");
+  TORCH_CHECK(output_offsets.numel() == packet_count,
+              "each encoded extent needs one output address");
   const auto* descriptor_values = descriptors.data_ptr<std::int64_t>();
   const auto descriptor_count = descriptors.numel();
   const auto* media_ids = packet_media_ids.data_ptr<std::int64_t>();
@@ -319,6 +324,9 @@ void read_packet_descriptors_out(
       std::int64_t remaining = sizes[packet];
       std::int64_t source = file_offsets[packet];
       std::int64_t destination = destinations[packet];
+      TORCH_CHECK(
+          destination >= 0 && destination + remaining <= output_bytes.numel(),
+          "encoded extent exceeds its borrowed output slot");
       while (remaining > 0) {
         const ssize_t read = ::pread(
             descriptor,
@@ -332,6 +340,57 @@ void read_packet_descriptors_out(
       }
     }
   });
+}
+
+struct EncodedExtentReadPayload {
+  torch::Tensor descriptors;
+  torch::Tensor media_ids;
+  torch::Tensor file_offsets;
+  torch::Tensor sizes;
+  torch::Tensor output_offsets;
+  torch::Tensor output_bytes;
+};
+
+void CUDART_CB execute_encoded_extent_reads(void* opaque) {
+  std::unique_ptr<EncodedExtentReadPayload> payload(
+      static_cast<EncodedExtentReadPayload*>(opaque));
+  try {
+    read_packet_descriptors_out(
+        payload->descriptors,
+        payload->media_ids,
+        payload->file_offsets,
+        payload->sizes,
+        payload->output_offsets,
+        payload->output_bytes);
+  } catch (const std::exception& error) {
+    std::fprintf(stderr,"asynchronous encoded extent read failed: %s\n",
+                 error.what());
+    std::terminate();
+  }
+}
+
+void enqueue_packet_descriptors_out(
+    const torch::Tensor& reference,
+    const torch::Tensor& descriptors,
+    const torch::Tensor& packet_media_ids,
+    const torch::Tensor& packet_file_offsets,
+    const torch::Tensor& packet_sizes,
+    const torch::Tensor& output_offsets,
+    const torch::Tensor& output_bytes) {
+  TORCH_CHECK(reference.is_cuda(),
+              "encoded extent submission needs a CUDA stream reference");
+  TORCH_CHECK(output_bytes.is_pinned(),
+              "asynchronous encoded extent output must be pinned");
+  const auto guard = c10::cuda::CUDAGuard(reference.device());
+  auto* payload = new EncodedExtentReadPayload{
+      descriptors,
+      packet_media_ids,
+      packet_file_offsets,
+      packet_sizes,
+      output_offsets,
+      output_bytes};
+  C10_CUDA_CHECK(cudaLaunchHostFunc(
+      c10::cuda::getCurrentCUDAStream(),execute_encoded_extent_reads,payload));
 }
 
 }  // namespace
@@ -349,6 +408,11 @@ TORCH_LIBRARY(attn_demo_video_bitstream, library) {
       "read_packet_bytes_out(str path, Tensor packet_file_offsets, Tensor packet_sizes, Tensor output_offsets, Tensor(a!) output_bytes) -> ()");
   library.def(
       "read_packet_descriptors_out(Tensor descriptors, Tensor packet_media_ids, Tensor packet_file_offsets, Tensor packet_sizes, Tensor output_offsets, Tensor(a!) output_bytes) -> ()");
+  library.def(
+      "enqueue_packet_descriptors_out(Tensor reference, Tensor descriptors, "
+      "Tensor packet_media_ids, Tensor packet_file_offsets, "
+      "Tensor packet_sizes, Tensor output_offsets, "
+      "Tensor(a!) output_bytes) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CPU, library) {
@@ -365,6 +429,12 @@ TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CPU, library) {
   library.impl(
       "read_packet_descriptors_out",
       attn_demo::video::read_packet_descriptors_out);
+}
+
+TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CUDA, library) {
+  library.impl(
+      "enqueue_packet_descriptors_out",
+      attn_demo::video::enqueue_packet_descriptors_out);
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CompositeExplicitAutograd, library) {

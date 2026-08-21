@@ -68,13 +68,16 @@ INTRINSIC_PROBES = {
     # Row-reduce surface (derived layer_norm kernels): last-axis
     # reduction, rsqrt, and the (tm, 1) -> (tm, tn) row broadcast. The
     # probe template stores a (tm, tn) tile, so each reduction probe
-    # re-enters the row through the SAME plain-arithmetic broadcast the
-    # derived kernels emit; expressions are direction-sensitive, so a
-    # transposed broadcast is refuted by numerics, never passed by luck.
-    "sum": ("x - ct.sum(x, axis=1) * (1.0 / tn)", "any"),
+    # re-enters the row through the SAME broadcast the derived kernels
+    # emit: ct.sum(..., keepdims=True) keeps the reduced axis as (tm, 1)
+    # so plain arithmetic broadcasts along rows. Without keepdims the
+    # (tm,) result aligns to the LAST axis — the transposed broadcast —
+    # which numerics refuted on device (max_rel ~0.087), never passed by
+    # luck; expressions stay direction-sensitive.
+    "sum": ("x - ct.sum(x, axis=1, keepdims=True) * (1.0 / tn)", "any"),
     "var": ("x / (ct.var(x, axis=1) + 1.0)", "any"),
     "rsqrt": ("ct.rsqrt(x)", "positive"),
-    "row_broadcast": ("x * (0.001 * ct.sum(x, axis=1) + 1.0)", "any"),
+    "row_broadcast": ("x * (0.001 * ct.sum(x, axis=1, keepdims=True) + 1.0)", "any"),
 }
 
 TORCH_INTRINSIC_REFERENCE = {

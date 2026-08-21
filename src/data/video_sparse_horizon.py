@@ -22,7 +22,6 @@ from .video_sparse_corpus import DirectVideoCorpus
 from .video_sparse_resident_execution import (
     VideoResidentProgramGroup,
     release_video_resident_program_group,
-    resolve_video_resident_program_group,
     stage_video_resident_program_group,
 )
 
@@ -91,30 +90,12 @@ def claim_video_sparse_horizon_group(
     horizon: VideoSparseHorizon,
     program_slot: int,
 ) -> tuple[VideoResidentProgramGroup, VideoSparseHorizon]:
-    """Claim a previously issued group, resolving only physical overflow."""
+    """Claim one compiler-sized program through its existing stream event."""
 
     resident, horizon = issue_video_sparse_horizon_group(
         horizon, program_slot
     )
-    physical = program_slot % len(horizon.ring.slots)
-    corpus = horizon.corpus
-    resident, ring = resolve_video_resident_program_group(
-        resident,
-        ring=horizon.ring,
-        corpus=corpus,
-        descriptors=horizon.descriptors,
-        stream=horizon.stream,
-        ring_slot=physical,
-        macroblocks_per_packet=(
-            corpus.maximum_macroblock_width
-            * corpus.maximum_macroblock_height
-        ),
-        maximum_macroblock_width=corpus.maximum_macroblock_width,
-        publication=horizon.publication,
-    )
-    groups = list(horizon.groups)
-    groups[physical] = resident
-    return resident, horizon._replace(ring=ring, groups=tuple(groups))
+    return resident, horizon
 
 
 def prime_video_sparse_horizon(
@@ -125,21 +106,25 @@ def prime_video_sparse_horizon(
     program_count = int(
         horizon.plan.decoding.slot_demand_offsets.numel() - 1
     )
-    for program_slot in range(min(program_count, len(horizon.ring.slots))):
-        _resident, horizon = issue_video_sparse_horizon_group(
-            horizon, program_slot
-        )
+    if program_count > 0:
+        _resident, horizon = issue_video_sparse_horizon_group(horizon, 0)
+    if program_count > 1:
+        _resident, horizon = issue_video_sparse_horizon_group(horizon, 1)
     return horizon
 
 
 def release_video_sparse_horizon(horizon: VideoSparseHorizon) -> None:
     """Release every occupied resident slot at the horizon boundary."""
 
-    for resident in horizon.groups:
-        if resident is not None:
-            release_video_resident_program_group(
-                resident, horizon.ring, horizon.stream
-            )
+    first, second = horizon.groups
+    if first is not None:
+        release_video_resident_program_group(
+            first, horizon.ring, horizon.stream
+        )
+    if second is not None:
+        release_video_resident_program_group(
+            second, horizon.ring, horizon.stream
+        )
 
 
 __all__ = [

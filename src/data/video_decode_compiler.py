@@ -46,6 +46,7 @@ class CompiledVideoDecodeSchedule(NamedTuple):
 
     demand: VideoAccessUnitDemand
     demand_slot_ids: torch.Tensor
+    sample_program_rows: torch.Tensor
     slot_demand_offsets: torch.Tensor
     slot_access_unit_offsets: torch.Tensor
     sample_publication_batch_ids: torch.Tensor
@@ -195,6 +196,23 @@ def compile_video_decode_schedule(
     parallel_blocks = slot_demand_counts * reconstruction_blocks_per_demand
 
     sample_slot_ids = demand_slot_ids[demand.sampled_demand_ids]
+    sample_program_order = torch.argsort(sample_slot_ids, stable=True)
+    ordered_program_ids = sample_slot_ids[sample_program_order]
+    ordered_positions = torch.arange(sample_count, dtype=torch.int64)
+    ordered_program_starts = torch.where(
+        torch.cat(
+            (
+                torch.ones(1, dtype=torch.bool),
+                ordered_program_ids[1:] != ordered_program_ids[:-1],
+            )
+        ),
+        ordered_positions,
+        torch.zeros_like(ordered_positions),
+    ).cummax(0).values
+    sample_program_rows = torch.empty_like(sample_slot_ids)
+    sample_program_rows[sample_program_order] = (
+        ordered_positions - ordered_program_starts
+    )
     publication_batch_ids = _compile_publication_batch_ids(
         sample_slot_ids,
         coefficient_budgets.reshape(-1),
@@ -219,6 +237,7 @@ def compile_video_decode_schedule(
     return CompiledVideoDecodeSchedule(
         demand=demand,
         demand_slot_ids=demand_slot_ids,
+        sample_program_rows=sample_program_rows,
         slot_demand_offsets=_segment_offsets(slot_demand_counts),
         slot_access_unit_offsets=_segment_offsets(slot_access_unit_counts),
         sample_publication_batch_ids=publication_batch_ids,
