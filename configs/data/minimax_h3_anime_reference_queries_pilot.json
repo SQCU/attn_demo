@@ -100,7 +100,7 @@
     "continuation_rollout_radix": 65536,
     "materialized_continuations_per_span": 40
   },
-  "artifact_root": "/Users/mdot/dox/runs/h3-anime-reference-query-campaign-pilot-v2",
+  "artifact_root": "/Users/mdot/dox/runs/h3-anime-reference-query-campaign-pilot-v3",
   "labeler": {
     "pool_receipt": "/Users/mdot/dox/runs/h3-gemma4-pool-20260821/pool-receipt.json",
     "request_shard_rows": 12,
