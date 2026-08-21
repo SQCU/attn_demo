@@ -38,7 +38,6 @@
       ["--enable-prefix-caching"],
       ["--enable-chunked-prefill"],
       ["--async-scheduling"],
-      ["--enforce-eager"],
       ["--performance-mode", "throughput"],
       ["--reasoning-parser", "gemma4"],
       ["--structured-outputs-config", "{\"backend\":\"xgrammar\",\"enable_in_reasoning\":false}"],
