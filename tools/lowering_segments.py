@@ -216,16 +216,22 @@ def partition_free_cutset(graph, example_values: dict, capacity_bytes: float,
         return numel * meta.dtype.itemsize if hasattr(meta.dtype, "itemsize") else numel * 2
 
     skipped = []
+    with_meta = {n.name for n in fx_nodes if nbytes(n.name) is not None}
     for node in fx_nodes:
         size = nbytes(node.name)
         if size is None:
-            skipped.append(node.name)
-            continue
+            skipped.append(node.name)  # multi-output/tuple nodes: excluded,
+            continue                    # their edges uncounted (recorded)
         kind = classify_node(node, memo)
         nodes.append((node.name, float(size), kind.startswith("anchor") and include_anchors))
         for consumer in node.users:
-            if consumer in in_set:
+            if consumer in in_set and consumer.name in with_meta:
                 edges.append((node.name, consumer.name, size / HBM_BW_BYTES_PER_US))
+    # KNOWN OVER-APPROXIMATION (kept, documented — the boring solver stays
+    # boring): an edge spanning multiple chosen cuts is charged at every
+    # crossing, though it materializes once. Exact on chains (the v1
+    # grammar); an UPPER BOUND on skip-connection graphs. Fixing it is
+    # interval-coverage charging — where genuine k-cut hardness returns.
     result = boring_kcut(nodes, edges, capacity=capacity_bytes, cut_overhead=BOUNDARY_US)
     result["skipped_no_meta"] = skipped
     result["units"] = "cut costs in microseconds (bytes/BW + boundary)"

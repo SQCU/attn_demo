@@ -1,0 +1,250 @@
+{
+ "vit_base_patch32_clip_224": {
+  "model": "vit_base_patch32_clip_224",
+  "nodes": 264,
+  "kinds": {
+   "anchor": 53,
+   "alias": 87,
+   "pointwise": 75,
+   "contraction": 49
+  },
+  "top_anchor_reasons": {
+   "anchor:unclassifiable_layer_norm": 26,
+   "anchor:unclassifiable_unbind": 12,
+   "anchor:unclassifiable_scaled_dot_product_attention": 12,
+   "anchor:unclassifiable_conv2d": 1,
+   "anchor:unclassifiable_cat": 1,
+   "anchor:unclassifiable_select": 1
+  },
+  "partitions": {
+   "L2_96MB": {
+    "segments": 69,
+    "largest_segment": 38,
+    "singletons": 41,
+    "chosen_cut_cost_us": 345.243,
+    "everything_cut_baseline_us": 827.4,
+    "static_saving_us": 482.2,
+    "top3_cut_costs_us": [
+     6.35,
+     6.01,
+     5.66
+    ]
+   },
+   "16MB": {
+    "segments": 69,
+    "largest_segment": 38,
+    "singletons": 41,
+    "chosen_cut_cost_us": 345.243,
+    "everything_cut_baseline_us": 827.4,
+    "static_saving_us": 482.2,
+    "top3_cut_costs_us": [
+     6.35,
+     6.01,
+     5.66
+    ]
+   },
+   "2MB": {
+    "segments": 143,
+    "largest_segment": 6,
+    "singletons": 102,
+    "chosen_cut_cost_us": 710.718,
+    "everything_cut_baseline_us": 827.4,
+    "static_saving_us": 116.7,
+    "top3_cut_costs_us": [
+     6.35,
+     6.01,
+     5.66
+    ]
+   }
+  }
+ },
+ "mixer_l32_224": {
+  "model": "mixer_l32_224",
+  "nodes": 391,
+  "kinds": {
+   "anchor": 51,
+   "alias": 50,
+   "contraction": 97,
+   "pointwise": 193
+  },
+  "top_anchor_reasons": {
+   "anchor:unclassifiable_layer_norm": 49,
+   "anchor:unclassifiable_conv2d": 1,
+   "anchor:unclassifiable_mean": 1
+  },
+  "partitions": {
+   "L2_96MB": {
+    "segments": 101,
+    "largest_segment": 8,
+    "singletons": 51,
+    "chosen_cut_cost_us": 343.733,
+    "everything_cut_baseline_us": 1471.8,
+    "static_saving_us": 1128.1,
+    "top3_cut_costs_us": [
+     0.45,
+     0.45,
+     0.45
+    ]
+   },
+   "16MB": {
+    "segments": 101,
+    "largest_segment": 8,
+    "singletons": 51,
+    "chosen_cut_cost_us": 343.733,
+    "everything_cut_baseline_us": 1471.8,
+    "static_saving_us": 1128.1,
+    "top3_cut_costs_us": [
+     0.45,
+     0.45,
+     0.45
+    ]
+   },
+   "2MB": {
+    "error": "infeasible: some node exceeds capacity alone"
+   }
+  }
+ },
+ "regnetx_016": {
+  "model": "regnetx_016",
+  "nodes": 195,
+  "kinds": {
+   "anchor": 119,
+   "pointwise": 74,
+   "alias": 1,
+   "contraction": 1
+  },
+  "top_anchor_reasons": {
+   "anchor:unclassifiable_conv2d": 59,
+   "anchor:unclassifiable_batch_norm": 59,
+   "anchor:unclassifiable_adaptive_avg_pool2d": 1
+  },
+  "partitions": {
+   "L2_96MB": {
+    "segments": 175,
+    "largest_segment": 3,
+    "singletons": 156,
+    "chosen_cut_cost_us": 721.752,
+    "everything_cut_baseline_us": 707.5,
+    "static_saving_us": -14.3,
+    "top3_cut_costs_us": [
+     5.83,
+     5.05,
+     5.05
+    ]
+   },
+   "16MB": {
+    "segments": 175,
+    "largest_segment": 3,
+    "singletons": 156,
+    "chosen_cut_cost_us": 721.752,
+    "everything_cut_baseline_us": 707.5,
+    "static_saving_us": -14.3,
+    "top3_cut_costs_us": [
+     5.83,
+     5.05,
+     5.05
+    ]
+   },
+   "2MB": {
+    "error": "infeasible: some node exceeds capacity alone"
+   }
+  }
+ },
+ "swinv2_base_window12_192": {
+  "model": "swinv2_base_window12_192",
+  "nodes": 1535,
+  "kinds": {
+   "anchor": 302,
+   "alias": 602,
+   "contraction": 196,
+   "pointwise": 435
+  },
+  "top_anchor_reasons": {
+   "anchor:unclassifiable_layer_norm": 53,
+   "anchor:unclassifiable_linalg_vector_norm": 48,
+   "anchor:unclassifiable_expand_as": 48,
+   "anchor:unclassifiable_pad": 27,
+   "anchor:unclassifiable_cat": 24,
+   "anchor:unclassifiable_unbind": 24
+  },
+  "partitions": {
+   "L2_96MB": {
+    "segments": 446,
+    "largest_segment": 117,
+    "singletons": 311,
+    "chosen_cut_cost_us": 19230.767,
+    "everything_cut_baseline_us": 5509.0,
+    "static_saving_us": -13721.7,
+    "top3_cut_costs_us": [
+     89.47,
+     88.2,
+     88.18
+    ]
+   },
+   "16MB": {
+    "segments": 511,
+    "largest_segment": 72,
+    "singletons": 316,
+    "chosen_cut_cost_us": 21744.916,
+    "everything_cut_baseline_us": 5509.0,
+    "static_saving_us": -16235.9,
+    "top3_cut_costs_us": [
+     89.47,
+     88.2,
+     88.18
+    ]
+   },
+   "2MB": {
+    "error": "infeasible: some node exceeds capacity alone"
+   }
+  }
+ },
+ "efficientnet_blur_b0": {
+  "model": "efficientnet_blur_b0",
+  "nodes": 247,
+  "kinds": {
+   "anchor": 155,
+   "pointwise": 90,
+   "alias": 1,
+   "contraction": 1
+  },
+  "top_anchor_reasons": {
+   "anchor:unclassifiable_conv2d": 85,
+   "anchor:unclassifiable_batch_norm": 49,
+   "anchor:unclassifiable_mean": 16,
+   "anchor:unclassifiable_pad": 4,
+   "anchor:unclassifiable_adaptive_avg_pool2d": 1
+  },
+  "partitions": {
+   "L2_96MB": {
+    "segments": 230,
+    "largest_segment": 2,
+    "singletons": 213,
+    "chosen_cut_cost_us": 882.321,
+    "everything_cut_baseline_us": 882.9,
+    "static_saving_us": 0.6,
+    "top3_cut_costs_us": [
+     5.58,
+     5.38,
+     5.38
+    ]
+   },
+   "16MB": {
+    "segments": 230,
+    "largest_segment": 2,
+    "singletons": 213,
+    "chosen_cut_cost_us": 882.321,
+    "everything_cut_baseline_us": 882.9,
+    "static_saving_us": 0.6,
+    "top3_cut_costs_us": [
+     5.58,
+     5.38,
+     5.38
+    ]
+   },
+   "2MB": {
+    "error": "infeasible: some node exceeds capacity alone"
+   }
+  }
+ }
+}
