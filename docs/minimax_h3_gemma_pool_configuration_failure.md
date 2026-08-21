@@ -123,10 +123,13 @@ expected: these calls contain two or three images and long autoregressive
 rollouts whose attention work grows with the generated context.
 
 The 8.44k number is the measured target-only result, not the absolute limit of
-the group.  No defensible speculative ceiling exists until draft acceptance,
-verification cost, multimodal behavior, and the loss of KV capacity to the
-draft are measured together.  Draft tokens are work, not output; the primary
-bandwidth metric must count only target-distribution completion tokens.
+the group.  I left the speculative ceiling unmeasured even though a compatible
+draft checkpoint was already installed on both serving hosts.  That was an
+execution failure, not a missing-model or evidence prerequisite: the correct
+action was to launch a bounded multimodal canary immediately, measure draft
+acceptance and verification cost, and promote or reject it from those results.
+Draft tokens are work, not output; the primary bandwidth metric counts only
+target-distribution completion tokens.
 
 The concurrency sweep also showed why zero backend waiting was misread.  Peak
 KV occupancy rose from approximately 9.25 percent at 16 lanes to 18.13 percent
@@ -156,12 +159,19 @@ checkpoint:
   weights, seven-token block, matching the target vocabulary and Gemma-4
   unified model type.
 
+The coordinating Mac also contained trained 12B draft candidates under
+`/Users/mdot/models/specdec`, including `dspark-dense-step3484` with the exact
+74-tensor names, dtypes, and shapes expected by the installed Gemma-4 DSpark
+loader.  Failing to inventory that directory earlier was another execution
+failure; it was not evidence that a drafter needed to be invented or trained
+before serving could improve.
+
 For the installed vLLM 0.27.1 and the existing 128-sequence server, the exact
 candidate delta is:
 
 ~~~sh
 --speculative-config '{"method":"dspark","model":"/data/models/deepseek-ai/dspark_gemma4_12b_block7","num_speculative_tokens":7,"draft_tensor_parallel_size":1,"rejection_sample_method":"standard","draft_sample_method":"probabilistic"}'
---max-num-scheduled-tokens 32000
+--max-num-scheduled-tokens 31872
 ~~~
 
 The existing `--async-scheduling`, prefix caching, chunked prefill,
@@ -172,14 +182,14 @@ both configured; DSpark forces the V2 runner and parallel drafting.
 
 The seven-token depth is not a generic tuning suggestion.  It is the local
 checkpoint's block size and must be pinned exactly for the first arm.  With
-`max-num-batched-tokens=32768`, seven-token DSpark reserves six extra
-scheduler slots per live sequence:
+`max-num-batched-tokens=32768`, installed vLLM reserves seven scheduler slots
+per live sequence for the DSpark-7 verification path:
 
 ~~~
-max_num_scheduled_tokens = 32768 - 6 * max_num_seqs
+max_num_scheduled_tokens = 32768 - 7 * max_num_seqs
 ~~~
 
-so 32,000 is specific to 128 sequences.  Increasing the server sequence cap
+so 31,872 is specific to 128 sequences.  Increasing the server sequence cap
 requires recomputing this value and admitting the corresponding graph and
 memory workspace.
 
