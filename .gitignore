@@ -81,6 +81,7 @@ uv.lock
 
 # macos finder droppings
 .DS_Store
+.claude/worktrees/
 
 # Browser automation diagnostics are per-workstation runtime output.
 .playwright-mcp/

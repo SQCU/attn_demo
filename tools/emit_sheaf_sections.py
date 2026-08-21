@@ -139,12 +139,13 @@ def section_interval(section: dict, index: list) -> tuple:
     return [index[i][0] for i in range(lo, hi + 1)], None
 
 
-def emit_sections(model_name: str, sheaf_plan_path: Path, evidence, min_width: int = 3) -> dict:
+def emit_sections(model_name: str, sheaf_plan_path: Path, evidence, min_width: int = 3,
+                  batch: int = 2) -> dict:
     import timm
 
     model = timm.create_model(model_name, pretrained=False).eval()
     size = model.default_cfg["input_size"]
-    example = torch.randn(2, *size)
+    example = torch.randn(batch, *size)
     exported = torch.export.export(model, (example,))
     gm = exported.graph_module
     index = fx_index(gm)
@@ -317,6 +318,9 @@ def main() -> None:
     parser.add_argument("out_ledger", help="output path for the emission ledger JSON")
     parser.add_argument("--probe-dump", default="figures/vine_lowering/tile_intrinsic_probe.json")
     parser.add_argument("--kernel-dir", default="figures/vine_lowering/tile_kernels")
+    parser.add_argument("--batch", type=int, default=2,
+                        help="example batch for export/trace; alias tails and collapse "
+                             "contracts are shape-bound, so emit at the measurement batch")
     parser.add_argument("--device-name", default=None,
                         help="expected device identity for the evidence loader; "
                              "default reads the dump's own recorded device")
@@ -329,7 +333,8 @@ def main() -> None:
     if evidence_error is not None:
         print(f"evidence refused: {evidence_error}")
         raise SystemExit(2)
-    result = emit_sections(arguments.model, Path(arguments.sheaf_plan), evidence)
+    result = emit_sections(arguments.model, Path(arguments.sheaf_plan), evidence,
+                           batch=arguments.batch)
     from direct_style import write_json_atomic
     write_json_atomic(arguments.out_ledger, result)
     print(f"{result['model']}: {result['emitted']} emitted / {result['excluded']} excluded / "
