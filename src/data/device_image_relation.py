@@ -436,6 +436,14 @@ def measure_device_image_relation(
     """Measure reconstruction rates and controls without leaving the device."""
 
     target = targets.values[:1]
+    # Totality at the battery boundary: a reconstruction may carry
+    # non-finite pixels on rows the checkpoint never trained (a measured
+    # condition, counted by decoded_coefficient_nonfinite_rows_by_scale).
+    # Every downstream metric and evidence renderer must remain a total
+    # function of it, so non-finite pixels resolve to zero here once.
+    finite_reconstructions = torch.nan_to_num(
+        reconstructions.values, nan=0.0, posinf=0.0, neginf=0.0
+    )
     (
         actual,
         target_histograms,
@@ -443,7 +451,7 @@ def measure_device_image_relation(
         reconstruction_covariance,
         absolute_error_covariance,
     ) = _measure(
-        reconstructions.values,
+        finite_reconstructions,
         target,
         targets.image_sizes,
         bins=histogram_bins,
