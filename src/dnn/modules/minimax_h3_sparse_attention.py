@@ -13,6 +13,19 @@ class H3IndexerSelection(NamedTuple):
     scores: torch.Tensor
     indices: torch.Tensor
     counts: torch.Tensor
+    logit_bias: torch.Tensor
+
+
+class H3IndexerEvidence(NamedTuple):
+    """Bounded indexer evidence; this is not an attention edge-effect oracle."""
+
+    selected_indices: torch.Tensor
+    selected_probabilities: torch.Tensor
+    selected_counts: torch.Tensor
+    route_entropy: torch.Tensor
+    log_normalizer: torch.Tensor
+    candidate_counts: torch.Tensor
+    retained_probability_mass: torch.Tensor
 
 
 class H3IndexerOperands(NamedTuple):
@@ -24,11 +37,28 @@ class H3IndexerOperands(NamedTuple):
     candidate_bounds: torch.Tensor
 
 
+class H3AttentionReferentCarrier(NamedTuple):
+    """Construction-owned local referents and mutable local-plus-routed slots."""
+
+    local_indices: torch.Tensor
+    local_counts: torch.Tensor
+    selected_indices: torch.Tensor
+    selected_counts: torch.Tensor
+    selected_logit_bias: torch.Tensor
+
+
+class H3SelectedAttentionReferents(NamedTuple):
+    """The exact sparse indices and zero-forward differentiable route bias."""
+
+    indices: torch.Tensor
+    logit_bias: torch.Tensor
+
+
 class H3SparseAttentionOperands(NamedTuple):
-    """All row geometry and local support authored before block execution."""
+    """All row geometry and bounded referent storage authored before execution."""
 
     rotary: tuple[torch.Tensor, torch.Tensor]
-    local_support: torch.Tensor
+    referents: H3AttentionReferentCarrier
     indexer: H3IndexerOperands
 
 
@@ -57,8 +87,31 @@ class H3SparseAttentionBackend(torch.nn.Module):
         query, key = self.rotary(query, key, operands.rotary)
         selection = self.indexer(hidden, query, key, operands.indexer)
         return self.indexed_attention(
-            query, key, value, selection.indices, operands.local_support
+            query, key, value, selection, operands.referents
         )
+
+
+class H3InferenceSparseAttentionBackend(H3SparseAttentionBackend):
+    """Forward-only resident-carrier attention selected at construction."""
+
+    @torch.no_grad()
+    def forward(
+        self,
+        hidden: torch.Tensor,
+        query: torch.Tensor,
+        key: torch.Tensor,
+        value: torch.Tensor,
+        operands: H3SparseAttentionOperands,
+    ) -> torch.Tensor:
+        return super().forward(hidden, query, key, value, operands)
+
+
+class H3MeasuredSparseAttentionBackend(H3InferenceSparseAttentionBackend):
+    """Separately constructed sparse backend that publishes indexer evidence."""
+
+    @property
+    def indexer_evidence(self) -> H3IndexerEvidence:
+        return self.indexer.indexer_evidence
 
 
 class CompiledH3BidirectionalSparseAttention(torch.nn.Module):
@@ -101,8 +154,13 @@ class CompiledH3BidirectionalSparseAttention(torch.nn.Module):
 
 __all__ = [
     "CompiledH3BidirectionalSparseAttention",
+    "H3AttentionReferentCarrier",
     "H3IndexerOperands",
+    "H3IndexerEvidence",
     "H3IndexerSelection",
+    "H3InferenceSparseAttentionBackend",
+    "H3MeasuredSparseAttentionBackend",
+    "H3SelectedAttentionReferents",
     "H3SparseAttentionBackend",
     "H3SparseAttentionOperands",
 ]

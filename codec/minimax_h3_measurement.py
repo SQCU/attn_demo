@@ -17,7 +17,14 @@ import triton
 from src.dnn.modules.minimax_h3_measurement_epilogue import (
     H3CanonicalPairMeasurement,
     h3_canonical_pair_measurement_out,
+    h3_final_projection_pair_measurement_out,
     h3_row_squared_norm_out,
+)
+
+from codec.minimax_h3_task import (
+    H3DiagonalScaleContract,
+    H3NormalizedPoint,
+    H3TaskProgram,
 )
 
 
@@ -47,6 +54,16 @@ class H3CanonicalMeasurementWorkspace(NamedTuple):
     moments: torch.Tensor
     logical_point_count: torch.Tensor
     executable: H3MeasurementGraph
+
+
+class H3FinalProjectionMeasurementProgram(NamedTuple):
+    """Task-authored clean-coordinate operands plus one fixed output frame."""
+
+    canonical: H3CanonicalMeasurementProgram
+    teacher_state_to_clean: torch.Tensor
+    teacher_prediction_to_clean: torch.Tensor
+    student_clean_mean: torch.Tensor
+    sketch_width: int
 
 
 class H3CubicalContrastProgram(NamedTuple):
@@ -123,6 +140,39 @@ def construct_h3_canonical_measurement_program(
     )
 
 
+def construct_h3_final_projection_measurement_program(
+    task: H3TaskProgram,
+    scale_contract: H3DiagonalScaleContract,
+    task_rows: torch.Tensor,
+    modality_ids: torch.Tensor,
+    metric_sqrt: torch.Tensor,
+    sketch_width: int,
+    seed: int,
+) -> H3FinalProjectionMeasurementProgram:
+    """Bind one projection capacity to the task's sole coefficient authority."""
+
+    point_count = task_rows.numel()
+    output_width = metric_sqrt.numel()
+    selected_mean = scale_contract.clean_mean.index_select(
+        0,
+        modality_ids,
+    ).reshape(point_count, -1)
+    return H3FinalProjectionMeasurementProgram(
+        construct_h3_canonical_measurement_program(
+            metric_sqrt,
+            sketch_width,
+            seed,
+        ),
+        task.teacher_state_to_clean.index_select(0, task_rows).float().contiguous(),
+        task.teacher_prediction_to_clean.index_select(
+            0,
+            task_rows,
+        ).float().contiguous(),
+        selected_mean.expand(point_count, output_width).float().contiguous(),
+        int(sketch_width),
+    )
+
+
 def allocate_h3_canonical_measurement_workspace(
     reference: torch.Tensor,
     *,
@@ -192,6 +242,40 @@ def execute_h3_canonical_measurement(
         program.metric_sqrt,
         program.sketch_buckets,
         program.sketch_signs,
+        workspace.logical_point_count,
+        workspace.partial_sketches,
+        workspace.partial_moments,
+        workspace.sketches,
+        workspace.moments,
+    )
+
+
+def execute_h3_final_projection_measurement(
+    noisy_state: torch.Tensor,
+    teacher_prediction: torch.Tensor,
+    student_prediction: torch.Tensor,
+    normalized_point: H3NormalizedPoint,
+    published_student_prediction: torch.Tensor,
+    program: H3FinalProjectionMeasurementProgram,
+    workspace: H3CanonicalMeasurementWorkspace,
+) -> H3CanonicalPairMeasurement:
+    """Publish one final prediction and its common-output sufficient statistics."""
+
+    canonical = program.canonical
+    return h3_final_projection_pair_measurement_out(
+        noisy_state,
+        teacher_prediction,
+        student_prediction,
+        normalized_point.centered_state,
+        normalized_point.skip,
+        normalized_point.residual_scale,
+        program.teacher_state_to_clean,
+        program.teacher_prediction_to_clean,
+        program.student_clean_mean,
+        canonical.metric_sqrt,
+        canonical.sketch_buckets,
+        canonical.sketch_signs,
+        published_student_prediction,
         workspace.logical_point_count,
         workspace.partial_sketches,
         workspace.partial_moments,
@@ -459,6 +543,7 @@ __all__ = [
     "H3CubicalContrastProgram",
     "H3CubicalContrastWorkspace",
     "H3MeasurementGraph",
+    "H3FinalProjectionMeasurementProgram",
     "H3RouteIncidenceStatistics",
     "H3SketchMomentBlock",
     "H3SparseRouteTape",
@@ -468,8 +553,10 @@ __all__ = [
     "capture_h3_canonical_measurement",
     "capture_h3_cubical_contrasts",
     "construct_h3_canonical_measurement_program",
+    "construct_h3_final_projection_measurement_program",
     "construct_h3_cubical_contrast_program",
     "execute_h3_canonical_measurement",
+    "execute_h3_final_projection_measurement",
     "execute_h3_cubical_contrasts",
     "h3_route_incidence_statistics",
     "h3_sketch_moment_block",

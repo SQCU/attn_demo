@@ -24,18 +24,34 @@ from codec.minimax_h3_humansand import (
     ArtifactHumanSandH3SparseSwiGLU,
     construct_h3_humansand_ffn_artifact,
 )
+from codec.minimax_h3_humansand_attention import (
+    construct_h3_humansand_output_artifact,
+)
+from codec.minimax_h3_humansand_output import (
+    ArtifactHumanSandH3FinalProjection,
+    ArtifactHumanSandH3MeasuredFinalProjection,
+    H3FinalProjectionOperands,
+)
 from codec.minimax_h3_measurement import (
     allocate_h3_canonical_measurement_workspace,
     capture_h3_canonical_measurement,
     construct_h3_canonical_measurement_program,
+    construct_h3_final_projection_measurement_program,
     execute_h3_canonical_measurement,
 )
+from codec.minimax_h3_output_compiler import H3OutputProjectionRefit
 from codec.minimax_h3_sparse_compiler import (
     H3AtomSignatures,
     H3CompiledRoutes,
     H3FFNCompilation,
     H3SparseFFNWeights,
     MINIMAX_H3_SPARSE_FFN_TOPOLOGY,
+)
+from codec.minimax_h3_task import (
+    H3DiagonalScaleContract,
+    construct_h3_task_program,
+    normalize_h3_flow_point,
+    reconstruct_h3_clean_state,
 )
 from src.dnn.modules.minimax_h3_sparse_ffn import reference_selected_h3_swiglu
 
@@ -199,6 +215,224 @@ def _numerical_metrics(
         "gate_up_gradient_norm": float(module.gate_up_master.grad.norm()),
         "down_gradient_norm": float(module.down_master.grad.norm()),
         "bias_gradient_norm": float(module.gate_up_bias.grad.norm()),
+    }
+
+
+def _final_projection_task(
+    device: torch.device,
+    point_count: int,
+):
+    log_snr = torch.linspace(-2.0, 2.0, point_count, device=device)
+    signal_fraction = torch.sigmoid(log_snr)
+    alpha = signal_fraction.sqrt()
+    sigma = (1.0 - signal_fraction).sqrt()
+    mass = torch.ones(point_count, device=device)
+    return construct_h3_task_program(
+        log_snr,
+        alpha,
+        sigma,
+        alpha.reciprocal(),
+        -sigma / alpha,
+        mass,
+        mass,
+        torch.zeros(point_count, dtype=torch.int64, device=device),
+        torch.empty(point_count, 0, device=device),
+        torch.tensor((-2.0, 0.0, 2.0), device=device),
+        torch.full((3,), 2.5, device=device),
+        torch.tensor((1.0, 2.0), device=device),
+    )
+
+
+def _final_projection_operands(
+    hidden: torch.Tensor,
+    task,
+    output_width: int,
+    contract: H3DiagonalScaleContract,
+) -> H3FinalProjectionOperands:
+    point_count = hidden.shape[0]
+    clean = torch.randn(point_count, output_width, device=hidden.device)
+    teacher_prediction = torch.randn_like(clean)
+    alpha = task.alpha[:, None]
+    sigma = task.sigma[:, None]
+    noisy = alpha * clean + sigma * teacher_prediction
+    point = normalize_h3_flow_point(
+        noisy,
+        clean,
+        task.alpha,
+        task.sigma,
+        task.modality_ids,
+        contract,
+    )
+    return H3FinalProjectionOperands(
+        hidden,
+        noisy,
+        teacher_prediction,
+        point,
+    )
+
+
+def _final_projection_receipt(device: torch.device) -> dict:
+    point_count = 8
+    hidden_width = 5_376
+    video_width = 96
+    audio_width = 32
+    refit = H3OutputProjectionRefit(
+        torch.randn(video_width, hidden_width, device=device) * hidden_width**-0.5,
+        torch.randn(video_width, device=device) * 0.01,
+        torch.randn(audio_width, hidden_width, device=device) * hidden_width**-0.5,
+        torch.randn(audio_width, device=device) * 0.01,
+        torch.empty(0, device=device),
+        torch.empty(0, device=device),
+    )
+    artifact = construct_h3_humansand_output_artifact(refit)
+    task = _final_projection_task(device, point_count)
+    video_contract = H3DiagonalScaleContract(
+        torch.zeros(1, video_width, device=device),
+        torch.ones(1, video_width, device=device),
+    )
+    audio_contract = H3DiagonalScaleContract(
+        torch.zeros(1, audio_width, device=device),
+        torch.ones(1, audio_width, device=device),
+    )
+    rows = torch.arange(point_count, dtype=torch.int64, device=device)
+    modalities = torch.zeros(point_count, dtype=torch.int64, device=device)
+    video_program = construct_h3_final_projection_measurement_program(
+        task,
+        video_contract,
+        rows,
+        modalities,
+        torch.full(
+            (video_width,),
+            1.0 / math.sqrt(video_width),
+            device=device,
+        ),
+        32,
+        20260821,
+    )
+    audio_program = construct_h3_final_projection_measurement_program(
+        task,
+        audio_contract,
+        rows,
+        modalities,
+        torch.full(
+            (audio_width,),
+            1.0 / math.sqrt(audio_width),
+            device=device,
+        ),
+        32,
+        20260822,
+    )
+    video = _final_projection_operands(
+        torch.randn(point_count, hidden_width, device=device),
+        task,
+        video_width,
+        video_contract,
+    )
+    audio = _final_projection_operands(
+        torch.randn(point_count, hidden_width, device=device),
+        task,
+        audio_width,
+        audio_contract,
+    )
+    ordinary = ArtifactHumanSandH3FinalProjection(
+        artifact,
+        point_count,
+        point_count,
+    )
+    measured = ArtifactHumanSandH3MeasuredFinalProjection(
+        artifact,
+        video_program,
+        audio_program,
+    )
+    ordinary_output = ordinary(video.hidden, audio.hidden)
+    measured_output = measured(video, audio)
+    ordinary_latency = _captured_milliseconds(
+        lambda: ordinary(video.hidden, audio.hidden),
+        100,
+    )
+    measured_latency = _captured_milliseconds(
+        lambda: measured(video, audio),
+        100,
+    )
+    video_clean = reconstruct_h3_clean_state(
+        measured_output.prediction.video.float(),
+        video.normalized_point,
+        task.modality_ids,
+        video_contract,
+    )
+    audio_clean = reconstruct_h3_clean_state(
+        measured_output.prediction.audio.float(),
+        audio.normalized_point,
+        task.modality_ids,
+        audio_contract,
+    )
+    teacher_state_scale = task.teacher_state_to_clean[:, None]
+    teacher_prediction_scale = task.teacher_prediction_to_clean[:, None]
+    video_teacher_clean = (
+        teacher_state_scale * video.noisy_state
+        + teacher_prediction_scale * video.teacher_prediction
+    )
+    audio_teacher_clean = (
+        teacher_state_scale * audio.noisy_state
+        + teacher_prediction_scale * audio.teacher_prediction
+    )
+    video_error = (video_clean - video_teacher_clean).square().mean(dim=1)
+    audio_error = (audio_clean - audio_teacher_clean).square().mean(dim=1)
+    native_prediction_bytes = (
+        measured_output.prediction.video.numel()
+        * measured_output.prediction.video.element_size()
+        + measured_output.prediction.audio.numel()
+        * measured_output.prediction.audio.element_size()
+    )
+    tape_bytes = sum(
+        tensor.numel() * tensor.element_size()
+        for tensor in (
+            measured_output.video_measurement.teacher_sketch,
+            measured_output.video_measurement.student_sketch,
+            measured_output.video_measurement.moments,
+            measured_output.audio_measurement.teacher_sketch,
+            measured_output.audio_measurement.student_sketch,
+            measured_output.audio_measurement.moments,
+        )
+    )
+    return {
+        "video_output_width": video_width,
+        "audio_output_width": audio_width,
+        "point_count_per_modality": point_count,
+        "ordinary_graph_latency_ms": ordinary_latency,
+        "measured_graph_latency_ms": measured_latency,
+        "measurement_surcharge_ms": measured_latency - ordinary_latency,
+        "ordinary_measured_video_max_abs": float(
+            (ordinary_output.video.float() - measured_output.prediction.video.float())
+            .abs()
+            .amax()
+        ),
+        "ordinary_measured_audio_max_abs": float(
+            (ordinary_output.audio.float() - measured_output.prediction.audio.float())
+            .abs()
+            .amax()
+        ),
+        "video_metric_mse_max_abs": float(
+            (
+                video_error
+                - measured_output.video_measurement.moments[:, 0]
+            ).abs().amax()
+        ),
+        "audio_metric_mse_max_abs": float(
+            (
+                audio_error
+                - measured_output.audio_measurement.moments[:, 0]
+            ).abs().amax()
+        ),
+        "native_gemm_epilogue_fused": False,
+        "student_prediction_full_reads_after_gemm": 1,
+        "student_prediction_read_bytes": native_prediction_bytes,
+        "stable_prediction_write_bytes": native_prediction_bytes,
+        "compact_measurement_tape_bytes": tape_bytes,
+        "remaining_native_abi_blocker": (
+            "hsand_grouped_linear returns allocated output and has no caller-owned "
+            "output or metric epilogue operand"
+        ),
     }
 
 
@@ -374,6 +608,7 @@ def main() -> None:
             "mean_squared_pair_error": float(paired.moments[:, 0].mean()),
             "graph_latency_ms": metric_latency_ms,
         },
+        "final_video_audio_projection": _final_projection_receipt(device),
         "performance": {
             "training_settlement_latency_ms": training_latency_ms,
             "fused_inference_graph_latency_ms": inference_latency_ms,
