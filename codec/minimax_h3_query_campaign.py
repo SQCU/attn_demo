@@ -601,6 +601,11 @@ def compile_observation_requests(
             anchor_paths, anchor_sha256 = _presentation_anchors(
                 span, presentation_id
             )
+            anchor_roles = (
+                ("start", "end")
+                if len(anchor_paths) == 2
+                else ("start", "middle", "end")
+            )
             sentence_count = query_axes.sentence_counts[
                 _seed(
                     campaign_seed,
@@ -626,8 +631,9 @@ def compile_observation_requests(
                         "one contiguous three-second span. "
                     ),
                     suffix_prompt=(
-                        "Populate anchor_observations in supplied-image order, "
-                        "then temporal_inference, then sentences. In exactly "
+                        "Populate anchor_observations using exactly the role "
+                        f"keys {', '.join(anchor_roles)}; then "
+                        "temporal_inference, then sentences. In exactly "
                         f"{sentence_count} sentence-array elements, describe the "
                         "starting state, ending state, visible subjects, setting, "
                         "composition, art treatment, and only the motion supported "

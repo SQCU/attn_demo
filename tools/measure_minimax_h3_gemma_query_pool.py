@@ -191,24 +191,18 @@ def _expected_schema(row: Mapping[str, Any]) -> dict[str, Any]:
         properties = {
             **common,
             "anchor_observations": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "anchor_ordinal": {"type": "integer", "minimum": 0, "maximum": anchor_count - 1},
-                        "anchor_role": {"type": "string", "enum": list(roles)},
-                        "visible_facts": {
-                            "type": "array",
-                            "items": {"type": "string", "minLength": 1},
-                            "minItems": 1,
-                            "maxItems": 32,
-                        },
-                    },
-                    "required": ["anchor_ordinal", "anchor_role", "visible_facts"],
-                    "additionalProperties": False,
+                "type": "object",
+                "properties": {
+                    role: {
+                        "type": "array",
+                        "items": {"type": "string", "minLength": 1},
+                        "minItems": 1,
+                        "maxItems": 32,
+                    }
+                    for role in roles
                 },
-                "minItems": anchor_count,
-                "maxItems": anchor_count,
+                "required": list(roles),
+                "additionalProperties": False,
             },
             "temporal_inference": {
                 "type": "array",
@@ -436,10 +430,16 @@ def _check_spans(
 
 def _expected_observation_prompt(row: Mapping[str, Any]) -> tuple[str, str, str]:
     count = int(row["sentence_count"])
+    roles = (
+        ("start", "end")
+        if len(row["anchor_paths"]) == 2
+        else ("start", "middle", "end")
+    )
     return (
         OBSERVATION_SYSTEM,
         "The supplied images are ordered temporal anchors from one contiguous three-second span. ",
-        "Populate anchor_observations in supplied-image order, then temporal_inference, then sentences. In exactly "
+        "Populate anchor_observations using exactly the role keys "
+        f"{', '.join(roles)}; then temporal_inference, then sentences. In exactly "
         f"{count} sentence-array elements, describe the starting state, ending state, visible subjects, setting, composition, art treatment, and only the motion supported between the anchors. Each element must be one complete sentence.",
     )
 
@@ -625,14 +625,6 @@ def _check_result(
     reasoning = {key: document.get(key) for key in reasoning_keys} if isinstance(document, Mapping) else {}
     if result.get("reasoning_trace_json") != _canonical(reasoning):
         ledger.add("reasoning_projection", "reasoning trace is not the exact phase-specific projection", query_id=query_id)
-    if request["phase"] == "observation" and isinstance(document, Mapping):
-        anchors = document.get("anchor_observations", [])
-        roles = ("start", "end") if len(request["anchor_paths"]) == 2 else ("start", "middle", "end")
-        if isinstance(anchors, list):
-            for ordinal, role in enumerate(roles):
-                value = anchors[ordinal] if ordinal < len(anchors) else {}
-                if not isinstance(value, Mapping) or value.get("anchor_ordinal") != ordinal or value.get("anchor_role") != role:
-                    ledger.add("anchor_observation_order", "anchor observation does not preserve supplied-image ordinal and role", query_id=query_id, ordinal=ordinal, role=role)
     return route_mismatch
 
 

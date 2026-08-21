@@ -253,38 +253,21 @@ def _response_schema(row: Mapping[str, Any]) -> dict[str, Any]:
             if anchor_count == 2
             else ("start", "middle", "end")
         )
+        visible_facts = {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1},
+            "minItems": 1,
+            "maxItems": 32,
+        }
         properties = {
             **common,
             "anchor_observations": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "anchor_ordinal": {
-                            "type": "integer",
-                            "minimum": 0,
-                            "maximum": anchor_count - 1,
-                        },
-                        "anchor_role": {
-                            "type": "string",
-                            "enum": list(anchor_roles),
-                        },
-                        "visible_facts": {
-                            "type": "array",
-                            "items": {"type": "string", "minLength": 1},
-                            "minItems": 1,
-                            "maxItems": 32,
-                        },
-                    },
-                    "required": [
-                        "anchor_ordinal",
-                        "anchor_role",
-                        "visible_facts",
-                    ],
-                    "additionalProperties": False,
+                "type": "object",
+                "properties": {
+                    role: visible_facts for role in anchor_roles
                 },
-                "minItems": anchor_count,
-                "maxItems": anchor_count,
+                "required": list(anchor_roles),
+                "additionalProperties": False,
             },
             "temporal_inference": {
                 "type": "array",
@@ -431,7 +414,13 @@ def _structured_response(
         if phase == "observation"
         else ("retained_facts", "continuation_outline")
     )
-    if any(not isinstance(document.get(key), list) for key in reasoning_keys):
+    reasoning_valid = (
+        isinstance(document.get("anchor_observations"), Mapping)
+        and isinstance(document.get("temporal_inference"), list)
+        if phase == "observation"
+        else all(isinstance(document.get(key), list) for key in reasoning_keys)
+    )
+    if not reasoning_valid:
         return StructuredResponse(
             " ".join(sentences),
             sentences,
