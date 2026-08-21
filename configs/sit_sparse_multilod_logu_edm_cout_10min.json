@@ -20,7 +20,15 @@
     "output_directory": "figures/training_evidence/sit_sparse_multilod_logu_edm_cout_10min"
   },
   "training": {
-    "cuda_graph_training_update": false
+    "cuda_graph_training_update": false,
+    "task_data_distribution": {
+      "rvq_prefix_dropout_mass": {
+        "initial": 0.5,
+        "final": 0.5,
+        "begin_fraction": 0.0,
+        "end_fraction": 1.0
+      }
+    }
   },
   "loss": {
     "epsilon_ztc_field": {

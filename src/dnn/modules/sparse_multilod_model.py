@@ -211,6 +211,26 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             device=device,
             dtype=dtype,
         )
+        if field_config.quantizer == "finite_scalar_residual":
+            # Learned codebook for embedding the WHOLE token: the id's
+            # arithmetic dequant (its continuous code vector) is projected
+            # per stage into the hidden dimension, so the causal prefix
+            # conditions on all configured id bits, not one byte of them.
+            self.route_token_value_dims = (
+                field_config.rvq_index_bits // 3
+            )
+            self.route_token_value_projection = nn.Parameter(
+                torch.randn(
+                    field_config.rvq_stage_count,
+                    self.route_token_value_dims,
+                    config.hidden_dim,
+                    device=device,
+                    dtype=torch.float32,
+                )
+                * self.route_token_value_dims**-0.5
+            )
+        else:
+            self.route_token_value_projection = None
         self.config = config
         self.sparse_config = sparse_config
         self.sample_weighting = EpsilonZTCSampleWeighting(
@@ -694,7 +714,48 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         if filled_ids is not None:
             # Compile-visible path publishes fresh ids instead of the arena.
             output_ids = filled_ids
-        return self.route_token_embedding(output_ids)
+        embedded = self.route_token_embedding(output_ids)
+        if self.route_token_value_projection is not None:
+            span = min(output_ids.shape[0], code.token_ids.shape[0])
+            positions = torch.arange(
+                span,
+                dtype=code.token_document_offsets.dtype,
+                device=embedded.device,
+            )
+            documents = code.token_document_offsets.shape[0] - 1
+            document_of = (
+                torch.searchsorted(
+                    code.token_document_offsets, positions, right=True
+                ) - 1
+            ).clamp(0, documents - 1)
+            stage_of = (
+                positions - code.token_document_offsets.gather(0, document_of)
+            ).clamp(0, self.route_token_value_projection.shape[0] - 1)
+            shifts = 3 * torch.arange(
+                self.route_token_value_dims,
+                dtype=torch.int64,
+                device=embedded.device,
+            )
+            values = (
+                ((code.token_ids[:span, None] >> shifts) & 7).to(
+                    torch.float32
+                )
+                * (2.0 / 7.0)
+                - 1.0
+            )
+            continuous = torch.einsum(
+                "te,teh->th",
+                values,
+                self.route_token_value_projection[stage_of],
+            )
+            live = (
+                positions < code.token_document_offsets[-1]
+            ).to(continuous.dtype)[:, None]
+            embedded = embedded.clone()
+            embedded[:span] = embedded[:span] + (
+                continuous * live
+            ).to(embedded.dtype)
+        return embedded
 
     def _estimate_epsilon_ztc_program(
         self,

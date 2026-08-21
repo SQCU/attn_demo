@@ -78,25 +78,15 @@ def _reconstruction_backward_kernel(
     while row_start < terminal:
         rows = row_start + tl.arange(0, BLOCK_ROWS)
         live = rows < terminal
+        codec_gradient = tl.zeros((BLOCK_ROWS, 8), tl.float32)
         if HAS_RECONSTRUCTED_GRADIENT:
-            fit_gradient = tl.load(
+            codec_gradient += tl.load(
                 reconstructed_gradient
                 + rows[:, None] * RECONSTRUCTED_ROW_STRIDE
                 + coordinates[None, :] * RECONSTRUCTED_COLUMN_STRIDE,
                 mask=live[:, None],
                 other=0.0,
             ).to(tl.float32)
-            tl.store(
-                contribution_gradient
-                + rows[:, None] * 8
-                + coordinates[None, :],
-                fit_gradient,
-                mask=live[:, None],
-            )
-            tl.atomic_add(
-                base_gradient + coordinates,
-                tl.sum(tl.where(live[:, None], fit_gradient, 0.0), axis=0),
-            )
         if HAS_PUBLIC_GRADIENT:
             policy_gradient = tl.load(
                 public_gradient
@@ -105,11 +95,27 @@ def _reconstruction_backward_kernel(
                 mask=live[:, None],
                 other=0.0,
             ).to(tl.float32)
+            # The public view IS the codec's output (contributions + base):
+            # the GPT-task NLL scored on it trains the program decode.  The
+            # straight-through copy into ``source`` is retained so the
+            # policy head keeps its distillation signal.
+            codec_gradient += policy_gradient
             tl.store(
                 source_gradient + rows[:, None] * 8 + coordinates[None, :],
                 policy_gradient,
                 mask=live[:, None],
             )
+        tl.store(
+            contribution_gradient
+            + rows[:, None] * 8
+            + coordinates[None, :],
+            codec_gradient,
+            mask=live[:, None],
+        )
+        tl.atomic_add(
+            base_gradient + coordinates,
+            tl.sum(tl.where(live[:, None], codec_gradient, 0.0), axis=0),
+        )
         row_start += row_step
 
 
@@ -232,13 +238,12 @@ class _CountedReconstruction(torch.autograd.Function):
             HAS_PUBLIC_GRADIENT=public_gradient is not None,
             BLOCK_ROWS=32,
         )
+        any_gradient = (
+            reconstructed_gradient is not None or public_gradient is not None
+        )
         return (
-            (
-                contribution_gradient
-                if reconstructed_gradient is not None
-                else None
-            ),
-            base_gradient if reconstructed_gradient is not None else None,
+            contribution_gradient if any_gradient else None,
+            base_gradient if any_gradient else None,
             source_gradient if public_gradient is not None else None,
             None,
             None,
