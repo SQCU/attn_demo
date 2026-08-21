@@ -44,7 +44,7 @@ __device__ inline void avc_reconstruct_sample_wave(
     AvcSamplePredictionMetadata metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
-    const std::int32_t* residuals,
+    const std::int16_t* residuals,
     AvcReconstructionShared* shared) {
   const int warp = threadIdx.x >> 5;
   for (std::int64_t item = begin + replica;
@@ -94,7 +94,7 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
     std::int64_t prediction_capacity,
     const AvcTransformProgramRow* transforms,
     std::int64_t transform_capacity,
-    const std::int32_t* residuals,
+    const std::int16_t* residuals,
     std::int32_t* demand_status,
     int blocks_per_demand) {
   __shared__ AvcReconstructionShared shared;
@@ -205,7 +205,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
           sample_values.size(1) == kAvcMacroblockSampleCount &&
           sample_states.is_cuda() && sample_states.scalar_type() == at::kByte &&
           sample_states.numel() == unique_keys.numel() &&
-          residuals.is_cuda() && residuals.scalar_type() == at::kInt &&
+          residuals.is_cuda() && residuals.scalar_type() == at::kShort &&
           residuals.sizes() == sample_values.sizes(),
       "AVC sparse reconstruction values must share one counted capacity");
   TORCH_CHECK(
@@ -258,7 +258,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
   auto* transform_rows = reinterpret_cast<const AvcTransformProgramRow*>(
       transforms.data_ptr<std::uint8_t>());
   std::int64_t transform_capacity = transforms.size(0);
-  auto* residual_rows = residuals.data_ptr<std::int32_t>();
+  auto* residual_rows = residuals.data_ptr<std::int16_t>();
   auto* demand_status_rows = demand_status.data_ptr<std::int32_t>();
   const std::int64_t useful_blocks_per_demand = maximum_wave_population;
   int blocks_per_demand = static_cast<int>(useful_blocks_per_demand);

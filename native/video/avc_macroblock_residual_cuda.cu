@@ -115,7 +115,7 @@ __global__ void assemble_avc_macroblock_residuals_kernel(
     const std::uint8_t* coefficient_positions,
     const std::int32_t* coefficient_values,
     std::int64_t coefficient_capacity,
-    std::int32_t* residual_values) {
+    std::int16_t* residual_values) {
   __shared__ std::int32_t residual[kAvcResidualSamples];
   const std::int64_t terminal = *unique_count < unique_capacity
       ? *unique_count : unique_capacity;
@@ -169,11 +169,13 @@ __global__ void assemble_avc_macroblock_residuals_kernel(
       }
       __syncthreads();
     }
-    std::int32_t* output = residual_values + unique * kAvcResidualSamples;
+    std::int16_t* output = residual_values + unique * kAvcResidualSamples;
     for (int sample = threadIdx.x;
          sample < kAvcResidualSamples;
          sample += blockDim.x) {
-      output[sample] = residual[sample];
+      output[sample] = static_cast<std::int16_t>(
+          residual[sample] < -255 ? -255 :
+          residual[sample] > 255 ? 255 : residual[sample]);
     }
     __syncthreads();
   }
@@ -223,11 +225,12 @@ void assemble_avc_macroblock_residuals_cuda_out(
           coefficient_values.numel() == coefficient_positions.numel(),
       "AVC coefficient program must be CUDA uint8/int32");
   TORCH_CHECK(
-      residual_values.is_cuda() && residual_values.scalar_type() == at::kInt &&
+      residual_values.is_cuda() &&
+          residual_values.scalar_type() == at::kShort &&
           residual_values.dim() == 2 &&
           residual_values.size(0) == unique_keys.numel() &&
           residual_values.size(1) == kAvcResidualSamples && worker_blocks > 0,
-      "AVC residual output must be unique-capacity CUDA int32[384]");
+      "AVC residual output must be unique-capacity CUDA int16[384]");
   const auto guard = c10::cuda::CUDAGuard(topology_macroblocks.device());
   const auto stream = c10::cuda::getCurrentCUDAStream();
   assemble_avc_macroblock_residuals_kernel<<<
@@ -241,7 +244,7 @@ void assemble_avc_macroblock_residuals_cuda_out(
           transforms.data_ptr<std::uint8_t>()),transforms.size(0),
       coefficient_positions.data_ptr<std::uint8_t>(),
       coefficient_values.data_ptr<std::int32_t>(),
-      coefficient_positions.numel(),residual_values.data_ptr<std::int32_t>());
+      coefficient_positions.numel(),residual_values.data_ptr<std::int16_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 

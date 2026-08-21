@@ -27,7 +27,7 @@ def allocate_avc_macroblock_residual_relation(
         values=torch.empty(
             queries.unique_macroblock_keys.shape[0],
             384,
-            dtype=torch.int32,
+            dtype=torch.int16,
             device=queries.unique_macroblock_keys.device,
         ),
         unique_count=queries.unique_count,

@@ -498,7 +498,7 @@ __device__ inline void avc_reconstruct_macroblock_samples(
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
-    const std::int32_t* residuals,
+    const std::int16_t* residuals,
     std::int64_t unique,
     AvcIntraReferenceSamples* shared_reference,
     AvcPreparedInterPrediction* shared_inter,
@@ -523,7 +523,7 @@ __device__ inline void avc_reconstruct_macroblock_samples(
   }
   std::uint8_t* output =
       storage.values + unique * kAvcMacroblockSampleCount;
-  const std::int32_t* residual =
+  const std::int16_t* residual =
       residuals + unique * kAvcMacroblockSampleCount;
   const std::int64_t* slice =
       metadata.slices + macroblock.nal * kAvcSliceHeaderWidth;
