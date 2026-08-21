@@ -1,5 +1,5 @@
 {
-  "schema": "minimax_h3_anime_reference_queries/v1",
+  "schema": "minimax_h3_anime_reference_queries/v2",
   "source_root": "/Users/mdot/dox/dl",
   "collections": [
     {
@@ -71,36 +71,44 @@
       "start_end",
       "start_middle_end"
     ],
-    "sentence_counts": [
+    "block_sentence_counts": [
       4,
       5,
       6,
       7,
       8
     ],
+    "output_formats": [
+      "yaml",
+      "xml",
+      "markdown",
+      "json",
+      "tagged_text"
+    ],
     "directives": [
       {
         "directive_id": "bitcrush_chromatic_smear",
-        "instruction": "Describe a continuation in which bitcrush and chromatic-aberration smear effects enshroud and replace the expected continuation of the scene."
+        "semantic_relation": "continuation_under_corruption",
+        "instruction": "Begin from what the sequence appears about to continue, then have bitcrush and chromatic-aberration smearing progressively enshroud and replace that expected continuation rather than merely decorating it."
       },
       {
         "directive_id": "melting_cake_cut",
-        "instruction": "Describe a continuation in which the active background, still life, character, or object of focus continuously shifts in art style toward a greasy, slightly melting cake, which is then cut in half in the manner of a clickbait vertical video."
+        "semantic_relation": "allusive_material_transformation",
+        "instruction": "Maintain an allusive correspondence to the active background, still life, character, or object of focus while it continuously shifts in art style toward a greasy, slightly melting cake, which is then cut in half in the manner of a clickbait vertical video."
       },
       {
         "directive_id": "low_budget_animatic",
-        "instruction": "Describe an obvious pastiche at a lower production budget which eventually becomes a badly rigged animatic in the style of an Inferno Cop episode."
+        "semantic_relation": "allusive_production_pastiche",
+        "instruction": "Restage the sequence's recognizable meanings and motifs as an obvious pastiche at a lower production budget which eventually becomes a badly rigged animatic in the style of an Inferno Cop episode."
       },
       {
         "directive_id": "model_free_continuation",
-        "instruction": "Write whatever you feel like writing about instead of the reference frames and their implied action."
+        "semantic_relation": "semantic_contradiction",
+        "instruction": "Contradict or abandon the reference frames and their implied action: request whatever video you feel like requesting instead of continuing what the sequence appears to mean."
       }
-    ],
-    "observation_rollout_radix": 65536,
-    "continuation_rollout_radix": 65536,
-    "materialized_continuations_per_span": 40
+    ]
   },
-  "artifact_root": "/Users/mdot/dox/runs/h3-anime-reference-query-campaign-pilot-v3",
+  "artifact_root": "/Users/mdot/dox/runs/h3-anime-reference-query-campaign-two-block-pilot-v1",
   "labeler": {
     "pool_receipt": "/Users/mdot/dox/runs/h3-gemma4-pool-20260821/pool-receipt.json",
     "request_shard_rows": 12,

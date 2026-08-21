@@ -1,0 +1,254 @@
+{
+ "sample": "transformers_models_fnet_modeling_fnet__FNetOnlyMLMHead_forward",
+ "trt_leg_sections": 0,
+ "seed_sections": 18,
+ "glued_sections": 15,
+ "sections": [
+  {
+   "nodes": [
+    4,
+    7
+   ],
+   "provider": "vir:assign+vir:call",
+   "values": [
+    "hidden_states",
+    "t_0"
+   ]
+  },
+  {
+   "nodes": [
+    11,
+    15
+   ],
+   "provider": "vir:assign+vir:call",
+   "values": [
+    "hidden_states",
+    "t_0"
+   ]
+  },
+  {
+   "nodes": [
+    14,
+    18
+   ],
+   "provider": "vir:assign+vir:call",
+   "values": [
+    "hidden_states",
+    "t_1"
+   ]
+  },
+  {
+   "nodes": [
+    0
+   ],
+   "provider": "vir:assign",
+   "values": [
+    "prediction_scores",
+    "t_0"
+   ]
+  },
+  {
+   "nodes": [
+    1
+   ],
+   "provider": "vir:call",
+   "values": [
+    "t_0"
+   ]
+  },
+  {
+   "nodes": [
+    2
+   ],
+   "provider": "vir:return",
+   "values": [
+    "prediction_scores"
+   ]
+  },
+  {
+   "nodes": [
+    5
+   ],
+   "provider": "vir:call",
+   "values": [
+    "t_0"
+   ]
+  },
+  {
+   "nodes": [
+    6
+   ],
+   "provider": "vir:assign",
+   "values": [
+    "hidden_states",
+    "t_1"
+   ]
+  },
+  {
+   "nodes": [
+    8
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_1"
+   ]
+  },
+  {
+   "nodes": [
+    9
+   ],
+   "provider": "vir:return",
+   "values": [
+    "hidden_states"
+   ]
+  },
+  {
+   "nodes": [
+    13
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_0"
+   ]
+  },
+  {
+   "nodes": [
+    16
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_1"
+   ]
+  },
+  {
+   "nodes": [
+    17
+   ],
+   "provider": "vir:assign",
+   "values": [
+    "hidden_states",
+    "t_2"
+   ]
+  },
+  {
+   "nodes": [
+    19
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_2"
+   ]
+  },
+  {
+   "nodes": [
+    20
+   ],
+   "provider": "vir:return",
+   "values": [
+    "hidden_states"
+   ]
+  }
+ ],
+ "obstructions": [
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_0",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:return",
+   "value": "prediction_scores",
+   "path": [
+    1
+   ],
+   "left_term": "('Invoke:Read', 'Invoke:Write')",
+   "right_term": "('Invoke:Read',)",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:call",
+   "value": "t_0",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Write'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:call",
+   "value": "t_0",
+   "path": [
+    0
+   ],
+   "left_term": "('any9',)",
+   "right_term": "('ty', 'T_Tensor')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_1",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:return",
+   "value": "hidden_states",
+   "path": [
+    1
+   ],
+   "left_term": "('Invoke:Read', 'Invoke:Write')",
+   "right_term": "('Invoke:Read',)",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_1",
+   "path": [
+    0,
+    1
+   ],
+   "left_term": "'T_Tensor'",
+   "right_term": "'T_FNetPredictionHeadTransform'",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_2",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  }
+ ],
+ "obstruction_kinds": {
+  "access_pattern": 6,
+  "type": 2
+ },
+ "glued_providers": {
+  "vir": 15
+ }
+}

@@ -227,7 +227,7 @@
    "path": [
     0
    ],
-   "left_term": "('any14',)",
+   "left_term": "('any12',)",
    "right_term": "('ty', 'T_InceptionB')",
    "kind": "type"
   },
@@ -250,7 +250,7 @@
    "path": [
     0
    ],
-   "left_term": "('any19',)",
+   "left_term": "('any17',)",
    "right_term": "('ty', 'T_InceptionB')",
    "kind": "type"
   },

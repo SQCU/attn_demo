@@ -2064,7 +2064,7 @@
    "path": [
     0
    ],
-   "left_term": "('any69',)",
+   "left_term": "('any71',)",
    "right_term": "('ty', 'T_BatchNormAct2d')",
    "kind": "type"
   },
@@ -2203,7 +2203,7 @@
    "path": [
     0
    ],
-   "left_term": "('any136',)",
+   "left_term": "('any134',)",
    "right_term": "('ty', 'T_BatchNormAct2d')",
    "kind": "type"
   },
@@ -2542,7 +2542,7 @@
    "path": [
     0
    ],
-   "left_term": "('any277',)",
+   "left_term": "('any279',)",
    "right_term": "('ty', 'F32')",
    "kind": "type"
   },
@@ -2600,7 +2600,7 @@
    "path": [
     0
    ],
-   "left_term": "('any287',)",
+   "left_term": "('any289',)",
    "right_term": "('ty', 'F32')",
    "kind": "type"
   },
@@ -2611,7 +2611,7 @@
    "path": [
     0
    ],
-   "left_term": "('any287',)",
+   "left_term": "('any289',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },
@@ -3046,7 +3046,7 @@
     0
    ],
    "left_term": "('ty', 'Bool')",
-   "right_term": "('any468',)",
+   "right_term": "('any466',)",
    "kind": "type"
   },
   {
@@ -3196,7 +3196,7 @@
    "path": [
     0
    ],
-   "left_term": "('any592',)",
+   "left_term": "('any596',)",
    "right_term": "('ty', 'Bool')",
    "kind": "type"
   },

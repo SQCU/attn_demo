@@ -1,0 +1,1742 @@
+{
+ "sample": "timm_models_levit__Attention_forward",
+ "trt_leg_sections": 0,
+ "seed_sections": 119,
+ "glued_sections": 85,
+ "sections": [
+  {
+   "nodes": [
+    25,
+    26,
+    27,
+    31,
+    33
+   ],
+   "provider": "vir:leaf+vir:call",
+   "values": [
+    "k",
+    "t_20",
+    "t_21",
+    "t_22",
+    "t_23",
+    "t_24",
+    "t_25",
+    "t_26"
+   ]
+  },
+  {
+   "nodes": [
+    39,
+    48,
+    55,
+    56,
+    89
+   ],
+   "provider": "vir:assign+vir:call+vir:call+vir:call",
+   "values": [
+    "B",
+    "N",
+    "t_34",
+    "t_35",
+    "t_36",
+    "t_37",
+    "t_38",
+    "t_39",
+    "t_40",
+    "t_41",
+    "t_62",
+    "t_63",
+    "x"
+   ]
+  },
+  {
+   "nodes": [
+    53,
+    69,
+    72,
+    75
+   ],
+   "provider": "vir:assign+vir:call+vir:call+vir:call",
+   "values": [
+    "k",
+    "q",
+    "t_46",
+    "t_47",
+    "t_48",
+    "t_49",
+    "v"
+   ]
+  },
+  {
+   "nodes": [
+    78,
+    79,
+    80,
+    82
+   ],
+   "provider": "vir:leaf+vir:call",
+   "values": [
+    "k",
+    "q",
+    "t_53",
+    "t_54",
+    "t_55",
+    "t_56",
+    "t_57",
+    "t_58",
+    "x"
+   ]
+  },
+  {
+   "nodes": [
+    105,
+    106,
+    107,
+    108
+   ],
+   "provider": "vir:return+vir:leaf+vir:leaf+vir:leaf",
+   "values": [
+    "t_3",
+    "t_4",
+    "t_5"
+   ]
+  },
+  {
+   "nodes": [
+    2,
+    10,
+    40
+   ],
+   "provider": "vir:assign+vir:call+vir:call",
+   "values": [
+    "B",
+    "H",
+    "W",
+    "t_1",
+    "t_2",
+    "t_3",
+    "t_32",
+    "t_33",
+    "t_4",
+    "t_5",
+    "t_6",
+    "t_7",
+    "t_8",
+    "t_9"
+   ]
+  },
+  {
+   "nodes": [
+    116,
+    117,
+    118
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_10",
+    "t_11",
+    "t_9"
+   ]
+  },
+  {
+   "nodes": [
+    121,
+    122,
+    123
+   ],
+   "provider": "vir:return+vir:leaf+vir:leaf",
+   "values": [
+    "device_key",
+    "t_14",
+    "t_15"
+   ]
+  },
+  {
+   "nodes": [
+    8,
+    28
+   ],
+   "provider": "vir:assign+vir:call",
+   "values": [
+    "k",
+    "q",
+    "t_14",
+    "t_15",
+    "t_16",
+    "t_17",
+    "t_18",
+    "t_19",
+    "v"
+   ]
+  },
+  {
+   "nodes": [
+    9,
+    16
+   ],
+   "provider": "vir:call+vir:leaf",
+   "values": [
+    "t_10",
+    "t_11",
+    "t_12",
+    "t_13"
+   ]
+  },
+  {
+   "nodes": [
+    24,
+    36
+   ],
+   "provider": "vir:assign+vir:call",
+   "values": [
+    "attn",
+    "t_26",
+    "t_27"
+   ]
+  },
+  {
+   "nodes": [
+    35,
+    42
+   ],
+   "provider": "vir:assign+vir:call",
+   "values": [
+    "attn",
+    "t_28",
+    "t_29",
+    "t_30"
+   ]
+  },
+  {
+   "nodes": [
+    41,
+    45
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_31",
+    "t_32",
+    "v"
+   ]
+  },
+  {
+   "nodes": [
+    54,
+    60
+   ],
+   "provider": "vir:call+vir:leaf",
+   "values": [
+    "t_42",
+    "t_43",
+    "t_44",
+    "t_45"
+   ]
+  },
+  {
+   "nodes": [
+    77,
+    85
+   ],
+   "provider": "vir:assign+vir:call",
+   "values": [
+    "attn",
+    "t_58",
+    "t_59"
+   ]
+  },
+  {
+   "nodes": [
+    88,
+    96
+   ],
+   "provider": "vir:assign+vir:call",
+   "values": [
+    "t_64",
+    "x"
+   ]
+  },
+  {
+   "nodes": [
+    90,
+    91
+   ],
+   "provider": "vir:call+vir:leaf",
+   "values": [
+    "attn",
+    "t_61",
+    "v"
+   ]
+  },
+  {
+   "nodes": [
+    101,
+    104
+   ],
+   "provider": "vir:short_circuit+vir:leaf",
+   "values": [
+    "t_0",
+    "t_2"
+   ]
+  },
+  {
+   "nodes": [
+    109,
+    115
+   ],
+   "provider": "vir:assign",
+   "values": [
+    "device_key",
+    "t_11",
+    "t_12",
+    "t_13",
+    "t_6"
+   ]
+  },
+  {
+   "nodes": [
+    0
+   ],
+   "provider": "vir:if",
+   "values": [
+    "t_0"
+   ]
+  },
+  {
+   "nodes": [
+    1
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_0"
+   ]
+  },
+  {
+   "nodes": [
+    3
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_1"
+   ]
+  },
+  {
+   "nodes": [
+    4
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_2"
+   ]
+  },
+  {
+   "nodes": [
+    5
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_3"
+   ]
+  },
+  {
+   "nodes": [
+    6
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_4"
+   ]
+  },
+  {
+   "nodes": [
+    7
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_5"
+   ]
+  },
+  {
+   "nodes": [
+    12
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_6"
+   ]
+  },
+  {
+   "nodes": [
+    13
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_7"
+   ]
+  },
+  {
+   "nodes": [
+    14
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_8"
+   ]
+  },
+  {
+   "nodes": [
+    15
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "H",
+    "W",
+    "t_9"
+   ]
+  },
+  {
+   "nodes": [
+    17
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_11"
+   ]
+  },
+  {
+   "nodes": [
+    18
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_12"
+   ]
+  },
+  {
+   "nodes": [
+    19
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_13"
+   ]
+  },
+  {
+   "nodes": [
+    20
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_14"
+   ]
+  },
+  {
+   "nodes": [
+    21
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_15"
+   ]
+  },
+  {
+   "nodes": [
+    22
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_16"
+   ]
+  },
+  {
+   "nodes": [
+    23
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_17"
+   ]
+  },
+  {
+   "nodes": [
+    29
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_18"
+   ]
+  },
+  {
+   "nodes": [
+    30
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_19"
+   ]
+  },
+  {
+   "nodes": [
+    32
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_22"
+   ]
+  },
+  {
+   "nodes": [
+    34
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_24"
+   ]
+  },
+  {
+   "nodes": [
+    37
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_27"
+   ]
+  },
+  {
+   "nodes": [
+    38
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_28"
+   ]
+  },
+  {
+   "nodes": [
+    43
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_29"
+   ]
+  },
+  {
+   "nodes": [
+    44
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_30"
+   ]
+  },
+  {
+   "nodes": [
+    46
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_33"
+   ]
+  },
+  {
+   "nodes": [
+    47
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_34"
+   ]
+  },
+  {
+   "nodes": [
+    49
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_35"
+   ]
+  },
+  {
+   "nodes": [
+    50
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_36"
+   ]
+  },
+  {
+   "nodes": [
+    51
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_37"
+   ]
+  },
+  {
+   "nodes": [
+    52
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_38"
+   ]
+  },
+  {
+   "nodes": [
+    57
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_39"
+   ]
+  },
+  {
+   "nodes": [
+    58
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_40"
+   ]
+  },
+  {
+   "nodes": [
+    59
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_41"
+   ]
+  },
+  {
+   "nodes": [
+    61
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_43"
+   ]
+  },
+  {
+   "nodes": [
+    62
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_44"
+   ]
+  },
+  {
+   "nodes": [
+    63
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_45"
+   ]
+  },
+  {
+   "nodes": [
+    64
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_46"
+   ]
+  },
+  {
+   "nodes": [
+    65
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_47"
+   ]
+  },
+  {
+   "nodes": [
+    66
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_48"
+   ]
+  },
+  {
+   "nodes": [
+    67
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_49"
+   ]
+  },
+  {
+   "nodes": [
+    68
+   ],
+   "provider": "vir:assign",
+   "values": [
+    "q",
+    "t_50"
+   ]
+  },
+  {
+   "nodes": [
+    70
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_50"
+   ]
+  },
+  {
+   "nodes": [
+    71
+   ],
+   "provider": "vir:assign",
+   "values": [
+    "k",
+    "t_51"
+   ]
+  },
+  {
+   "nodes": [
+    73
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_51"
+   ]
+  },
+  {
+   "nodes": [
+    74
+   ],
+   "provider": "vir:assign",
+   "values": [
+    "t_52",
+    "v"
+   ]
+  },
+  {
+   "nodes": [
+    76
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_52"
+   ]
+  },
+  {
+   "nodes": [
+    81
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_54"
+   ]
+  },
+  {
+   "nodes": [
+    83
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_56"
+   ]
+  },
+  {
+   "nodes": [
+    84
+   ],
+   "provider": "vir:assign",
+   "values": [
+    "attn",
+    "t_60"
+   ]
+  },
+  {
+   "nodes": [
+    86
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_59"
+   ]
+  },
+  {
+   "nodes": [
+    87
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_60"
+   ]
+  },
+  {
+   "nodes": [
+    92
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_62"
+   ]
+  },
+  {
+   "nodes": [
+    93
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_63"
+   ]
+  },
+  {
+   "nodes": [
+    94
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_64"
+   ]
+  },
+  {
+   "nodes": [
+    95
+   ],
+   "provider": "vir:assign",
+   "values": [
+    "t_65",
+    "x"
+   ]
+  },
+  {
+   "nodes": [
+    97
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_65"
+   ]
+  },
+  {
+   "nodes": [
+    98
+   ],
+   "provider": "vir:return",
+   "values": [
+    "x"
+   ]
+  },
+  {
+   "nodes": [
+    103
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_0"
+   ]
+  },
+  {
+   "nodes": [
+    111
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_6"
+   ]
+  },
+  {
+   "nodes": [
+    112
+   ],
+   "provider": "vir:if",
+   "values": [
+    "t_8"
+   ]
+  },
+  {
+   "nodes": [
+    113
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "device_key",
+    "t_7",
+    "t_8"
+   ]
+  },
+  {
+   "nodes": [
+    114
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_7"
+   ]
+  },
+  {
+   "nodes": [
+    119
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_12"
+   ]
+  },
+  {
+   "nodes": [
+    120
+   ],
+   "provider": "vir:leaf",
+   "values": [
+    "t_13"
+   ]
+  }
+ ],
+ "obstructions": [
+  {
+   "left_provider": "vir:if",
+   "right_provider": "vir:leaf",
+   "value": "t_0",
+   "path": [
+    1
+   ],
+   "left_term": "('Invoke:BarrierWrite', 'Invoke:Read', 'Invoke:ReadBarrier')",
+   "right_term": "('Invoke:BarrierWrite', 'Invoke:Read')",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_1",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_2",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_3",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_4",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_5",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_6",
+   "path": [
+    0
+   ],
+   "left_term": "('any33',)",
+   "right_term": "('ty', 'T_Tensor')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_7",
+   "path": [
+    0
+   ],
+   "left_term": "('any37',)",
+   "right_term": "('ty', 'T_Attention')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_8",
+   "path": [
+    0
+   ],
+   "left_term": "('any35',)",
+   "right_term": "('ty', 'N32')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "H",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_32",
+   "path": [
+    0
+   ],
+   "left_term": "('any93',)",
+   "right_term": "('ty', 'T_Tensor')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_33",
+   "path": [
+    0
+   ],
+   "left_term": "('any91',)",
+   "right_term": "('ty', 'N32')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_14",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_15",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_16",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_17",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf+vir:call",
+   "value": "k",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_18",
+   "path": [
+    0
+   ],
+   "left_term": "('any70',)",
+   "right_term": "('ty', 'N32')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_19",
+   "path": [
+    0
+   ],
+   "left_term": "('any68',)",
+   "right_term": "('ty', 'N32')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:call+vir:leaf",
+   "value": "v",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:call+vir:leaf",
+   "right_provider": "vir:leaf",
+   "value": "t_11",
+   "path": [
+    0
+   ],
+   "left_term": "('any29',)",
+   "right_term": "('ty', 'T_Attention')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:call+vir:leaf",
+   "right_provider": "vir:leaf",
+   "value": "t_12",
+   "path": [
+    0
+   ],
+   "left_term": "('any23',)",
+   "right_term": "('ty', 'T_Attention')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:call+vir:leaf",
+   "right_provider": "vir:leaf",
+   "value": "t_13",
+   "path": [
+    0
+   ],
+   "left_term": "('any25',)",
+   "right_term": "('ty', 'T_Attention')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf+vir:call",
+   "value": "t_26",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_27",
+   "path": [
+    0
+   ],
+   "left_term": "('any83',)",
+   "right_term": "('ty', 'N32')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:leaf+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_22",
+   "path": [
+    0,
+    1
+   ],
+   "left_term": "'T_Tensor'",
+   "right_term": "'T_Attention'",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:leaf+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_24",
+   "path": [
+    0,
+    1
+   ],
+   "left_term": "'T_Tensor'",
+   "right_term": "'T_device'",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_28",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_29",
+   "path": [
+    0
+   ],
+   "left_term": "('any108',)",
+   "right_term": "('ty', 'N32')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_30",
+   "path": [
+    0
+   ],
+   "left_term": "('any104',)",
+   "right_term": "('ty', 'N32')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_34",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_34",
+   "path": [
+    0
+   ],
+   "left_term": "('any87',)",
+   "right_term": "('ty', 'T_Tensor')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_35",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_36",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_37",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_38",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_39",
+   "path": [
+    0
+   ],
+   "left_term": "('any144',)",
+   "right_term": "('ty', 'T_Tensor')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_40",
+   "path": [
+    0
+   ],
+   "left_term": "('any142',)",
+   "right_term": "('ty', 'T_Attention')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_41",
+   "path": [
+    0
+   ],
+   "left_term": "('any148',)",
+   "right_term": "('ty', 'N32')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf+vir:call",
+   "value": "x",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_62",
+   "path": [
+    0
+   ],
+   "left_term": "('any208',)",
+   "right_term": "('ty', 'T_Tensor')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_63",
+   "path": [
+    0
+   ],
+   "left_term": "('any212',)",
+   "right_term": "('ty', 'T_Attention')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_46",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_47",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_48",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call+vir:call+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_49",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:call+vir:leaf",
+   "right_provider": "vir:leaf",
+   "value": "t_43",
+   "path": [
+    0
+   ],
+   "left_term": "('any134',)",
+   "right_term": "('ty', 'T_Attention')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:call+vir:leaf",
+   "right_provider": "vir:leaf",
+   "value": "t_44",
+   "path": [
+    0
+   ],
+   "left_term": "('any138',)",
+   "right_term": "('ty', 'T_Attention')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:call+vir:leaf",
+   "right_provider": "vir:leaf",
+   "value": "t_45",
+   "path": [
+    0
+   ],
+   "left_term": "('any140',)",
+   "right_term": "('ty', 'T_Attention')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_50",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf+vir:call",
+   "value": "q",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_51",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_52",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf+vir:call",
+   "value": "t_58",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_59",
+   "path": [
+    0
+   ],
+   "left_term": "('any200',)",
+   "right_term": "('ty', 'N32')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:leaf+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_54",
+   "path": [
+    0,
+    1
+   ],
+   "left_term": "'T_Tensor'",
+   "right_term": "'T_Attention'",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:leaf+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_56",
+   "path": [
+    0,
+    1
+   ],
+   "left_term": "'T_Tensor'",
+   "right_term": "'T_device'",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_60",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:call+vir:leaf",
+   "value": "attn",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_64",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign+vir:call",
+   "right_provider": "vir:leaf",
+   "value": "t_64",
+   "path": [
+    0
+   ],
+   "left_term": "('any206',)",
+   "right_term": "('ty', 'T_Tensor')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_65",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:return",
+   "value": "x",
+   "path": [
+    1
+   ],
+   "left_term": "('Invoke:Read', 'Invoke:Write')",
+   "right_term": "('Invoke:Read',)",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:short_circuit+vir:leaf",
+   "right_provider": "vir:leaf",
+   "value": "t_0",
+   "path": [
+    1
+   ],
+   "left_term": "('Invoke:BarrierWrite', 'Invoke:Read')",
+   "right_term": "('Invoke:BarrierWrite',)",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_6",
+   "path": [
+    1,
+    0
+   ],
+   "left_term": "'Invoke:Read'",
+   "right_term": "'Invoke:BarrierWrite'",
+   "kind": "access_pattern"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "device_key",
+   "path": [
+    0,
+    1
+   ],
+   "left_term": "'String'",
+   "right_term": "'N32'",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_11",
+   "path": [
+    0
+   ],
+   "left_term": "('any257',)",
+   "right_term": "('ty', 'T_Tensor')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_12",
+   "path": [
+    0
+   ],
+   "left_term": "('any253',)",
+   "right_term": "('ty', 'T_Attention')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:leaf",
+   "value": "t_13",
+   "path": [
+    0
+   ],
+   "left_term": "('any255',)",
+   "right_term": "('ty', 'String')",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:assign",
+   "right_provider": "vir:return+vir:leaf+vir:leaf",
+   "value": "device_key",
+   "path": [
+    0,
+    1
+   ],
+   "left_term": "'String'",
+   "right_term": "'T_Tensor'",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:if",
+   "right_provider": "vir:leaf",
+   "value": "t_8",
+   "path": [
+    0,
+    1
+   ],
+   "left_term": "'Bool'",
+   "right_term": "'N32'",
+   "kind": "type"
+  },
+  {
+   "left_provider": "vir:leaf",
+   "right_provider": "vir:leaf",
+   "value": "t_7",
+   "path": [
+    0,
+    1
+   ],
+   "left_term": "'N32'",
+   "right_term": "'T_Attention'",
+   "kind": "type"
+  }
+ ],
+ "obstruction_kinds": {
+  "access_pattern": 37,
+  "type": 35
+ },
+ "glued_providers": {
+  "vir": 85
+ }
+}

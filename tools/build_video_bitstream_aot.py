@@ -22,6 +22,7 @@ SOURCES = (
     ROOT / "native" / "video" / "matroska_index.cpp",
     ROOT / "native" / "video" / "length_prefixed_nal.cpp",
     ROOT / "native" / "video" / "video_bitstream_library.cpp",
+    ROOT / "native" / "video" / "video_packet_submission_cuda.cu",
 )
 ARTIFACT_DIRECTORY = ROOT / "native" / "artifacts"
 MANIFEST = ARTIFACT_DIRECTORY / "video_bitstream_manifest.json"

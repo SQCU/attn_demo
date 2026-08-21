@@ -2,7 +2,7 @@
 
 Media decoding, durable storage, and API transport live at the tool boundary.
 This module owns only the accelerator-resident temporal statistic, the declared
-hierarchical sampling measure, and the stable mixed-radix query addresses.
+hierarchical sampling measure, and the balanced one-pass query addresses.
 """
 
 from __future__ import annotations
