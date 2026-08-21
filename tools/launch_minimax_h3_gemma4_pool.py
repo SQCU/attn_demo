@@ -1,6 +1,6 @@
-"""Render, launch, and observe the fixed H3 Gemma 4 labeling pool.
+"""Render, launch, and observe an H3 Gemma 4 labeling pool.
 
-The deployment is four independent one-GPU vLLM replicas.  A launch first
+Each deployment replica owns its explicit ordered GPU tuple.  A launch first
 classifies the configured port as our healthy server, our warming process, an
 unrelated listener, or absent.  Only the absent state starts a process; this
 program never sends a signal to an existing process and never truncates its
@@ -51,7 +51,7 @@ class Runtime(NamedTuple):
 class Replica(NamedTuple):
     name: str
     host: str
-    gpu: int
+    gpus: tuple[int, ...]
     port: int
 
 
@@ -117,7 +117,10 @@ def load_deployment(path: Path) -> Deployment:
         Replica(
             name=str(replica["name"]),
             host=str(replica["host"]),
-            gpu=int(replica["gpu"]),
+            gpus=tuple(
+                int(gpu)
+                for gpu in replica.get("gpus", (replica.get("gpu"),))
+            ),
             port=int(replica["port"]),
         )
         for replica in document["replicas"]
@@ -159,7 +162,7 @@ def server_environment(
     paths: ReplicaPaths,
 ) -> tuple[tuple[str, str], ...]:
     return (
-        ("CUDA_VISIBLE_DEVICES", str(replica.gpu)),
+        ("CUDA_VISIBLE_DEVICES", ",".join(str(gpu) for gpu in replica.gpus)),
         ("VLLM_CACHE_ROOT", paths.cache),
         *runtime.environment,
     )
@@ -347,7 +350,7 @@ def common_receipt(
         "action": action,
         "replica": replica.name,
         "host": replica.host,
-        "gpu": replica.gpu,
+        "gpus": replica.gpus,
         "port": replica.port,
         "state": observation.state,
         "pid": observation.pid,
@@ -369,7 +372,7 @@ def render_one(runtime: Runtime, replica: Replica) -> dict[str, object]:
         "action": "render",
         "replica": replica.name,
         "host": replica.host,
-        "gpu": replica.gpu,
+        "gpus": replica.gpus,
         "port": replica.port,
         "continuous_api": endpoint(runtime, replica, "continuous"),
         "batch_api": endpoint(runtime, replica, "batch"),

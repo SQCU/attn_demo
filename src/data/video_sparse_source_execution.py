@@ -98,7 +98,15 @@ def issue_sample_superwindow(
     packet_capacity = source.resident_horizon.ring.slots[
         physical
     ].properties.packet_capacity
-    with torch.cuda.device(source.device), torch.cuda.stream(source.stream):
+    # Each physical program slot already owns the producer stream which lowers
+    # its encoded program.  Sample reconstruction is the direct continuation
+    # of that program and must remain on the same stream.  Running both
+    # parities on ``source.stream`` serialized the entire double buffer and put
+    # the second reconstruction ahead of the first coefficient publication.
+    producer_stream = source.resident_horizon.ring.slots[
+        physical
+    ].producer_stream
+    with torch.cuda.device(source.device), torch.cuda.stream(producer_stream):
         signature = video_sparse_prepared_superwindow_signature(
             resident,
             source.corpus,

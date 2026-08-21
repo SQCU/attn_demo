@@ -86,12 +86,14 @@ Function: `compile_direct_video_source_plan`.
   permutations.
 - Work: vectorized sort, scan, segmented reduction, and indexing.  There is no
   Python iteration over samples, access units, programs, or superwindows.
-- Presentation: a resident program key is `(bounded future window, media,
-  causal decode-span start)`. Trainer rows sharing a causal span reuse one
-  program; independent spans never enlarge one another's macroblock closure.
-  Decode sorting may reorder transport work, but it may not assign one trainer
-  batch to unrelated programs or substitute decode order for presentation
-  order.
+- Presentation: a resident program key is `(bounded future window, media)`.
+  Causal decode-span starts are demand coordinates inside that program, so the
+  independent spans in one 2,048-document future window execute together and
+  fill the accelerator. Trainer rows sharing a span reuse one demand; spans do
+  not merge their dependency closures merely because they share a resident
+  program. Decode sorting may reorder transport work, but it may not assign one
+  trainer batch to an unrelated media program or substitute decode order for
+  presentation order.
 - Storage: O(samples + distinct access units + superwindows).  The horizon is
   never copied into a physical decode or coefficient arena.
 - Synchronization: host-only planning over host operands; no device scalar

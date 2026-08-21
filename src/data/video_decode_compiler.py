@@ -169,12 +169,13 @@ def compile_video_decode_schedule(
         program_window_documents,
         rounding_mode="floor",
     )
+    # A resident program is the bounded future window for one encoded
+    # artifact.  The causal span is a demand coordinate inside that program,
+    # not a program-allocation coordinate.  Keeping it here used to split one
+    # 2,048-document window into eight 256-document launches and removed the
+    # independent-demand width the reconstruction kernel was compiled to use.
     program_coordinates = torch.stack(
-        (
-            future_window_ids,
-            schedule.media_indices,
-            schedule.span_starts,
-        ),
+        (future_window_ids, schedule.media_indices),
         dim=1,
     )
     _program_coordinates, sample_program_ids = torch.unique(
