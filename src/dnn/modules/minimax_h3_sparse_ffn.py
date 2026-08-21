@@ -125,7 +125,9 @@ class H3ConditionExpertRouter(torch.nn.Module):
     ) -> torch.Tensor:
         """Produce dense scores only for an explicitly scheduled router update."""
 
-        return condition_logits + (hidden @ self.token_left) @ self.token_route
+        return condition_logits.float() + (
+            hidden.float() @ self.token_left
+        ) @ self.token_route
 
     def forward(
         self,
@@ -133,8 +135,8 @@ class H3ConditionExpertRouter(torch.nn.Module):
         condition_logits: torch.Tensor,
         condition_amplitudes: torch.Tensor,
     ) -> H3ExpertRouting:
-        token_coordinates = hidden @ self.token_left
-        logits = condition_logits + token_coordinates @ self.token_route
+        token_coordinates = hidden.float() @ self.token_left
+        logits = condition_logits.float() + token_coordinates @ self.token_route
         candidate_logits = logits.index_select(1, self.routed_experts)
         candidate_order = torch.argsort(
             candidate_logits,
