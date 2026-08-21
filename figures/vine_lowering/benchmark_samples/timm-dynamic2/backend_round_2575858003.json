@@ -1,0 +1,4274 @@
+[
+ {
+  "row_schema": 2,
+  "model": "beit_large_patch16_384",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "plans/beit_large_patch16_384.json",
+   "sha256": "62e6aee4193e4a42343b01de2740f8a5b09ce1cfda6f66291d344b0738f899e5",
+   "verified": true
+  },
+  "evidence": {
+   "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+   "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787268671,
+   "schema": null
+  },
+  "plan_sites": [
+   {
+    "site": "timm.layers.mlp:Mlp.forward@48",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   }
+  ],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 6.94,
+    "ms": 22.26,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "ok",
+    "compile_s": 5.15,
+    "ms": 22.784,
+    "parity_max_rel": 0.00071
+   },
+   "typed-graph": {
+    "status": "ok",
+    "compile_s": 0.02,
+    "ms": 22.923,
+    "parity_max_rel": 0.00071
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 5.21,
+    "ms": 22.239,
+    "parity_max_rel": 0.0
+   }
+  },
+  "inductor_kernels": 444,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 35.993024938130596,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.026376401685593888,
+      "threshold_s": 5e-05
+     }
+    }
+   ],
+   "vetoed": [],
+   "veto_histogram": {}
+  },
+  "rewrites": {
+   "evidence": {
+    "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+    "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+    "device": "NVIDIA GeForce RTX 5090",
+    "unix": 1787268671,
+    "schema": null
+   },
+   "kernel_dir": "runs/tile_kernels",
+   "decisions": [
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(16, 16) s=(16, 16) g=1",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_11"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_24"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_37"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_50"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_63"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_76"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_89"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_102"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_115"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_128"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_141"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_154"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_167"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_180"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_193"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_206"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_219"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_232"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_245"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_258"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_271"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_284"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_297"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 4616,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_310"
+    }
+   ],
+   "counters": {
+    "inapplicable": 1,
+    "none:conv1x1:inapplicable": 1,
+    "reason:not_pure_contraction": 1,
+    "fired": 24,
+    "fp8:linear:fired": 24,
+    "rung_fired:fp8_e4m3": 24
+   }
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 22.26,
+    "typed": 22.784,
+    "typed-graph": 22.923,
+    "reduce-overhead": 22.239
+   },
+   "choice": "reduce-overhead",
+   "gain_vs_inductor": 1.001,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 22.26,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "ok",
+     "ms": 22.784,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "ok",
+     "ms": 22.923,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 22.239,
+     "excluded_reason": null,
+     "chosen": true
+    }
+   ]
+  },
+  "draw_seed": "2575858003"
+ },
+ {
+  "row_schema": 2,
+  "model": "vit_base_patch32_clip_224",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "plans/vit_base_patch32_clip_224.json",
+   "sha256": "480dce859667d570d762c654de44db18d17b23a3681aa780ad2fa58efe9f1338",
+   "verified": true
+  },
+  "evidence": {
+   "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+   "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787268671,
+   "schema": null
+  },
+  "plan_sites": [
+   {
+    "site": "timm.layers.attention:Attention.forward@137",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.layers.attention:Attention.forward@137",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.layers.mlp:Mlp.forward@48",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   }
+  ],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 3.72,
+    "ms": 1.442,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "ok",
+    "compile_s": 2.08,
+    "ms": 1.488,
+    "parity_max_rel": 0.03924
+   },
+   "typed-graph": {
+    "status": "ok",
+    "compile_s": 0.0,
+    "ms": 1.393,
+    "parity_max_rel": 0.03924
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 2.85,
+    "ms": 1.437,
+    "parity_max_rel": 0.0
+   }
+  },
+  "inductor_kernels": 214,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 1.754426042261565,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 1.7193375214163336,
+      "threshold_s": 5e-05
+     }
+    }
+   ],
+   "vetoed": [
+    {
+     "kind": "fp8",
+     "site": "timm.layers.attention:Attention.forward@137",
+     "code": "no_kernel_match",
+     "detail": "no inductor kernel matched"
+    },
+    {
+     "kind": "fp8",
+     "site": "timm.layers.attention:Attention.forward@137",
+     "code": "no_kernel_match",
+     "detail": "no inductor kernel matched"
+    }
+   ],
+   "veto_histogram": {
+    "None": 2
+   }
+  },
+  "rewrites": {
+   "evidence": {
+    "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+    "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+    "device": "NVIDIA GeForce RTX 5090",
+    "unix": 1787268671,
+    "schema": null
+   },
+   "kernel_dir": "runs/tile_kernels",
+   "decisions": [
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(32, 32) s=(32, 32) g=1",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_13"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_26"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_39"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_52"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_65"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_78"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_91"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_104"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_117"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_130"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_143"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_156"
+    }
+   ],
+   "counters": {
+    "inapplicable": 1,
+    "none:conv1x1:inapplicable": 1,
+    "reason:not_pure_contraction": 1,
+    "fired": 12,
+    "fp8:linear:fired": 12,
+    "rung_fired:fp8_e4m3": 12
+   }
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 1.442,
+    "typed": 1.488,
+    "typed-graph": 1.393,
+    "reduce-overhead": 1.437
+   },
+   "choice": "typed-graph",
+   "gain_vs_inductor": 1.035,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 1.442,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "ok",
+     "ms": 1.488,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "ok",
+     "ms": 1.393,
+     "excluded_reason": null,
+     "chosen": true
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 1.437,
+     "excluded_reason": null,
+     "chosen": false
+    }
+   ]
+  },
+  "draw_seed": "2575858003"
+ },
+ {
+  "row_schema": 2,
+  "model": "densenetblur121d",
+  "excluded": "plan_missing: no precision plan artifact (static stage failed or no GEMM sites \u2014 indistinguishable here)"
+ },
+ {
+  "row_schema": 2,
+  "model": "swinv2_base_window12_192",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "plans/swinv2_base_window12_192.json",
+   "sha256": "8635dfaf573f5648905e1c32875562b2ef49a828c69c725f3828ae951b9deb95",
+   "verified": true
+  },
+  "evidence": {
+   "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+   "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787268671,
+   "schema": null
+  },
+  "plan_sites": [
+   {
+    "site": "timm.layers.mlp:Mlp.forward@48",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   }
+  ],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 14.76,
+    "ms": 3.807,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "ok",
+    "compile_s": 13.45,
+    "ms": 3.905,
+    "parity_max_rel": 0.0315
+   },
+   "typed-graph": {
+    "status": "ok",
+    "compile_s": 0.0,
+    "ms": 3.52,
+    "parity_max_rel": 0.0315
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 12.01,
+    "ms": 3.75,
+    "parity_max_rel": 0.0
+   }
+  },
+  "inductor_kernels": 745,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 2.2456653340948027,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.007899578601528463,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 1.1228326670474014,
+      "threshold_s": 5e-05
+     }
+    }
+   ],
+   "vetoed": [],
+   "veto_histogram": {}
+  },
+  "rewrites": {
+   "evidence": {
+    "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+    "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+    "device": "NVIDIA GeForce RTX 5090",
+    "unix": 1787268671,
+    "schema": null
+   },
+   "kernel_dir": "runs/tile_kernels",
+   "decisions": [
+    {
+     "site": "timm.layers.patch_embed:PatchEmbed.forward@136",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(4, 4) s=(4, 4) g=1",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "x"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 18432,
+      "k": 128,
+      "n": 512
+     },
+     "node": "x_11"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 18432,
+      "k": 128,
+      "n": 512
+     },
+     "node": "x_27"
+    },
+    {
+     "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 4608,
+      "k": 512,
+      "n": 256
+     },
+     "node": "x_36"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 4608,
+      "k": 256,
+      "n": 1024
+     },
+     "node": "x_46"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 4608,
+      "k": 256,
+      "n": 1024
+     },
+     "node": "x_62"
+    },
+    {
+     "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 1024,
+      "n": 512
+     },
+     "node": "x_71"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_81"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_96"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_111"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_126"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_141"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_156"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_171"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_186"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_201"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_216"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_231"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_246"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_261"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_276"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_291"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_306"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_321"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1152,
+      "k": 512,
+      "n": 2048
+     },
+     "node": "x_336"
+    },
+    {
+     "site": "timm.models.swin_transformer_v2:PatchMerging.forward@570",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 288,
+      "k": 2048,
+      "n": 1024
+     },
+     "node": "x_345"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 288,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_355"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 288,
+      "k": 1024,
+      "n": 4096
+     },
+     "node": "x_370"
+    }
+   ],
+   "counters": {
+    "inapplicable": 1,
+    "none:conv1x1:inapplicable": 1,
+    "reason:not_pure_contraction": 1,
+    "declined": 8,
+    "fp8:linear:declined": 8,
+    "reason:ai_veto": 8,
+    "fired": 19,
+    "fp8:linear:fired": 19,
+    "rung_fired:fp8_e4m3": 19
+   }
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 3.807,
+    "typed": 3.905,
+    "typed-graph": 3.52,
+    "reduce-overhead": 3.75
+   },
+   "choice": "typed-graph",
+   "gain_vs_inductor": 1.082,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 3.807,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "ok",
+     "ms": 3.905,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "ok",
+     "ms": 3.52,
+     "excluded_reason": null,
+     "chosen": true
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 3.75,
+     "excluded_reason": null,
+     "chosen": false
+    }
+   ]
+  },
+  "draw_seed": "2575858003"
+ },
+ {
+  "row_schema": 2,
+  "model": "mvitv2_base_cls",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "plans/mvitv2_base_cls.json",
+   "sha256": "6fd22de874d017e7240dce9c16c99075834f0d950e3dc7b4ddf741575203632a",
+   "verified": true
+  },
+  "evidence": {
+   "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+   "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787268671,
+   "schema": null
+  },
+  "plan_sites": [
+   {
+    "site": "timm.layers.mlp:Mlp.forward@48",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+    "kind": "fp8",
+    "rung": "nvfp4"
+   },
+   {
+    "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+    "kind": "fp8",
+    "rung": "nvfp4"
+   },
+   {
+    "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   },
+   {
+    "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+    "kind": "fp8",
+    "rung": "fp8_e4m3"
+   }
+  ],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 28.81,
+    "ms": 4.705,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "rolled_back",
+    "compile_s": 24.51,
+    "ms": 5.628,
+    "parity_max_rel": 0.08209
+   },
+   "typed-salvage": {
+    "status": "rolled_back",
+    "compile_s": 20.62,
+    "ms": 5.707,
+    "parity_max_rel": 0.08209,
+    "kept_sites": [
+     "timm.layers.mlp:Mlp.forward@48",
+     "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "timm.models.mvitv2:MultiScaleAttention.forward@491"
+    ],
+    "dropped_sites": [
+     "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "timm.models.mvitv2:MultiScaleAttention.forward@486"
+    ],
+    "rewrites": {
+     "evidence": {
+      "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+      "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+      "device": "NVIDIA GeForce RTX 5090",
+      "unix": 1787268671,
+      "schema": null
+     },
+     "kernel_dir": "runs/tile_kernels",
+     "decisions": [
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 25096,
+        "k": 96,
+        "n": 288
+       },
+       "node": "linear"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_1"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 25096,
+        "k": 96,
+        "n": 384
+       },
+       "node": "x_25"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 25096,
+        "k": 96,
+        "n": 288
+       },
+       "node": "linear_4"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_3"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 25096,
+        "k": 96,
+        "n": 384
+       },
+       "node": "x_53"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 25096,
+        "k": 96,
+        "n": 576
+       },
+       "node": "linear_9"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_5"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 6280,
+        "k": 192,
+        "n": 768
+       },
+       "node": "x_86"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 6280,
+        "k": 192,
+        "n": 576
+       },
+       "node": "linear_13"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_7"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 6280,
+        "k": 192,
+        "n": 768
+       },
+       "node": "x_114"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 6280,
+        "k": 192,
+        "n": 576
+       },
+       "node": "linear_17"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_9"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 6280,
+        "k": 192,
+        "n": 768
+       },
+       "node": "x_142"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "declined",
+       "reason_code": "ai_veto",
+       "basis": {
+        "m": 6280,
+        "k": 192,
+        "n": 1152
+       },
+       "node": "linear_22"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_11"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_175"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_26"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_13"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_203"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_30"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_15"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_231"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_34"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_17"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_259"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_38"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_19"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_287"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_42"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_21"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_315"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_46"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_23"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_343"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_50"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_25"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_371"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_54"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_27"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_399"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_58"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_29"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_427"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_62"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_31"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_455"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_66"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_33"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_483"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_70"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_35"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_511"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_74"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_37"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_539"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_78"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_39"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_567"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1152
+       },
+       "node": "linear_82"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_41"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 1536
+       },
+       "node": "x_595"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 1576,
+        "k": 384,
+        "n": 2304
+       },
+       "node": "linear_87"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_43"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 400,
+        "k": 768,
+        "n": 3072
+       },
+       "node": "x_628"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 400,
+        "k": 768,
+        "n": 2304
+       },
+       "node": "linear_91"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_45"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 400,
+        "k": 768,
+        "n": 3072
+       },
+       "node": "x_656"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 400,
+        "k": 768,
+        "n": 2304
+       },
+       "node": "linear_95"
+      },
+      {
+       "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+       "plan_rung": "fp8_e4m3",
+       "kind": "conv1x1",
+       "mechanism": null,
+       "outcome": "inapplicable",
+       "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+       "basis": {
+        "target": "conv2d"
+       },
+       "node": "q_47"
+      },
+      {
+       "site": "timm.layers.mlp:Mlp.forward@48",
+       "plan_rung": "fp8_e4m3",
+       "kind": "linear",
+       "mechanism": "fp8",
+       "outcome": "fired",
+       "reason_code": null,
+       "basis": {
+        "m": 400,
+        "k": 768,
+        "n": 3072
+       },
+       "node": "x_684"
+      }
+     ],
+     "counters": {
+      "declined": 11,
+      "fp8:linear:declined": 11,
+      "reason:ai_veto": 11,
+      "inapplicable": 24,
+      "none:conv1x1:inapplicable": 24,
+      "reason:not_pure_contraction": 24,
+      "fired": 37,
+      "fp8:linear:fired": 37,
+      "rung_fired:fp8_e4m3": 37
+     }
+    }
+   },
+   "typed-graph": {
+    "status": "skipped",
+    "reason": "no_typed_survivor"
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 22.27,
+    "ms": 4.171,
+    "parity_max_rel": 0.0
+   }
+  },
+  "inductor_kernels": 986,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 1.754426042261565,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 2.592164477441462,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 2.592164477441462,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 2.592164477441462,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.04029697315819532,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.04029697315819532,
+      "threshold_s": 5e-05
+     }
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "basis": {
+      "code": "inductor_estimate",
+      "estimated_runtime_s": 0.04029697315819532,
+      "threshold_s": 5e-05
+     }
+    }
+   ],
+   "vetoed": [],
+   "veto_histogram": {}
+  },
+  "rewrites": {
+   "evidence": {
+    "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+    "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+    "device": "NVIDIA GeForce RTX 5090",
+    "unix": 1787268671,
+    "schema": null
+   },
+   "kernel_dir": "runs/tile_kernels",
+   "decisions": [
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 25096,
+      "k": 96,
+      "n": 288
+     },
+     "node": "linear"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_1"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(4, 4) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_1"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(4, 4) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_1"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 25096,
+      "k": 96,
+      "n": 384
+     },
+     "node": "x_25"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 25096,
+      "k": 96,
+      "n": 288
+     },
+     "node": "linear_4"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_3"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(4, 4) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_3"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(4, 4) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_3"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 25096,
+      "k": 96,
+      "n": 384
+     },
+     "node": "x_53"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 25096,
+      "k": 96,
+      "n": 576
+     },
+     "node": "linear_9"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_5"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_5"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_5"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 6280,
+      "k": 192,
+      "n": 768
+     },
+     "node": "x_86"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 6280,
+      "k": 192,
+      "n": 576
+     },
+     "node": "linear_13"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_7"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_7"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_7"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 6280,
+      "k": 192,
+      "n": 768
+     },
+     "node": "x_114"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 6280,
+      "k": 192,
+      "n": 576
+     },
+     "node": "linear_17"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_9"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_9"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_9"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 6280,
+      "k": 192,
+      "n": 768
+     },
+     "node": "x_142"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "declined",
+     "reason_code": "ai_veto",
+     "basis": {
+      "m": 6280,
+      "k": 192,
+      "n": 1152
+     },
+     "node": "linear_22"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_11"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_11"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_11"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_175"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_26"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_13"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_13"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_13"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_203"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_30"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_15"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_15"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_15"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_231"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_34"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_17"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_17"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_17"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_259"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_38"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_19"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_19"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_19"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_287"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_42"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_21"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_21"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_21"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_315"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_46"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_23"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_23"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_23"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_343"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_50"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_25"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_25"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_25"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_371"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_54"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_27"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_27"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_27"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_399"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_58"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_29"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_29"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_29"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_427"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_62"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_31"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_31"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_31"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_455"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_66"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_33"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_33"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_33"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_483"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_70"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_35"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_35"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_35"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_511"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_74"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_37"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_37"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_37"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_539"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_78"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_39"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_39"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_39"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_567"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1152
+     },
+     "node": "linear_82"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_41"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_41"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_41"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 1536
+     },
+     "node": "x_595"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 1576,
+      "k": 384,
+      "n": 2304
+     },
+     "node": "linear_87"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(2, 2) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_43"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_43"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_43"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_628"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 2304
+     },
+     "node": "linear_91"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_45"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_45"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_45"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_656"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@486",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 2304
+     },
+     "node": "linear_95"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@491",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "q_47"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@500",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "k_47"
+    },
+    {
+     "site": "timm.models.mvitv2:MultiScaleAttention.forward@509",
+     "plan_rung": "fp8_e4m3",
+     "kind": "conv1x1",
+     "mechanism": null,
+     "outcome": "inapplicable",
+     "reason_code": "not_pure_contraction: k=(3, 3) s=(1, 1) g=96",
+     "basis": {
+      "target": "conv2d"
+     },
+     "node": "v_47"
+    },
+    {
+     "site": "timm.layers.mlp:Mlp.forward@48",
+     "plan_rung": "fp8_e4m3",
+     "kind": "linear",
+     "mechanism": "fp8",
+     "outcome": "fired",
+     "reason_code": null,
+     "basis": {
+      "m": 400,
+      "k": 768,
+      "n": 3072
+     },
+     "node": "x_684"
+    }
+   ],
+   "counters": {
+    "declined": 11,
+    "fp8:linear:declined": 11,
+    "reason:ai_veto": 11,
+    "inapplicable": 72,
+    "none:conv1x1:inapplicable": 72,
+    "reason:not_pure_contraction": 72,
+    "fired": 37,
+    "fp8:linear:fired": 37,
+    "rung_fired:fp8_e4m3": 37
+   }
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 4.705,
+    "reduce-overhead": 4.171
+   },
+   "choice": "reduce-overhead",
+   "gain_vs_inductor": 1.128,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 4.705,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "rolled_back",
+     "ms": 5.628,
+     "excluded_reason": "parity 0.08209 > 0.05",
+     "chosen": false
+    },
+    {
+     "candidate": "typed-salvage",
+     "status": "rolled_back",
+     "ms": 5.707,
+     "excluded_reason": "parity 0.08209 > 0.05",
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: no_typed_survivor",
+     "chosen": false
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 4.171,
+     "excluded_reason": null,
+     "chosen": true
+    }
+   ]
+  },
+  "draw_seed": "2575858003"
+ },
+ {
+  "row_schema": 2,
+  "model": "nf_seresnet50",
+  "batch": 8,
+  "numeric_config": {
+   "tf32_matmul": true,
+   "tf32_cudnn": true,
+   "float32_matmul_precision": "high",
+   "torch": "2.13.0+cu130",
+   "timm": "1.0.28",
+   "device": "NVIDIA GeForce RTX 5090"
+  },
+  "plan_identity": {
+   "path": "plans/nf_seresnet50.json",
+   "sha256": "003c69c93df750609b5975c12832e69eb60e820d7f97aafcb97aea886926abfa",
+   "verified": true
+  },
+  "evidence": {
+   "path": "figures/vine_lowering/tile_intrinsic_probe.json",
+   "sha256": "fc1f937e89ffd4779c95e9d56d81dfd642da9699454d58893e4eaf1858e17b71",
+   "device": "NVIDIA GeForce RTX 5090",
+   "unix": 1787268671,
+   "schema": null
+  },
+  "plan_sites": [],
+  "candidates": {
+   "inductor": {
+    "status": "ok",
+    "compile_s": 6.67,
+    "ms": 1.346,
+    "parity_exempt": "reference_definition"
+   },
+   "typed": {
+    "status": "skipped",
+    "reason": "no_authorized_interventions (correct null behavior)"
+   },
+   "typed-graph": {
+    "status": "skipped",
+    "reason": "no_typed_survivor"
+   },
+   "reduce-overhead": {
+    "status": "ok",
+    "compile_s": 4.21,
+    "ms": 1.322,
+    "parity_max_rel": 0.0
+   }
+  },
+  "inductor_kernels": 272,
+  "snapshot_errors": [],
+  "predictions": {
+   "cutile_chain": [],
+   "fp8": [],
+   "vetoed": [],
+   "veto_histogram": {}
+  },
+  "portfolio": {
+   "candidates": {
+    "inductor": 1.346,
+    "reduce-overhead": 1.322
+   },
+   "choice": "reduce-overhead",
+   "gain_vs_inductor": 1.018,
+   "tie_rule": "equal ms -> earlier candidate in declared CANDIDATE_ORDER",
+   "reduce_overhead_authorized": true,
+   "table": [
+    {
+     "candidate": "inductor",
+     "status": "ok",
+     "ms": 1.346,
+     "excluded_reason": null,
+     "chosen": false
+    },
+    {
+     "candidate": "typed",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: no_authorized_interventions (correct null behavior)",
+     "chosen": false
+    },
+    {
+     "candidate": "typed-graph",
+     "status": "skipped",
+     "ms": null,
+     "excluded_reason": "skipped: no_typed_survivor",
+     "chosen": false
+    },
+    {
+     "candidate": "reduce-overhead",
+     "status": "ok",
+     "ms": 1.322,
+     "excluded_reason": null,
+     "chosen": true
+    }
+   ]
+  },
+  "draw_seed": "2575858003"
+ }
+]
