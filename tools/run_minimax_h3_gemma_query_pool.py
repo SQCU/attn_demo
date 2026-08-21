@@ -9,7 +9,7 @@ remain on one replica and reuse its multimodal prefix cache.
 """
 
 from argparse import ArgumentParser
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from functools import partial
 import hashlib
@@ -614,20 +614,44 @@ def _run_group(
 
 
 def _lane_programs(
-    groups: Sequence[RequestGroup], replicas: Sequence[Replica]
+    groups: Sequence[RequestGroup],
+    replicas: Sequence[Replica],
+    lane_affinity: dict[tuple[str, str, str], int],
+    lane_work_rows: dict[tuple[str, int], int],
 ) -> tuple[LaneProgram, ...]:
+    """Allocate new prefix groups to the least-loaded lane of their replica.
+
+    Affinity and load storage are owned by ``_run_phase`` and survive bounded
+    request batches.  Consequently a group split across Parquet shards still
+    executes serially on one lane, while the first ``replica.lanes`` distinct
+    groups occupy every lane exactly once instead of colliding under a hash.
+    """
+
     buckets: dict[tuple[str, int], list[RequestGroup]] = {
         (replica.name, lane): []
         for replica in replicas
         for lane in range(replica.lanes)
     }
     for group in groups:
-        lane_digest = hashlib.blake2b(
-            f"{group.span_id}\0{group.presentation_id}".encode("utf-8"),
-            digest_size=8,
-        ).digest()
-        lane = int.from_bytes(lane_digest, "big") % group.replica.lanes
+        affinity_key = (
+            group.replica.name,
+            group.span_id,
+            group.presentation_id,
+        )
+        if affinity_key in lane_affinity:
+            lane = lane_affinity[affinity_key]
+        else:
+            lane = min(
+                range(group.replica.lanes),
+                key=lambda candidate: (
+                    lane_work_rows[(group.replica.name, candidate)],
+                    candidate,
+                ),
+            )
+            lane_affinity[affinity_key] = lane
         buckets[(group.replica.name, lane)].append(group)
+        lane_key = (group.replica.name, lane)
+        lane_work_rows[lane_key] += len(group.rows)
     replica_by_name = {replica.name: replica for replica in replicas}
     return tuple(
         LaneProgram(replica_by_name[name], tuple(lane_groups))
@@ -704,21 +728,55 @@ def _run_phase(
 ) -> None:
     complete = _completed_query_ids(result_directory)
     max_workers = sum(replica.lanes for replica in replicas)
+    part_rows = int(labeler["result_part_rows"])
+    lane_affinity: dict[tuple[str, str, str], int] = {}
+    lane_work_rows = {
+        (replica.name, lane): 0
+        for replica in replicas
+        for lane in range(replica.lanes)
+    }
+    unpublished: list[Mapping[str, Any]] = []
+    result_part_ordinal = 0
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
         execute_lane = partial(_run_lane, labeler=labeler)
-        for batch_ordinal, groups in enumerate(
+        for groups in (
             _bounded_group_stream(request_directory, complete, replicas)
         ):
-            programs = _lane_programs(groups, replicas)
-            lane_results = tuple(executor.map(execute_lane, programs))
-            rows = tuple(row for lane in lane_results for row in lane)
-            _publish_result_rows(
-                rows,
-                phase=phase,
-                request_part=f"batch-{batch_ordinal:06d}",
-                result_directory=result_directory,
-                part_rows=int(labeler["result_part_rows"]),
+            programs = _lane_programs(
+                groups,
+                replicas,
+                lane_affinity,
+                lane_work_rows,
             )
+            futures = tuple(
+                executor.submit(execute_lane, program) for program in programs
+            )
+            for future in as_completed(futures):
+                arrived = future.result()
+                cursor = 0
+                while cursor < len(arrived):
+                    capacity = part_rows - len(unpublished)
+                    boundary = min(cursor + capacity, len(arrived))
+                    unpublished.extend(arrived[cursor:boundary])
+                    cursor = boundary
+                    if len(unpublished) == part_rows:
+                        _publish_result_rows(
+                            unpublished,
+                            phase=phase,
+                            request_part=f"stream-{result_part_ordinal:08d}",
+                            result_directory=result_directory,
+                            part_rows=part_rows,
+                        )
+                        unpublished.clear()
+                        result_part_ordinal += 1
+    if unpublished:
+        _publish_result_rows(
+            unpublished,
+            phase=phase,
+            request_part=f"stream-{result_part_ordinal:08d}",
+            result_directory=result_directory,
+            part_rows=part_rows,
+        )
 
 
 def _write_continuation_requests(
