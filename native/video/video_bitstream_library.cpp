@@ -370,3 +370,7 @@ TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CPU, library) {
 TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CompositeExplicitAutograd, library) {
   library.impl("index_matroska", attn_demo::video::index_matroska);
 }
+
+TORCH_LIBRARY_IMPL(attn_demo_video_bitstream, CompositeExplicitAutograd, library) {
+  library.impl("index_matroska", attn_demo::video::index_matroska);
+}
