@@ -28,5 +28,10 @@
   },
   "telemetry": {
     "path": "runs/sit_sparse_multilod_rvq_overfit_2min/training.jsonl"
+  },
+  "loss": {
+    "epsilon_ztc_field": {
+      "rvq_fit_weight": 1.0
+    }
   }
 }

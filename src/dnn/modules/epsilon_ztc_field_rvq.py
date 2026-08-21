@@ -306,6 +306,30 @@ class EpsilonZTCFieldRVQ(nn.Module):
         """Align decoder atoms to selector codes around an exact identity code."""
 
         with torch.no_grad():
+            if self.quantizer == "finite_scalar_residual":
+                # Boring field-scale initialization: the shared bilinear
+                # form starts at the field's own spread, calibrated by its
+                # contraction (contribution std ~ std_W * rms_L * rms_feat
+                # * latent_dim), so the program decode is a full-rate
+                # participant at step zero instead of starting at 1% and
+                # crawling under Adam's ~lr-per-step trust region.
+                latent_dim = self.fsq_up.shape[-1]
+                table = torch.einsum(
+                    "kf,sfd->skd",
+                    self.fsq_value_table,
+                    self.fsq_up.float(),
+                )
+                table_rms = table.pow(2).mean().sqrt().clamp_min(1.0e-6)
+                spread = torch.as_tensor(
+                    residual_scale,
+                    dtype=torch.float32,
+                    device=self.field_program_form.device,
+                ).clamp_min(1.0e-6) * 100.0
+                self.field_program_form.normal_(
+                    mean=0.0,
+                    std=float(spread / (latent_dim * table_rms)),
+                )
+                self.field_program_bias_form.zero_()
             directions = self.route_codes / self.route_codes.norm(
                 dim=-1,
                 keepdim=True,
