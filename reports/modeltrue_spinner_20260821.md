@@ -107,3 +107,21 @@ blacks anywhere — the eval state-poisoning fix holds on this new path.
 Video inventory (ws-2 x264): input_gray 963,005; input_iso 808,148;
 ground_truth_gray 4,379,203; ground_truth_iso 4,100,910; public_iso
 2,648,569 B. Kymographs mirrored and viewed.
+
+## Autoembed mode (registered BEFORE running)
+
+Mode: same document pipeline (spinner_boards source, real
+serialization), model pass = the projection pair ONLY —
+encoder.project_scale_values directly into
+decoder.project_content_rows. No backbones, no latent bottleneck, no
+estimators in the value path: this mode is the projection-bank member
+of the init family, and the header/estimator machinery is absent BY
+TYPE here (a projection pair has no sequence, so there is nothing for
+headers or estimators to condition).
+
+Registered expectation E4: projection-pair-at-init on real documents
+is STRUCTURE-PRESERVING with channel-coupling color artifacts — the
+board's topology survives the round trip on both boards; the iso
+board's pink/teal hue is scrambled to arbitrary hues (per the family
+diptych); the gray board emerges colorized by the untrained coupling.
+Byte inventory recorded; kymographs viewed before the verdict.
