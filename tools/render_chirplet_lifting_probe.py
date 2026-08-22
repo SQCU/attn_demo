@@ -507,7 +507,8 @@ def main() -> None:
     parser.add_argument("--frames", type=int, default=192)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
-        "--stage", choices=("measure", "realae"), default="measure"
+        "--stage", choices=("measure", "realae", "spacetime"),
+        default="measure"
     )
     parser.add_argument(
         "--configuration",
@@ -522,9 +523,206 @@ def main() -> None:
     arguments = parser.parse_args()
     if arguments.stage == "measure":
         run_measurements(arguments)
+    elif arguments.stage == "spacetime":
+        run_spacetime(arguments)
     else:
         run_realae(arguments)
 
 
 if __name__ == "__main__":
     main()
+
+
+# ---------------------------------------------------------------------------
+# Spacetime transport codec (reports/spacetime_transport_20260821.md).
+# ---------------------------------------------------------------------------
+
+
+def _natural_masks(details, threshold: float):
+    maxima = descendant_maxima(details)
+    return [level > threshold for level in maxima]
+
+
+def _capped_masks(details, threshold: float, budget: int):
+    maxima = descendant_maxima(details)
+    natural = [level > threshold for level in maxima]
+    count = retained(natural)
+    if count <= budget:
+        return natural
+    flat = torch.cat(
+        [
+            torch.where(mask, level, torch.zeros_like(level)).reshape(-1)
+            for level, mask in zip(maxima, natural)
+        ]
+    )
+    cap_threshold = float(torch.topk(flat, budget).values[-1].item())
+    return [
+        mask & (level >= cap_threshold)
+        for level, mask in zip(maxima, natural)
+    ]
+
+
+def run_spacetime(arguments) -> None:
+    out = arguments.output_directory
+    out.mkdir(parents=True, exist_ok=True)
+    size = arguments.size
+    levels = arguments.levels
+    frames = arguments.frames
+    epsilon = _RENDER_EPSILON
+
+    # Prepass: arm (a) natural retained series -> budget B = its minimum
+    # (the registered knee), plus the absolute per-frame thresholds.
+    thresholds = []
+    natural_series = []
+    for index in range(frames):
+        frame, theta, shear = render_board(index, frames, size)
+        approximation, details = analyze(frame, levels)
+        threshold = document_rms(approximation, details) * epsilon
+        thresholds.append(threshold)
+        natural_series.append(
+            retained(_natural_masks(details, threshold))
+        )
+    budget = min(natural_series)
+
+    sinks = {
+        name: open_encoder(out / f"{name}.mp4", size, 24)
+        for name in (
+            "gt",
+            "dense_identity",
+            "dense_gauged",
+            "spacetime",
+            "spacetime_wrong",
+        )
+    }
+
+    recon_canonical = torch.zeros(size, size, dtype=torch.float64)
+    recon_canonical_wrong = torch.zeros(size, size, dtype=torch.float64)
+    per_frame = []
+    totals = {
+        "dense_identity": 0,
+        "dense_gauged": 0,
+        "spacetime": 0,
+        "spacetime_wrong": 0,
+        "dense_identity_full": 0,
+    }
+    mse_series = {
+        key: []
+        for key in (
+            "dense_identity",
+            "dense_identity_full",
+            "dense_gauged",
+            "spacetime",
+            "spacetime_wrong",
+        )
+    }
+    w1_series = {key: [] for key in mse_series}
+
+    for index in range(frames):
+        frame, theta, shear = render_board(index, frames, size)
+        threshold = thresholds[index]
+        write_frame(sinks["gt"], frame)
+        record = {"theta": theta, "shear": shear, "budget": budget}
+
+        # (a) dense identity, capped; plus uncapped reference.
+        approximation, details = analyze(frame, levels)
+        for label, masks in (
+            (
+                "dense_identity",
+                _capped_masks(details, threshold, budget),
+            ),
+            ("dense_identity_full", _natural_masks(details, threshold)),
+        ):
+            decoded = synthesize(
+                approximation, truncate(details, masks)
+            )
+            count = retained(masks)
+            totals[label] += count
+            mse_series[label].append(pixel_mse(frame, decoded))
+            w1_series[label].append(
+                histogram_w1(frame[..., None], decoded[..., None])
+            )
+            record[f"{label}_retained"] = count
+            if label == "dense_identity":
+                write_frame(sinks[label], decoded)
+
+        # (b) dense pose-gauged, capped.
+        passes = gauge_passes(theta, shear, size)
+        canonical = apply_passes(frame, passes)
+        approximation, details = analyze(canonical, levels)
+        masks = _capped_masks(details, threshold, budget)
+        decoded = invert_passes(
+            synthesize(approximation, truncate(details, masks)), passes
+        )
+        totals["dense_gauged"] += retained(masks)
+        mse_series["dense_gauged"].append(pixel_mse(frame, decoded))
+        w1_series["dense_gauged"].append(
+            histogram_w1(frame[..., None], decoded[..., None])
+        )
+        record["dense_gauged_retained"] = retained(masks)
+        write_frame(sinks["dense_gauged"], decoded)
+
+        # (c) combined gauge + temporal innovation, closed loop.
+        # (d) wrong gauge + temporal innovation, self-consistent.
+        for label, factor, state in (
+            ("spacetime", 1.0, "recon_canonical"),
+            ("spacetime_wrong", 0.7, "recon_canonical_wrong"),
+        ):
+            arm_passes = gauge_passes(
+                theta * factor, shear * factor, size
+            )
+            arm_canonical = apply_passes(frame, arm_passes)
+            previous = (
+                recon_canonical
+                if state == "recon_canonical"
+                else recon_canonical_wrong
+            )
+            innovation = arm_canonical - previous
+            approximation, details = analyze(innovation, levels)
+            masks = _capped_masks(details, threshold, budget)
+            coded = synthesize(approximation, truncate(details, masks))
+            reconstructed = previous + coded
+            if state == "recon_canonical":
+                recon_canonical = reconstructed
+            else:
+                recon_canonical_wrong = reconstructed
+            decoded = invert_passes(reconstructed, arm_passes)
+            totals[label] += retained(masks)
+            mse_series[label].append(pixel_mse(frame, decoded))
+            w1_series[label].append(
+                histogram_w1(frame[..., None], decoded[..., None])
+            )
+            record[f"{label}_retained"] = retained(masks)
+            write_frame(sinks[label], decoded)
+        per_frame.append(record)
+
+    for sink in sinks.values():
+        sink.stdin.close()
+        sink.wait()
+
+    def mean(values):
+        return sum(values) / max(1, len(values))
+
+    report = {
+        "budget": budget,
+        "natural_series_min": min(natural_series),
+        "natural_series_max": max(natural_series),
+        "gauge_program_scalars": 2 * frames,
+        "totals_retained": totals,
+        "p_t1_ratio_a_over_c": totals["dense_identity"]
+        / max(totals["spacetime"], 1),
+        "p_t1_ratio_b_over_c": totals["dense_gauged"]
+        / max(totals["spacetime"], 1),
+        "mse_mean": {key: mean(value) for key, value in mse_series.items()},
+        "w1_mean": {key: mean(value) for key, value in w1_series.items()},
+        "p_t3_c_over_a_full_mse": mean(mse_series["spacetime"])
+        / max(mean(mse_series["dense_identity_full"]), 1e-30),
+        "per_frame": per_frame,
+    }
+    (out / "spacetime_receipt.json").write_text(
+        json.dumps(report, indent=2)
+    )
+    print(
+        json.dumps(
+            {k: v for k, v in report.items() if k != "per_frame"}, indent=2
+        )
+    )
