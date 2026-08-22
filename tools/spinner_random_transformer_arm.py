@@ -25,6 +25,11 @@ from codec.sit_continuous_experiment import build_codec
 from src.dnn.modules.sparse_packed_attention import (
     build_sparse_packed_local_causal_block_mask,
 )
+from tools.render_spinner_gauged_carrier_probe import (
+    apply_passes,
+    gauge_passes,
+    invert_passes,
+)
 from tools.render_spinner_ztc_probe import (
     analyze,
     render_board,
@@ -111,13 +116,16 @@ def run_realae(arguments) -> None:
         decoder.allocate_dense_execution_workspace_(device)
 
     suffix = "_iso" if arguments.board == "iso" else ""
+    if arguments.gauged:
+        suffix = suffix + "_gauged"
     sink = open_encoder_rgb(
         out / f"autoencode_realae{suffix}.mp4", arguments.size, 24
     )
     sink_ztc = open_encoder_rgb(
         out / f"autoencode_realae_ztc{suffix}.mp4", arguments.size, 24
     )
-    report = {"board": arguments.board, "frames": arguments.frames}
+    report = {"board": arguments.board, "frames": arguments.frames,
+              "gauged": bool(arguments.gauged), "gauge_program": []}
     brightness = []
 
     with torch.no_grad():
@@ -132,6 +140,15 @@ def run_realae(arguments) -> None:
                     frame_index, arguments.frames, arguments.size
                 )
                 planes = [gray, gray, gray]
+            passes = None
+            if arguments.gauged:
+                # Gauge as data-boundary operand: canonicalize before
+                # analysis, invert after synthesis; (theta, shear) rides
+                # as header-operand metadata in the receipt, never in
+                # any coefficient payload.
+                passes = gauge_passes(theta, shear, arguments.size)
+                report["gauge_program"].append([theta, shear])
+                planes = [apply_passes(plane, passes) for plane in planes]
             docs = [analyze(plane, arguments.levels) for plane in planes]
             level_grids = [lh.shape[0] for lh, _, _ in docs[0][1]]
 
@@ -249,6 +266,8 @@ def run_realae(arguments) -> None:
                 synthesize(out_docs[c][0], channel_details[c])
                 for c in range(3)
             ]
+            if passes is not None:
+                channels = [invert_passes(c, passes) for c in channels]
             image = torch.stack(channels, dim=-1)
             brightness.append(float(image.mean()))
             clamped = image.clamp(0.0, 1.0)
@@ -273,16 +292,18 @@ def run_realae(arguments) -> None:
             rms = math.sqrt(energy / count_total)
             maxima = descendant_pool(magnitudes_norm(channel_details))
             masks = keep_masks(maxima, rms, _RENDER_EPSILON)
-            truncated = torch.stack(
-                [
-                    synthesize(
-                        out_docs[c][0],
-                        truncate(channel_details[c], masks),
-                    )
-                    for c in range(3)
-                ],
-                dim=-1,
-            ).clamp(0.0, 1.0)
+            truncated_channels = [
+                synthesize(
+                    out_docs[c][0],
+                    truncate(channel_details[c], masks),
+                )
+                for c in range(3)
+            ]
+            if passes is not None:
+                truncated_channels = [
+                    invert_passes(c, passes) for c in truncated_channels
+                ]
+            truncated = torch.stack(truncated_channels, dim=-1).clamp(0.0, 1.0)
             sink_ztc.stdin.write(
                 (truncated * 255.0).round().to(torch.uint8).numpy().tobytes()
             )
@@ -308,6 +329,7 @@ def run_realae(arguments) -> None:
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--size", type=int, default=256)
+    parser.add_argument("--gauged", action="store_true")
     parser.add_argument("--levels", type=int, default=6)
     parser.add_argument("--frames", type=int, default=192)
     parser.add_argument("--seed", type=int, default=0)
