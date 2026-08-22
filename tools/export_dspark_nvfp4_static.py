@@ -16,13 +16,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", required=True)
     ap.add_argument("--output", required=True)
+    ap.add_argument("--scope", choices=("mlp", "all"), default="mlp",
+                    help="Quantize only MLP projections (recommended) or every linear.")
     args = ap.parse_args()
     os.makedirs(args.output, exist_ok=True)
     with safe_open(os.path.join(args.source, "model.safetensors"), framework="pt", device="cpu") as src:
         out = {}
         for name in src.keys():
             w = src.get_tensor(name)
-            linear = w.ndim == 2 and w.shape[1] % 16 == 0 and not any(x in name for x in ("embed_tokens", "lm_head", "embedding_projection"))
+            linear = (w.ndim == 2 and w.shape[1] % 16 == 0
+                      and not any(x in name for x in ("embed_tokens", "lm_head", "embedding_projection"))
+                      and (args.scope == "all" or ".mlp." in name or ".feed_forward." in name))
             if not linear:
                 out[name] = w
                 continue
@@ -34,6 +38,7 @@ def main():
             out[module + ".weight_packed"] = pack_fp4_to_uint8(q)
             out[module + ".weight_scale"] = scale.to(torch.float8_e4m3fn)
             out[module + ".weight_global_scale"] = torch.ones(1, dtype=torch.float32)
+            out[module + ".input_global_scale"] = torch.ones(1, dtype=torch.float32)
     save_file(out, os.path.join(args.output, "model.safetensors"), metadata={"format":"pt"})
     cfg = json.load(open(os.path.join(args.source, "config.json")))
     cfg["quantization_config"] = {"quant_method":"compressed-tensors", "format":"nvfp4-pack-quantized", "quantization_status":"compressed", "ignore":["embed_tokens","lm_head","embedding_projection"], "config_groups":{"group_0":{"format":"nvfp4-pack-quantized","targets":["Linear"],"weights":{"num_bits":4,"type":"float","strategy":"tensor_group","group_size":16,"symmetric":True,"scale_dtype":"torch.float8_e4m3fn","dynamic":False,"observer":"memoryless_minmax","actorder":"static"},"input_activations":{"num_bits":4,"type":"float","strategy":"tensor_group","group_size":16,"symmetric":True,"scale_dtype":"torch.float8_e4m3fn","dynamic":"local"}}}}
