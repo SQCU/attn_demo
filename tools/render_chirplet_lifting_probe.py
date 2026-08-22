@@ -18,6 +18,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import src.data.ffmpeg_guard  # noqa: F401  (kills stray ffmpeg spawns)
+
 from src.data.gauged_lifting_2d import (
     grating_program,
     GaugeProgram2D,
