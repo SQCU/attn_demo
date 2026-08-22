@@ -1,0 +1,530 @@
+"""2-D chirplet gauged lifting probe: score the registered predictions.
+
+Runs the construction of ``src.data.gauged_lifting_2d`` on the spinner
+schedule and scores reports/chirplet_lifting_20260821.md P-C1..P-C5:
+identity exactness, gauge-independent invertibility, oscillatory-band
+collapse with honest negatives, matched-budget truncation rendered as
+video, and chirp-gauged documents through the real-AE module chain.
+"""
+
+from argparse import ArgumentParser
+import json
+import math
+from pathlib import Path
+import sys
+
+import torch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src.data.gauged_lifting_2d import (
+    GaugeProgram2D,
+    analyze_gauged,
+    apply_passes,
+    gauge_passes,
+    identity_program,
+    invert_passes,
+    spinner_program,
+    synthesize_gauged,
+)
+from tools.render_spinner_ztc_probe import (
+    _EPSILONS,
+    _RENDER_EPSILON,
+    analyze,
+    descendant_maxima,
+    document_rms,
+    histogram_w1,
+    keep_masks,
+    open_encoder,
+    render_board,
+    synthesize,
+    truncate,
+    write_frame,
+)
+
+_ACTIVE_LEVELS = (4, 5)  # period-4 and period-2 bands of the 64 px board.
+
+
+def band_energy(details, levels: tuple[int, ...]) -> float:
+    total = 0.0
+    for level in levels:
+        lh, hl, hh = details[level]
+        total += float(
+            (lh * lh).sum() + (hl * hl).sum() + (hh * hh).sum()
+        )
+    return total
+
+
+def budget_masks(maxima, budget: int):
+    """Top-``budget`` cells by descendant-pooled maxima (ancestor-closed)."""
+
+    flat = torch.cat([level.reshape(-1) for level in maxima])
+    if budget >= flat.numel():
+        threshold = -math.inf
+    else:
+        threshold = float(torch.topk(flat, budget).values[-1].item())
+    return [level >= threshold for level in maxima]
+
+
+def retained(masks) -> int:
+    return int(sum(int(mask.sum().item()) for mask in masks))
+
+
+def pixel_mse(reference: torch.Tensor, candidate: torch.Tensor) -> float:
+    return float(((reference - candidate) ** 2).mean().item())
+
+
+def run_measurements(arguments) -> None:
+    out = arguments.output_directory
+    out.mkdir(parents=True, exist_ok=True)
+    size = arguments.size
+    levels = arguments.levels
+    frames = arguments.frames
+
+    sinks = {
+        name: open_encoder(out / f"{name}.mp4", size, 24)
+        for name in (
+            "gt",
+            "ztc_identity",
+            "ztc_gauged",
+            "ztc_wronggauge",
+        )
+    }
+
+    c1_max = 0.0
+    c1_synth_max = 0.0
+    c2_max = {"oracle": 0.0, "wrong": 0.0, "tone": 0.0}
+    c3_energy = {"identity": [], "oracle": [], "wrong": [], "tone": []}
+    per_frame = []
+
+    for index in range(frames):
+        frame, theta, shear = render_board(index, frames, size)
+        passes = gauge_passes(theta, shear, size)
+        canonical = apply_passes(frame, passes)
+
+        # P-C1: identity program == base Haar, exactly.
+        base_approx, base_details = analyze(canonical, levels)
+        ident = identity_program(levels, theta, shear)
+        id_approx, id_details = analyze_gauged(canonical, levels, ident)
+        c1 = float((id_approx - base_approx).abs().max().item())
+        for (a, b, c), (d, e, f) in zip(id_details, base_details):
+            c1 = max(
+                c1,
+                float((a - d).abs().max().item()),
+                float((b - e).abs().max().item()),
+                float((c - f).abs().max().item()),
+            )
+        c1_max = max(c1_max, c1)
+        c1_synth_max = max(
+            c1_synth_max,
+            float(
+                (
+                    synthesize_gauged(id_approx, id_details, ident)
+                    - synthesize(base_approx, base_details)
+                )
+                .abs()
+                .max()
+                .item()
+            ),
+        )
+
+        programs = {
+            "oracle": spinner_program(size, levels, theta, shear),
+            "wrong": spinner_program(
+                size, levels, theta, shear, rate_factor=0.7
+            ),
+            "tone": spinner_program(
+                size, levels, theta, shear, family="tone"
+            ),
+        }
+        documents = {}
+        for name, program in programs.items():
+            approximation, details = analyze_gauged(
+                canonical, levels, program
+            )
+            documents[name] = (approximation, details, program)
+            # P-C2: exact round trip under every gauge.
+            c2_max[name] = max(
+                c2_max[name],
+                float(
+                    (
+                        synthesize_gauged(approximation, details, program)
+                        - canonical
+                    )
+                    .abs()
+                    .max()
+                    .item()
+                ),
+            )
+            c3_energy[name].append(
+                band_energy(details, _ACTIVE_LEVELS)
+            )
+        c3_energy["identity"].append(
+            band_energy(base_details, _ACTIVE_LEVELS)
+        )
+
+        # P-C4: matched-budget truncation, rendered.
+        oracle_approx, oracle_details, oracle_program = documents["oracle"]
+        oracle_rms = document_rms(oracle_approx, oracle_details)
+        oracle_maxima = descendant_maxima(oracle_details)
+        oracle_masks = keep_masks(
+            oracle_maxima, oracle_rms, _RENDER_EPSILON
+        )
+        budget = retained(oracle_masks)
+
+        identity_maxima = descendant_maxima(base_details)
+        identity_masks = budget_masks(identity_maxima, budget)
+        wrong_approx, wrong_details, wrong_program = documents["wrong"]
+        wrong_maxima = descendant_maxima(wrong_details)
+        wrong_masks = budget_masks(wrong_maxima, budget)
+
+        decoded = {}
+        decoded["ztc_identity"] = invert_passes(
+            synthesize(
+                base_approx, truncate(base_details, identity_masks)
+            ),
+            passes,
+        )
+        decoded["ztc_gauged"] = invert_passes(
+            synthesize_gauged(
+                oracle_approx,
+                truncate(oracle_details, oracle_masks),
+                oracle_program,
+            ),
+            passes,
+        )
+        decoded["ztc_wronggauge"] = invert_passes(
+            synthesize_gauged(
+                wrong_approx,
+                truncate(wrong_details, wrong_masks),
+                wrong_program,
+            ),
+            passes,
+        )
+
+        write_frame(sinks["gt"], frame)
+        for name in ("ztc_identity", "ztc_gauged", "ztc_wronggauge"):
+            write_frame(sinks[name], decoded[name])
+
+        per_frame.append(
+            {
+                "theta": theta,
+                "shear": shear,
+                "budget": budget,
+                "identity_retained": retained(identity_masks),
+                "wrong_retained": retained(wrong_masks),
+                "identity_mse": pixel_mse(frame, decoded["ztc_identity"]),
+                "gauged_mse": pixel_mse(frame, decoded["ztc_gauged"]),
+                "wrong_mse": pixel_mse(frame, decoded["ztc_wronggauge"]),
+                "identity_w1": histogram_w1(
+                    frame[..., None], decoded["ztc_identity"][..., None]
+                ),
+                "gauged_w1": histogram_w1(
+                    frame[..., None], decoded["ztc_gauged"][..., None]
+                ),
+                "wrong_w1": histogram_w1(
+                    frame[..., None], decoded["ztc_wronggauge"][..., None]
+                ),
+            }
+        )
+
+    for sink in sinks.values():
+        sink.stdin.close()
+        sink.wait()
+
+    def series(key):
+        return [record[key] for record in per_frame]
+
+    def mean(values):
+        return sum(values) / max(1, len(values))
+
+    def std(values):
+        center = mean(values)
+        return math.sqrt(
+            mean([(value - center) ** 2 for value in values])
+        )
+
+    identity_band = mean(c3_energy["identity"])
+    oracle_band = mean(c3_energy["oracle"])
+    wrong_band = mean(c3_energy["wrong"])
+    tone_band = mean(c3_energy["tone"])
+    gauged_wins = sum(
+        1
+        for record in per_frame
+        if record["gauged_mse"] < record["identity_mse"]
+    )
+    report = {
+        "frames": frames,
+        "active_levels": list(_ACTIVE_LEVELS),
+        "p_c1_analysis_max_abs": c1_max,
+        "p_c1_synthesis_max_abs": c1_synth_max,
+        "p_c2_round_trip_max_abs": c2_max,
+        "p_c3_band_energy_mean": {
+            "identity": identity_band,
+            "oracle": oracle_band,
+            "wrong": wrong_band,
+            "tone_no_dc_root": tone_band,
+        },
+        "p_c3_ratios": {
+            "identity_over_oracle": identity_band / max(oracle_band, 1e-30),
+            "wrong_over_oracle": wrong_band / max(oracle_band, 1e-30),
+            "tone_over_identity": tone_band / max(identity_band, 1e-30),
+        },
+        "p_c4": {
+            "budget_mean": mean(series("budget")),
+            "budget_std": std(series("budget")),
+            "identity_mse_mean": mean(series("identity_mse")),
+            "identity_mse_std": std(series("identity_mse")),
+            "gauged_mse_mean": mean(series("gauged_mse")),
+            "gauged_mse_std": std(series("gauged_mse")),
+            "wrong_mse_mean": mean(series("wrong_mse")),
+            "wrong_mse_std": std(series("wrong_mse")),
+            "identity_w1_mean": mean(series("identity_w1")),
+            "gauged_w1_mean": mean(series("gauged_w1")),
+            "wrong_w1_mean": mean(series("wrong_w1")),
+            "gauged_beats_identity_fraction": gauged_wins / frames,
+            "mse_ratio_identity_over_gauged": mean(
+                series("identity_mse")
+            )
+            / max(mean(series("gauged_mse")), 1e-30),
+        },
+        "per_frame": per_frame,
+    }
+    (out / "receipt.json").write_text(json.dumps(report, indent=2))
+    summary = {k: v for k, v in report.items() if k != "per_frame"}
+    print(json.dumps(summary, indent=2))
+
+
+def run_realae(arguments) -> None:
+    """Chirp-gauged documents through the identical real-AE module chain.
+
+    Module inventory (identical to the still-image arm, by construction
+    of the call sequence): ContinuousSITEncoder.project_scale_values ->
+    encoder.backbone (PackedCausalTransformer) ->
+    encoder.latent_projection -> decoder.latent_embedding ->
+    decoder.metadata_embedding (empty literal prefix) ->
+    decoder.forward_packed_content -> decoder patch-output bank.  Zero
+    mechanism changes: only the coefficient values differ (chirp-gauged
+    basis), and the gauge program rides as header-operand metadata in
+    the receipt.
+    """
+
+    from codec.sit_configuration_io import load_configuration
+    from codec.sit_continuous_experiment import build_codec
+    from src.dnn.modules.sparse_packed_attention import (
+        build_sparse_packed_local_causal_block_mask,
+    )
+    from tools.spinner_random_transformer_arm import (
+        brickify16,
+        unbrickify16,
+    )
+    from tools.render_spinner_ztc_probe import open_encoder_rgb
+    from de_fault_transformer.packed_literal_prefix import (
+        PackedLiteralPrefixInput,
+    )
+
+    out = arguments.output_directory
+    out.mkdir(parents=True, exist_ok=True)
+    device = "cuda"
+    torch.manual_seed(arguments.seed)
+    configuration = load_configuration(arguments.configuration)
+    model_values = configuration["model"]
+    dtype = {"bfloat16": torch.bfloat16, "float32": torch.float32}[
+        str(model_values["dtype"])
+    ]
+    model = build_codec(model_values, (48, 144), device=device, dtype=dtype)
+    model = model.to(device)
+    model.eval()
+    encoder = model.encoder
+    decoder = model.decoder
+    if decoder.dense_backbone_workspace is None:
+        decoder.allocate_dense_execution_workspace_(device)
+
+    sink = open_encoder_rgb(
+        out / "autoencode_realae_chirpgauged.mp4", arguments.size, 24
+    )
+    gauge_metadata = []
+
+    with torch.no_grad():
+        for index in range(arguments.frames):
+            gray, theta, shear = render_board(
+                index, arguments.frames, arguments.size
+            )
+            passes = gauge_passes(theta, shear, arguments.size)
+            canonical = apply_passes(gray, passes)
+            program = spinner_program(
+                arguments.size, arguments.levels, theta, shear
+            )
+            gauge_metadata.append([theta, shear])
+            approximation, details = analyze_gauged(
+                canonical, arguments.levels, program
+            )
+            docs = [(approximation, details)] * 3
+            level_grids = [lh.shape[0] for lh, _, _ in details]
+
+            approx_row = torch.cat(
+                [brickify16(docs[c][0]) for c in range(3)], dim=-1
+            )
+            detail_rows = []
+            level_counts = []
+            for level in range(len(level_grids) - 1, -1, -1):
+                parts = []
+                for subband in range(3):
+                    for c in range(3):
+                        plane = docs[c][1][level][subband]
+                        parts.append(brickify16(plane))
+                rows_level = torch.cat(parts, dim=-1)
+                detail_rows.append(rows_level)
+                level_counts.append(rows_level.shape[0])
+            detail_rows = torch.cat(detail_rows, dim=0)
+
+            scale_values = (
+                approx_row.to(device=device, dtype=dtype),
+                detail_rows.to(device=device, dtype=dtype),
+            )
+            embedded = encoder.project_scale_values(scale_values)
+            states = torch.cat(embedded, dim=0)
+            rows = states.shape[0]
+            positions = torch.arange(
+                rows, dtype=torch.int64, device=device
+            )
+            document_ids = torch.zeros(
+                rows, dtype=torch.int64, device=device
+            )
+            document_offsets = torch.tensor(
+                [0, rows], dtype=torch.int64, device=device
+            )
+            block_mask = build_sparse_packed_local_causal_block_mask(
+                document_offsets=document_offsets,
+                document_ids=document_ids,
+                positions=positions,
+                local_window=int(encoder.backbone.config.context_length),
+            )
+            workspace = encoder.backbone.allocate_execution_workspace(
+                row_capacity=rows, device=device
+            )
+            hidden = encoder.backbone(
+                states,
+                positions,
+                block_mask,
+                torch.tensor(rows, dtype=torch.int32, device=device),
+                workspace,
+            )
+            latents = encoder.latent_projection(hidden)
+            content_states = decoder.latent_embedding(latents)
+            packed = decoder.metadata_embedding(
+                PackedLiteralPrefixInput(
+                    literal_token_ids=torch.empty(
+                        0, dtype=torch.int64, device=device
+                    ),
+                    literal_document_offsets=torch.zeros(
+                        2, dtype=torch.int64, device=device
+                    ),
+                    continuous_rows=content_states,
+                    continuous_document_offsets=document_offsets,
+                )
+            )
+            decoding = decoder.forward_packed_content(
+                packed,
+                (
+                    torch.tensor([0], dtype=torch.int64, device=device),
+                    torch.arange(
+                        1, rows, dtype=torch.int64, device=device
+                    ),
+                ),
+            )
+            approx_out, detail_out = (
+                value.float().cpu().double()
+                for value in decoding.scale_values
+            )
+
+            out_approx = unbrickify16(
+                approx_out[:, 0:16], docs[0][0].shape[0]
+            )
+            offset = 0
+            out_details = []
+            for position, level in enumerate(
+                range(len(level_grids) - 1, -1, -1)
+            ):
+                count = level_counts[position]
+                rows_level = detail_out[offset : offset + count]
+                offset += count
+                grid = level_grids[level]
+                triple = []
+                for subband in range(3):
+                    column = (subband * 3 + 0) * 16
+                    triple.append(
+                        unbrickify16(
+                            rows_level[:, column : column + 16], grid
+                        )
+                    )
+                out_details.append((level, tuple(triple)))
+            out_details = [
+                triple
+                for _, triple in sorted(
+                    out_details, key=lambda item: item[0]
+                )
+            ]
+
+            image = invert_passes(
+                synthesize_gauged(out_approx, out_details, program),
+                passes,
+            )
+            clamped = image.clamp(0.0, 1.0)
+            rgb = torch.stack([clamped] * 3, dim=-1)
+            sink.stdin.write(
+                (rgb * 255.0).round().to(torch.uint8).numpy().tobytes()
+            )
+
+    sink.stdin.close()
+    sink.wait()
+    (out / "realae_receipt.json").write_text(
+        json.dumps(
+            {
+                "module_inventory": [
+                    "ContinuousSITEncoder.project_scale_values",
+                    "encoder.backbone (PackedCausalTransformer)",
+                    "encoder.latent_projection",
+                    "decoder.latent_embedding",
+                    "decoder.metadata_embedding (empty literal prefix)",
+                    "decoder.forward_packed_content",
+                    "decoder patch-output bank via scale_values",
+                ],
+                "gauge_program_pose_scalars": gauge_metadata,
+                "frames": arguments.frames,
+            },
+            indent=2,
+        )
+    )
+    print("realae chirp-gauged video and receipt written")
+
+
+def main() -> None:
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--size", type=int, default=256)
+    parser.add_argument("--levels", type=int, default=6)
+    parser.add_argument("--frames", type=int, default=192)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--stage", choices=("measure", "realae"), default="measure"
+    )
+    parser.add_argument(
+        "--configuration",
+        type=Path,
+        default=ROOT / "configs" / "sit_sparse_multilod_rvq_overfit_2min.json",
+    )
+    parser.add_argument(
+        "--output-directory",
+        type=Path,
+        default=ROOT / "figures" / "chirplet_lifting",
+    )
+    arguments = parser.parse_args()
+    if arguments.stage == "measure":
+        run_measurements(arguments)
+    else:
+        run_realae(arguments)
+
+
+if __name__ == "__main__":
+    main()
