@@ -125,3 +125,25 @@ board's topology survives the round trip on both boards; the iso
 board's pink/teal hue is scrambled to arbitrary hues (per the family
 diptych); the gray board emerges colorized by the untrained coupling.
 Byte inventory recorded; kymographs viewed before the verdict.
+
+## Autoembed verdict (E4)
+
+E4 PARTIAL. Confirmed: channel-coupling color artifacts on both
+boards — the gray board emerges colorized (red/green/blue mottle) and
+the iso board's pink/teal is fully scrambled (red/green/deep-blue
+zones); hue-scrambling as registered. Weaker than registered:
+structure preservation is FAINT, not crisp — the kymographs (viewed)
+show content-following vertical streak texture inside dominant
+position-fixed horizontal banding, unlike the earlier (non-module,
+tool-local-document) diptych whose chirp trajectories survived
+crisply. The module projection banks at init are closer to the
+contractive end than the toy-document render suggested — a real
+difference between the module banks and every stand-in, which is the
+point of running the module code. Inventory: 3 watched modules fired
+(the projection banks); header/estimator machinery absent BY TYPE in
+this mode, as declared.
+
+Autoembed bytes: modeltrue_autoembed_gray.mp4 2,554,697;
+modeltrue_autoembed_iso.mp4 859,645. The grid is complete on ONE
+document pipeline: autoembed / tensor autoencode (GT-route full model)
+/ codec-GT / codec-public.
