@@ -52,8 +52,19 @@ Predictor families (per level, per pass, per cell):
   root is load-bearing; the two-tap tone gauge alone leaks 2 mu per
   cell into details (measured as the registered honest negative).
 
-All homogeneous inverse recurrences have unit-magnitude roots, so
-synthesis does not amplify rounding error.  Boundary convention
+Sequential (odd-feedback) families invert by recurrences whose
+odd-marginal root is |1 + 2 cos omega| — unit-magnitude only at
+omega in {pi/2, pi} (the spinner case).  For generic rates the stable
+construction is the even-tap INTERPOLATING predict (Deslauriers-Dubuc
+lineage): odd samples are predicted from even samples only, so the
+inverse is the closed form odd = raw + predict(evens) — unconditionally
+stable, exactly invertible for every gauge.  Families "tone_e"
+(two even taps, (e[i] + e[i+1]) / (2 cos omega): annihilates the tone,
+leaks DC by 1/cos(omega) - 1 — the honest-negative family),
+"cascade_e" (three even taps, annihilates DC + tone), and "cascade2_e"
+(five even taps, annihilates DC + two tones; per-cell weights by a
+batched 5x5 solve) carry the same annihilation targets with edge-
+replicated boundary taps (DC exact at borders).  Boundary convention
 (FORCED, matching the 1-D module): missing priors are zero; the leading
 one or two details of each row/column carry the phase and DC
 information.
@@ -298,6 +309,11 @@ def _lift_pass(
         odd = field[:, 1::2]
     if gauge.family == "identity":
         return (even + odd) * _SCALE, (even - odd) * _SCALE
+    if gauge.family.endswith("_e"):
+        predicted = _predict_even_taps(even, gauge, axis)
+        raw = odd - predicted
+        carried = (even + 0.5 * raw) / _SCALE
+        return carried, -raw * _SCALE
     predicted = _predict(even, odd, gauge, axis)
     raw = odd - predicted
     carried = (even + 0.5 * raw) / _SCALE
@@ -320,6 +336,10 @@ def _unlift_pass(
     if gauge.family == "identity":
         even = (carried + detail) * _SCALE
         odd = (carried - detail) * _SCALE
+    elif gauge.family.endswith("_e"):
+        raw = -detail / _SCALE
+        even = carried * _SCALE - 0.5 * raw
+        odd = raw + _predict_even_taps(even, gauge, axis)
     else:
         raw = -detail / _SCALE
         even = carried * _SCALE - 0.5 * raw
@@ -527,7 +547,7 @@ def grating_program(
         if wavelength2_px is None:
             def _pass(shape):
                 return PassGauge(
-                    "cascade",
+                    "cascade_e",
                     torch.full(shape, omega, dtype=torch.float64),
                 )
         else:
@@ -540,7 +560,7 @@ def grating_program(
             )
             def _pass(shape):
                 return PassGauge(
-                    "cascade2",
+                    "cascade2_e",
                     torch.full(shape, omega, dtype=torch.float64),
                     torch.full(shape, omega2, dtype=torch.float64),
                 )
@@ -552,3 +572,69 @@ def grating_program(
             )
         )
     return GaugeProgram2D(theta, shear, tuple(level_gauges))
+
+
+def _shift_even(even: torch.Tensor, offset: int, axis: int) -> torch.Tensor:
+    """Edge-replicated shift of the even grid along the lifting axis."""
+
+    if offset == 0:
+        return even
+    moved = even if axis == 0 else even.transpose(0, 1)
+    length = moved.shape[0]
+    index = torch.clamp(
+        torch.arange(length, dtype=torch.int64) + offset, 0, length - 1
+    )
+    result = moved[index]
+    return result if axis == 0 else result.transpose(0, 1)
+
+
+def _predict_even_taps(
+    even: torch.Tensor,
+    gauge: PassGauge,
+    axis: int,
+) -> torch.Tensor:
+    """Interpolating predicts from even samples only (stable inverse)."""
+
+    if gauge.family == "tone_e":
+        return (even + _shift_even(even, 1, axis)) / (
+            2.0 * torch.cos(gauge.omega)
+        )
+    if gauge.family == "cascade_e":
+        omega = gauge.omega
+        b_plus_c = 1.0 / (4.0 * torch.cos(omega / 2.0) ** 2)
+        b_minus_c = 1.0 / (2.0 * torch.cos(omega))
+        b = 0.5 * (b_plus_c + b_minus_c)
+        c = 0.5 * (b_plus_c - b_minus_c)
+        a = 1.0 - b_plus_c
+        return (
+            a * even
+            + b * _shift_even(even, 1, axis)
+            + c * _shift_even(even, -1, axis)
+        )
+    if gauge.family == "cascade2_e":
+        offsets = (-2, -1, 0, 1, 2)
+        omega1 = gauge.omega.reshape(-1)
+        omega2 = gauge.omega2.reshape(-1)
+        cells = omega1.shape[0]
+        system = torch.empty(cells, 5, 5, dtype=torch.float64)
+        target = torch.empty(cells, 5, dtype=torch.float64)
+        for column, j in enumerate(offsets):
+            system[:, 0, column] = 1.0
+            system[:, 1, column] = torch.cos(2.0 * j * omega1)
+            system[:, 2, column] = torch.sin(2.0 * j * omega1)
+            system[:, 3, column] = torch.cos(2.0 * j * omega2)
+            system[:, 4, column] = torch.sin(2.0 * j * omega2)
+        target[:, 0] = 1.0
+        target[:, 1] = torch.cos(omega1)
+        target[:, 2] = torch.sin(omega1)
+        target[:, 3] = torch.cos(omega2)
+        target[:, 4] = torch.sin(omega2)
+        weights = torch.linalg.solve(system, target.unsqueeze(-1))
+        weights = weights.squeeze(-1).reshape(*gauge.omega.shape, 5)
+        prediction = torch.zeros_like(even)
+        for column, j in enumerate(offsets):
+            prediction = prediction + weights[..., column] * _shift_even(
+                even, j, axis
+            )
+        return prediction
+    raise ValueError(f"unknown even-tap family {gauge.family!r}")

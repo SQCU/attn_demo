@@ -152,3 +152,22 @@ Videos registered: gt_a, ztc_identity_a, ztc_gauged_a,
 ztc_wronggauge_a, gt_b, ztc_cascade1_b, ztc_cascade2_b; mirror
 figures/evidence_mirror/chirplet_lifting_v2/; kymographs viewed before
 verdicts.
+
+## V2 construction amendment (dated, pre-full-run; smoke-forced)
+
+The 8-frame smoke exposed a design defect in the odd-feedback
+predictors: eliminating evens, the odd-marginal inverse recurrence has
+root |1 + 2 cos omega| — unit-magnitude ONLY at omega in {pi/2, pi}
+(exactly the v1 spinner rates, which is why v1 P-C2 passed), and
+exponentially unstable under truncation at the grating rates (measured
+reconstruction MSE 1e230-class).  Construction corrected to even-tap
+INTERPOLATING predicts (Deslauriers-Dubuc lineage): tone_e
+((e_i + e_{i+1})/(2 cos w); leaks DC — retains the honest-negative
+role), cascade_e (3 even taps, DC + tone), cascade2_e (5 even taps,
+DC + two tones, batched per-cell 5x5 solve); inverse is the closed
+form odd = raw + predict(evens), unconditionally stable; edge-
+replicated boundary taps keep DC exact at borders.  The v1 sequential
+families remain in the module for the scored v1 record.  All v2
+PREDICTIONS stand unchanged as registered.  Smoke interior numbers
+(8 frames) before the fix already confirm the analysis side:
+identity/oracle interior 14.4x, wrong/oracle 18.0x, boundary tax 0.79.
