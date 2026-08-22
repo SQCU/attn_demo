@@ -183,15 +183,22 @@ def invert_passes(frame: torch.Tensor, passes) -> torch.Tensor:
 
 
 class PassGauge(NamedTuple):
-    """One lifting pass's gauge: family and per-cell rate operand.
+    """One lifting pass's gauge: family and per-cell rate operands.
 
-    ``family`` is ``"identity"``, ``"tone"`` (two-tap) or ``"cascade"``
-    (three-tap DC + tone).  ``omega`` is a per-cell tensor broadcastable
-    to the pass's even grid; ignored for the identity family.
+    ``family`` is ``"identity"``, ``"tone"`` (two-tap), ``"cascade"``
+    (three-tap DC + tone), or ``"cascade2"`` (five-tap DC + two tones,
+    annihilator (S-1)(S^2-2cos(w1)S+1)(S^2-2cos(w2)S+1): with
+    A = 2 cos(w1), B = 2 cos(w2), the causal predict is
+        odd[i] = (A+B+1) even[i] - (2+AB+A+B) odd[i-1]
+               + (2+AB+A+B) even[i-1] - (A+B+1) odd[i-2] + even[i-2],
+    one root per tracked component, two-cell settle).  ``omega`` (and
+    ``omega2`` for cascade2) are per-cell tensors broadcastable to the
+    pass's even grid; ignored for the identity family.
     """
 
     family: str
     omega: torch.Tensor | None
+    omega2: torch.Tensor | None = None
 
 
 IDENTITY_PASS = PassGauge("identity", None)
@@ -247,6 +254,26 @@ def _predict(
     if gauge.family == "cascade":
         gain = 1.0 + 2.0 * torch.cos(gauge.omega)
         return gain * even - gain * prior_odd + prior_even
+    if gauge.family == "cascade2":
+        prior2_odd = torch.zeros_like(odd)
+        prior2_even = torch.zeros_like(even)
+        if axis == 0:
+            prior2_odd[2:, :] = odd[:-2, :]
+            prior2_even[2:, :] = even[:-2, :]
+        else:
+            prior2_odd[:, 2:] = odd[:, :-2]
+            prior2_even[:, 2:] = even[:, :-2]
+        a = 2.0 * torch.cos(gauge.omega)
+        b = 2.0 * torch.cos(gauge.omega2)
+        c4 = a + b + 1.0
+        c3 = 2.0 + a * b + a + b
+        return (
+            c4 * even
+            - c3 * prior_odd
+            + c3 * prior_even
+            - c4 * prior2_odd
+            + prior2_even
+        )
     raise ValueError(f"unknown gauge family {gauge.family!r}")
 
 
@@ -301,25 +328,48 @@ def _unlift_pass(
         moved_omega = (
             gauge.omega if axis == 0 else gauge.omega.transpose(0, 1)
         )
+        moved_omega2 = None
+        if gauge.omega2 is not None:
+            moved_omega2 = (
+                gauge.omega2
+                if axis == 0
+                else gauge.omega2.transpose(0, 1)
+            )
         steps = moved_even.shape[0]
         odd_rows = []
         prior_odd = torch.zeros_like(moved_even[0])
         prior_even = torch.zeros_like(moved_even[0])
+        prior2_odd = torch.zeros_like(moved_even[0])
+        prior2_even = torch.zeros_like(moved_even[0])
         for index in range(steps):
             if gauge.family == "tone":
                 predicted = (
                     2.0 * torch.cos(moved_omega[index]) * moved_even[index]
                     - prior_odd
                 )
-            else:
+            elif gauge.family == "cascade":
                 gain = 1.0 + 2.0 * torch.cos(moved_omega[index])
                 predicted = (
                     gain * moved_even[index]
                     - gain * prior_odd
                     + prior_even
                 )
+            else:
+                a = 2.0 * torch.cos(moved_omega[index])
+                b = 2.0 * torch.cos(moved_omega2[index])
+                c4 = a + b + 1.0
+                c3 = 2.0 + a * b + a + b
+                predicted = (
+                    c4 * moved_even[index]
+                    - c3 * prior_odd
+                    + c3 * prior_even
+                    - c4 * prior2_odd
+                    + prior2_even
+                )
             value = moved_raw[index] + predicted
             odd_rows.append(value)
+            prior2_odd = prior_odd
+            prior2_even = prior_even
             prior_odd = value
             prior_even = moved_even[index]
         odd = torch.stack(odd_rows, dim=0)
@@ -440,6 +490,65 @@ def spinner_program(
                 y=_constant_pass(family, omega, (half, grid)),
                 x_low=_constant_pass(family, omega, (half, half)),
                 x_high=_constant_pass(family, omega, (half, half)),
+            )
+        )
+    return GaugeProgram2D(theta, shear, tuple(level_gauges))
+
+
+def grating_program(
+    size: int,
+    levels: int,
+    theta: float,
+    shear: float,
+    wavelength_px: float,
+    *,
+    wavelength2_px: float | None = None,
+    rate_factor: float = 1.0,
+) -> GaugeProgram2D:
+    """Closed-form gauge program for an axis-aligned canonical grating.
+
+    x passes carry the tone cascade (or cascade2 for two superposed
+    gratings along the same axis) at every level with the doubling
+    transport law omega_k = 2 pi 2^k / wavelength; y passes are
+    identity (the canonical y direction is DC plus resampling jitter,
+    which the DC root of the identity predict already handles).
+    """
+
+    level_gauges: list[LevelGauge] = []
+    for k in range(levels):
+        grid = size >> k
+        half = grid // 2
+        if half < 2:
+            level_gauges.append(IDENTITY_LEVEL)
+            continue
+        omega = (
+            rate_factor * 2.0 * math.pi * (1 << k) / wavelength_px
+        )
+        if wavelength2_px is None:
+            def _pass(shape):
+                return PassGauge(
+                    "cascade",
+                    torch.full(shape, omega, dtype=torch.float64),
+                )
+        else:
+            omega2 = (
+                rate_factor
+                * 2.0
+                * math.pi
+                * (1 << k)
+                / wavelength2_px
+            )
+            def _pass(shape):
+                return PassGauge(
+                    "cascade2",
+                    torch.full(shape, omega, dtype=torch.float64),
+                    torch.full(shape, omega2, dtype=torch.float64),
+                )
+        level_gauges.append(
+            LevelGauge(
+                y=IDENTITY_PASS,
+                x_low=_pass((half, half)),
+                x_high=_pass((half, half)),
             )
         )
     return GaugeProgram2D(theta, shear, tuple(level_gauges))

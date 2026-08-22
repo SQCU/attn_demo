@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.data.gauged_lifting_2d import (
+    grating_program,
     GaugeProgram2D,
     analyze_gauged,
     apply_passes,
@@ -523,7 +524,8 @@ def main() -> None:
     parser.add_argument("--frames", type=int, default=192)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
-        "--stage", choices=("measure", "realae", "spacetime"),
+        "--stage",
+        choices=("measure", "realae", "spacetime", "grating"),
         default="measure"
     )
     parser.add_argument(
@@ -541,6 +543,8 @@ def main() -> None:
         run_measurements(arguments)
     elif arguments.stage == "spacetime":
         run_spacetime(arguments)
+    elif arguments.stage == "grating":
+        run_grating(arguments)
     else:
         run_realae(arguments)
 
@@ -740,6 +744,263 @@ def run_spacetime(arguments) -> None:
             {k: v for k, v in report.items() if k != "per_frame"}, indent=2
         )
     )
+
+
+# ---------------------------------------------------------------------------
+# V2: sinusoidal gratings (content the predictor family is FOR).
+# ---------------------------------------------------------------------------
+
+_WAVELENGTH_A = 21.2  # px; 5.3 cells of 4 px, incommensurate with 512.
+_WAVELENGTH_B = 34.9  # px; second superposed component.
+_V2_BAND = (1, 2, 3)  # grids 256/128/64 at size 512.
+
+
+def render_grating(
+    frame_index: int,
+    frame_count: int,
+    size: int,
+    components: tuple[tuple[float, float], ...],
+) -> tuple[torch.Tensor, float, float]:
+    """Rotated/sheared sinusoidal grating(s) along the board x axis."""
+
+    progress = frame_index / frame_count
+    theta = 2.0 * math.pi * progress
+    shear = 0.6 * math.sin(2.0 * math.pi * 3.0 * progress)
+    supersize = size * 2
+    coordinates = torch.linspace(
+        -1.0, 1.0, supersize, dtype=torch.float64
+    )
+    grid_y, grid_x = torch.meshgrid(
+        coordinates, coordinates, indexing="ij"
+    )
+    cos_t = math.cos(-theta)
+    sin_t = math.sin(-theta)
+    rotated_x = cos_t * grid_x - sin_t * grid_y
+    rotated_y = sin_t * grid_x + cos_t * grid_y
+    board_x = rotated_x - shear * rotated_y
+    value = torch.full_like(board_x, 0.5)
+    for wavelength_px, amplitude in components:
+        wavelength_units = wavelength_px * 2.0 / size
+        value = value + amplitude * torch.sin(
+            2.0 * math.pi * board_x / wavelength_units
+        )
+    pooled = value.view(size, 2, size, 2).mean(dim=(1, 3))
+    return pooled, theta, shear
+
+
+def interior_band_energy(details, levels: tuple[int, ...]) -> float:
+    total = 0.0
+    for level in levels:
+        for plane in details[level]:
+            total += float((plane[2:, 2:] ** 2).sum())
+    return total
+
+
+def _knee_budget(frame: torch.Tensor, levels: int) -> int:
+    """Registered knee: smallest dyadic budget with identity pixel MSE
+    <= 2e-3 on frame 0; the operating budget is half of it."""
+
+    approximation, details = analyze(frame, levels)
+    maxima = descendant_maxima(details)
+    total = sum(level.numel() for level in maxima)
+    budget = 1
+    knee = total
+    while budget <= total:
+        masks = budget_masks(maxima, budget)
+        decoded = synthesize(approximation, truncate(details, masks))
+        if pixel_mse(frame, decoded) <= 2e-3:
+            knee = budget
+            break
+        budget *= 2
+    return max(1, knee // 2)
+
+
+def run_grating(arguments) -> None:
+    out = arguments.output_directory
+    out.mkdir(parents=True, exist_ok=True)
+    size = arguments.size
+    levels = arguments.levels
+    frames = arguments.frames
+
+    contents = {
+        "a": ((_WAVELENGTH_A, 0.4),),
+        "b": ((_WAVELENGTH_A, 0.25), (_WAVELENGTH_B, 0.25)),
+    }
+    arms = {
+        "a": ("ztc_identity_a", "ztc_gauged_a", "ztc_wronggauge_a"),
+        "b": ("ztc_cascade1_b", "ztc_cascade2_b"),
+    }
+    report = {}
+
+    for content, components in contents.items():
+        frame0, _, _ = render_grating(0, frames, size, components)
+        budget = _knee_budget(frame0, levels)
+        sinks = {
+            f"gt_{content}": open_encoder(
+                out / f"gt_{content}.mp4", size, 24
+            )
+        }
+        for name in arms[content]:
+            sinks[name] = open_encoder(out / f"{name}.mp4", size, 24)
+
+        band = {
+            key: []
+            for key in (
+                "identity",
+                "oracle",
+                "oracle_full",
+                "wrong",
+                "cascade1",
+                "cascade2",
+            )
+        }
+        mse = {name: [] for name in arms[content]}
+        w1 = {name: [] for name in arms[content]}
+
+        for index in range(frames):
+            frame, theta, shear = render_grating(
+                index, frames, size, components
+            )
+            passes = gauge_passes(theta, shear, size)
+            canonical = apply_passes(frame, passes)
+            write_frame(sinks[f"gt_{content}"], frame)
+
+            base_approx, base_details = analyze(canonical, levels)
+            band["identity"].append(
+                interior_band_energy(base_details, _V2_BAND)
+            )
+
+            programs = {}
+            if content == "a":
+                programs["oracle"] = grating_program(
+                    size, levels, theta, shear, _WAVELENGTH_A
+                )
+                programs["wrong"] = grating_program(
+                    size,
+                    levels,
+                    theta,
+                    shear,
+                    _WAVELENGTH_A,
+                    rate_factor=0.7,
+                )
+            else:
+                programs["cascade1"] = grating_program(
+                    size, levels, theta, shear, _WAVELENGTH_A
+                )
+                programs["cascade2"] = grating_program(
+                    size,
+                    levels,
+                    theta,
+                    shear,
+                    _WAVELENGTH_A,
+                    wavelength2_px=_WAVELENGTH_B,
+                )
+
+            documents = {}
+            for name, program in programs.items():
+                approximation, details = analyze_gauged(
+                    canonical, levels, program
+                )
+                documents[name] = (approximation, details, program)
+                band[name].append(
+                    interior_band_energy(details, _V2_BAND)
+                )
+                if name == "oracle":
+                    band["oracle_full"].append(
+                        band_energy(details, _V2_BAND)
+                    )
+
+            def emit(sink_name, approximation, details, program):
+                maxima = descendant_maxima(details)
+                masks = budget_masks(maxima, budget)
+                if program is None:
+                    decoded = synthesize(
+                        approximation, truncate(details, masks)
+                    )
+                else:
+                    decoded = synthesize_gauged(
+                        approximation,
+                        truncate(details, masks),
+                        program,
+                    )
+                decoded = invert_passes(decoded, passes)
+                write_frame(sinks[sink_name], decoded)
+                mse[sink_name].append(pixel_mse(frame, decoded))
+                w1[sink_name].append(
+                    histogram_w1(
+                        frame[..., None], decoded[..., None]
+                    )
+                )
+
+            if content == "a":
+                emit("ztc_identity_a", base_approx, base_details, None)
+                emit("ztc_gauged_a", *documents["oracle"])
+                emit("ztc_wronggauge_a", *documents["wrong"])
+            else:
+                emit("ztc_cascade1_b", *documents["cascade1"])
+                emit("ztc_cascade2_b", *documents["cascade2"])
+
+        for sink in sinks.values():
+            sink.stdin.close()
+            sink.wait()
+
+        def mean(values):
+            return sum(values) / max(1, len(values))
+
+        entry = {
+            "budget": budget,
+            "band_interior_mean": {
+                key: mean(value)
+                for key, value in band.items()
+                if value
+            },
+            "mse_mean": {key: mean(value) for key, value in mse.items()},
+            "w1_mean": {key: mean(value) for key, value in w1.items()},
+        }
+        if content == "a":
+            identity = entry["band_interior_mean"]["identity"]
+            oracle = entry["band_interior_mean"]["oracle"]
+            wrong = entry["band_interior_mean"]["wrong"]
+            full = entry["band_interior_mean"]["oracle_full"]
+            entry["p_c3a_identity_over_oracle_interior"] = identity / max(
+                oracle, 1e-30
+            )
+            entry["p_c3b_wrong_over_oracle_interior"] = wrong / max(
+                oracle, 1e-30
+            )
+            entry["p_c3b_wrong_over_identity_interior"] = wrong / max(
+                identity, 1e-30
+            )
+            entry["boundary_tax_fraction"] = (full - oracle) / max(
+                full, 1e-30
+            )
+            entry["p_c4_mse_identity_over_gauged"] = entry["mse_mean"][
+                "ztc_identity_a"
+            ] / max(entry["mse_mean"]["ztc_gauged_a"], 1e-30)
+            entry["p_c4_beats_fraction"] = mean(
+                [
+                    1.0 if g < i else 0.0
+                    for g, i in zip(
+                        mse["ztc_gauged_a"], mse["ztc_identity_a"]
+                    )
+                ]
+            )
+        else:
+            entry["p_c6_band_cascade1_over_cascade2"] = entry[
+                "band_interior_mean"
+            ]["cascade1"] / max(
+                entry["band_interior_mean"]["cascade2"], 1e-30
+            )
+            entry["p_c6_mse_cascade1_over_cascade2"] = entry["mse_mean"][
+                "ztc_cascade1_b"
+            ] / max(entry["mse_mean"]["ztc_cascade2_b"], 1e-30)
+        report[content] = entry
+
+    (out / "grating_receipt.json").write_text(
+        json.dumps(report, indent=2)
+    )
+    print(json.dumps(report, indent=2))
+
 
 
 if __name__ == "__main__":
