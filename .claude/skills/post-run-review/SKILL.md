@@ -41,14 +41,18 @@ User directive, 2026-08-21, verbatim:
    For text, OCR recovery versus rate is the ungameable form - verify
    tesseract is present on the eval host, or OCR silently vanishes.
 
-4. VIDEOS: a run that renders video has produced evidence, not a
-   byte count.  For every video artifact: extract a pose/schedule-
-   spanning contact sheet of frames (ffmpeg, >=6 frames covering the
-   content's schedule), VIEW the stills before writing any claim
-   about the video, mirror the contact sheets to the in-repo evidence
-   mirror, and record byte size AND encoder identity (ffmpeg build
-   drift is a measured cross-host effect).  The video files stay on
-   the eval host with paths recorded.  A video nobody framed and
-   viewed did not render.
+4. VIDEOS: video evidence is reviewed AS VIDEO — the input and output
+   are videos, and there is no mapping from a chirplet time series
+   over spatial motion to a still frame integrated from it.  Contact
+   sheets and frame samples are a TYPE ERROR and are forbidden as
+   review artifacts.  Required instead: (a) the video files themselves
+   are mirrored into the in-repo evidence mirror — they ARE the
+   figures, and the human reviewer plays them; (b) machine-side review
+   uses temporal sections (x-t / y-t kymographs spanning the full
+   schedule) and temporal spectra (motion-energy along the schedule
+   frequencies) — objects with a faithful mapping to the time series —
+   and these are viewed before any claim about the video; (c) byte
+   size and encoder identity recorded (encoder build drift is a
+   measured cross-host effect).
 
 Violating any item means the report may not claim the run occurred.
