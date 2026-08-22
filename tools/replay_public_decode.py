@@ -92,6 +92,10 @@ def main() -> None:
         help="rebuild the entire shared runtime (model, data) per invocation",
     )
     parser.add_argument(
+        "--poison-value", default="nan",
+        help="fill value for poisoned arenas: 'nan' or a float literal",
+    )
+    parser.add_argument(
         "--poison-workspaces", default=None,
         help=(
             "comma list of workspace field-name prefixes to NaN/sentinel-fill "
@@ -108,6 +112,7 @@ def main() -> None:
         prefixes = tuple(
             name for name in arguments.poison_workspaces.split(",") if name
         )
+        fill_value = float(arguments.poison_value)
         from src.dnn.modules.sparse_multilod_model import (
             ContinuousSpectralImageTokenizer,
         )
@@ -122,7 +127,7 @@ def main() -> None:
                     return 0
                 with torch.no_grad():
                     if value.is_floating_point():
-                        value.fill_(float("nan"))
+                        value.fill_(fill_value)
                         count += 1
             elif hasattr(value, "_fields"):
                 for name in value._fields:
