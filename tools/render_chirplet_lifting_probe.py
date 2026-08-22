@@ -492,12 +492,9 @@ def run_realae(arguments) -> None:
                 )
                 channels.append(channel_image.clamp(0.0, 1.0))
             rgb = torch.stack(channels, dim=-1)
-            sink.stdin.write(
-                (rgb * 255.0).round().to(torch.uint8).numpy().tobytes()
-            )
+            sink.write_frame(rgb)
 
-    sink.stdin.close()
-    sink.wait()
+    sink.close()
     (out / "realae_receipt.json").write_text(
         json.dumps(
             {
