@@ -72,3 +72,17 @@ raw arms on ws-2 under figures/spinner_replication/.
   alone imprints some axis structure; attribution of such peaks to any
   future positional mechanism must always be made against this
   pipeline-generic floor.
+
+## Addendum: video contact sheets (post-run-review skill, item 4)
+
+The skill previously said nothing about videos; item 4 now requires
+viewed contact sheets for every video artifact. Back-filled here: 21
+sheets mirrored under figures/evidence_mirror/spinner_replication/
+contact_sheets/, viewed. Source identity note: the spinner is
+procedurally synthesized (seed 0), and the control's per-frame
+retained/delta series reproduce the 2026-08-20 receipt to the digit —
+bit-identical analysis input by construction; only the x264 encoder
+build (963,472 vs 963,635 bytes) and 1-ulp float repr differ. The
+mid-schedule axis-aligned appearance is the 180-degree checkerboard
+symmetry alias, as the linear rotation schedule predicts. The iso arm
+is an intentionally new source (colored isoluminant board).
