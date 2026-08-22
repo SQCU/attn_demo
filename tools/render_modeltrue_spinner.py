@@ -70,7 +70,7 @@ def main() -> None:
     arguments = parser.parse_args()
     out = arguments.output_directory
     out.mkdir(parents=True, exist_ok=True)
-    device = torch.device("cuda")
+    device = torch.device("cuda", torch.cuda.current_device())
     torch.cuda.set_device(device)
     torch.manual_seed(arguments.seed)
 
