@@ -105,3 +105,22 @@ spinner is procedurally synthesized (seed 0) and the control's
 per-frame retained/delta series reproduce the 2026-08-20 receipt to
 the digit — bit-identical analysis input; only x264 encoder build
 (963,472 vs 963,635) and 1-ulp float repr differ cross-host.
+
+## VOID (2026-08-21, post real-AE campaign)
+
+P1 and P2 verdicts are VOID. They were scored against local torch.randn
+projection pairs ("shared" vs "perscale" sandwiches) — not the
+repository's AE modules. The real-AE campaign
+(reports/spinner_realae_20260821.md) measured that toy conclusions do
+not transfer: the real embed/unembed chain at random init is heavily
+contractive (output brightness ~5e-4) where the toys were
+energy-preserving, and the real chain imprints position-fixed,
+content-independent structure the toys lack. P3 (analytic control)
+stands. P4's findings stand as measurements of the real backbone with
+toy end-projections, superseded by the real-AE arm. P5's refutation
+stands (norm >= amax pointwise is basis-independent).
+
+Provenance of the voided machinery:
+docs/spinner-autoembed-lie-archaeology-20260821.md. Removal:
+docs/scour-manifest-20260821.md (tree excisions committed 2026-08-21;
+history scour executed by the coordinating session).
