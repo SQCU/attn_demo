@@ -62,3 +62,48 @@ routes, random init), modeltrue_public_iso (full public codec at init
 — the honest init baseline of the WHOLE pipeline). All through
 src/data/video_export; kymographs viewed before verdicts; evidence to
 figures/evidence_mirror/modeltrue_spinner/.
+
+## Results (scored against the registrations above)
+
+E1 CONFIRMED. 65 watched modules fired in every run (hooks on the live
+model). The inventory (figures/evidence_mirror/modeltrue_spinner/
+inventory_*.json) includes, from the actual call path:
+a_epsilon_ztc_estimator.head.contextualizer.attention and
+b_epsilon_ztc_estimator.head.contextualizer.attention
+(dc_attention.projected_attention.ProjectedAttention — the estimator
+transformer blocks), both estimators' rvq document-pooling chains
+(ConfiguredProjection -> IndependentInputProjectionBank ->
+_CachedFourOverSixLinear, the 2:4-lineage bank), encoder.metadata_rvq
+(IntegerMetadataRVQ header tokens), route_token_embedding (program
+token span), encoder.backbone and decoder.backbone (12
+_PackedCausalBlock each, ProjectedAttention + _PackedSequenceMLP), and
+decoder.metadata_embedding. RVQ quantize/publish and the counted
+decode execute inside _execute_public_codec's call path
+(execute_sit_with_capacity_growth / decode_sit_with_capacity_growth).
+Zero bypasses: the documents themselves came from
+haar_coefficients_from_child_moments + plane_inverse +
+sparse_parseval_rms + stream_sparse_haar_ground_truth_ztc +
+reject_sparse_coefficients — the shared dragon chain.
+
+E2 CONFIRMED as registered. Document-boundary check exact: the
+input-side videos are BYTE-IDENTICAL to the historical board renders
+(modeltrue_input_gray.mp4 = 963,005 B = the 08-20 gt bytes;
+modeltrue_input_iso.mp4 = 808,148 B = the iso gt bytes) — the
+module-serialized documents decode back to the same frames
+bit-for-bit through the eval's own prefix view. GT-route decode at
+random init is the init-contractive colored-speckle class (viewed:
+dense model-colored speckle, temporal streaking, a persistent
+position-fixed seam), decoded_rows == GT rows every batch.
+
+E3 CONFIRMED. Iso documents: channel distinctness 0.396-0.398 per
+batch measured on references pre-model (gray board: 0.000, equal
+channels by content); the input video is the pink/teal board.
+
+Public mode at init (the whole-codec honest baseline): decoded rows
+~32,78x vs GT ~19.4-20.0k (~1.65x over-retention from the init field),
+render is a fine periodic quasi-stationary color texture (viewed), no
+blacks anywhere — the eval state-poisoning fix holds on this new path.
+
+Video inventory (ws-2 x264): input_gray 963,005; input_iso 808,148;
+ground_truth_gray 4,379,203; ground_truth_iso 4,100,910; public_iso
+2,648,569 B. Kymographs mirrored and viewed.
