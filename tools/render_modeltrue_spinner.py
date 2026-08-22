@@ -57,7 +57,9 @@ def main() -> None:
     )
     parser.add_argument("--board", choices=("gray", "iso"), default="gray")
     parser.add_argument(
-        "--route-mode", choices=("ground_truth", "public"), default="ground_truth"
+        "--route-mode",
+        choices=("ground_truth", "public", "autoembed"),
+        default="ground_truth",
     )
     parser.add_argument("--frames", type=int, default=192)
     parser.add_argument("--batch", type=int, default=24)
@@ -116,6 +118,12 @@ def main() -> None:
         256,
         24,
     )
+    if arguments.route_mode == "autoembed":
+        print(
+            "autoembed mode: projection pair only; header/estimator "
+            "machinery absent BY TYPE",
+            flush=True,
+        )
     sink_input = open_video_sink(
         out / f"modeltrue_input_{arguments.board}.mp4", 256, 24
     )
@@ -154,31 +162,90 @@ def main() -> None:
             ).item()
             channel_report.append(distinct)
 
-            forward, decoding = _execute_public_codec(
-                model,
-                prepared,
-                row_capacity=row_count,
-                document_count=document_count,
-                scale_count=scale_count,
-                route_mode=arguments.route_mode,
-                sampling_temperature=0.125,
-                rng_counter=begin,
-                rng_seed=arguments.seed,
-            )
-            decode_view = sparse_haar_prefix_device_view_from_rows(
-                values=decoding.values,
-                ordinals=decoding.ordinals,
-                logical_row_count=decoding.logical_row_count,
-                scale_document_offsets=decoding.scale_document_offsets,
-                document_scale_counts=references.document_scale_counts,
-                coefficient_layout_geometry=(
-                    references.coefficient_layout_geometry
-                ),
-                requested_scale_counts=rate_tensor,
-                channels=references.channels,
-                cells_per_brick=references.cells_per_brick,
-                maximum_edge=256,
-            )
+            if arguments.route_mode == "autoembed":
+                # Projection pair only: encoder embedding bank directly
+                # into the decoder patch-output bank. No backbones, no
+                # latent bottleneck, no estimators in the value path —
+                # header/estimator machinery is absent BY TYPE here.
+                live = int(references.logical_row_count)
+                approx_width = references.channels * references.cells_per_brick
+                is_approx = references.scale_ids[:live] == 0
+                approx_rows = is_approx.nonzero(as_tuple=True)[0]
+                detail_rows = (~is_approx).nonzero(as_tuple=True)[0]
+                approx_values = references.values[:live][approx_rows][
+                    :, :approx_width
+                ]
+                detail_values = references.values[:live][detail_rows]
+                embedded = model.encoder.project_scale_values(
+                    (
+                        approx_values.to(dtype),
+                        detail_values.to(dtype),
+                    )
+                )
+                states = torch.cat(embedded, dim=0)
+                boundary = embedded[0].shape[0]
+                type_indices = (
+                    torch.arange(
+                        boundary, dtype=torch.int64, device=device
+                    ),
+                    torch.arange(
+                        boundary,
+                        states.shape[0],
+                        dtype=torch.int64,
+                        device=device,
+                    ),
+                )
+                approx_out, detail_out = model.decoder.project_content_rows(
+                    states, type_indices
+                )
+                decoded_values = torch.zeros_like(references.values)
+                decoded_values[:live][approx_rows, :approx_width] = (
+                    approx_out.float()
+                )
+                decoded_values[:live][detail_rows] = detail_out.float()
+                decode_view = sparse_haar_prefix_device_view_from_rows(
+                    values=decoded_values,
+                    ordinals=references.ordinals,
+                    logical_row_count=references.logical_row_count,
+                    scale_document_offsets=(
+                        references.scale_document_offsets
+                    ),
+                    document_scale_counts=references.document_scale_counts,
+                    coefficient_layout_geometry=(
+                        references.coefficient_layout_geometry
+                    ),
+                    requested_scale_counts=rate_tensor,
+                    channels=references.channels,
+                    cells_per_brick=references.cells_per_brick,
+                    maximum_edge=256,
+                )
+                decoding = references
+            else:
+                forward, decoding = _execute_public_codec(
+                    model,
+                    prepared,
+                    row_capacity=row_count,
+                    document_count=document_count,
+                    scale_count=scale_count,
+                    route_mode=arguments.route_mode,
+                    sampling_temperature=0.125,
+                    rng_counter=begin,
+                    rng_seed=arguments.seed,
+                )
+                decode_view = sparse_haar_prefix_device_view_from_rows(
+                    values=decoding.values,
+                    ordinals=decoding.ordinals,
+                    logical_row_count=decoding.logical_row_count,
+                    scale_document_offsets=decoding.scale_document_offsets,
+                    document_scale_counts=references.document_scale_counts,
+                    coefficient_layout_geometry=(
+                        references.coefficient_layout_geometry
+                    ),
+                    requested_scale_counts=rate_tensor,
+                    channels=references.channels,
+                    cells_per_brick=references.cells_per_brick,
+                    maximum_edge=256,
+                )
             decode_frames = decode_view.values[0].clamp(0.0, 1.0)
             for document in range(document_count):
                 sink_input.write_frame(
