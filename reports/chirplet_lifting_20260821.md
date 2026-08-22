@@ -202,3 +202,15 @@ ztc_wronggauge_a 3,397,487 B; ztc_cascade1_b 2,870,382 B;
 ztc_cascade2_b 2,746,043 B; kymographs at native 512 (the shared
 kymograph tool defaults to 256 and was not modified; a 512-aware
 variant ran inline).  Receipt: grating_receipt.json (mirrored).
+
+## Amendment (2026-08-21, dated): tool-local autoembed superseded and deleted
+
+tools/render_chirplet_autoembed.py assembled documents tool-locally
+(local brickify, gray-replicated planes) and its renders
+(autoembed_realproj_chirpgauged.*) are deleted from tree and queued for
+history scour. The autoembedding implementation is the module-true
+mode: tools/render_modeltrue_spinner.py --route-mode autoembed on the
+spinner_boards sparse source (real serialization; projection banks
+only) — results in reports/modeltrue_spinner_20260821.md, which also
+records that the module banks at init behave measurably differently
+from the deleted stand-in (faint structure survival vs crisp).
