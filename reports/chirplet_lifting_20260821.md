@@ -53,3 +53,57 @@ without its DC root at the same levels.
 
 (to be scored below this line after the run; predictions above are
 frozen as registered)
+
+## Results (scored against the frozen registrations; 192 frames, ws-2)
+
+| pred | verdict | measured |
+|---|---|---|
+| P-C1 | CONFIRMED | analysis max-abs 0.0; synthesis max-abs 0.0 |
+| P-C2 | CONFIRMED | round-trip max-abs: oracle 3.33e-15, wrong 6.91e-12, tone 1.60e-13 |
+| P-C3a | REFUTED | identity/oracle band ratio 0.686 (oracle 1.46x WORSE; registered >=10x better) |
+| P-C3b | REFUTED | wrong/oracle 0.909 (registered >=5x) |
+| P-C3c | CONFIRMED | tone(no DC root)/identity 1202x (registered >=2x) |
+| P-C4 numeric | letter-confirmed, substance-degenerate | ratio 1.49e22, beats-fraction 1.00 — but oracle mid-anchor budget (mean 4808/21840 cells) drops nothing (gauged MSE 1.0e-30) and identity is also near-exact (1.5e-8); no rate pressure exists at this operating point |
+| P-C4 visual | REFUTED | kymographs viewed: ztc_identity and ztc_gauged indistinguishable from gt; no axis-aligned shatter anywhere |
+| P-C5 | CONFIRMED | identical module inventory (project_scale_values -> backbone -> latent_projection -> latent_embedding -> metadata_embedding -> forward_packed_content -> patch-output bank), zero mechanism changes; 192-frame video rendered |
+
+## Mechanism corrections the refutations force
+
+1. Boundary-information tax. The interior cascade annihilation is
+   exact (verified cell-level), but at the checker's oscillatory
+   levels the grids are tiny (16, 8): the FORCED zero-prior boundary
+   leaks one full-amplitude phase/DC detail per line — 1 of 4 odd
+   cells at grid 8 — and the x_high pass then carries the y-pass leak
+   row nearly intact into the hl plane.  At omega = pi the leak is
+   information-necessary (the circular-boundary alternative is exactly
+   singular there: the odd-line DC mode is invisible to the predictor),
+   so the family cannot cheat it; the tax consumes the entire
+   registered win at these grid sizes.
+2. Phase alignment at period 4.  The level-4 pattern's pairs are
+   constant (odd == even), so the identity predictor is ALREADY exact
+   there: measured level-4 band energies identical (3.969 vs 3.969).
+   The tone content of an ALIGNED checkerboard only becomes intra-pair
+   at the final level; there is no headroom for any gauge above
+   identity except at that one level, where (1) applies.
+3. The DC root is load-bearing at three orders of magnitude: the
+   pilot-faithful two-tap tone gauge leaks 2*mu per cell and lands
+   1202x WORSE than identity — the cascaded-annihilator law of the
+   audio pilot, now measured in 2-D.
+4. The mid-anchor operating point exerts no rate pressure on this
+   content (all arms near-exact); a matched-budget comparison must pin
+   budgets far below the document's natural support to discriminate
+   bases.
+
+## Inventory
+
+Videos (ws-2 ffmpeg, this host's encoder; mirrored under
+figures/evidence_mirror/chirplet_lifting/videos/): gt.mp4 963,005 B;
+ztc_identity.mp4 964,365 B; ztc_gauged.mp4 963,647 B;
+ztc_wronggauge.mp4 963,886 B; autoencode_realae_chirpgauged.mp4
+6,060,073 B.  Kymographs (viewed) under .../kymographs/; receipts
+receipt.json / realae_receipt.json mirrored beside them.  Kymograph
+observations: gt/identity/gauged/wrong all show the same smooth
+pose-tracking chirp trajectories (no degradation at this operating
+point); the real-AE chirp-gauged output is the init-contractive
+speckle class with pose-following swirl structure, temporally
+coherent.
