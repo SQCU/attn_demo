@@ -159,6 +159,8 @@ class HumanSandNvfp4Linear(torch.nn.Module):
         maximum_rows: int,
         bias: bool = False,
         device: torch.device | str | None = None,
+        packed_forward: tuple[torch.Tensor, ...] | None = None,
+        packed_transpose: tuple[torch.Tensor, ...] | None = None,
     ) -> None:
         super().__init__()
         self.master = torch.nn.Parameter(
@@ -170,7 +172,12 @@ class HumanSandNvfp4Linear(torch.nn.Module):
         ) if bias else None
         self._packer = HumanSandNvfp4ProjectionPacker(transpose=False)
         self._transpose_packer = HumanSandNvfp4ProjectionPacker(transpose=True)
-        self._publish(self._packer(self.master), self._transpose_packer(self.master))
+        self._publish(
+            self._packer(self.master) if packed_forward is None else packed_forward,
+            self._transpose_packer(self.master)
+            if packed_transpose is None
+            else packed_transpose,
+        )
         forward_workspace_bytes, backward_workspace_bytes = _hsand_runtime()
         probe_rows = torch.empty(
             maximum_rows, input_width, device=self.master.device, dtype=torch.bfloat16
