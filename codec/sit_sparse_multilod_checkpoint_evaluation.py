@@ -188,6 +188,23 @@ def _deepest_prefix_measures(
     measures["coefficient_mse"] = float(
         coefficient_groups[str(coefficient_deepest)]["coefficient_mse"]
     )
+    histogram_groups = cast(
+        Mapping[str, Mapping[str, object]],
+        report_value.get(
+            "color_histogram_conditioning_controls_by_complete_content_scales",
+            {},
+        ),
+    )
+    if histogram_groups:
+        histogram_deepest = max(int(key) for key in histogram_groups)
+        histogram_value = histogram_groups[str(histogram_deepest)].get(
+            "color_histogram_binned_w1"
+        )
+        if isinstance(histogram_value, (int, float)):
+            # Input-invariant color histograms are a named failure mode;
+            # this measure is its detector, aggregated with mean and
+            # variance across draws by the route matrix.
+            measures["color_histogram_w1"] = float(histogram_value)
     terminal_ocr = report_value.get("terminal_ocr")
     if isinstance(terminal_ocr, Mapping):
         for name in (
@@ -975,6 +992,7 @@ def evaluate_checkpoint(
         null_source.get("strict_image_evaluation", {}),
     ).get("geometry_nulls", {}).get("wrong_image", {})
     measures_by_mode: dict[str, list[dict[str, float]]] = {}
+    rate_information_loss: dict[str, list[dict[str, object]]] = {}
     deepest_prefix = None
     for value in report_values:
         prefix, measures = _deepest_prefix_measures(value)
@@ -983,6 +1001,22 @@ def evaluate_checkpoint(
         )
         measures_by_mode.setdefault(str(value["route_mode"]), []).append(
             measures
+        )
+        routing = cast(Mapping[str, object], value.get("routing", {}))
+        rate_information_loss.setdefault(
+            str(value["route_mode"]), []
+        ).append(
+            {
+                "route_draw": int(cast(int, value["route_draw"])),
+                "target_rows": routing.get("target_rows"),
+                "decoded_rows": routing.get("decoded_rows"),
+                "decoded_to_target_row_ratio": routing.get(
+                    "decoded_to_target_row_ratio"
+                ),
+                "spatial_correlation": measures.get("spatial_correlation"),
+                "coefficient_mse": measures.get("coefficient_mse"),
+                "color_histogram_w1": measures.get("color_histogram_w1"),
+            }
         )
     ground_truth_rows = measures_by_mode.get("ground_truth", [])
     ground_truth_reference: dict[str, float] = {}
@@ -1189,6 +1223,7 @@ def evaluate_checkpoint(
                     },
                 },
                 "measure_distribution": measure_distribution,
+                "rate_information_loss": rate_information_loss,
                 "route_comparison_figures": comparison_figures,
             },
             indent=2,
