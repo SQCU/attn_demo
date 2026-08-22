@@ -46,6 +46,48 @@ gt); mirror figures/evidence_mirror/spacetime_transport/; kymographs
 viewed before verdicts; bytes + encoder identity recorded; per-frame
 MSE/W1/retained series figures.
 
-## Results
+## Results (192 frames, ws-2; kymographs viewed before verdicts)
 
-(scored below after the run; registrations above are frozen)
+| pred | verdict | measured |
+|---|---|---|
+| P-T1 | REFUTED | totals: a 82,900 / b 102,864 / c 90,248 / d 83,843 (+384 gauge scalars); a/c = 0.92, b/c = 1.14 — no collapse |
+| P-T2 | CONFIRMED | d MSE 0.0884 > a 0.0456; d W1 0.0904 > a 0.0554; kymograph: severe ghosting/smearing in (d) — doubled, washed trajectories — absent from (a) |
+| P-T3 | REFUTED | a_full is effectively lossless at its natural rate (MSE 1.6e-30, 745,835 rows); c at 90,248 rows has MSE 0.0184 — not within 2x |
+
+Quality-vs-total-rows points (mean pixel MSE / mean hist-W1):
+a_full (745,835; 1.6e-30 / 0.00064), b (102,864; 0.0093 / 0.0188),
+c (90,248; 0.0184 / 0.0147), a (82,900; 0.0456 / 0.0554),
+d (83,843; 0.0884 / 0.0904).  Budget (knee of arm (a)) = 428
+rows/frame; natural series 428-4,402.
+
+Mechanism findings:
+1. P-T1's premise failed at the resampling residue: the canonical
+   scene is static only to per-frame re-rounding of the shear shifts
+   (+-1 px row jitter whose pattern CHANGES每 frame), and that jitter
+   is dense across cell borders, so the closed-loop innovation retains
+   ~470 cells/frame at the absolute threshold — the cap, not the
+   scene, set the rate.  The un-run fix direction (not registered, not
+   scored): predict by re-gauging the previous reconstruction into the
+   current canonical grid (compose invert_passes(prev) with current
+   passes) so both prediction and target share the CURRENT frame's
+   rounding pattern.
+2. The wrong gauge finally costs on screen: closed-loop accumulation
+   under mis-canonicalization converts gauge error into visible
+   ghosting (P-T2) — the honest negative the dense arms could not
+   render.
+3. At matched capped rate the ordering is b < c < a < d on MSE:
+   pose-gauged DENSE coding is the strongest 428-row arm on this
+   content (canonicalization concentrates support enough that dense
+   re-coding beats jittered innovation coding), while (c) wins on
+   hist-W1.  Rate-quality dominance of the combined arm over dense
+   identity holds (c beats a on both metrics at comparable rows) —
+   but not over (b), and not at collapsed rate.
+
+Video inventory (ws-2 encoder; mirrored under
+figures/evidence_mirror/spacetime_transport/videos/): gt 963,005 B;
+dense_identity 414,317 B; dense_gauged 1,279,388 B; spacetime
+1,901,189 B; spacetime_wrong 3,524,282 B.  Kymographs (viewed) under
+.../kymographs/: (c) crisp chirp trajectories near gt with edge
+speckle; (a) dropout banding and lost curvature detail; (d) doubled,
+washed, ghosted trajectories.  Receipt: spacetime_receipt.json
+(mirrored).
