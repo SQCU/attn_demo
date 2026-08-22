@@ -4,19 +4,17 @@ A kymograph is a section through the spatiotemporal volume (one spatial
 line x full time axis) — a faithful object of the motion time series,
 unlike any integrated still.
 """
-import subprocess, sys
+import sys
 import numpy as np
+import torch
 from pathlib import Path
 from PIL import Image
 
 def frames(path, w=256, h=256):
-    proc = subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-i", str(path),
-         "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-        capture_output=True, check=True)
-    data = np.frombuffer(proc.stdout, dtype=np.uint8)
-    n = data.size // (w * h * 3)
-    return data[: n * w * h * 3].reshape(n, h, w, 3)
+    from src.data.video_export import read_video_frames
+
+    return (read_video_frames(path, w, h) * 255.0).to(torch.uint8).numpy()
+
 
 out = Path.home() / "attn_demo-edm/figures/spinner_replication/kymographs"
 out.mkdir(parents=True, exist_ok=True)

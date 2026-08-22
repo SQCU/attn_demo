@@ -30,6 +30,8 @@ import sys
 
 import torch
 
+import src.data.ffmpeg_guard  # noqa: F401  (runtime export guard)
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -169,40 +171,16 @@ def render_board(
     return pooled, theta, shear
 
 
-def open_encoder(path: Path, size: int, rate: int) -> subprocess.Popen:
-    return subprocess.Popen(
-        [
-            "ffmpeg",
-            "-y",
-            "-loglevel",
-            "error",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "gray",
-            "-s",
-            f"{size}x{size}",
-            "-r",
-            str(rate),
-            "-i",
-            "-",
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-crf",
-            "18",
-            str(path),
-        ],
-        stdin=subprocess.PIPE,
-    )
+def open_encoder(path: Path, size: int, rate: int):
+    """Monochrome analytic source sink via the sanctioned export module."""
+
+    from src.data.video_export import open_video_sink
+
+    return open_video_sink(path, size, rate, monochrome_source=True)
 
 
-def write_frame(encoder: subprocess.Popen, frame: torch.Tensor) -> None:
-    clamped = frame.clamp(0.0, 1.0)
-    encoder.stdin.write(
-        (clamped * 255.0).round().to(torch.uint8).numpy().tobytes()
-    )
+def write_frame(encoder, frame: torch.Tensor) -> None:
+    encoder.write_frame(frame)
 
 
 def render_board_iso(
@@ -303,16 +281,10 @@ def histogram_w1(reference: torch.Tensor, candidate: torch.Tensor) -> float:
     return total / reference.shape[-1]
 
 
-def open_encoder_rgb(path: Path, size: int, rate: int) -> subprocess.Popen:
-    return subprocess.Popen(
-        [
-            "ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo",
-            "-pix_fmt", "rgb24", "-s", f"{size}x{size}", "-r", str(rate),
-            "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            "-crf", "18", str(path),
-        ],
-        stdin=subprocess.PIPE,
-    )
+def open_encoder_rgb(path: Path, size: int, rate: int):
+    from src.data.video_export import open_video_sink
+
+    return open_video_sink(path, size, rate)
 
 
 def run_iso(arguments) -> None:
@@ -402,17 +374,13 @@ def run_iso(arguments) -> None:
 
         if encoders:
             def emit(name: str, image: torch.Tensor) -> None:
-                clamped = image.clamp(0.0, 1.0)
-                encoders[name].stdin.write(
-                    (clamped * 255.0).round().to(torch.uint8).numpy().tobytes()
-                )
+                encoders[name].write_frame(image)
             emit("gt", frame)
             emit("ztc_norm", reconstructions["norm"])
             emit("ztc_amax", reconstructions["amax"])
 
     for encoder in encoders.values():
-        encoder.stdin.close()
-        encoder.wait()
+        encoder.close()
 
     frames = arguments.frames
     report = {
@@ -557,8 +525,7 @@ def main() -> None:
         )
 
     for encoder in encoders.values():
-        encoder.stdin.close()
-        encoder.wait()
+        encoder.close()
 
     frame_total = arguments.frames
     retained_series = [record["retained"] for record in per_frame]
