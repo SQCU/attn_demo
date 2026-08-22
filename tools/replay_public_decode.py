@@ -53,6 +53,12 @@ def _snapshot(shared: dict) -> dict:
     for name in ("prepared", "references", "staged"):
         if name in shared:
             _walk(shared[name], name, out)
+    model = shared.get("model")
+    if model is not None:
+        for name, buffer in model.named_buffers():
+            out[f"model.buffer.{name}"] = _tensor_signature(buffer)
+        for name, parameter in model.named_parameters():
+            out[f"model.parameter.{name}"] = _tensor_signature(parameter)
     return out
 
 
@@ -81,6 +87,10 @@ def main() -> None:
         "--vary-rng", action="store_true",
         help="use rng_counter=i per invocation instead of a fixed one",
     )
+    parser.add_argument(
+        "--fresh-runtime", action="store_true",
+        help="rebuild the entire shared runtime (model, data) per invocation",
+    )
     arguments = parser.parse_args()
 
     envelope = torch.load(
@@ -89,6 +99,9 @@ def main() -> None:
     shared: dict = {}
     previous = None
     for invocation in range(arguments.invocations):
+        if arguments.fresh_runtime:
+            shared = {}
+            previous = None
         counter = (
             invocation if arguments.vary_rng else arguments.rng_counter
         )
