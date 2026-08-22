@@ -17,6 +17,15 @@ survives an untrained energy-preserving embedding.
 
 Four videos are encoded straight from coefficients: ground truth, its
 mid-anchor ZTC truncation, the nonsense, and the truncated nonsense.
+
+Replication flags (2026-08-21, docs/spinner-replication-predictions):
+--sandwich perscale draws an independent energy-preserving pair per
+detail level (block-diagonal across scales) instead of one shared
+pair; --videos limits encoding for seed sweeps; --color iso renders an
+isoluminant chroma checkerboard (C=3, constant Rec.601 luma) and
+scores the field statistic BOTH ways (channel-amax vs cell-vector
+norm) on the same frames.  Defaults reproduce the 2026-08-20 probe
+byte-for-byte.
 """
 
 from argparse import ArgumentParser
@@ -203,6 +212,254 @@ def write_frame(encoder: subprocess.Popen, frame: torch.Tensor) -> None:
     )
 
 
+def render_board_iso(
+    frame_index: int,
+    frame_count: int,
+    size: int,
+) -> tuple[torch.Tensor, float, float]:
+    """Isoluminant chroma checkerboard: parity swaps chroma at fixed luma."""
+
+    pooled, theta, shear = render_board(frame_index, frame_count, size)
+    # FORCED: equal Rec.601 luma (0.4924) for both parities; edges are
+    # pure-chroma by construction (antialiased blends stay on the
+    # constant-luma segment between the two colors).
+    color_a = torch.tensor([0.75, 0.35, 0.55], dtype=torch.float64)
+    color_b = torch.tensor([0.35, 0.5537, 0.55], dtype=torch.float64)
+    frame = (
+        pooled[..., None] * color_a + (1.0 - pooled[..., None]) * color_b
+    )
+    return frame, theta, shear
+
+
+def magnitudes_amax(channel_details: list) -> list[torch.Tensor]:
+    """Per-cell magnitude: max over channels and subbands (the old form)."""
+
+    out = []
+    for level_index in range(len(channel_details[0])):
+        stacked = torch.stack(
+            [
+                torch.maximum(
+                    torch.maximum(
+                        details[level_index][0].abs(),
+                        details[level_index][1].abs(),
+                    ),
+                    details[level_index][2].abs(),
+                )
+                for details in channel_details
+            ]
+        )
+        out.append(stacked.amax(dim=0))
+    return out
+
+
+def magnitudes_norm(channel_details: list) -> list[torch.Tensor]:
+    """Per-cell magnitude: max over subbands of the cell-vector norm."""
+
+    out = []
+    for level_index in range(len(channel_details[0])):
+        per_subband = []
+        for subband in range(3):
+            squares = torch.stack(
+                [
+                    details[level_index][subband] ** 2
+                    for details in channel_details
+                ]
+            ).sum(dim=0)
+            per_subband.append(squares.sqrt())
+        out.append(
+            torch.maximum(
+                torch.maximum(per_subband[0], per_subband[1]),
+                per_subband[2],
+            )
+        )
+    return out
+
+
+def descendant_pool(magnitudes: list[torch.Tensor]) -> list[torch.Tensor]:
+    """Descendant maxima over precomputed per-cell magnitudes."""
+
+    maxima: list[torch.Tensor] = []
+    running: torch.Tensor | None = None
+    for magnitude in magnitudes:
+        if running is not None:
+            half = running.shape[0] // 2
+            pooled = running.view(half, 2, half, 2).amax(dim=(1, 3))
+            magnitude = torch.maximum(magnitude, pooled)
+        running = magnitude
+        maxima.append(magnitude)
+    return maxima
+
+
+def histogram_w1(reference: torch.Tensor, candidate: torch.Tensor) -> float:
+    """Per-channel 64-bin W1 between [0,1]-clamped images, channel mean."""
+
+    bins = 64
+    total = 0.0
+    for channel in range(reference.shape[-1]):
+        ref = torch.histc(
+            reference[..., channel].clamp(0.0, 1.0), bins=bins, min=0.0, max=1.0
+        )
+        cand = torch.histc(
+            candidate[..., channel].clamp(0.0, 1.0), bins=bins, min=0.0, max=1.0
+        )
+        ref = ref / ref.sum()
+        cand = cand / cand.sum()
+        total += float(
+            (ref.cumsum(0) - cand.cumsum(0)).abs().sum().item() / bins
+        )
+    return total / reference.shape[-1]
+
+
+def open_encoder_rgb(path: Path, size: int, rate: int) -> subprocess.Popen:
+    return subprocess.Popen(
+        [
+            "ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo",
+            "-pix_fmt", "rgb24", "-s", f"{size}x{size}", "-r", str(rate),
+            "-i", "-", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-crf", "18", str(path),
+        ],
+        stdin=subprocess.PIPE,
+    )
+
+
+def run_iso(arguments) -> None:
+    size = arguments.size
+    levels = arguments.levels
+    out = arguments.output_directory
+    out.mkdir(parents=True, exist_ok=True)
+    suffix = f"_{arguments.tag}" if arguments.tag else "_iso"
+    total_cells = sum((size >> (j + 1)) ** 2 for j in range(levels))
+
+    keep_counts = {
+        form: {epsilon: 0 for epsilon in _EPSILONS}
+        for form in ("amax", "norm")
+    }
+    exclusive = {
+        "norm_only": {epsilon: 0 for epsilon in _EPSILONS},
+        "amax_only": {epsilon: 0 for epsilon in _EPSILONS},
+        "both": {epsilon: 0 for epsilon in _EPSILONS},
+    }
+    hist_w1 = {"amax": [], "norm": []}
+    video_names = (
+        ("gt", "ztc_norm", "ztc_amax") if arguments.videos != "none" else ()
+    )
+    encoders = {
+        name: open_encoder_rgb(out / f"{name}{suffix}.mp4", size, arguments.rate)
+        for name in video_names
+    }
+
+    for index in range(arguments.frames):
+        frame, theta, shear = render_board_iso(
+            index, arguments.frames, size
+        )
+        channel_docs = [
+            analyze(frame[..., channel], levels) for channel in range(3)
+        ]
+        channel_details = [details for _, details in channel_docs]
+        energy = 0.0
+        count = 0
+        for approximation, details in channel_docs:
+            energy += float((approximation * approximation).sum().item())
+            count += approximation.numel()
+            for lh, hl, hh in details:
+                energy += float(
+                    (lh * lh).sum().item()
+                    + (hl * hl).sum().item()
+                    + (hh * hh).sum().item()
+                )
+                count += lh.numel() * 3
+        rms = math.sqrt(energy / count)
+
+        maxima = {
+            "amax": descendant_pool(magnitudes_amax(channel_details)),
+            "norm": descendant_pool(magnitudes_norm(channel_details)),
+        }
+        for epsilon in _EPSILONS:
+            masks = {
+                form: keep_masks(maxima[form], rms, epsilon)
+                for form in ("amax", "norm")
+            }
+            for form in ("amax", "norm"):
+                keep_counts[form][epsilon] += int(
+                    sum(mask.sum().item() for mask in masks[form])
+                )
+            for amax_mask, norm_mask in zip(masks["amax"], masks["norm"]):
+                exclusive["norm_only"][epsilon] += int(
+                    (norm_mask & ~amax_mask).sum().item()
+                )
+                exclusive["amax_only"][epsilon] += int(
+                    (amax_mask & ~norm_mask).sum().item()
+                )
+                exclusive["both"][epsilon] += int(
+                    (norm_mask & amax_mask).sum().item()
+                )
+
+        reconstructions = {}
+        for form in ("amax", "norm"):
+            render_masks = keep_masks(maxima[form], rms, _RENDER_EPSILON)
+            channels = [
+                synthesize(
+                    channel_docs[channel][0],
+                    truncate(channel_details[channel], render_masks),
+                )
+                for channel in range(3)
+            ]
+            reconstructions[form] = torch.stack(channels, dim=-1)
+            hist_w1[form].append(histogram_w1(frame, reconstructions[form]))
+
+        if encoders:
+            def emit(name: str, image: torch.Tensor) -> None:
+                clamped = image.clamp(0.0, 1.0)
+                encoders[name].stdin.write(
+                    (clamped * 255.0).round().to(torch.uint8).numpy().tobytes()
+                )
+            emit("gt", frame)
+            emit("ztc_norm", reconstructions["norm"])
+            emit("ztc_amax", reconstructions["amax"])
+
+    for encoder in encoders.values():
+        encoder.stdin.close()
+        encoder.wait()
+
+    frames = arguments.frames
+    report = {
+        "arm": "iso",
+        "cells_per_frame": total_cells,
+        "mean_keep_fraction_per_anchor": {
+            form: {
+                str(epsilon): keep_counts[form][epsilon]
+                / (frames * total_cells)
+                for epsilon in _EPSILONS
+            }
+            for form in ("amax", "norm")
+        },
+        "exclusive_support_per_anchor": {
+            key: {str(epsilon): value[epsilon] for epsilon in _EPSILONS}
+            for key, value in exclusive.items()
+        },
+        "hist_w1_mid_anchor": {
+            form: {
+                "mean": sum(series) / len(series),
+                "std": (
+                    sum(
+                        (value - sum(series) / len(series)) ** 2
+                        for value in series
+                    )
+                    / len(series)
+                ) ** 0.5,
+            }
+            for form, series in hist_w1.items()
+        },
+        "video_bytes": {
+            name: (out / f"{name}{suffix}.mp4").stat().st_size
+            for name in video_names
+        },
+    }
+    print(json.dumps(report, indent=2))
+    (out / f"receipt{suffix}.json").write_text(json.dumps(report, indent=2))
+    print(f"receipt and videos: {out}")
+
+
 def main() -> None:
     parser = ArgumentParser(description=__doc__)
     # SEARCHED defaults: probe geometry.
@@ -213,11 +470,22 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--latent-dim", type=int, default=512)
     parser.add_argument(
+        "--sandwich", choices=("shared", "perscale"), default="shared"
+    )
+    parser.add_argument(
+        "--videos", choices=("all", "nonsense", "none"), default="all"
+    )
+    parser.add_argument("--color", choices=("gray", "iso"), default="gray")
+    parser.add_argument("--tag", type=str, default="")
+    parser.add_argument(
         "--output-directory",
         type=Path,
         default=ROOT / "figures" / "training_evidence" / "spinner_ztc_probe",
     )
     arguments = parser.parse_args()
+    if arguments.color == "iso":
+        run_iso(arguments)
+        return
     size = arguments.size
     levels = arguments.levels
     out = arguments.output_directory
@@ -243,12 +511,18 @@ def main() -> None:
         ) / math.sqrt(latent)
         return unembed @ embed
 
-    detail_sandwich = sandwich(detail_width)
+    if arguments.sandwich == "shared":
+        detail_sandwiches = [sandwich(detail_width)] * levels
+    else:
+        # Per-scale banks: one independent pair per detail level, drawn
+        # in level order before the approximation pair.
+        detail_sandwiches = [sandwich(detail_width) for _ in range(levels)]
     approx_sandwich = sandwich(approx_width)
 
     def autoembed(approximation, details):
         nonsense_details = []
-        for lh, hl, hh in details:
+        for level_index, (lh, hl, hh) in enumerate(details):
+            detail_sandwich = detail_sandwiches[level_index]
             grid = lh.shape[0]
             stacked = torch.stack((lh, hl, hh), dim=-1)
             bricks = (
@@ -279,10 +553,20 @@ def main() -> None:
         )
         return nonsense_approx, nonsense_details
 
+    video_names = {
+        "all": ("gt", "gt_ztc", "autoembed", "autoembed_ztc"),
+        "nonsense": ("autoembed", "autoembed_ztc"),
+        "none": (),
+    }[arguments.videos]
+    suffix = f"_{arguments.tag}" if arguments.tag else ""
     encoders = {
-        name: open_encoder(out / f"{name}.mp4", size, arguments.rate)
-        for name in ("gt", "gt_ztc", "autoembed", "autoembed_ztc")
+        name: open_encoder(out / f"{name}{suffix}.mp4", size, arguments.rate)
+        for name in video_names
     }
+
+    def encode(name: str, frame: torch.Tensor) -> None:
+        if name in encoders:
+            write_frame(encoders[name], frame)
 
     total_cells = sum(
         (size >> (j + 1)) ** 2 for j in range(levels)
@@ -359,13 +643,13 @@ def main() -> None:
         previous_document = (approximation, details)
         per_frame.append(frame_record)
 
-        write_frame(encoders["gt"], synthesize(approximation, details))
-        write_frame(
-            encoders["gt_ztc"],
+        encode("gt", synthesize(approximation, details))
+        encode(
+            "gt_ztc",
             synthesize(approximation, truncate(details, render_masks)),
         )
-        write_frame(
-            encoders["autoembed"],
+        encode(
+            "autoembed",
             synthesize(nonsense_approx, nonsense_details),
         )
         nonsense_render_masks = keep_masks(
@@ -373,8 +657,8 @@ def main() -> None:
             nonsense_rms,
             _RENDER_EPSILON,
         )
-        write_frame(
-            encoders["autoembed_ztc"],
+        encode(
+            "autoembed_ztc",
             synthesize(
                 nonsense_approx,
                 truncate(nonsense_details, nonsense_render_masks),
@@ -432,6 +716,12 @@ def main() -> None:
         ),
         "support_tube_size": tube_size,
         "tube_to_mean_frame_ratio": tube_size / mean_retained,
+        "seed": arguments.seed,
+        "sandwich": arguments.sandwich,
+        "video_bytes": {
+            name: (out / f"{name}{suffix}.mp4").stat().st_size
+            for name in video_names
+        },
         "per_frame": per_frame,
     }
     print(
@@ -440,7 +730,8 @@ def main() -> None:
             indent=2,
         )
     )
-    (out / "receipt.json").write_text(json.dumps(report, indent=2))
+    receipt_name = f"receipt{suffix}.json" if suffix else "receipt.json"
+    (out / receipt_name).write_text(json.dumps(report, indent=2))
     print(f"receipt and videos: {out}")
 
 
