@@ -130,38 +130,118 @@ misses 4.267 ms because it parses video syntax, walks reference graphs,
 allocates by logical count, launches per document or per scale, or waits on
 the host has absorbed an upstream responsibility and is wrongly composed.
 
-The superwindow producer contains the substantive decoder work:
+The first version of this contract called the remaining work "genuinely
+difficult" and placed random-query scheduling inside the superwindow producer.
+That assigns authority too late.  The media files and their seek indices live
+on the host side of the storage boundary.  A long-horizon host planner must
+choose physical retrieval and decode order before compressed work is submitted
+to the accelerator.  The device is not asked to discover filenames, issue
+seeks, or decide which video should be read next.
 
-1. Entropy syntax has true serial order within a codec slice or equivalent
-   coding partition.  The implementation must expose parallelism across all
-   independent partitions, access units, streams, and future queries rather
-   than serialize the complete superwindow.
-2. Random presentation queries must be converted into a shared temporal
-   reference closure.  Decode order and trainer presentation order differ;
-   the compiler must execute in dependency order and return descriptors in the
-   sampled order without copying the results.
-3. Motion compensation, interpolation, chroma rules, edge extension, and
-   in-loop filters enlarge a spatial query into exact neighboring sample
-   dependencies.  These rows must be counted, deduplicated, and shared before
-   reconstruction rather than discovered separately for every output frame.
-4. Encoded byte extents must be coalesced and prefetched far enough ahead that
-   storage and PCIe latency are hidden by the current superwindow.  This is an
-   asynchronous extent relation, not a sequence of per-frame reads.
-5. Irregular dependency DAGs and slice sizes require a persistent device work
-   queue or equivalent wide scheduling relation.  One CTA, warp, or Python
-   object per video is not sufficient load balancing.
-6. Worst-case inter prediction can expand a sparse output query into a broad
-   reference closure.  Compression alone does not prove that every requested
-   frame admits sparse decode work.  The 2,048-query window makes shared work
-   visible and amortizable; it does not license dropping required reference
-   samples or pretending the closure is sparse.
+### Host future-schedule compiler
 
-Thus the hard boundary is exact, shared, future-aware dependency resolution.
-The superwindow producer turns an irregular compressed temporal program into a
-counted resident relation.  The publisher turns a range of that relation into
-the already-standard sparse coefficient ABI.  Conflating them recreates the
-batch-triggered decoder whose serialization and materialization made the
-earlier source a sham trainer.
+The sampler first emits a long future relation in the trainer's required
+presentation order.  The host planner joins that relation against a media
+index and emits a different physical execution order:
+
+```
+future sampled identity
+-> (media, presentation time, consumer batch, output ordinal, deadline)
+-> indexed seek anchor and compressed byte extents
+-> sort/coalesce by (media, anchor, decode position)
+-> deadline-constrained decode programs
+-> inverse permutation back to (consumer batch, output ordinal)
+```
+
+Everything except each 128-document consumer deadline may be reordered to
+maximize contiguous reads, shared seek anchors, reference reuse, and large
+device submissions.  The sixteen batches represented by a 2,048-query window
+need not appear contiguously in decode order.  Their results become visible in
+consumer order only through the inverse permutation and readiness terminals.
+
+The scheduling objective is locality subject to deadlines, rather than either
+pure trainer order or pure file order.  One useful form is an earliest-deadline
+frontier whose candidates are scored by additional seek distance, encoded
+extent contiguity, already-resident media program, and reference-anchor reuse.
+It may pull later-batch work forward whenever doing so cannot delay an earlier
+128-document publication beyond its due time.
+
+### Lazy persistent seek IR
+
+Containers and bitstreams already contain much of the information needed to
+locate samples, but the useful query relation may not initially exist in the
+form required by this scheduler.  Index construction is therefore lazy and
+asynchronous.  Encountering an unindexed extent schedules index work without
+blocking the current consumer; completed index rows are retained for later
+queries of the same media.
+
+The retained IR contains only seek and decode structure: presentation/decode
+timestamps, byte extents, random-access or recovery anchors, coding-partition
+offsets, reference identifiers available before sample reconstruction, and
+codec/geometry parameters.  It is neither a coefficient archive nor a decoded
+frame cache.  Sorted tensor columns permit `searchsorted`- or tree-shaped
+anchor lookup rather than rescanning the video for every future sample.  Index
+updates append or merge complete relations; they do not create one host object
+per frame.
+
+### Accelerator program
+
+After host planning, the accelerator receives only:
+
+- one pinned/device compressed-byte arena and counted extent offsets;
+- counted coding-partition descriptors and preselected seek anchors;
+- output query, budget, deadline, and consumer-slot relations;
+- the inverse presentation permutation; and
+- stable scratch arenas and device logical terminals.
+
+Most device work is ordinary parallel data movement and linear algebra over
+those relations:
+
+1. Entropy states advance independently across all available coding
+   partitions.  Prefix state within one entropy partition is a real
+   dependency, but it is hidden behind breadth from many partitions, media,
+   anchors, and future queries.
+2. Reference edges are joined, uniqued, counted, scanned, and evaluated in
+   topological waves.  A wave is a scatter/gather and segmented-reduction
+   program; it is not a Python traversal or one launch per frame.
+3. Motion and filter neighborhoods are generated as contribution rows, radix
+   joined to resident reference tiles, and reduced.  Query expansion is a
+   tensor relation, not an object graph.
+4. Reconstructed contributions are scattered directly into the moment/Haar
+   interface and then through the shared ZTC/rejection publisher.  Batch order
+   is restored only by indexed output placement.
+
+The remaining constraints are concrete rather than mysterious:
+
+- **Width:** each submission must contain enough independent entropy states
+  and dependency rows to keep the assigned SM fraction occupied.  The
+  long-horizon schedule provides that width.
+- **Dependency depth:** a referenced sample cannot be evaluated before its
+  reference.  Breadth hides this latency, while a counted device frontier
+  advances the ready waves.
+- **Exact closure growth:** a sparse requested output can require a broad set
+  of reference tiles.  The union is measured after syntax lowering.  Dense
+  regions of that union may be processed as contiguous tiles without changing
+  the output task; sparse regions remain gathered.  This is a physical
+  execution choice over one relation, not a second decoder.
+- **Lifetime:** reference tiles live only until their last compiled consumer.
+  The program carries last-use ordinals so a fixed arena can be recycled
+  without retaining a 2,048-frame tensor.
+- **Head-of-line freedom:** programs execute out of presentation order, but
+  every 128-document slot has a deadline and a readiness counter.  One slow
+  media span may not prevent unrelated completed slots from being consumed.
+- **Bounded residency:** two encoded/program superwindow slots and two
+  128-document publication slots are sufficient.  The future schedule and
+  lazy index may be much larger because they are compact host relations rather
+  than decoded device data.
+
+The hard part, insofar as there is one, is maintaining these ownership,
+deadline, and dependency relations without collapsing them into per-frame
+control flow.  The arithmetic itself is scans, joins, scatter/gather,
+interpolation, segmented reductions, and compaction.  Conflating host media
+scheduling, device dependency evaluation, and 128-document publication
+recreates the batch-triggered decoder whose serialization and materialization
+made the earlier source a sham trainer.
 
 ## Admission rule
 
