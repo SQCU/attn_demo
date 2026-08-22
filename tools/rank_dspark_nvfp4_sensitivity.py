@@ -66,7 +66,8 @@ def main():
         rows = g.pop("rows")
         order = torch.argsort(rows, descending=True)
         g["sensitive_rows"] = [int(x) for x in order[: max(1, int(len(rows) * 0.20))].tolist()]
-        g["sensitive_row_fraction"] = float(rows[order[: max(1, int(len(rows) * 0.20))].sum() / rows.sum().clamp_min(1e-12))
+        selected = order[: max(1, int(len(rows) * 0.20))]
+        g["sensitive_row_fraction"] = float(rows[selected].sum() / rows.sum().clamp_min(1e-12))
     groups.sort(key=lambda g: (g["score"], g["covariance_mass"]), reverse=True)
     payload = {"method": "weighted-first-order-nvfp4-error", "dropout_runs": args.dropout_runs,
                "retain_fraction": args.retain_fraction, "seed": args.seed,
