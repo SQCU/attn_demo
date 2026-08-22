@@ -439,11 +439,19 @@ def run_realae(arguments) -> None:
                 for value in decoding.scale_values
             )
 
-            out_approx = unbrickify16(
-                approx_out[:, 0:16], docs[0][0].shape[0]
-            )
+            # ALL THREE decoded channels are read back and rendered.
+            # Discarding channels at readback and replicating one into
+            # cosmetic RGB is the banned lying-video move: the random
+            # init unembedding produces genuinely distinct channels.
+            per_channel_approx = [
+                unbrickify16(
+                    approx_out[:, c * 16 : (c + 1) * 16],
+                    docs[0][0].shape[0],
+                )
+                for c in range(3)
+            ]
+            per_channel_details = [[] for _ in range(3)]
             offset = 0
-            out_details = []
             for position, level in enumerate(
                 range(len(level_grids) - 1, -1, -1)
             ):
@@ -451,28 +459,36 @@ def run_realae(arguments) -> None:
                 rows_level = detail_out[offset : offset + count]
                 offset += count
                 grid = level_grids[level]
-                triple = []
-                for subband in range(3):
-                    column = (subband * 3 + 0) * 16
-                    triple.append(
-                        unbrickify16(
-                            rows_level[:, column : column + 16], grid
+                for c in range(3):
+                    triple = []
+                    for subband in range(3):
+                        column = (subband * 3 + c) * 16
+                        triple.append(
+                            unbrickify16(
+                                rows_level[:, column : column + 16], grid
+                            )
                         )
+                    per_channel_details[c].append((level, tuple(triple)))
+            for c in range(3):
+                per_channel_details[c] = [
+                    triple
+                    for _, triple in sorted(
+                        per_channel_details[c], key=lambda item: item[0]
                     )
-                out_details.append((level, tuple(triple)))
-            out_details = [
-                triple
-                for _, triple in sorted(
-                    out_details, key=lambda item: item[0]
-                )
-            ]
+                ]
 
-            image = invert_passes(
-                synthesize_gauged(out_approx, out_details, program),
-                passes,
-            )
-            clamped = image.clamp(0.0, 1.0)
-            rgb = torch.stack([clamped] * 3, dim=-1)
+            channels = []
+            for c in range(3):
+                channel_image = invert_passes(
+                    synthesize_gauged(
+                        per_channel_approx[c],
+                        per_channel_details[c],
+                        program,
+                    ),
+                    passes,
+                )
+                channels.append(channel_image.clamp(0.0, 1.0))
+            rgb = torch.stack(channels, dim=-1)
             sink.stdin.write(
                 (rgb * 255.0).round().to(torch.uint8).numpy().tobytes()
             )
