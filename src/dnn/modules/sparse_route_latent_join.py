@@ -210,6 +210,13 @@ class _SparseRouteLatentJoin(torch.autograd.Function):
             output = torch.zeros_like(workspace.output)
         else:
             output = workspace.output
+            # The kernel writes only live rows; the tail must be defined
+            # (the compile path already zeroes). Recycled allocator blocks
+            # otherwise leave STALE LATENTS in unwritten slots — the
+            # public-mode zero-corr poisoning localized by the replay
+            # harness (invocation 0 rides fresh zero pages; invocation 1+
+            # consumes the previous invocation's latents as conditioning).
+            output.zero_()
         if workspace.query_capacity != query_ordinals.shape[0]:
             raise ValueError("latent join query capacity does not match")
         if workspace.source_capacity != source_latents.shape[0]:

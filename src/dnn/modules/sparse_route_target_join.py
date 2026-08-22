@@ -240,6 +240,13 @@ class _SparseRouteTargetJoin(torch.autograd.Function):
             output_valid_counts = workspace.valid_counts
             output_present = workspace.present
             selected_count = workspace.selected_count
+            # Tail must be defined on the eager path (see latent join);
+            # present=0 in unwritten slots is the semantic "absent".
+            output_source_positions.zero_()
+            output_source_present.zero_()
+            output_log_critical_epsilon.zero_()
+            output_valid_counts.zero_()
+            output_present.zero_()
         query_capacity = query_ordinals.shape[0]
         if workspace.query_capacity != query_capacity:
             raise ValueError("target join query capacity does not match")

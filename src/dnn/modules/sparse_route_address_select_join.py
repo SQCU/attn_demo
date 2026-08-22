@@ -225,6 +225,8 @@ class _SparseRouteAddressSelectJoin(torch.autograd.Function):
             output = torch.zeros_like(workspace.output)
         else:
             output = workspace.output
+            # Tail must be defined on the eager path too (see latent join).
+            output.zero_()
         if workspace.query_capacity != query_values.shape[0]:
             raise ValueError("address join query capacity does not match")
         if workspace.source_capacity != source_values.shape[0]:
