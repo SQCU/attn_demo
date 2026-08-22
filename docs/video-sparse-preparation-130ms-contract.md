@@ -17,6 +17,152 @@ The contracts below describe implementation admission.  A leaf that has the
 right output but violates its service time, storage, synchronization, or
 composition contract is unfinished.
 
+## Reverse roofline from a 128-document consumer
+
+The consumer cadence supplies a useful lower-bound construction independently
+of any particular video-codec implementation.  At 30,000 documents/s, one
+128-document publication is due every 4.267 ms and one 2,048-document
+superwindow lasts 68.267 ms.  The superwindow therefore feeds exactly sixteen
+publications.  It is a scheduling and dependency-reuse interval, not a tensor
+containing 2,048 decoded frames.
+
+For the current sparse coefficient ABI, a typical 548-row document with a
+384-byte physical row produces 25.69 MiB per 128-document publication, or
+6.31 GB/s.  The admitted maximum of 767 rows with a 576-byte physical row
+produces 53.93 MiB per publication, or 13.25 GB/s.  These are respectively
+0.35% and 0.74% of the RTX 5090's 1,792 GB/s memory-bandwidth roof.  Charging
+eight times the output bytes for input reads, moment accumulation, ZTC
+measures, rejection, compaction, and output stores still consumes less than
+6% of that roof.
+
+The same bound in SM work is also small.  The RTX 5090 has 170 SMs and a peak
+FP32 rate of approximately 104.8 TFLOP/s.  Eight SM-equivalents provide about
+21 billion peak operations during one 4.267 ms interval; sixteen provide
+about 42 billion.  At the maximum 98,176 coefficient rows per publication,
+even eight SM-equivalents leave approximately 214,000 peak operations per
+row.  Direct address calculation, moment accumulation, sparse-tree measures,
+segmented reduction, sampling, and compaction are far below that allowance.
+They do not require tensor-core generation instructions.
+
+Consequently, a credible first resource envelope for the publication service
+is 8--16 SM-equivalents, or 4.7--9.4% of the SM array, with less than 1% raw
+output bandwidth and less than 6% conservatively charged memory traffic.  This
+is a scheduling resource bound, not a requirement to pin named physical SMs.
+A bounded persistent grid may be distributed across the die while imposing
+the same occupancy burden.  It must not use a cooperative launch that reserves
+the whole GPU.
+
+The 30,000-document/s calculation is a feasibility lower bound.  The complete
+16,384-document/130-ms contract above is stricter: after fill and drain it asks
+the pipeline to initiate a superwindow approximately every 12 ms.  Both rates
+use the same program decomposition; the latter merely removes most of the
+available slack.
+
+## The two asynchronous functions
+
+The upstream operation compiles compressed temporal state and future demand:
+
+```
+prepare_superwindow_2048(
+    encoded_extent_arrival,
+    frame_queries[2048],
+    coefficient_budgets,
+    rejection_measure,
+    rejection_predicate,
+    rng_state,
+) -> Deferred[SuperwindowProgram]
+```
+
+`SuperwindowProgram` is a counted device relation containing shared packet and
+syntax state, temporal dependency closure, presentation-to-program
+permutations, 2,048 query descriptors, sixteen publication descriptors, and
+device progress terminals.  It may retain reconstructed sample or moment rows
+that are actually shared by live queries.  It never contains 2,048 RGB
+surfaces, 2,048 coefficient tensors, sixteen simultaneous publication
+carriers, Python frame objects, or a dense frame-capacity validity mask.
+
+The downstream operation borrows one of two stable physical coefficient arenas:
+
+```
+publish_next_128(
+    superwindow_program,
+    publication_ordinal,
+    output_slot,
+) -> DeferredArrival[PackedSparseHaarCoefficients]
+```
+
+Its body resolves the next 128 query descriptors against already resident
+state, accumulates their requested moments, invokes the shared sparse Haar,
+ground-truth ZTC, and compiled rejection functionals, compacts at the caller's
+budget, and publishes the device logical terminal.  The consumer waits on the
+ready event in its own device stream, takes a zero-copy view, and records a
+reuse event when finished.  No host thread waits for either event.
+
+The steady composition is:
+
+```
+superwindow A:  publish A0 A1 ... A15
+superwindow B:       read -> lower -> dependency/query preparation
+output slots:    fill 0 / consume 0 / fill 1 / consume 1 / ...
+```
+
+Superwindow B must be ready before publication A15 retires.  At the
+30,000-document/s cadence, a 50-ms preparation target leaves approximately
+18 ms of superwindow-switch slack.  A 3-ms publication target leaves
+approximately 1.27 ms of slack inside each 4.267-ms consumer interval.
+
+## What is and is not difficult
+
+The 128-document publisher is mechanically narrow once its operands are
+correct.  Its real implementation obligations are:
+
+- keep physical arena capacity separate from the device logical row terminal;
+- distribute ragged rows and documents without serial per-document work;
+- preserve stable document/scale/Morton order through sampled compaction;
+- carry counter-based sampling state without a host read or alternate argmax
+  path;
+- make ready/reuse ownership and backpressure device-event relations; and
+- keep dependency reconstruction, entropy parsing, allocation, and source
+  dispatch outside the publication body.
+
+None of these obligations implies a large computation.  A publisher that
+misses 4.267 ms because it parses video syntax, walks reference graphs,
+allocates by logical count, launches per document or per scale, or waits on
+the host has absorbed an upstream responsibility and is wrongly composed.
+
+The superwindow producer contains the substantive decoder work:
+
+1. Entropy syntax has true serial order within a codec slice or equivalent
+   coding partition.  The implementation must expose parallelism across all
+   independent partitions, access units, streams, and future queries rather
+   than serialize the complete superwindow.
+2. Random presentation queries must be converted into a shared temporal
+   reference closure.  Decode order and trainer presentation order differ;
+   the compiler must execute in dependency order and return descriptors in the
+   sampled order without copying the results.
+3. Motion compensation, interpolation, chroma rules, edge extension, and
+   in-loop filters enlarge a spatial query into exact neighboring sample
+   dependencies.  These rows must be counted, deduplicated, and shared before
+   reconstruction rather than discovered separately for every output frame.
+4. Encoded byte extents must be coalesced and prefetched far enough ahead that
+   storage and PCIe latency are hidden by the current superwindow.  This is an
+   asynchronous extent relation, not a sequence of per-frame reads.
+5. Irregular dependency DAGs and slice sizes require a persistent device work
+   queue or equivalent wide scheduling relation.  One CTA, warp, or Python
+   object per video is not sufficient load balancing.
+6. Worst-case inter prediction can expand a sparse output query into a broad
+   reference closure.  Compression alone does not prove that every requested
+   frame admits sparse decode work.  The 2,048-query window makes shared work
+   visible and amortizable; it does not license dropping required reference
+   samples or pretending the closure is sparse.
+
+Thus the hard boundary is exact, shared, future-aware dependency resolution.
+The superwindow producer turns an irregular compressed temporal program into a
+counted resident relation.  The publisher turns a range of that relation into
+the already-standard sparse coefficient ABI.  Conflating them recreates the
+batch-triggered decoder whose serialization and materialization made the
+earlier source a sham trainer.
+
 ## Admission rule
 
 Every independently callable leaf is reviewed against the same five-line
