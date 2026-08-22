@@ -107,3 +107,48 @@ pose-tracking chirp trajectories (no degradation at this operating
 point); the real-AE chirp-gauged output is the init-contractive
 speckle class with pose-following swirl structure, temporally
 coherent.
+
+## V2 registration: content the family is FOR (frozen before any v2 run)
+
+Content A: sinusoidal grating (not square-wave), wavelength 21.2 px
+(5.3 cells of 4 px; incommensurate with the 512 frame), amplitude 0.4
+about 0.5, orientation locked to the board axes under the same
+rotation/shear schedules, size 512, 6 levels.  Per-sample rates
+omega_k = 2*pi*2^k/21.2: 0.593 (k=1), 1.186 (k=2), 2.371 (k=3) — the
+oscillatory band sits at grids 256/128/64 where the boundary tax
+scales ~1/N and omega is far from pi.  Content B: two superposed
+gratings along the SAME axis, wavelengths 21.2 and 34.9 px (rates
+0.360/0.720/1.440 at k=1..3) — the cascade's reason to exist.
+Oracle: x-pass cascade (DC + tone) at every level with the transported
+doubling law, y-pass identity (post-canonicalization the y direction
+is DC + rounding jitter).  cascade2 adds the second conjugate root
+pair: annihilator (S-1)(S^2-2cos(w1)S+1)(S^2-2cos(w2)S+1), causal
+5-tap predict, unit-circle roots, two-cell settle.  Interior = detail
+cells with row and column index >= 2 at gauged levels (recurrence
+settle + zero-prior boundary excluded); wrap-seam noise affects every
+arm equally and is not excluded.
+
+- P-C3a': oracle interior oscillatory-band (k in {1,2,3}) detail
+  energy <= identity/10 on content A, mean over 192 frames; interior
+  and full-band reported separately with the boundary tax quantified
+  as (full - interior)/full.
+- P-C3b': wrong-rate (0.7x) interior band energy >= 5x oracle
+  (mismatch cost).  The literal "worse than identity" clause is
+  registered with its annihilation-factor derivation |2cos w - 2cos
+  w~| per level (0.21 / 0.76 / 1.69 at k=1/2/3): predicted band-mixed,
+  full-band wrong/identity expected in [0.3, 1.3] — scored as
+  derived, not as hoped.
+- P-C4': budget = half the identity knee (knee = smallest dyadic
+  budget with frame-0 identity pixel MSE <= 2e-3).  At that budget,
+  rendered over the full schedule: gauged pixel MSE <= identity/2 on
+  mean with beats-fraction >= 0.9; visual criterion from viewed
+  kymographs: identity degrades axis-aligned (blocky ringing), gauged
+  degrades pose/frequency-tracking or not at all.
+- P-C6: on content B at matched budget and on interior band energy,
+  cascade2 (both roots) >= 5x better than the single-tone cascade
+  (DC + w1 only) — the superposition law, 2-D instance.
+
+Videos registered: gt_a, ztc_identity_a, ztc_gauged_a,
+ztc_wronggauge_a, gt_b, ztc_cascade1_b, ztc_cascade2_b; mirror
+figures/evidence_mirror/chirplet_lifting_v2/; kymographs viewed before
+verdicts.
