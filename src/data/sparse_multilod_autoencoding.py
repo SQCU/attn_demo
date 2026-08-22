@@ -306,6 +306,9 @@ def frame_sparse_multilod_header_rows(
         plan.append(gauge_row)
         flags_plan.append(True)
 
+    # Capacity contract: every header row keeps its populated
+    # coordinates within the encoder's exact-literal payload bound
+    # (tag + values in columns 0..7).
     rows_per_document = len(plan)
     framed = torch.stack(plan, dim=1).reshape(
         documents * rows_per_document, width

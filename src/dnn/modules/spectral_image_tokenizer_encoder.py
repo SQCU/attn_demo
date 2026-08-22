@@ -244,6 +244,15 @@ class ContinuousSITEncoder(nn.Module):
                 dtype=torch.bool,
                 device=metadata_rows.values.device,
             )
+        else:
+            # Exact header rows are pure literals: zero learned stages,
+            # so the residual stays as sparse as the row itself and the
+            # stage codebooks never see out-of-population descriptors.
+            metadata_stage_counts = torch.where(
+                residual_emission.to(metadata_stage_counts.device),
+                torch.zeros_like(metadata_stage_counts),
+                metadata_stage_counts,
+            )
         return self.metadata_rvq(
             metadata_rows,
             metadata_stage_counts,
@@ -456,18 +465,21 @@ class ContinuousSITEncoder(nn.Module):
             return self.metadata_rvq.maximum_single_row_document_token_count
         return 4 + self.config.metadata_rvq_stage_count
 
+    # Framed header rows (geometry/recipe/gauge) carry at most this many
+    # populated coordinates; capacity is their exact-literal worst case,
+    # not the full descriptor-width grammar bound.
+    METADATA_HEADER_ROW_PAYLOAD_COORDINATES = 8
+
     @property
     def metadata_exact_row_token_capacity(self) -> int:
-        """Grammar capacity of one exact-residual row, config flag aside."""
+        """Exact-literal capacity for one framed header row (0 stages)."""
 
-        layout = self.metadata_rvq.token_layout
         config = self.metadata_rvq.config
+        payload = self.METADATA_HEADER_ROW_PAYLOAD_COORDINATES
         return (
-            4
-            + len(config.codebook_sizes)
-            + 1
-            + config.descriptor_width * config.exact_coordinate_max_digits
-            + config.descriptor_width * config.exact_residual_max_digits
+            5
+            + payload * config.exact_coordinate_max_digits
+            + payload * config.exact_residual_max_digits
         )
 
     def project_counted_sparse_rows(
