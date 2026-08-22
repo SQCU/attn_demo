@@ -697,21 +697,42 @@ def checkerboard_program(
     """
 
     level_gauges: list[LevelGauge] = []
-    span = len(harmonics)
     for k in range(levels):
         grid = size >> k
         half = grid // 2
-        if half < 2 * span + 1:
+        omega = 2.0 * math.pi * (1 << k) / period_px
+        # Conditioning guard (aliasing is physical): the even-tap solve
+        # interpolates on nodes {0} U {+-2 m omega mod 2 pi}; decimation
+        # aliases square-wave harmonics, and once two nodes approach,
+        # the merged component is a SINGLE tone — keep only harmonics
+        # whose node stays >= 0.35 rad from every accepted node.
+        accepted: list[int] = []
+        nodes = [0.0]
+        for m in harmonics:
+            angle = math.remainder(2.0 * m * omega, 2.0 * math.pi)
+            candidates = (abs(angle), -abs(angle))
+            separation = min(
+                min(
+                    abs(math.remainder(c - node, 2.0 * math.pi))
+                    for node in nodes
+                )
+                for c in candidates
+            )
+            if separation >= 0.35:
+                accepted.append(m)
+                nodes.extend(candidates)
+        span = len(accepted)
+        if span == 0 or half < 2 * span + 1:
             level_gauges.append(IDENTITY_LEVEL)
             continue
-        omega = 2.0 * math.pi * (1 << k) / period_px
+        chosen = tuple(accepted)
 
         def _pass(shape):
             return PassGauge(
                 "harmonics_e",
                 torch.full(shape, omega, dtype=torch.float64),
                 None,
-                tuple(harmonics),
+                chosen,
             )
 
         level_gauges.append(
