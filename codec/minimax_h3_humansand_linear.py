@@ -12,7 +12,7 @@ from codec.minimax_h3_artifact import (
     H3StudentProjectionMaster,
     H3StudentProjectionRole,
 )
-from codec.minimax_h3_humansand import H3HumanSandProjectionPacker
+from src.dnn.modules.humansand_nvfp4 import HumanSandNvfp4ProjectionPacker
 
 
 class H3HumanSandLinearArtifact(NamedTuple):
@@ -56,10 +56,10 @@ def construct_h3_humansand_linear_artifact(
         role,
         owned.master,
         _group_humansand_linear_payload(
-            H3HumanSandProjectionPacker(False)(owned.master)
+            HumanSandNvfp4ProjectionPacker(transpose=False)(owned.master)
         ),
         _group_humansand_linear_payload(
-            H3HumanSandProjectionPacker(True)(owned.master)
+            HumanSandNvfp4ProjectionPacker(transpose=True)(owned.master)
         ),
     )
     return H3HumanSandLinearArtifact(projection, bias.float().contiguous())
@@ -230,8 +230,8 @@ class ArtifactHumanSandH3Linear(torch.nn.Module):
     @torch.no_grad()
     def refresh_low_precision_training_state_(self) -> None:
         payloads = (
-            H3HumanSandProjectionPacker(False)(self.master),
-            H3HumanSandProjectionPacker(True)(self.master),
+            HumanSandNvfp4ProjectionPacker(transpose=False)(self.master),
+            HumanSandNvfp4ProjectionPacker(transpose=True)(self.master),
         )
         destinations = (
             (self.forward_packed, self.forward_scales, self.forward_amax),

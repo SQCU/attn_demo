@@ -32,6 +32,7 @@ from src.dnn.modules.minimax_h3_sparse_ffn import (
     H3ExpertRouting,
     H3SparseFFNOutput,
 )
+from src.dnn.modules.humansand_nvfp4 import HumanSandNvfp4ProjectionPacker
 
 
 class H3HumanSandProjectionMetric(NamedTuple):
@@ -79,58 +80,14 @@ class H3HumanSandGroupedForward(NamedTuple):
     grouped_output: torch.Tensor
 
 
-class H3HumanSandProjectionPacker(torch.nn.Module):
-    """Pack one input-output master in the authored forward or transpose chart."""
-
-    def __init__(self, transpose: bool) -> None:
-        super().__init__()
-        self.transpose = bool(transpose)
-
-    def forward(self, master: torch.Tensor) -> tuple[torch.Tensor, ...]:
-        from dc_attention.hsand_nvfp4_sm120 import (
-            interleave_hsand_scales,
-            load_hsand_tensor_dispatcher,
-        )
-        from de_fault_transformer.hsand_nvfp4 import (
-            HsandDeterministicFourOverSix,
-            TorchHsandNvfp4WeightPacker,
-        )
-
-        load_hsand_tensor_dispatcher()
-        row_oriented = (
-            master.contiguous()
-            if self.transpose
-            else master.transpose(-2, -1).contiguous()
-        )
-        row_shape = tuple(int(value) for value in row_oriented.shape[:-1])
-        packed = TorchHsandNvfp4WeightPacker().pack_row_oriented(
-            row_oriented.reshape(-1, row_oriented.shape[-1]),
-            row_shape=row_shape,
-            recipe=HsandDeterministicFourOverSix(),
-        )
-        values, scales, global_amax, selected_route = packed.resident_tensors()
-        expert_count = int(master.shape[0]) if master.ndim == 3 else 1
-        output_width = int(row_oriented.shape[-2])
-        linear_scales = scales.reshape(
-            expert_count,
-            output_width,
-            int(row_oriented.shape[-1]) // 16,
-        )
-        interleaved = interleave_hsand_scales(
-            linear_scales,
-            input_width=int(row_oriented.shape[-1]),
-        )
-        return values, scales, global_amax, selected_route, interleaved
-
-
 def construct_h3_humansand_packing_program(
     masters: tuple[H3StudentProjectionMaster, ...],
 ) -> H3ProjectionPackingProgram:
     """Author both physical orientations for every logical projection."""
 
     return H3ProjectionPackingProgram(
-        tuple(H3HumanSandProjectionPacker(False) for _ in masters),
-        tuple(H3HumanSandProjectionPacker(True) for _ in masters),
+        tuple(HumanSandNvfp4ProjectionPacker(transpose=False) for _ in masters),
+        tuple(HumanSandNvfp4ProjectionPacker(transpose=True) for _ in masters),
     )
 
 
@@ -630,7 +587,10 @@ class ArtifactHumanSandH3SparseSwiGLU(torch.nn.Module):
 
     @torch.no_grad()
     def refresh_low_precision_training_state_(self) -> None:
-        packers = (H3HumanSandProjectionPacker(False), H3HumanSandProjectionPacker(True))
+        packers = (
+            HumanSandNvfp4ProjectionPacker(transpose=False),
+            HumanSandNvfp4ProjectionPacker(transpose=True),
+        )
         gate_payloads = tuple(packer(self.gate_up_master) for packer in packers)
         down_payloads = tuple(packer(self.down_master) for packer in packers)
         for prefix, payload in (
@@ -785,7 +745,6 @@ __all__ = [
     "H3HumanSandFFNBlockArtifact",
     "H3HumanSandCompiledStudent",
     "H3HumanSandProjectionMetric",
-    "H3HumanSandProjectionPacker",
     "H3HumanSandSwiGLUOperands",
     "H3HumanSandGroupedForward",
     "construct_h3_humansand_ffn_artifact",
