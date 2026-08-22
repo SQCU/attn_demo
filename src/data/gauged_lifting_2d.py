@@ -680,6 +680,29 @@ def _predict_even_taps(
     raise ValueError(f"unknown even-tap family {gauge.family!r}")
 
 
+def _harmonic_weights(
+    omega: float,
+    multipliers: tuple[int, ...],
+) -> torch.Tensor:
+    """Solve one cell's even-tap weights for {DC} U {m omega} roots."""
+
+    span = len(multipliers)
+    taps = 1 + 2 * span
+    offsets = tuple(range(-span, span + 1))
+    system = torch.empty(taps, taps, dtype=torch.float64)
+    target = torch.empty(taps, dtype=torch.float64)
+    system[0, :] = 1.0
+    target[0] = 1.0
+    for row, m in enumerate(multipliers):
+        m_omega = m * omega
+        for column, j in enumerate(offsets):
+            system[1 + 2 * row, column] = math.cos(2.0 * j * m_omega)
+            system[2 + 2 * row, column] = math.sin(2.0 * j * m_omega)
+        target[1 + 2 * row] = math.cos(m_omega)
+        target[2 + 2 * row] = math.sin(m_omega)
+    return torch.linalg.solve(system, target)
+
+
 def checkerboard_program(
     size: int,
     levels: int,
@@ -701,11 +724,16 @@ def checkerboard_program(
         grid = size >> k
         half = grid // 2
         omega = 2.0 * math.pi * (1 << k) / period_px
-        # Conditioning guard (aliasing is physical): the even-tap solve
-        # interpolates on nodes {0} U {+-2 m omega mod 2 pi}; decimation
-        # aliases square-wave harmonics, and once two nodes approach,
-        # the merged component is a SINGLE tone — keep only harmonics
-        # whose node stays >= 0.35 rad from every accepted node.
+        # Conditioning guard, stated at the true quantity: the predict
+        # is a noise amplifier of gain ~ max|w| on content outside its
+        # annihilated span (a sampled square wave's Haar details are
+        # EDGE COMBS, so out-of-span residue always exists), and the
+        # carried chain compounds that gain across levels.  Aliasing is
+        # physical (decimation merges harmonic nodes).  Root selection:
+        # first drop harmonics whose node comes within 0.35 rad of an
+        # accepted node, then take the largest prefix of the survivors
+        # whose solved tap weights satisfy max|w| <= 2.5; if none
+        # qualifies the level stays identity.
         accepted: list[int] = []
         nodes = [0.0]
         for m in harmonics:
@@ -721,11 +749,17 @@ def checkerboard_program(
             if separation >= 0.35:
                 accepted.append(m)
                 nodes.extend(candidates)
-        span = len(accepted)
+        chosen: tuple[int, ...] = ()
+        for cut in range(len(accepted), 0, -1):
+            subset = tuple(accepted[:cut])
+            weights = _harmonic_weights(omega, subset)
+            if float(weights.abs().max()) <= 2.5:
+                chosen = subset
+                break
+        span = len(chosen)
         if span == 0 or half < 2 * span + 1:
             level_gauges.append(IDENTITY_LEVEL)
             continue
-        chosen = tuple(accepted)
 
         def _pass(shape):
             return PassGauge(
