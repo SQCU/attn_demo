@@ -58,7 +58,9 @@ raw arms on ws-2 under figures/spinner_replication/.
 - Cross-host 1-ulp float64 repr drift and ffmpeg-build byte drift
   identified and scoped into P3's caveat rather than treated as
   failures; all discrete statistics reproduced exactly.
-- No GPU squatters; no foreign commits landed mid-campaign.
+- No GPU squatters. One foreign commit landed mid-campaign
+  (18fae4162, NVFP4 MLP draft recipe); my commits rebased cleanly on
+  top via pull, no unowned dirty trees committed.
 
 ## Incidental findings
 
