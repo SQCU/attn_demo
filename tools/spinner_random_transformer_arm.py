@@ -30,9 +30,20 @@ from codec.sit_continuous_experiment import build_codec
 from src.dnn.modules.sparse_packed_attention import (
     build_sparse_packed_local_causal_block_mask,
 )
-from tools.render_spinner_ztc_probe import analyze, render_board, synthesize
+from tools.render_spinner_ztc_probe import (
+    analyze,
+    render_board,
+    synthesize,
+    document_rms,
+    descendant_maxima,
+    keep_masks,
+    truncate,
+    open_encoder,
+    write_frame,
+)
 
-_POSES = (0, 24, 80)  # frame indices of 192: theta 0 / 45 / 150 degrees.
+_POSES = (0, 24, 80)  # measurement poses: theta 0 / 45 / 150 degrees.
+_RENDER_EPSILON = 3e-2  # SEARCHED: mid anchor, matching the base probe.
 
 
 def morton_order(grid: int) -> torch.Tensor:
@@ -133,7 +144,16 @@ def main() -> None:
     report = {"poses": [], "hidden": hidden, "window": window,
               "dtype": dtype_name}
 
-    for frame_index in _POSES:
+    # The input and output of this arm are VIDEOS: the full 192-frame
+    # schedule streams through the random backbone and out through the
+    # same ffmpeg sinks as every other case (input / autoembed /
+    # autoencode); the per-pose spectra and cosines are measured from
+    # the same stream at the measurement poses.  Reducing this time
+    # series to still frames was the reviewed type error.
+    sink = open_encoder(out / "autoencode.mp4", arguments.size, 24)
+    sink_ztc = open_encoder(out / "autoencode_ztc.mp4", arguments.size, 24)
+
+    for frame_index in range(arguments.frames):
         frame, theta, shear = render_board(
             frame_index, arguments.frames, arguments.size
         )
@@ -165,6 +185,22 @@ def main() -> None:
                 states, positions, block_mask, terminal, workspace
             )
         outputs = hidden_states.float().cpu()
+
+        # Every frame: unembed, synthesize, stream both sinks.
+        detail_rows = outputs[row_groups[0].shape[0]:]
+        detail_out_flat = detail_rows @ unembed_detail
+        detail_out = unpack_details(detail_out_flat, details)
+        image = synthesize(approximation.float(), detail_out)
+        write_frame(sink, image)
+        rms = document_rms(approximation.float(), detail_out)
+        maxima = descendant_maxima(detail_out)
+        masks = keep_masks(maxima, rms, _RENDER_EPSILON)
+        write_frame(
+            sink_ztc,
+            synthesize(approximation.float(), truncate(detail_out, masks)),
+        )
+        if frame_index not in _POSES:
+            continue
 
         # (b) cross-position cosine on identical input bricks, finest level.
         finest_start = rows - row_groups[-1].shape[0]
@@ -201,20 +237,8 @@ def main() -> None:
                 float(torch.dot(va, vb) / (va.norm() * vb.norm() + 1e-12))
             )
 
-        # (a) output image spectrum: unembed details, synthesize, FFT.
-        detail_out = unpack_details(
-            [
-                outputs[
-                    sum(g.shape[0] for g in row_groups[:i]) : sum(
-                        g.shape[0] for g in row_groups[: i + 1]
-                    )
-                ]
-                @ unembed_detail
-                for i in range(1, len(row_groups))
-            ],
-            details,
-        )
-        image = synthesize(approximation.float(), detail_out)
+        # (a) output image spectrum: the SAME image already streamed to
+        # the video sink -- one data flow, measured where it flows.
         spectrum = torch.fft.fftshift(
             torch.fft.fft2(image - image.mean())
         ).abs()
@@ -263,6 +287,9 @@ def main() -> None:
         )
         print(json.dumps(report["poses"][-1], indent=2))
 
+    for encoder in (sink, sink_ztc):
+        encoder.stdin.close()
+        encoder.wait()
     (out / "report.json").write_text(json.dumps(report, indent=2))
     print(f"report: {out}")
 
