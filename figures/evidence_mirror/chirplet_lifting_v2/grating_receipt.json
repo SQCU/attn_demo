@@ -1,0 +1,45 @@
+{
+  "a": {
+    "budget": 16384,
+    "band_interior_mean": {
+      "identity": 16528.35054962666,
+      "oracle": 2062.5466809786676,
+      "oracle_full": 3174.9968062613066,
+      "wrong": 105682.60140303177
+    },
+    "mse_mean": {
+      "ztc_identity_a": 0.002809687384009534,
+      "ztc_gauged_a": 0.0005296195957168968,
+      "ztc_wronggauge_a": 0.0005573949779930004
+    },
+    "w1_mean": {
+      "ztc_identity_a": 0.008299049300452074,
+      "ztc_gauged_a": 0.0013250370199481647,
+      "ztc_wronggauge_a": 0.0028353522842129073
+    },
+    "p_c3a_identity_over_oracle_interior": 8.013564348412247,
+    "p_c3b_wrong_over_oracle_interior": 51.23888946498216,
+    "p_c3b_wrong_over_identity_interior": 6.394019844007902,
+    "boundary_tax_fraction": 0.3503783446612648,
+    "p_c4_mse_identity_over_gauged": 5.305104657629448,
+    "p_c4_beats_fraction": 1.0
+  },
+  "b": {
+    "budget": 8192,
+    "band_interior_mean": {
+      "identity": 10230.202201919767,
+      "cascade1": 16925.637441199433,
+      "cascade2": 2690.1216983192553
+    },
+    "mse_mean": {
+      "ztc_cascade1_b": 0.0004187678618754313,
+      "ztc_cascade2_b": 0.00037765783085162854
+    },
+    "w1_mean": {
+      "ztc_cascade1_b": 0.000908727136751016,
+      "ztc_cascade2_b": 0.0008054738864302635
+    },
+    "p_c6_band_cascade1_over_cascade2": 6.291773882116299,
+    "p_c6_mse_cascade1_over_cascade2": 1.1088552326085719
+  }
+}

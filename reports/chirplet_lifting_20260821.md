@@ -171,3 +171,34 @@ families remain in the module for the scored v1 record.  All v2
 PREDICTIONS stand unchanged as registered.  Smoke interior numbers
 (8 frames) before the fix already confirm the analysis side:
 identity/oracle interior 14.4x, wrong/oracle 18.0x, boundary tax 0.79.
+
+## V2 results (192 frames, size 512, ws-2; kymographs viewed; scored
+## against the frozen v2 registrations)
+
+| pred | verdict | measured |
+|---|---|---|
+| P-C3a' | REFUTED (near miss) | identity/oracle interior 8.01x (registered >=10x); boundary tax quantified: 0.350 of the full band; the 8-frame smoke sat at 13.2x — the shortfall is pose-dependent canonicalization jitter entering the interior |
+| P-C3b' mismatch cost | CONFIRMED | wrong/oracle interior 51.2x (registered >=5x) |
+| P-C3b' literal clause | CONFIRMED (against my derived expectation) | wrong/identity interior 6.39x WORSE — outside the registered [0.3, 1.3] expectation band; the even-tap cascade's mismatch response exceeds the sequential-family derivation |
+| P-C4' numeric | CONFIRMED | MSE identity/gauged 5.31x (>=2), beats-fraction 1.00 (>=0.9); W1 8.30e-3 vs 1.33e-3 |
+| P-C4' visual | CONFIRMED (subtle) | viewed: identity shows banding/ringing texture inside the dense chirp fans and hard seam discontinuities; gauged renders the same fans smooth with degradation following the frequency trajectories; no gross shatter at this budget (16384 = half the frame-0 knee) |
+| P-C6 band | CONFIRMED | cascade1/cascade2 interior 6.29x (>=5x) — the second root earns its keep on superposed content |
+| P-C6 matched-budget MSE | REFUTED | 1.11x (registered >=5x): budget 8192 is above the discriminating rate for content B — both arms reconstruct well; the band-energy clause, not the budget clause, carries the superposition law |
+
+P-C5 render correction under the sanctioned export boundary: the
+original chirp-gauged real-AE render read back channel 0 only — a
+monochrome model-output render, now a bug by definition.  Re-rendered
+through the VideoSink API with all three channels read back:
+autoencode_realae_chirpgauged.mp4 is 7,800,074 B (was 6,060,073
+single-channel), and its kymograph (viewed) shows the strong RGB
+speckle artifacting of the init-contractive model with pose-following
+swirl structure — matching the corrected still-image realae character.
+P-C5's flow/inventory verdict stands; the render is now honest.
+
+V2 inventory (ws-2 encoder, mirrored under
+figures/evidence_mirror/chirplet_lifting_v2/): gt_a 1,226,998 B; gt_b
+1,013,827 B; ztc_identity_a 8,144,097 B; ztc_gauged_a 3,369,416 B;
+ztc_wronggauge_a 3,397,487 B; ztc_cascade1_b 2,870,382 B;
+ztc_cascade2_b 2,746,043 B; kymographs at native 512 (the shared
+kymograph tool defaults to 256 and was not modified; a 512-aware
+variant ran inline).  Receipt: grating_receipt.json (mirrored).
