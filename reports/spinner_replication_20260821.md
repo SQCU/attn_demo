@@ -86,3 +86,22 @@ build (963,472 vs 963,635 bytes) and 1-ulp float repr differ. The
 mid-schedule axis-aligned appearance is the 180-degree checkerboard
 symmetry alias, as the linear rotation schedule predicts. The iso arm
 is an intentionally new source (colored isoluminant board).
+
+## Addendum: video evidence in the correct type
+
+Videos are reviewed as videos: there is no mapping from a chirplet
+time series over spatial motion to a still frame integrated from it,
+so frame samples/contact sheets are a type error and were discarded.
+The video files themselves are mirrored (the reviewer plays them):
+figures/evidence_mirror/spinner_replication/videos/{gt, gt_ztc,
+autoembed_ztc, autoembed_ztc_perscale_s1, gt_iso, ztc_norm_iso,
+ztc_amax_iso}.mp4. Machine-side sections (viewed):
+kymographs/ x-t|y-t temporal sections spanning the full schedule —
+gt shows smooth chirp trajectories with the 3-cycle shear FM on the
+linear rotation, no flicker or stale-frame banding; autoembed_ztc is
+temporally coherent covarying nonsense (no frame-repeat bands); the
+iso truncations carry the chroma chirps intact. Source identity: the
+spinner is procedurally synthesized (seed 0) and the control's
+per-frame retained/delta series reproduce the 2026-08-20 receipt to
+the digit — bit-identical analysis input; only x264 encoder build
+(963,472 vs 963,635) and 1-ulp float repr differ cross-host.
