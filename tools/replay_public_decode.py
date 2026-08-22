@@ -91,11 +91,64 @@ def main() -> None:
         "--fresh-runtime", action="store_true",
         help="rebuild the entire shared runtime (model, data) per invocation",
     )
+    parser.add_argument(
+        "--poison-workspaces", default=None,
+        help=(
+            "comma list of workspace field-name prefixes to NaN/sentinel-fill "
+            "at allocation ('all' poisons every field); read-before-write "
+            "consumers then corrupt deterministically on invocation 0"
+        ),
+    )
     arguments = parser.parse_args()
 
     envelope = torch.load(
         arguments.checkpoint, map_location="cpu", weights_only=False
     )
+    if arguments.poison_workspaces:
+        prefixes = tuple(
+            name for name in arguments.poison_workspaces.split(",") if name
+        )
+        from src.dnn.modules.sparse_multilod_model import (
+            ContinuousSpectralImageTokenizer,
+        )
+
+        def _poison(value: object, path: str) -> int:
+            count = 0
+            if isinstance(value, torch.Tensor):
+                if prefixes != ("all",) and not any(
+                    path.startswith(f"workspace.{prefix}")
+                    for prefix in prefixes
+                ):
+                    return 0
+                with torch.no_grad():
+                    if value.is_floating_point():
+                        value.fill_(float("nan"))
+                        count += 1
+            elif hasattr(value, "_fields"):
+                for name in value._fields:
+                    count += _poison(getattr(value, name), f"{path}.{name}")
+            elif isinstance(value, (tuple, list)):
+                for index, item in enumerate(value):
+                    count += _poison(item, f"{path}[{index}]")
+            return count
+
+        original_allocate = (
+            ContinuousSpectralImageTokenizer.allocate_execution_workspace
+        )
+
+        def poisoned_allocate(self, *args, **kwargs):
+            workspace = original_allocate(self, *args, **kwargs)
+            poisoned = _poison(workspace, "workspace")
+            print(
+                f"REPLAY poisoned {poisoned} float arenas "
+                f"(prefixes={prefixes})",
+                flush=True,
+            )
+            return workspace
+
+        ContinuousSpectralImageTokenizer.allocate_execution_workspace = (
+            poisoned_allocate
+        )
     shared: dict = {}
     previous = None
     for invocation in range(arguments.invocations):
