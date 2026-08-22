@@ -12,8 +12,8 @@
       ["TRANSFORMERS_OFFLINE", "1"],
       ["VLLM_LOGGING_LEVEL", "WARNING"],
       ["VLLM_MOONCAKE_BOOTSTRAP_PORT", "18100"],
-      ["NCCL_P2P_LEVEL", "PHB"]
-      ,["VLLM_DSPARK_MODEL_ARCHITECTURE", "Gemma4DSparkForCausalLM"]
+      ["NCCL_P2P_LEVEL", "PHB"],
+      ["VLLM_DSPARK_MODEL_ARCHITECTURE", "Gemma4DSparkModel"]
     ],
     "server_arguments": [
       ["--host", "0.0.0.0"],
@@ -40,7 +40,6 @@
       ["--enable-chunked-prefill"],
       ["--async-scheduling"],
       ["--disable-hybrid-kv-cache-manager"],
-      ["--enforce-eager"],
       ["--performance-mode", "throughput"],
       ["--reasoning-parser", "gemma4"],
       ["--structured-outputs-config", "{\"backend\":\"xgrammar\",\"enable_in_reasoning\":false}"],
