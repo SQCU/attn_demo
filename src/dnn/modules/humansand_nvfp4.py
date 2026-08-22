@@ -226,6 +226,28 @@ class HumanSandNvfp4Linear(torch.nn.Module):
         self._publish(self._packer(self.master), self._transpose_packer(self.master))
         self.controls.add_(1)
 
+    @torch.no_grad()
+    def load_master_(self, weight: torch.Tensor) -> None:
+        """Install a logical checkpoint weight and immediately republish it."""
+
+        if tuple(weight.shape) != tuple(self.master.shape):
+            raise ValueError(
+                f"weight shape {tuple(weight.shape)} != {tuple(self.master.shape)}"
+            )
+        self.master.copy_(weight.to(device=self.master.device, dtype=torch.float32))
+        self.republish_()
+
+    @torch.no_grad()
+    def bind_packed_(
+        self,
+        forward: tuple[torch.Tensor, ...],
+        transpose: tuple[torch.Tensor, ...],
+    ) -> None:
+        """Bind checkpoint-owned packed payloads without a second quantization."""
+
+        self._publish(forward, transpose)
+        self.controls.add_(1)
+
     def forward(self, rows: torch.Tensor) -> torch.Tensor:
         shape = rows.shape
         flat = rows.reshape(-1, shape[-1]).to(torch.bfloat16).contiguous()
@@ -258,6 +280,10 @@ class HumanSandNvfp4SwiGLU(torch.nn.Module):
         *,
         maximum_rows: int,
         device: torch.device | str | None = None,
+        gate_up_forward: tuple[torch.Tensor, ...] | None = None,
+        gate_up_transpose: tuple[torch.Tensor, ...] | None = None,
+        down_forward: tuple[torch.Tensor, ...] | None = None,
+        down_transpose: tuple[torch.Tensor, ...] | None = None,
     ) -> None:
         super().__init__()
         self.gate_up = HumanSandNvfp4Linear(
@@ -265,12 +291,16 @@ class HumanSandNvfp4SwiGLU(torch.nn.Module):
             intermediate_width * 2,
             maximum_rows=maximum_rows,
             device=device,
+            packed_forward=gate_up_forward,
+            packed_transpose=gate_up_transpose,
         )
         self.down = HumanSandNvfp4Linear(
             intermediate_width,
             hidden_width,
             maximum_rows=maximum_rows,
             device=device,
+            packed_forward=down_forward,
+            packed_transpose=down_transpose,
         )
 
     def forward(self, hidden: torch.Tensor) -> torch.Tensor:
