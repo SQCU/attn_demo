@@ -13,7 +13,6 @@ class SparseMultiLODIndexWorkspace(NamedTuple):
     document_capacity: int
     route_stage_count: int
     scale_capacity: int
-    field_geometry_log2: torch.Tensor
     field_header_offsets: torch.Tensor
     a_route_embedding_ids: torch.Tensor
     b_route_embedding_ids: torch.Tensor
@@ -45,9 +44,6 @@ def allocate_sparse_multilod_index_workspace(
         document_capacity=document_capacity,
         route_stage_count=route_stage_count,
         scale_capacity=scale_capacity,
-        field_geometry_log2=torch.zeros(
-            document_capacity, 5, dtype=feature_dtype, device=device
-        ),
         field_header_offsets=document_ids,
         a_route_embedding_ids=torch.zeros(
             document_capacity * route_stage_count,
@@ -82,51 +78,6 @@ def allocate_sparse_multilod_index_workspace(
             document_capacity, dtype=torch.int32, device=device
         ),
     )
-
-
-@triton.jit
-def _geometry_log2_kernel(
-    geometry,
-    output,
-    COUNT: tl.constexpr,
-    BLOCK: tl.constexpr,
-):
-    index = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
-    live = index < COUNT
-    value = tl.load(geometry + index, mask=live, other=0).to(tl.float32)
-    tl.store(output + index, tl.log2(value + 1.0), mask=live)
-
-
-def fill_field_geometry_log2(
-    workspace: SparseMultiLODIndexWorkspace,
-    geometry: torch.Tensor,
-) -> torch.Tensor | None:
-    """Fill ``workspace.field_geometry_log2`` from ``geometry``.
-
-    Eager: writes the workspace arena in place and returns ``None``.
-
-    Under ``torch.compile`` (``torch.compiler.is_compiling()``) the kernel
-    writes a FRESH tensor of the arena's geometry instead of the graph-input
-    arena, and that fresh tensor is RETURNED; compiled callers must read the
-    returned tensor rather than ``workspace.field_geometry_log2``.  The kernel
-    writes only the ``geometry.numel()`` live elements, so the fresh tensor is
-    zero-initialised.
-    """
-
-    compiling = torch.compiler.is_compiling()
-    if compiling:
-        output = torch.zeros_like(workspace.field_geometry_log2)
-    else:
-        output = workspace.field_geometry_log2
-    _geometry_log2_kernel[(triton.cdiv(geometry.numel(), 128),)](
-        geometry,
-        output,
-        COUNT=geometry.numel(),
-        BLOCK=128,
-    )
-    if compiling:
-        return output
-    return None
 
 
 @triton.jit
@@ -323,7 +274,6 @@ def select_transport_route_code(
 __all__ = [
     "SparseMultiLODIndexWorkspace",
     "allocate_sparse_multilod_index_workspace",
-    "fill_field_geometry_log2",
     "fill_route_embedding_ids",
     "select_transport_route_code",
 ]

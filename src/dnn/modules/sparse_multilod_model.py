@@ -7,7 +7,6 @@ from torch import nn
 from torch.nn.attention.flex_attention import BlockMask
 from de_fault_transformer.factorized_projection import ConfiguredProjection
 from de_fault_transformer.integer_metadata_rvq import (
-    PackedIntegerDescriptorRows,
     PackedIntegerMetadataTokens,
 )
 from de_fault_transformer.model_execution import bind_model_execution_
@@ -86,7 +85,6 @@ from .counted_coefficient_outputs_triton import (
 from .sparse_multilod_indices_triton import (
     SparseMultiLODIndexWorkspace,
     allocate_sparse_multilod_index_workspace,
-    fill_field_geometry_log2,
     select_transport_route_code,
 )
 from .sparse_route_address_select_join import (
@@ -165,14 +163,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         )
         self.decoder = ContinuousSITDecoder(
             config,
-            device=device,
-            dtype=dtype,
-        )
-        self.sparsity_geometry_projection = ConfiguredProjection(
-            5,
-            config.hidden_dim,
-            config.encoder_backbone.projection,
-            seed_offset=30000,
             device=device,
             dtype=dtype,
         )
@@ -260,6 +250,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             metadata_rows_per_document=(
                 self.encoder.maximum_single_row_metadata_token_count
+                + 3 * self.encoder.metadata_exact_row_token_capacity
             ),
         )
         backbone_band = allocate_sparse_attention_band_tensors(
@@ -749,6 +740,56 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         embedded[:span] = stage_term * live[:, None].to(embedded.dtype)
         return embedded
 
+    def _metadata_header_states(
+        self,
+        metadata_token_ids: torch.Tensor,
+        metadata_document_token_offsets: torch.Tensor,
+        document_capacity: int,
+    ) -> torch.Tensor:
+        """Pool each document's metadata_img token embeddings to one row.
+
+        The tokenized header (metadata RVQ series) is the sole source of
+        the estimators' field-prefix header: a per-document mean over the
+        token embeddings from the encoder's own metadata embedding table.
+        Capacity-shaped and graph-safe: tail tokens are masked, ids
+        clamped before lookup.
+        """
+
+        table = self.encoder.metadata_embedding.embedding
+        capacity = metadata_token_ids.shape[0]
+        positions = torch.arange(
+            capacity,
+            dtype=metadata_document_token_offsets.dtype,
+            device=metadata_token_ids.device,
+        )
+        document_of = (
+            torch.searchsorted(
+                metadata_document_token_offsets, positions, right=True
+            )
+            - 1
+        ).clamp(0, document_capacity - 1)
+        live = (
+            positions < metadata_document_token_offsets[-1]
+        ).to(table.weight.dtype)
+        ids = metadata_token_ids.clamp(
+            0, table.num_embeddings - 1
+        ).to(torch.int64)
+        embedded = table(ids) * live[:, None]
+        pooled = torch.zeros(
+            document_capacity,
+            embedded.shape[-1],
+            dtype=embedded.dtype,
+            device=embedded.device,
+        )
+        pooled.index_add_(0, document_of.to(torch.int64), embedded)
+        counts = torch.zeros(
+            document_capacity,
+            dtype=embedded.dtype,
+            device=embedded.device,
+        )
+        counts.index_add_(0, document_of.to(torch.int64), live)
+        return pooled / counts.clamp_min(1.0)[:, None]
+
     def _estimate_epsilon_ztc_program(
         self,
         estimator: EpsilonZTCFieldEstimator,
@@ -756,16 +797,18 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         states: torch.Tensor,
         execution: SparseTreeExecution,
         encoder_execution_layout: SparseMultiLODEncoderExecutionLayout,
-        index_workspace: SparseMultiLODIndexWorkspace,
+        header_states: torch.Tensor,
         rvq_sampling_temperatures: torch.Tensor,
         rvq_active_stage_counts: torch.Tensor,
         rvq_rng_state: torch.Tensor,
     ) -> tuple[EpsilonZTCFieldEstimate, torch.Tensor, torch.Tensor]:
-        """Apply the common field module once to one complete sparse stream."""
+        """Apply the common field module once to one complete sparse stream.
 
-        header_states = self.sparsity_geometry_projection(
-            index_workspace.field_geometry_log2
-        )
+        ``header_states`` are the pooled embeddings of the document's
+        metadata_img token series — the tokenized header IS the field
+        prefix; no hand-featurized geometry projection exists.
+        """
+
         packed = pack_causal_route_prefix(
             header_states,
             states,
@@ -1126,27 +1169,16 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         ground_truth = prepared.ground_truth_coefficients
         geometry = self._geometry_header(prepared)
         metadata = self.encoder.tokenize_metadata_rows(
-            prepared.metadata_rvq_rows
+            prepared.metadata_rvq_rows,
+            residual_emission=prepared.metadata_residual_flags,
         )
-        decoded_metadata_rows = PackedIntegerDescriptorRows(
-            values=metadata.decoded_values,
-            document_row_offsets=(
-                prepared.metadata_rvq_rows.document_row_offsets
-            ),
-        )
-        fresh_geometry_log2 = fill_field_geometry_log2(
-            workspace.indices, ground_truth.field_geometry
-        )
-        if fresh_geometry_log2 is not None:
-            # Compile-visible path: carry the fresh table in the index workspace
-            # value so every downstream reader sees it.
-            workspace = workspace._replace(
-                indices=workspace.indices._replace(
-                    field_geometry_log2=fresh_geometry_log2
-                )
-            )
+        # The framed header carries several rows per document; the scale
+        # program lives in each document's first (normalization) row.
+        decoded_normalization_rows = metadata.decoded_values[
+            0 :: prepared.metadata_rows_per_document
+        ].contiguous()
         document_scale_input_scales = sparse_scale_input_scales_from_metadata_rows(
-            decoded_metadata_rows,
+            decoded_normalization_rows,
             document_scale_counts=ground_truth.field_geometry[:, 4],
             scale_count=geometry.scale_count,
             fractional_bits=self.sparse_config.scale_normalization_fractional_bits,
@@ -1173,6 +1205,11 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             logical_row_count=ground_truth_layout.content_logical_terminal,
             source_index_base=source_execution.sequence_index_base,
         )
+        metadata_header_states = self._metadata_header_states(
+            metadata.token_ids,
+            metadata.document_token_offsets,
+            ground_truth.field_geometry.shape[0],
+        )
         a_estimate, a_header_states, a_packed_states = (
             self._estimate_epsilon_ztc_program(
                 self.a_epsilon_ztc_estimator,
@@ -1180,7 +1217,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 shallow_ground_truth,
                 source_execution,
                 ground_truth_layout,
-                workspace.indices,
+                metadata_header_states,
                 sparsity_operands.a_rvq_sampling_temperatures,
                 sparsity_operands.a_rvq_active_stage_counts,
                 sparsity_operands.a_rvq_rng_state,
@@ -1275,7 +1312,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 b_estimator_states,
                 a_route.execution,
                 a_layout,
-                workspace.indices,
+                metadata_header_states,
                 sparsity_operands.b_rvq_sampling_temperatures,
                 sparsity_operands.b_rvq_active_stage_counts,
                 sparsity_operands.b_rvq_rng_state,
@@ -1555,15 +1592,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         """
 
         geometry = encoding.geometry
-        fresh_geometry_log2 = fill_field_geometry_log2(
-            workspace.indices, geometry.values
-        )
-        if fresh_geometry_log2 is not None:
-            workspace = workspace._replace(
-                indices=workspace.indices._replace(
-                    field_geometry_log2=fresh_geometry_log2
-                )
-            )
         counted = decode_counted_epsilon_ztc_public_route(
             workspace=workspace.b_route,
             field_decode_workspace=workspace.route_field_decode,

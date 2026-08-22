@@ -216,8 +216,16 @@ class ContinuousSITEncoder(nn.Module):
     def tokenize_metadata_rows(
         self,
         metadata_rows: PackedIntegerDescriptorRows,
+        residual_emission: torch.Tensor | None = None,
     ) -> PackedIntegerMetadataTokens:
-        """Encode an already packed descriptor with the configured rate law."""
+        """Encode an already packed descriptor with the configured rate law.
+
+        ``residual_emission`` overrides the configured uniform flag with a
+        per-row plan: header rows carrying geometry, recipe operands, or
+        gauge programs are emitted with the exact residual so the public
+        decoder recovers them losslessly, while learned rows keep the
+        configured lossy rate.
+        """
 
         metadata_stage_counts = (
             self._rate_adaptive_metadata_stage_counts(metadata_rows)
@@ -229,15 +237,17 @@ class ContinuousSITEncoder(nn.Module):
                 device=metadata_rows.values.device,
             )
         )
-        return self.metadata_rvq(
-            metadata_rows,
-            metadata_stage_counts,
-            torch.full(
+        if residual_emission is None:
+            residual_emission = torch.full(
                 (metadata_rows.values.shape[0],),
                 self.config.metadata_rvq_emit_exact_residual,
                 dtype=torch.bool,
                 device=metadata_rows.values.device,
-            ),
+            )
+        return self.metadata_rvq(
+            metadata_rows,
+            metadata_stage_counts,
+            residual_emission,
         )
 
     def _rate_adaptive_metadata_stage_counts(
@@ -445,6 +455,20 @@ class ContinuousSITEncoder(nn.Module):
         if self.config.metadata_rvq_emit_exact_residual:
             return self.metadata_rvq.maximum_single_row_document_token_count
         return 4 + self.config.metadata_rvq_stage_count
+
+    @property
+    def metadata_exact_row_token_capacity(self) -> int:
+        """Grammar capacity of one exact-residual row, config flag aside."""
+
+        layout = self.metadata_rvq.token_layout
+        config = self.metadata_rvq.config
+        return (
+            4
+            + len(config.codebook_sizes)
+            + 1
+            + config.descriptor_width * config.exact_coordinate_max_digits
+            + config.descriptor_width * config.exact_residual_max_digits
+        )
 
     def project_counted_sparse_rows(
         self,
