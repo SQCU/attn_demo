@@ -63,7 +63,7 @@ rows/frame; natural series 428-4,402.
 Mechanism findings:
 1. P-T1's premise failed at the resampling residue: the canonical
    scene is static only to per-frame re-rounding of the shear shifts
-   (+-1 px row jitter whose pattern CHANGES每 frame), and that jitter
+   (+-1 px row jitter whose pattern CHANGES per frame), and that jitter
    is dense across cell borders, so the closed-loop innovation retains
    ~470 cells/frame at the absolute threshold — the cap, not the
    scene, set the rate.  The un-run fix direction (not registered, not
