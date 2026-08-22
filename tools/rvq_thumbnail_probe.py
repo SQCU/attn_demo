@@ -23,7 +23,7 @@ sub = {k[len(prefix):]: v for k, v in state.items() if k.startswith(prefix)}
 missing, unexpected = m.load_state_dict(sub, strict=False)
 print("missing:", [x for x in missing][:4], "unexpected:", [x for x in unexpected][:4])
 
-base = os.path.expanduser("~/attn_demo-edm/figures/training_evidence/sit_sparse_multilod_rvq_overfit_2min")
+base = os.path.expanduser(os.environ.get("PROBE_EVIDENCE", "~/attn_demo-edm/figures/training_evidence/sit_sparse_multilod_rvq_overfit_2min"))
 evals = sorted(glob.glob(os.environ.get("RVQ_PROBE_EVAL", base + "/final_*_live_b_only_draw_00/eval.json")))
 d = json.load(open(evals[-1]))
 transport = d["compact_route_transport"]
