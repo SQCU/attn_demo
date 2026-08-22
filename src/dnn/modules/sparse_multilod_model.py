@@ -110,6 +110,7 @@ from .spectral_image_tokenizer_decoder import (
 )
 from .spectral_image_tokenizer_encoder import (
     ContinuousSITEncoder,
+    METADATA_HEADER_ROW_TOKENS,
 )
 from .spectral_image_tokenizer_transformer import (
     PackedCausalTransformerWorkspace,
@@ -250,7 +251,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
             metadata_rows_per_document=(
                 self.encoder.maximum_single_row_metadata_token_count
-                + 3 * self.encoder.metadata_exact_row_token_capacity
+                + 3 * METADATA_HEADER_ROW_TOKENS
             ),
         )
         backbone_band = allocate_sparse_attention_band_tensors(

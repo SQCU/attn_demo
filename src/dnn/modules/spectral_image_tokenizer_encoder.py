@@ -28,6 +28,80 @@ from de_fault_transformer.packed_literal_prefix import (
 
 from src.data.model_tensor_packets import EncoderTensorPacket
 
+# Constant-length digit-literal header tokens (metadata_img delta 3):
+# framed header rows (geometry/ordering-law, recipe operands, gauge
+# pose) are emitted as fixed-digit base-256 literals in a reserved
+# vocabulary region above the metadata-RVQ grammar.  Constant token
+# count per row is a PREFIX-MACHINERY INVARIANT (arena capacity must
+# equal actual emission); the RVQ exact-residual varint grammar is
+# variable-length and therefore inadmissible here.
+METADATA_HEADER_DIGIT_RADIX = 256
+METADATA_HEADER_DIGITS_PER_FIELD = 8
+METADATA_HEADER_FIELDS = 7
+METADATA_HEADER_FIELD_BIAS = 1 << 62
+METADATA_HEADER_DIGIT_VOCABULARY = METADATA_HEADER_DIGIT_RADIX + 2
+
+
+def metadata_header_digit_tokens(
+    rows: torch.Tensor,
+    vocabulary_base: int,
+) -> torch.Tensor:
+    """Emit one framed header row as constant-length digit literals.
+
+    Layout per row: BEGIN, then METADATA_HEADER_FIELDS fields (columns
+    0..FIELDS-1 of the row, bias-shifted to non-negative) each as
+    METADATA_HEADER_DIGITS_PER_FIELD base-256 digits most-significant
+    first, then END.  Exactly invertible by radix arithmetic.
+    """
+
+    fields = rows[:, :METADATA_HEADER_FIELDS].to(torch.int64)
+    shifted = fields + METADATA_HEADER_FIELD_BIAS
+    shifts = torch.arange(
+        METADATA_HEADER_DIGITS_PER_FIELD - 1,
+        -1,
+        -1,
+        dtype=torch.int64,
+        device=rows.device,
+    ) * 8
+    digits = (shifted[:, :, None] >> shifts[None, None, :]) & 0xFF
+    digit_tokens = (
+        vocabulary_base + 2 + digits
+    ).reshape(rows.shape[0], -1)
+    begin = torch.full(
+        (rows.shape[0], 1),
+        vocabulary_base,
+        dtype=torch.int64,
+        device=rows.device,
+    )
+    end = begin + 1
+    return torch.cat((begin, digit_tokens, end), dim=1)
+
+
+def metadata_header_digit_values(
+    tokens: torch.Tensor,
+    vocabulary_base: int,
+) -> torch.Tensor:
+    """Invert ``metadata_header_digit_tokens`` exactly."""
+
+    digits = (
+        tokens[:, 1:-1].to(torch.int64) - vocabulary_base - 2
+    ).reshape(tokens.shape[0], METADATA_HEADER_FIELDS, -1)
+    shifts = torch.arange(
+        METADATA_HEADER_DIGITS_PER_FIELD - 1,
+        -1,
+        -1,
+        dtype=torch.int64,
+        device=tokens.device,
+    ) * 8
+    return (digits << shifts[None, None, :]).sum(
+        dim=-1
+    ) - METADATA_HEADER_FIELD_BIAS
+
+
+METADATA_HEADER_ROW_TOKENS = (
+    2 + METADATA_HEADER_FIELDS * METADATA_HEADER_DIGITS_PER_FIELD
+)
+
 from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_transformer import PackedCausalTransformer
 from .counted_coefficient_operands_triton import (
@@ -112,6 +186,7 @@ class ContinuousSITEncoder(nn.Module):
             PackedLiteralPrefixEmbeddingConfig(
                 vocabulary_size=(
                     self.metadata_rvq.token_layout.vocabulary_limit
+                    + METADATA_HEADER_DIGIT_VOCABULARY
                 ),
                 hidden_dim=config.hidden_dim,
             ),
@@ -220,43 +295,110 @@ class ContinuousSITEncoder(nn.Module):
     ) -> PackedIntegerMetadataTokens:
         """Encode an already packed descriptor with the configured rate law.
 
-        ``residual_emission`` overrides the configured uniform flag with a
-        per-row plan: header rows carrying geometry, recipe operands, or
-        gauge programs are emitted with the exact residual so the public
-        decoder recovers them losslessly, while learned rows keep the
-        configured lossy rate.
+        With ``residual_emission`` given, flagged rows are framed header
+        rows (geometry/ordering-law, recipe operands, gauge pose): they
+        are emitted as CONSTANT-LENGTH base-256 digit literals in the
+        reserved header vocabulary — exactly invertible, zero learned
+        stages, constant token count per row (a prefix-machinery
+        invariant) — while unflagged rows keep the learned RVQ grammar.
+        Auxiliary packet fields (row starts/ends, stage indices) retain
+        the RVQ part's tensors; nothing in the sparse path consumes
+        them.
         """
 
-        metadata_stage_counts = (
-            self._rate_adaptive_metadata_stage_counts(metadata_rows)
-            if self.config.metadata_rvq_rate_adaptive_stages
-            else torch.full(
-                (metadata_rows.values.shape[0],),
-                self.config.metadata_rvq_stage_count,
-                dtype=torch.int64,
-                device=metadata_rows.values.device,
-            )
-        )
         if residual_emission is None:
-            residual_emission = torch.full(
-                (metadata_rows.values.shape[0],),
+            metadata_stage_counts = (
+                self._rate_adaptive_metadata_stage_counts(metadata_rows)
+                if self.config.metadata_rvq_rate_adaptive_stages
+                else torch.full(
+                    (metadata_rows.values.shape[0],),
+                    self.config.metadata_rvq_stage_count,
+                    dtype=torch.int64,
+                    device=metadata_rows.values.device,
+                )
+            )
+            return self.metadata_rvq(
+                metadata_rows,
+                metadata_stage_counts,
+                torch.full(
+                    (metadata_rows.values.shape[0],),
+                    self.config.metadata_rvq_emit_exact_residual,
+                    dtype=torch.bool,
+                    device=metadata_rows.values.device,
+                ),
+            )
+
+        values = metadata_rows.values
+        device = values.device
+        flags = residual_emission.to(device=device, dtype=torch.bool)
+        offsets = metadata_rows.document_row_offsets
+        documents = offsets.shape[0] - 1
+        total_rows = values.shape[0]
+        rows_per_document = total_rows // max(documents, 1)
+        flags_matrix = flags.reshape(documents, rows_per_document)
+        # Constant per-document row plan is required (framing invariant).
+        learned_per_document = int((~flags_matrix[0]).sum())
+        header_per_document = rows_per_document - learned_per_document
+
+        learned_rows = PackedIntegerDescriptorRows(
+            values=values.reshape(documents, rows_per_document, -1)[
+                :, :learned_per_document
+            ].reshape(documents * learned_per_document, -1),
+            document_row_offsets=torch.arange(
+                documents + 1, dtype=torch.int64, device=device
+            )
+            * learned_per_document,
+        )
+        learned_stage_counts = torch.full(
+            (learned_rows.values.shape[0],),
+            self.config.metadata_rvq_stage_count,
+            dtype=torch.int64,
+            device=device,
+        )
+        rvq = self.metadata_rvq(
+            learned_rows,
+            learned_stage_counts,
+            torch.full(
+                (learned_rows.values.shape[0],),
                 self.config.metadata_rvq_emit_exact_residual,
                 dtype=torch.bool,
-                device=metadata_rows.values.device,
-            )
-        else:
-            # Exact header rows are pure literals: zero learned stages,
-            # so the residual stays as sparse as the row itself and the
-            # stage codebooks never see out-of-population descriptors.
-            metadata_stage_counts = torch.where(
-                residual_emission.to(metadata_stage_counts.device),
-                torch.zeros_like(metadata_stage_counts),
-                metadata_stage_counts,
-            )
-        return self.metadata_rvq(
-            metadata_rows,
-            metadata_stage_counts,
-            residual_emission,
+                device=device,
+            ),
+        )
+
+        header_values = values.reshape(documents, rows_per_document, -1)[
+            :, learned_per_document:
+        ].reshape(documents * header_per_document, -1)
+        header_tokens = metadata_header_digit_tokens(
+            header_values,
+            self.metadata_rvq.token_layout.vocabulary_limit,
+        ).reshape(documents, -1)
+
+        rvq_counts = rvq.document_token_offsets.diff()
+        rvq_capacity = int(rvq.token_ids.shape[0] // max(documents, 1))
+        rvq_tokens = rvq.token_ids.reshape(documents, rvq_capacity)
+        merged = torch.cat((rvq_tokens, header_tokens), dim=1)
+        merged_ids = merged.reshape(-1)
+        per_document = merged.shape[1]
+        merged_offsets = torch.arange(
+            documents + 1, dtype=torch.int64, device=device
+        ) * per_document
+
+        decoded = values.to(rvq.decoded_values.dtype).clone()
+        decoded.reshape(documents, rows_per_document, -1)[
+            :, :learned_per_document
+        ] = rvq.decoded_values.reshape(
+            documents, learned_per_document, -1
+        )
+        return PackedIntegerMetadataTokens(
+            token_ids=merged_ids,
+            document_token_offsets=merged_offsets,
+            row_token_starts=rvq.row_token_starts,
+            row_token_ends=rvq.row_token_ends,
+            stage_indices=rvq.stage_indices,
+            stage_counts=rvq.stage_counts,
+            codebook_fit_loss=rvq.codebook_fit_loss,
+            decoded_values=decoded,
         )
 
     def _rate_adaptive_metadata_stage_counts(

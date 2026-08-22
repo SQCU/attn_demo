@@ -293,18 +293,19 @@ def frame_sparse_multilod_header_rows(
     recipe_row[:, 4] = quantized(ground_truth.rejection_w_sibling_deviation)
     recipe_row[:, 5] = quantized(ground_truth.rejection_w_concentration)
 
-    plan = [normalization, geometry_row, recipe_row]
-    flags_plan = [False, True, True]
+    # The gauge row is ALWAYS framed (zero pose when no gauge program):
+    # a globally constant per-document row plan is a prefix-machinery
+    # invariant (arena capacity must equal actual emission).
+    gauge_row = torch.zeros(
+        documents, width, dtype=torch.int64, device=device
+    )
+    gauge_row[:, 0] = SPARSE_GAUGE_POSE_ROW_TAG
     if gauge_pose is not None:
-        gauge_row = torch.zeros(
-            documents, width, dtype=torch.int64, device=device
-        )
-        gauge_row[:, 0] = SPARSE_GAUGE_POSE_ROW_TAG
         gauge_row[:, 1:3] = (
             gauge_pose[:documents].to(torch.float64) * scale
         ).round().to(torch.int64)
-        plan.append(gauge_row)
-        flags_plan.append(True)
+    plan = [normalization, geometry_row, recipe_row, gauge_row]
+    flags_plan = [False, True, True, True]
 
     # Capacity contract: every header row keeps its populated
     # coordinates within the encoder's exact-literal payload bound
