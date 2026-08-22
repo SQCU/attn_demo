@@ -32,12 +32,27 @@ def main() -> None:
         "--sample-key", type=int, action="append", dest="sample_keys",
         help="override evaluation sample keys (repeatable)",
     )
+    parser.add_argument(
+        "--pinned-count-budget", type=int,
+        help="evaluation-owned rate operand: pin every document budget",
+    )
+    parser.add_argument(
+        "--dump-route-rows", action="store_true",
+        help="dump decoded (scale, ordinal) row addresses per document",
+    )
+    parser.add_argument(
+        "--draws", type=int,
+        help="override sampled_route_draws for this evaluation",
+    )
     arguments = parser.parse_args()
     evaluation_overrides = {
         name: value
         for name, value in (
             ("data_configuration", arguments.data_configuration),
             ("sample_keys", arguments.sample_keys),
+            ("pinned_count_budget", arguments.pinned_count_budget),
+            ("dump_route_rows", arguments.dump_route_rows or None),
+            ("sampled_route_draws", arguments.draws),
         )
         if value is not None
     }

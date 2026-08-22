@@ -438,6 +438,12 @@ def evaluate_checkpoint_envelope(
                 "rates": rates,
             })
     evaluation["evaluated_complete_scales"] = list(rates)
+    pinned_budget = evaluation.get("pinned_count_budget")
+    if pinned_budget is not None:
+        # Evaluation-owned rate operand (the reservation documented in
+        # _evaluation_source_configuration): pin every document's count
+        # budget so quality can be reported per rate point.
+        prepared.rejection_budget.fill_(int(pinned_budget))
     started = torch.cuda.Event(enable_timing=True)
     finished = torch.cuda.Event(enable_timing=True)
     with torch.no_grad():
@@ -652,6 +658,26 @@ def evaluate_checkpoint_envelope(
     decoded_counts = _row_counts(decoding.scale_document_offsets)
     target_total = int(terminal_host_scalar(references.logical_row_count))
     decoded_total = int(terminal_host_scalar(decoding.logical_row_count))
+    decoded_row_addresses = None
+    if evaluation.get("dump_route_rows"):
+        dump_documents = terminal_host_values(
+            decoding.document_ids[:decoded_total]
+        )
+        dump_scales = terminal_host_values(
+            decoding.scale_ids[:decoded_total]
+        )
+        dump_ordinals = terminal_host_values(
+            decoding.ordinals[:decoded_total]
+        )
+        decoded_row_addresses = {}
+        for row in range(decoded_total):
+            decoded_row_addresses.setdefault(
+                int(dump_documents[row]), []
+            ).append((int(dump_scales[row]), int(dump_ordinals[row])))
+        decoded_row_addresses = {
+            str(document): sorted(rows)
+            for document, rows in sorted(decoded_row_addresses.items())
+        }
     coefficient_relation = sparse_coefficient_reconstruction_relation(
         prediction_values=decoding.values,
         prediction_document_ids=decoding.document_ids,
@@ -761,6 +787,11 @@ def evaluate_checkpoint_envelope(
             "target_rows_by_document_and_scale": target_counts,
             "decoded_rows_by_document_and_scale": decoded_counts,
             "join_coverage": join_coverage,
+            **(
+                {"decoded_row_addresses_by_document": decoded_row_addresses}
+                if decoded_row_addresses is not None
+                else {}
+            ),
         },
         "continuous_rates": [
             {
