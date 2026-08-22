@@ -13,13 +13,14 @@ from src.dnn.modules.epsilon_ztc_field_rvq import EpsilonZTCFieldRVQ
 ckpt = os.path.expanduser(os.environ.get("RVQ_PROBE_CKPT", "~/attn_demo-edm/runs/sit_sparse_multilod_rvq_overfit_2min/final.pt"))
 sd = torch.load(ckpt, map_location="cuda", weights_only=False)
 state = sd["model_state"]
+prefix = "b_epsilon_ztc_estimator.rvq."
+sub = {k[len(prefix):]: v for k, v in state.items() if k.startswith(prefix)}
+stage_count, latent_dim = sub["fsq_down"].shape[0], sub["fsq_down"].shape[1]
 m = EpsilonZTCFieldRVQ(
-    12, 256, 128, 63, "finite_scalar_residual", None,
+    stage_count, 256, latent_dim, 63, "finite_scalar_residual", None,
     projection=IndependentProjectionConfig(backend="torch_bf16", bias=True),
     device="cuda", dtype=torch.bfloat16,
 ).cuda()
-prefix = "b_epsilon_ztc_estimator.rvq."
-sub = {k[len(prefix):]: v for k, v in state.items() if k.startswith(prefix)}
 missing, unexpected = m.load_state_dict(sub, strict=False)
 print("missing:", [x for x in missing][:4], "unexpected:", [x for x in unexpected][:4])
 
