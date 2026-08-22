@@ -30,6 +30,17 @@ from .sources.analytic_sparse_multilod import (
     stage_batch as stage_analytic_sparse_batch,
     statistics as analytic_sparse_statistics,
 )
+from .sources.spinner_sparse_documents import (
+    SpinnerBoardSource,
+    StagedSpinnerBatch,
+    acquire_batch as acquire_spinner_batch,
+    open_source as open_spinner_source,
+    plan_sample_ids as plan_spinner_sample_ids,
+    release_batch as release_spinner_batch,
+    retire_batch as retire_spinner_batch,
+    stage_batch as stage_spinner_batch,
+    statistics as spinner_statistics,
+)
 from .sources.sparse_ztc_chain import (
     SparseZTCChainSource,
     StagedSparseZTCChainBatch,
@@ -540,6 +551,14 @@ def open_sparse_multilod_data_module(
         statistics=SparseZTCChainSource.statistics,
         plan=plan_random_access_sample_ids,
     )
+    spinner = SparseCoefficientSourceFunctionals(
+        acquire=acquire_spinner_batch,
+        stage=stage_spinner_batch,
+        retire=retire_spinner_batch,
+        release=release_spinner_batch,
+        statistics=spinner_statistics,
+        plan=plan_spinner_sample_ids,
+    )
     video = SparseCoefficientSourceFunctionals(
         acquire=acquire_video_sparse_batch,
         stage=stage_video_sparse_batch,
@@ -555,6 +574,7 @@ def open_sparse_multilod_data_module(
         "tinystories_glyph_fields": (open_analytic_sparse_source, analytic),
         "mixture": (open_analytic_sparse_source, analytic),
         "video_sparse_documents": (open_video_sparse_source, video),
+        "spinner_boards": (open_spinner_source, spinner),
     }
     open_source, source_functionals = source_modules[
         str(values["modality"])
