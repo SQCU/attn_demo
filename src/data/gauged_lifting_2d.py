@@ -210,6 +210,7 @@ class PassGauge(NamedTuple):
     family: str
     omega: torch.Tensor | None
     omega2: torch.Tensor | None = None
+    multipliers: tuple[int, ...] | None = None
 
 
 IDENTITY_PASS = PassGauge("identity", None)
@@ -637,4 +638,87 @@ def _predict_even_taps(
                 even, j, axis
             )
         return prediction
+    if gauge.family == "harmonics_e":
+        # Composed annihilator for {DC} U {m omega : m in multipliers}:
+        # in root form prod_m (S^2 - 2 cos(m omega) S + 1) . (S - 1);
+        # realized here as the even-tap interpolating predict with
+        # 1 + 2 len(multipliers) symmetric taps w_j, j in [-M, M],
+        # solving  sum_j w_j = 1  (DC exact)  and, per tracked
+        # component,  sum_j w_j e^{i 2 j m omega} = e^{i m omega}
+        # (tone m omega predicted exactly at arbitrary phase).  The
+        # inverse is closed form (odd = raw + predict(evens)) —
+        # unconditionally stable for every gauge.
+        multipliers = gauge.multipliers
+        span = len(multipliers)
+        taps = 1 + 2 * span
+        offsets = tuple(range(-span, span + 1))
+        omega_flat = gauge.omega.reshape(-1)
+        cells = omega_flat.shape[0]
+        system = torch.empty(cells, taps, taps, dtype=torch.float64)
+        target = torch.empty(cells, taps, dtype=torch.float64)
+        system[:, 0, :] = 1.0
+        target[:, 0] = 1.0
+        for row, m in enumerate(multipliers):
+            m_omega = m * omega_flat
+            for column, j in enumerate(offsets):
+                system[:, 1 + 2 * row, column] = torch.cos(
+                    2.0 * j * m_omega
+                )
+                system[:, 2 + 2 * row, column] = torch.sin(
+                    2.0 * j * m_omega
+                )
+            target[:, 1 + 2 * row] = torch.cos(m_omega)
+            target[:, 2 + 2 * row] = torch.sin(m_omega)
+        weights = torch.linalg.solve(system, target.unsqueeze(-1))
+        weights = weights.squeeze(-1).reshape(*gauge.omega.shape, taps)
+        prediction = torch.zeros_like(even)
+        for column, j in enumerate(offsets):
+            prediction = prediction + weights[..., column] * _shift_even(
+                even, j, axis
+            )
+        return prediction
     raise ValueError(f"unknown even-tap family {gauge.family!r}")
+
+
+def checkerboard_program(
+    size: int,
+    levels: int,
+    theta: float,
+    shear: float,
+    period_px: float,
+    *,
+    harmonics: tuple[int, ...] = (1, 3, 5),
+) -> GaugeProgram2D:
+    """Harmonic-cascade program for a canonical square-wave checkerboard.
+
+    The board oscillates on BOTH axes, so the y pass and both x passes
+    carry the harmonic even-tap family at the transported rate
+    omega_k = 2 pi 2^k / period_px with roots {DC} U {m omega_k}.
+    """
+
+    level_gauges: list[LevelGauge] = []
+    span = len(harmonics)
+    for k in range(levels):
+        grid = size >> k
+        half = grid // 2
+        if half < 2 * span + 1:
+            level_gauges.append(IDENTITY_LEVEL)
+            continue
+        omega = 2.0 * math.pi * (1 << k) / period_px
+
+        def _pass(shape):
+            return PassGauge(
+                "harmonics_e",
+                torch.full(shape, omega, dtype=torch.float64),
+                None,
+                tuple(harmonics),
+            )
+
+        level_gauges.append(
+            LevelGauge(
+                y=_pass((half, grid)),
+                x_low=_pass((half, half)),
+                x_high=_pass((half, half)),
+            )
+        )
+    return GaugeProgram2D(theta, shear, tuple(level_gauges))

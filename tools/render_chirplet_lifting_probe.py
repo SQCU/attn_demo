@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 import src.data.ffmpeg_guard  # noqa: F401  (kills stray ffmpeg spawns)
 
 from src.data.gauged_lifting_2d import (
+    checkerboard_program,
     grating_program,
     GaugeProgram2D,
     analyze_gauged,
@@ -233,8 +234,7 @@ def run_measurements(arguments) -> None:
         )
 
     for sink in sinks.values():
-        sink.stdin.close()
-        sink.wait()
+        sink.close()
 
     def series(key):
         return [record[key] for record in per_frame]
@@ -524,7 +524,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--stage",
-        choices=("measure", "realae", "spacetime", "grating"),
+        choices=("measure", "realae", "spacetime", "grating", "checker"),
         default="measure"
     )
     parser.add_argument(
@@ -544,6 +544,8 @@ def main() -> None:
         run_spacetime(arguments)
     elif arguments.stage == "grating":
         run_grating(arguments)
+    elif arguments.stage == "checker":
+        run_checker(arguments)
     else:
         run_realae(arguments)
 
@@ -713,8 +715,7 @@ def run_spacetime(arguments) -> None:
         per_frame.append(record)
 
     for sink in sinks.values():
-        sink.stdin.close()
-        sink.wait()
+        sink.close()
 
     def mean(values):
         return sum(values) / max(1, len(values))
@@ -996,6 +997,181 @@ def run_grating(arguments) -> None:
         report[content] = entry
 
     (out / "grating_receipt.json").write_text(
+        json.dumps(report, indent=2)
+    )
+    print(json.dumps(report, indent=2))
+
+
+# ---------------------------------------------------------------------------
+# V3: the original checkerboard at an incommensurate fundamental, with
+# harmonic roots (reports/chirplet_lifting_v3_20260821.md).
+# ---------------------------------------------------------------------------
+
+_V3_PERIOD = 21.2  # px; 5.3 cells of 4 px, incommensurate with 512.
+
+
+def render_checker(
+    frame_index: int,
+    frame_count: int,
+    size: int,
+    period_px: float,
+) -> tuple[torch.Tensor, float, float]:
+    """Rotated/sheared 2-D parity checkerboard, incommensurate period."""
+
+    progress = frame_index / frame_count
+    theta = 2.0 * math.pi * progress
+    shear = 0.6 * math.sin(2.0 * math.pi * 3.0 * progress)
+    supersize = size * 2
+    coordinates = torch.linspace(
+        -1.0, 1.0, supersize, dtype=torch.float64
+    )
+    grid_y, grid_x = torch.meshgrid(
+        coordinates, coordinates, indexing="ij"
+    )
+    cos_t = math.cos(-theta)
+    sin_t = math.sin(-theta)
+    rotated_x = cos_t * grid_x - sin_t * grid_y
+    rotated_y = sin_t * grid_x + cos_t * grid_y
+    board_x = rotated_x - shear * rotated_y
+    board_y = rotated_y
+    half_units = period_px / size  # half period in [-1, 1] units.
+    parity = (
+        torch.floor(board_x / half_units) + torch.floor(board_y / half_units)
+    ).remainder(2.0)
+    pooled = parity.view(size, 2, size, 2).mean(dim=(1, 3))
+    return pooled, theta, shear
+
+
+def interior_band_energy_margin(
+    details, levels: tuple[int, ...], margin: int
+) -> float:
+    total = 0.0
+    for level in levels:
+        for plane in details[level]:
+            total += float((plane[margin:, margin:] ** 2).sum())
+    return total
+
+
+def run_checker(arguments) -> None:
+    out = arguments.output_directory
+    out.mkdir(parents=True, exist_ok=True)
+    size = arguments.size
+    levels = arguments.levels
+    frames = arguments.frames
+    margin = 3  # seven-tap settle: interior index >= 3 (registered).
+
+    frame0, _, _ = render_checker(0, frames, size, _V3_PERIOD)
+    budget = _knee_budget(frame0, levels)
+
+    sinks = {
+        name: open_encoder(out / f"{name}.mp4", size, 24)
+        for name in (
+            "gt_c",
+            "ztc_identity_c",
+            "ztc_single_c",
+            "ztc_harmonic_c",
+        )
+    }
+    band = {"identity": [], "single": [], "harmonic": [],
+            "harmonic_full": []}
+    mse = {name: [] for name in sinks if name != "gt_c"}
+    w1 = {name: [] for name in mse}
+
+    for index in range(frames):
+        frame, theta, shear = render_checker(
+            index, frames, size, _V3_PERIOD
+        )
+        passes = gauge_passes(theta, shear, size)
+        canonical = apply_passes(frame, passes)
+        write_frame(sinks["gt_c"], frame)
+
+        base_approx, base_details = analyze(canonical, levels)
+        band["identity"].append(
+            interior_band_energy_margin(base_details, _V2_BAND, margin)
+        )
+        programs = {
+            "single": checkerboard_program(
+                size, levels, theta, shear, _V3_PERIOD, harmonics=(1,)
+            ),
+            "harmonic": checkerboard_program(
+                size, levels, theta, shear, _V3_PERIOD
+            ),
+        }
+        documents = {}
+        for name, program in programs.items():
+            approximation, details = analyze_gauged(
+                canonical, levels, program
+            )
+            documents[name] = (approximation, details, program)
+            band[name].append(
+                interior_band_energy_margin(details, _V2_BAND, margin)
+            )
+            if name == "harmonic":
+                band["harmonic_full"].append(
+                    band_energy(details, _V2_BAND)
+                )
+
+        def emit(sink_name, approximation, details, program):
+            maxima = descendant_maxima(details)
+            masks = budget_masks(maxima, budget)
+            if program is None:
+                decoded = synthesize(
+                    approximation, truncate(details, masks)
+                )
+            else:
+                decoded = synthesize_gauged(
+                    approximation, truncate(details, masks), program
+                )
+            decoded = invert_passes(decoded, passes)
+            write_frame(sinks[sink_name], decoded)
+            mse[sink_name].append(pixel_mse(frame, decoded))
+            w1[sink_name].append(
+                histogram_w1(frame[..., None], decoded[..., None])
+            )
+
+        emit("ztc_identity_c", base_approx, base_details, None)
+        emit("ztc_single_c", *documents["single"])
+        emit("ztc_harmonic_c", *documents["harmonic"])
+
+    for sink in sinks.values():
+        sink.close()
+
+    def mean(values):
+        return sum(values) / max(1, len(values))
+
+    identity = mean(band["identity"])
+    single = mean(band["single"])
+    harmonic = mean(band["harmonic"])
+    full = mean(band["harmonic_full"])
+    report = {
+        "budget": budget,
+        "band_interior_mean": {
+            "identity": identity,
+            "single": single,
+            "harmonic": harmonic,
+            "harmonic_full_band": full,
+        },
+        "p_v3a_identity_over_harmonic_interior": identity
+        / max(harmonic, 1e-30),
+        "p_v3a_boundary_tax": (full - harmonic) / max(full, 1e-30),
+        "p_v3b_identity_over_single": identity / max(single, 1e-30),
+        "p_v3b_single_over_harmonic": single / max(harmonic, 1e-30),
+        "mse_mean": {key: mean(value) for key, value in mse.items()},
+        "w1_mean": {key: mean(value) for key, value in w1.items()},
+        "p_v3c_mse_identity_over_harmonic": mean(
+            mse["ztc_identity_c"]
+        )
+        / max(mean(mse["ztc_harmonic_c"]), 1e-30),
+        "p_v3c_beats_fraction": mean(
+            [
+                1.0 if g < i else 0.0
+                for g, i in zip(
+                    mse["ztc_harmonic_c"], mse["ztc_identity_c"]
+                )
+            ]
+        ),
+    }
+    (out / "checker_receipt.json").write_text(
         json.dumps(report, indent=2)
     )
     print(json.dumps(report, indent=2))
