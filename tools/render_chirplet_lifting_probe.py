@@ -529,8 +529,6 @@ def main() -> None:
         run_realae(arguments)
 
 
-if __name__ == "__main__":
-    main()
 
 
 # ---------------------------------------------------------------------------
@@ -726,3 +724,7 @@ def run_spacetime(arguments) -> None:
             {k: v for k, v in report.items() if k != "per_frame"}, indent=2
         )
     )
+
+
+if __name__ == "__main__":
+    main()
