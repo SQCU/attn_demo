@@ -23,6 +23,50 @@ invertible and Parseval-exact per the 2026-08-20 gauged-carrier pilot.
   init-contractive speckle; the gauge program (theta, shear per frame)
   rides as header-operand metadata beside the stream, never in payload.
 
-## Results
+## Results (runs on ws-2; figures/evidence_mirror/gauged_truncation/)
 
-(filled after the runs; verdicts scored against the registrations above)
+**P-G1: REFUTED.** Gauged mid-anchor rows are NOT pose-flat: 428 ->
+5,436 total (interior-only 4 -> 1,418, vs identity interior 4 ->
+1,114). Mechanism: the board is rendered with per-pose anti-aliasing
+(2x supersample + pool), so posed content is not lattice-transportable;
+the exact permutation canonicalizes GEOMETRY, not SAMPLING — pose-
+dependent aliasing residue populates fine-scale edge cells (plus wrap
+seams at borders). The registered premise over-extended the pilot's
+exact-transport result (valid for coarsest-cell translations) to
+resampled rotations.
+
+**P-G2: CONFIRMED, both halves.** At matched budget (507 rows,
+identity-aligned level): equal at aligned poses (MSE 0.00000 both,
+frames 0 and 96); gauged strictly better on 190/190 off-axis frames —
+MSE 0.0088 vs 0.0392 (4.4x), hist-W1 0.0177 vs 0.0466 (2.6x). Viewed
+kymographs: identity-budget shows blocky AXIS-ALIGNED coarsening
+exactly in the curved (off-pose) trajectory regions; gauged-budget is
+near-indistinguishable from gt through the whole schedule at the same
+row budget — degradation tracks the content's pose, as registered.
+
+**P-G3: CONFIRMED.** Gauged documents flow through run_realae with the
+IDENTICAL module inventory (the run_realae docstring inventory:
+project_scale_values -> IndependentInputProjectionBank, backbone,
+latent_projection, decoder.latent_embedding, metadata_embedding,
+decoder backbone, project_content_rows) and zero mechanism or shape
+accommodation — the gauged mode touches only data-boundary image ops
+(canonicalize pre-analysis, invert post-synthesis). Output is the same
+init-contractive speckle class (brightness mean 5.1e-4). The gauge
+program (theta, shear per frame, 192 entries) rides as header-operand
+metadata in the receipt, not in any payload.
+
+**Video inventory (ws-2 ffmpeg/x264):** gt 963,005; ztc_identity_mideps
+963,472; ztc_gauged_mideps 964,363; ztc_identity_budget 426,246 (heavy
+truncation destroys content, compresses small); ztc_gauged_budget
+1,306,536 (detail preserved); autoencode_realae_gauged 7,838,266 (ztc
+variant byte-identical — output-relative rms keeps everything).
+
+**Reading.** The demonstration the chirplet conversation presumed now
+exists in the checkable medium: at equal rate, the gauged lifting
+family preserves what the identity basis shatters, failure tracks the
+content's pose rather than the lattice axes, and the machinery is
+basis-indifferent with the gauge as transmitted metadata. The refuted
+P-G1 sharpens the object: canonicalization buys per-ROW efficiency
+(what each retained row explains), not raw row-count flatness, because
+sampling residue is not gauge-transportable — the honest boundary of
+the exact-transport theorem.
