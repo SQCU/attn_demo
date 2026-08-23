@@ -14,8 +14,9 @@ as limits on the mechanism rather than promoting the inventory demonstrations
 to integration evidence.
 
 Commit `5e223531` implements learned ragged RVQ header framing and ordered
-estimator-prefix consumption.  Commits `5758964f` and `6361ece3` add ragged
-metadata-prefix dropout and source-declared metadata capacity respectively;
+estimator-prefix consumption.  Commits `5758964f`, `6361ece3`, and `7ed2a94f`
+add ragged metadata-prefix dropout, source-declared metadata capacity, and
+ceiling-partial spinner Morton correction respectively;
 spinner declares one public pose row, current other sources declare zero, and
 spinner candidates are emitted as a flat relation rather than a same-shape
 document raster batch.  No campaign has executed those changes.  They do not

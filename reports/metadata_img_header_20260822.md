@@ -33,6 +33,9 @@ sources declare none.  The same commit emits spinner candidates as one flat
 row relation, never a same-shape document raster batch.  These are source and
 capacity corrections, not campaign evidence.  Recovered-program synthesis is
 still absent, so spinner/gauge integration and chirp remain blocked.
+Commit `7ed2a94f` additionally repairs Morton packing for ceiling partial
+bricks and the modeltrue evaluator's metadata-capacity call; neither repair has
+accelerator evidence yet.
 
 Commit `6c8f2c02` also deletes the handwritten base-256/radix address embeddings
 and uses one learned RVQ query with standard scale/Morton RoPE phases in the

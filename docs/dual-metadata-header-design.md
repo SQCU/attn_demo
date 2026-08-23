@@ -23,6 +23,8 @@ not a same-shape document raster batch.  No token program is recovered for
 synthesis and no campaign has exercised these changes; chirp and
 gauged-lifting remain coefficient-mechanics ablations, not learned-token
 integration.
+Commit `7ed2a94f` repairs ceiling-partial Morton packing and the modeltrue
+spinner capacity call without changing that unexecuted integration boundary.
 
 Commit `6c8f2c02` also deletes the handwritten byte/radix `EmbeddingBag` address
 path.  Its replacement rotates one learned RVQ program query with the

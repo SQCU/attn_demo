@@ -19,6 +19,8 @@ same-shape document raster batch.  No decoded token program is recovered for
 gauged synthesis, and no campaign has executed this path.  The receipt-level
 gauge metadata below therefore remains mechanics evidence, not proof of
 end-to-end token transport.
+Commit `7ed2a94f` repairs ceiling-partial Morton packing and the modeltrue
+spinner capacity call; it supplies no missing recovery or synthesis result.
 
 ## Registered predictions (committed BEFORE any run, 2026-08-21)
 

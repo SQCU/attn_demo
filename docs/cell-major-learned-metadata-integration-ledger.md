@@ -90,7 +90,8 @@ Completion requires all of the following:
   analysis.  The bounded transient raster remains source-local and is not a
   dense data-module publication; execution evidence is still required.
 
-Commits `5e223531` and `6c8f2c02` contain the reviewed source.  The default
+Commits `5e223531`, `6c8f2c02`, `6361ece3`, and `7ed2a94f` contain the reviewed
+source, including the final ceiling-partial Morton scatter.  The default
 remains `component_major_cell_minor`; `cell_major_component_minor` is only the
 named candidate.  The implementation has not been exercised on an accelerator,
 so this section cannot be `[ X ]`.
@@ -148,9 +149,11 @@ three series are accepted, the default reference remains closed.
 Commit `6c8f2c02` adds six recursive configurations: planar reference and
 cell-major candidate for spinner gray/iso, analytic dragon, and mixed
 dragon/text.  The candidate in each pair inherits its reference and changes
-only scalar order and artifact destinations.  Static inspection confirms the
-declared recursive pair structure; typed configuration construction and every
-campaign remain blocked on this host's missing Triton package.
+only scalar order and artifact destinations.  The committed backend-free
+configuration composer resolved all six arms to 600 seconds with exact parser
+residuals enabled and the matched source retained within each pair.  Typed
+configuration construction and every campaign remain blocked on this host's
+missing Triton package.
 `counted_scalar_metric_space` is wired into both fixed- and open-depth
 checkpoint evaluators and reports expected, retained, and missing scalars plus
 partial-row energy by orientation and channel.  Commit `5758964f` additionally
@@ -292,6 +295,13 @@ complete the section: commit `6361ece3` has removed same-shape frame stacking
 in favor of a flat Triton-rendered doc-major transient carrier, but its
 analysis is still ordinary Haar, decoded metadata does not drive synthesis,
 and no selected sparse source consumes a chirp or gauged-lifting program.
+Commit `7ed2a94f` corrects the spinner's Morton source/destination relation for
+ceiling partial bricks and supplies source-owned metadata capacity to its
+modeltrue evaluator.  Component-major partial rows intentionally retain the
+approved reference's measurable limitation: one contiguous scalar prefix
+cannot preserve strided later component planes.  The cell-major candidate is
+the law that makes the same counted ABI cell-complete; no mask or support ABI
+was added to conceal that distinction.
 
 ## [ / ] 8. Correct implementation and evidence reports
 
@@ -316,7 +326,7 @@ Completion requires:
 - [ ] attach commit IDs, execution recipes, artifact locations, metric rows,
   and user acceptance verdicts to every `[ X ]` campaign item.
 
-Commits `5e223531` and `6c8f2c02` correct
+Commits `5e223531`, `6c8f2c02`, `5758964f`, `6361ece3`, and `7ed2a94f` correct
 `reports/metadata_img_header_20260822.md`,
 `docs/dual-metadata-header-design.md`,
 `reports/gauged_truncation_20260821.md`,
@@ -361,19 +371,24 @@ the admission gate, or bypass source-owned sampling and packed ragged ABIs.
 - `6361ece3` committed source-owned metadata-capacity propagation through
   execution/export/evaluation paths and the flat Triton spinner renderer before
   execution.
-- The unauthorized-test scan was empty before both implementation commits;
+- `7ed2a94f` committed the missing modeltrue capacity call, correct
+  Morton-ordinal partial-row scatter, ledger reconciliation, and the five
+  corrected reports before execution.
+- The unauthorized-test scan was empty before the implementation commits;
   no test was added and pytest was not invoked.
-- Static configuration review identifies six committed recursive campaign
-  arms.  Typed configuration construction did not run, so the claimed
-  600-second resolution, residual setting, source/profile inheritance, and
-  artifact destinations are configuration intent rather than a loading
-  receipt.
+- The repository's committed backend-free configuration composer loaded all
+  six recursive scalar-order arms and the named metadata-prefix-dropout arm.
+  Every arm resolved to 600 seconds and exact parser residuals; each scalar
+  pair retained its source, only the scalar order changed between reference
+  and candidate, and only the named dropout arm enabled adaptive metadata
+  stages.  This is a composition receipt, not typed construction or campaign
+  evidence.
 - Typed model-configuration construction could not start because this local
   `.venv` has no `triton` module.  This is an environment blocker, not a passed
   model-construction result.
 - The selected cell-major source-shape comparison is
   6,233 lines/162 definitions/151 normalized behaviors/96 call edges before,
-  versus 6,743/171/159/105 after.  The tool reports
+  versus 6,798/169/158/104 after.  The tool reports
   `MEANDERING_QUA_MEANDERING`, a 143-line counted metric relation, and literal
   dispatch growth.  The growth buys the two explicit scalar laws across
   heterogeneous backends plus the pre-authorized metric space; it remains
@@ -382,7 +397,7 @@ the admission gate, or bypass source-owned sampling and packed ragged ABIs.
   pre-change snapshot.  Its current absolute scan covers
   `spinner_sparse_documents.py`, `sparse_multilod_autoencoding.py`,
   `sit_capacity_execution.py`, `sit_sparse_multilod_checkpoint_evaluation.py`,
-  `sparse_multilod_model.py`, and `spectral_image_tokenizer_encoder.py`: 5,265
+  `sparse_multilod_model.py`, and `spectral_image_tokenizer_encoder.py`: 5,279
   lines, 124 definitions, 114 normalized behaviors, and 89 quotient (90 raw)
   call edges.  It reports `MEGAFILE_GRAVITY`, `FUNCTION_THICKET`, existing
   `BEHAVIOR_COSPLAY` among coefficient-program lifecycle methods,
