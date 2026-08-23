@@ -37,6 +37,7 @@ cuda = [
     # selection on Linux with its compiler instead of installing a second CUDA
     # generation.
     "cuda-toolkit[nvcc]==13.0.3; sys_platform == 'linux'",
+    "ninja>=1.13; sys_platform == 'linux'",
     "PyNvVideoCodec==2.2.0; sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
 
