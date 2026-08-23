@@ -320,6 +320,25 @@ def evaluate_checkpoint_envelope(
     rows_per_scale = tuple(
         sum(values) for values in positions_per_scale_by_document
     )
+    lane_rows_by_projection = (
+        sum(
+            rows * layout.channels
+            for rows, layout in zip(
+                positions_per_scale_by_document[0],
+                references.layouts,
+                strict=True,
+            )
+        ),
+        sum(
+            rows * layout.channels
+            for scale_rows in positions_per_scale_by_document[1:]
+            for rows, layout in zip(
+                scale_rows,
+                references.layouts,
+                strict=True,
+            )
+        ),
+    )
     reported_configuration = dict(configuration)
     reported_configuration["evaluation"] = evaluation
     report = {
@@ -359,8 +378,8 @@ def evaluate_checkpoint_envelope(
         "literal_metadata_transport": metadata_transport,
         "projection_execution": projection_execution_report(
             model_values,
-            tuple(int(value) for value in envelope["patch_dimensions"]),
-            rows_per_scale,
+            model.config.patch_dimensions,
+            lane_rows_by_projection,
         ),
         "continuous_rates": [
             {

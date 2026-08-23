@@ -33,9 +33,9 @@ def _operation(
 def projection_execution_report(
     model_configuration: Mapping[str, object],
     patch_dimensions: Sequence[int],
-    rows_per_scale: Sequence[int],
+    lane_rows_by_projection: Sequence[int],
 ) -> dict[str, object]:
-    """Count projection launches and arithmetic eligible for SM120 2:4 speedup.
+    """Count shared lane-projection arithmetic eligible for SM120 2:4 speedup.
 
     NVIDIA's sparse NVFP4 path retains two adjacent pairs from every four
     pairs.  It is scalar-equivalent to 2:4 support while using the hardware's
@@ -49,18 +49,18 @@ def projection_execution_report(
     operations = []
     if factorization is None:
         backend = str(independent["backend"])
-        for scale, (dimension, rows) in enumerate(
-            zip(patch_dimensions, rows_per_scale, strict=True)
+        for projection, (dimension, rows) in enumerate(
+            zip(patch_dimensions, lane_rows_by_projection, strict=True)
         ):
             operations.append(_operation(
-                name=f"encoder.scale_{scale}.projection",
+                name=f"encoder.coefficient_type_{projection}.projection",
                 backend=backend,
                 rows=int(rows),
                 input_dimension=int(dimension),
                 output_dimension=hidden_dimension,
             ))
             operations.append(_operation(
-                name=f"decoder.scale_{scale}.projection",
+                name=f"decoder.coefficient_type_{projection}.projection",
                 backend=backend,
                 rows=int(rows),
                 input_dimension=hidden_dimension,
@@ -73,18 +73,18 @@ def projection_execution_report(
         group_indices = tuple(
             int(value) for value in factorization["group_indices"]
         )
-        for scale, (dimension, rows) in enumerate(
-            zip(patch_dimensions, rows_per_scale, strict=True)
+        for projection, (dimension, rows) in enumerate(
+            zip(patch_dimensions, lane_rows_by_projection, strict=True)
         ):
             operations.append(_operation(
-                name=f"encoder.scale_{scale}.strip",
+                name=f"encoder.coefficient_type_{projection}.strip",
                 backend=strip_backend,
                 rows=int(rows),
                 input_dimension=int(dimension),
                 output_dimension=rank,
             ))
             operations.append(_operation(
-                name=f"decoder.scale_{scale}.strip",
+                name=f"decoder.coefficient_type_{projection}.strip",
                 backend=strip_backend,
                 rows=int(rows),
                 input_dimension=rank,
@@ -94,7 +94,7 @@ def projection_execution_report(
             rows = sum(
                 int(rows)
                 for rows, assigned in zip(
-                    rows_per_scale,
+                    lane_rows_by_projection,
                     group_indices,
                     strict=True,
                 )
