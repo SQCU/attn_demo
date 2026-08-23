@@ -29,7 +29,6 @@ def video_sparse_publication_signature(
     target_coarsest_dimension: int,
     minimum_levels: int,
     cells_per_brick: int,
-    contribution_rows_per_macroblock_scale: int,
     packet_capacity: int,
     publication_document_capacity: int,
 ) -> tuple[int, ...]:
@@ -45,7 +44,6 @@ def video_sparse_publication_signature(
         target_coarsest_dimension,
         minimum_levels,
         cells_per_brick,
-        contribution_rows_per_macroblock_scale,
         publication_document_capacity,
     )
 
@@ -63,7 +61,6 @@ def prepare_video_sparse_publication(
     target_coarsest_dimension: int,
     minimum_levels: int,
     cells_per_brick: int,
-    contribution_rows_per_macroblock_scale: int,
     unspecified_matrix_coefficients: int,
     unspecified_full_range: bool,
     epsilon_anchors: torch.Tensor,
@@ -89,14 +86,11 @@ def prepare_video_sparse_publication(
             packet_count=packet_capacity,
             image_height=image_height,
             image_width=image_width,
-            coefficient_budget=coefficient_budget // 2,
+            coefficient_budget=coefficient_budget,
             scale_count=scale_count,
             target_coarsest_dimension=target_coarsest_dimension,
             minimum_levels=minimum_levels,
             cells_per_brick=cells_per_brick,
-            contribution_rows_per_macroblock_scale=(
-                contribution_rows_per_macroblock_scale
-            ),
         )
         if prior is None
         else prior.batch.query

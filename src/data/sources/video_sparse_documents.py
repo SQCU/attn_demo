@@ -127,9 +127,6 @@ def open_source(
         program_rows_per_encoded_byte=tuple(
             int(value) for value in direct["program_rows_per_encoded_byte"]
         ),
-        contribution_rows_per_macroblock_scale=int(
-            direct["contribution_rows_per_macroblock_scale"]
-        ),
         unspecified_matrix_coefficients=int(
             direct["unspecified_matrix_coefficients"]
         ),
@@ -212,9 +209,6 @@ def stage_batch(
         target_coarsest_dimension=source.target_coarsest_dimension,
         minimum_levels=source.minimum_levels,
         cells_per_brick=source.serialization.cells_per_brick,
-        contribution_rows_per_macroblock_scale=(
-            source.contribution_rows_per_macroblock_scale
-        ),
         packet_capacity=packet_capacity,
         publication_document_capacity=source.publication_window_documents,
     )
@@ -238,9 +232,6 @@ def stage_batch(
             target_coarsest_dimension=source.target_coarsest_dimension,
             minimum_levels=source.minimum_levels,
             cells_per_brick=source.serialization.cells_per_brick,
-            contribution_rows_per_macroblock_scale=(
-                source.contribution_rows_per_macroblock_scale
-            ),
             unspecified_matrix_coefficients=(
                 source.unspecified_matrix_coefficients
             ),

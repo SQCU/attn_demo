@@ -136,6 +136,15 @@ epsilon/ZTC truncation are not separate ontology or control paths; both are
 ways the compiled predicate assigns survival probability to coefficient
 addresses before one counted compaction.
 
+The publication allocator derives its contribution capacity from the literal
+budgeted Morton bricks and their power-of-two quadrant spans.  A half-span
+smaller than one macroblock intersects at most one macroblock per axis; a
+larger aligned half-span intersects exactly `half_span / 16`.  Summing that
+bound over the selected bricks replaces the former hand-authored
+rows-per-macroblock-scale multiplier.  The same configured row budget is used
+to compile candidates and to reject them; there is no hidden half-budget
+prefix.
+
 Two coefficient arenas and two encoded/program/sample superwindow slots are
 double buffered.  Ready and reuse ownership is carried by CUDA events.  The
 consumer receives a zero-copy counted coefficient relation and never observes

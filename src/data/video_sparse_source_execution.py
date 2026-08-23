@@ -128,9 +128,7 @@ def issue_sample_superwindow(
         sample = stage_video_sparse_sample_superwindow(
             resident,
             source.corpus,
-            coefficient_budget=(
-                int(source.rejection_family.budget_bounds[1]) // 2
-            ),
+            coefficient_budget=int(source.rejection_family.budget_bounds[1]),
             scale_count=scale_count,
             target_coarsest_dimension=source.target_coarsest_dimension,
             minimum_levels=source.minimum_levels,
