@@ -1,5 +1,5 @@
 #include "avc_program_cuda.cuh"
-#include "avc_prediction_dependency_geometry_cuda.cuh"
+#include "avc_sample_task_dependencies_cuda.cuh"
 #include "avc_slice_headers.h"
 #include "avc_sparse_demand_cuda.cuh"
 
@@ -106,7 +106,6 @@ __global__ void close_avc_prediction_dependencies_kernel(
     std::int64_t slice_capacity,
     std::int64_t topology_macroblocks_per_packet,
     const std::int64_t* slice_reference_ids,
-    std::int64_t nal_capacity,
     const std::int64_t* packet_image_sizes,
     std::int64_t packet_capacity,
     AvcDependencyClosure closure,
@@ -138,6 +137,19 @@ __global__ void close_avc_prediction_dependencies_kernel(
   }
   grid.sync();
   std::int64_t frontier_count = *initial_unique_count;
+  const AvcSparseSampleStorage dependency_storage{
+      closure.hash_keys,closure.hash_rows,closure.hash_capacity,
+      closure.unique_keys,closure.unique_sample_requirements,
+      closure.unique_capacity,nullptr,nullptr,
+      topology_macroblocks,topology_macroblock_capacity,
+      topology_macroblocks_per_packet,packet_image_sizes,packet_capacity,
+      closure.status};
+  const AvcSamplePredictionMetadata dependency_metadata{
+      slices,slice_capacity,nullptr,0,nullptr,nullptr,nullptr,nullptr,
+      slice_reference_ids,nullptr,nullptr};
+  const AvcSampleTaskDependencyView dependency_view{
+      dependency_storage,dependency_metadata,
+      program_predictions,program_prediction_capacity};
   while (true) {
     closure.next_frontier_rows = next_frontier_rows;
     for (std::int64_t frontier = global_thread;
@@ -152,75 +164,18 @@ __global__ void close_avc_prediction_dependencies_kernel(
           closure.processed_sample_requirements + unique,requirement);
       const int pending = requirement & ~processed;
       if (pending == 0) continue;
-      const std::int64_t key = closure.unique_keys[unique];
-      const std::int64_t packet = key >> 32;
-      const int address = static_cast<int>(key & 0xffffffffll);
-      if (packet >= 0 && packet < packet_capacity) {
-        const std::int64_t topology_row =
-            packet * topology_macroblocks_per_packet + address;
-        if (topology_row >= 0 && topology_row < topology_macroblock_capacity) {
-          const AvcMacroblockTopologyRow macroblock =
-              topology_macroblocks[topology_row];
-          if (macroblock.valid == 0) continue;
-          const int image_height = packet_image_sizes[packet * 2];
-          const int image_width = packet_image_sizes[packet * 2 + 1];
-          const int macroblock_width = (image_width + 15) >> 4;
-          const int macroblock_height = (image_height + 15) >> 4;
-          const int macroblock_y = address / macroblock_width;
-          const int macroblock_x = address - macroblock_y * macroblock_width;
-          const std::int64_t prediction_begin = macroblock.prediction_begin;
-          AvcDependencyClosureEmitter emitter{closure};
-          if ((pending & kAvcPredeblockSamples) != 0 &&
-              prediction_begin + macroblock.prediction_count <=
-                  program_prediction_capacity) {
-            const auto* predictions = program_predictions + prediction_begin;
-            if (macroblock.kind <= avc_mb_intra16 ||
-                macroblock.kind == avc_mb_pcm) {
-              emit_avc_intra_dependencies(
-                  macroblock,predictions,address,image_height,image_width,
-                  packet,&emitter);
-            } else if (macroblock.nal < nal_capacity) {
-              for (int item = 0; item < macroblock.prediction_count; ++item) {
-                const AvcPredictionProgramRow prediction = predictions[item];
-                for (int list = 0; list < 2; ++list) {
-                  if ((prediction.list_mask & (1 << list)) == 0) continue;
-                  const int reference = list == 0
-                      ? prediction.reference0 : prediction.reference1;
-                  if (reference < 0 || reference >= 32) continue;
-                  const std::int64_t reference_packet = slice_reference_ids[
-                      (static_cast<std::int64_t>(macroblock.nal) * 2 + list) *
-                          32 + reference];
-                  emit_avc_inter_dependencies(
-                      prediction,list,reference_packet,
-                      macroblock_x,macroblock_y,image_height,image_width,
-                      &emitter);
-                }
-              }
-            }
-          }
-          if ((pending & kAvcFilterSamples) != 0 &&
-              macroblock.nal < slice_capacity) {
-            emit_avc_filter_dependencies(
-                macroblock,macroblock_y,macroblock_x,
-                macroblock_height,macroblock_width,
-                static_cast<int>(
-                    slices[macroblock.nal * kAvcSliceHeaderWidth +
-                           slice_disable_deblocking_filter_idc]),
-                packet,topology_macroblocks,topology_macroblock_capacity,
-                topology_macroblocks_per_packet,&emitter);
-          }
-          if ((pending & kAvcDeblockedSamples) != 0 &&
-              macroblock.nal < slice_capacity) {
-            emit_avc_finalization_dependencies(
-                macroblock,macroblock_y,macroblock_x,
-                macroblock_height,macroblock_width,
-                static_cast<int>(
-                    slices[macroblock.nal * kAvcSliceHeaderWidth +
-                           slice_disable_deblocking_filter_idc]),
-                packet,topology_macroblocks,topology_macroblock_capacity,
-                topology_macroblocks_per_packet,&emitter);
-          }
-        }
+      AvcDependencyClosureEmitter emitter{closure};
+      if ((pending & kAvcPredeblockSamples) != 0) {
+        enumerate_avc_sample_task_dependencies(
+            unique,kAvcReconstructPhase,dependency_view,&emitter);
+      }
+      if ((pending & kAvcFilterSamples) != 0) {
+        enumerate_avc_sample_task_dependencies(
+            unique,kAvcFilterPhase,dependency_view,&emitter);
+      }
+      if ((pending & kAvcDeblockedSamples) != 0) {
+        enumerate_avc_sample_task_dependencies(
+            unique,kAvcFinalizePhase,dependency_view,&emitter);
       }
     }
     grid.sync();
@@ -331,7 +286,6 @@ void close_avc_prediction_dependencies_cuda_out(
   const auto* slice_rows = slices.data_ptr<std::int64_t>();
   std::int64_t slice_capacity = slices.size(0);
   const auto* reference_ids = slice_reference_ids.data_ptr<std::int64_t>();
-  std::int64_t nal_capacity = slice_reference_ids.size(0);
   const auto* image_sizes = packet_image_sizes.data_ptr<std::int64_t>();
   std::int64_t packet_capacity = packet_image_sizes.size(0);
   auto* initial = initial_unique_count.data_ptr<std::int64_t>();
@@ -343,7 +297,7 @@ void close_avc_prediction_dependencies_cuda_out(
       &topology_macroblock_rows,&topology_macroblock_count,
       &program_prediction_rows,&program_prediction_count,
       &slice_rows,&slice_capacity,
-      &topology_macroblocks_per_packet,&reference_ids,&nal_capacity,
+      &topology_macroblocks_per_packet,&reference_ids,
       &image_sizes,&packet_capacity,&closure,
       &frontier,&next_frontier,&frontier_size_pointer,&initial,&complete_flag};
   C10_CUDA_CHECK(cudaLaunchCooperativeKernel(
