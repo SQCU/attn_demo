@@ -17,3 +17,5 @@
 6	11192	1787459850765802721	avc_macroblock_residual_cuda.cuda.o	ee6ed01391c3280e
 6	11442	1787459850767668569	avc_sample_reconstruction_cuda.cuda.o	6096f194dfa8bab2
 11442	11561	1787459862202025073	attn_demo_video_decode_cuda.so	1bc6bd7d62690386
+6	10934	1787460064458957515	avc_sample_reconstruction_cuda.cuda.o	6096f194dfa8bab2
+10934	11054	1787460075387169990	attn_demo_video_decode_cuda.so	1bc6bd7d62690386
