@@ -94,9 +94,14 @@ def compile_avc_program_storage_relation(
     )
     byte_counts = torch.zeros(slot_count, dtype=torch.int64)
     byte_counts.scatter_add_(0, access_unit_slot_ids, packet_sizes)
+    one = torch.ones_like(packet_counts)
     topology_rows = packet_counts * (
         corpus.maximum_macroblock_width
         * corpus.maximum_macroblock_height
+    )
+    nal_rows = torch.maximum(packet_counts * nal_rows_per_packet, one)
+    entropy_lanes = torch.maximum(
+        packet_counts * entropy_lanes_per_packet, nal_rows
     )
     ratios = torch.tensor(
         program_rows_per_encoded_byte, dtype=torch.int64
@@ -105,13 +110,12 @@ def compile_avc_program_storage_relation(
         packet_counts[:, None],
         torch.minimum(topology_rows[:, None], byte_counts[:, None] * ratios),
     )
-    one = torch.ones_like(packet_counts)
     return torch.stack(
         (
             torch.maximum(byte_counts, one),
             torch.maximum(packet_counts, one),
-            torch.maximum(packet_counts * nal_rows_per_packet, one),
-            torch.maximum(packet_counts * entropy_lanes_per_packet, one),
+            nal_rows,
+            entropy_lanes,
             row_widths[:, 0],
             row_widths[:, 1],
             row_widths[:, 2],

@@ -224,8 +224,11 @@ __device__ inline bool avc_program_require_page(
   const std::int64_t page_capacity =
       avc_program_capacity(*writer->output,kind) / kAvcProgramPageRows;
   if (page < 0 || page >= page_capacity) {
-    *writer->status = -20;
     atomicCAS(writer->output->overflow_status,0,-20);
+    // Continue entropy lowering in a virtual page.  Program publication is
+    // suppressed, but the writer still advances one exact page/count receipt
+    // for the outer grow-and-replay boundary.  Capacity is not a CABAC syntax
+    // error and therefore must not terminate the entropy lane.
     writer->page[kind] = -2;
     writer->used[kind] = 0;
     return false;

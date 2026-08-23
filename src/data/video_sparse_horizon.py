@@ -12,6 +12,9 @@ from .video_serial_ring import (
     replace_avc_serial_program_ring_slot,
     union_avc_serial_slot_properties,
 )
+from .video_serial_storage_settlement import (
+    settle_video_resident_program_storage,
+)
 from .video_serial_cuda import AvcMacroblockPublicationOperand
 from .video_source_plan import (
     DirectVideoSourcePlan,
@@ -22,7 +25,6 @@ from .video_sparse_corpus import DirectVideoCorpus
 from .video_sparse_resident_execution import (
     VideoResidentProgramGroup,
     release_video_resident_program_group,
-    stage_video_resident_program_group,
 )
 
 
@@ -72,8 +74,9 @@ def issue_video_sparse_horizon_group(
                 * corpus.maximum_macroblock_height
             ),
         )
-    resident, ring = stage_video_resident_program_group(
-        select_direct_video_resident_group(horizon.plan, program_slot),
+    group = select_direct_video_resident_group(horizon.plan, program_slot)
+    resident, ring = settle_video_resident_program_storage(
+        group,
         ring=ring,
         corpus=corpus,
         descriptors=horizon.descriptors,

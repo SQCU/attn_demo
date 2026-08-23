@@ -118,30 +118,39 @@ __device__ inline std::int64_t reserve_avc_prediction_metadata(
   const std::int64_t page_capacity =
       avc_prediction_metadata_capacity(output,kind) /
       kAvcPredictionMetadataPageRows;
-  if (writer->page[kind] < 0 ||
+  if (writer->page[kind] == -1 ||
       writer->used[kind] == kAvcPredictionMetadataPageRows) {
     const std::int64_t page = atomicAdd(
         reinterpret_cast<unsigned long long*>(output->page_counts + kind),
         1ull);
     if (page >= page_capacity) {
       atomicExch(output->overflow_status,kind + 1);
-      return -1;
-    }
-    std::int64_t* next = avc_prediction_metadata_page_next(output,kind);
-    std::int32_t* lengths = avc_prediction_metadata_page_lengths(output,kind);
-    next[page] = -1;
-    lengths[page] = 0;
-    if (writer->page[kind] < 0) {
-      output->nal_page_heads[writer->nal * 3 + kind] = page;
+      // A virtual page preserves the exact page demand without publishing
+      // beyond the resident relation.  The outer slot scheduler grows once
+      // from this receipt and replays the identical header lowering.
+      writer->page[kind] = -2;
+      writer->used[kind] = 0;
     } else {
-      next[writer->page[kind]] = page;
+      std::int64_t* next = avc_prediction_metadata_page_next(output,kind);
+      std::int32_t* lengths = avc_prediction_metadata_page_lengths(output,kind);
+      next[page] = -1;
+      lengths[page] = 0;
+      if (writer->page[kind] == -1) {
+        output->nal_page_heads[writer->nal * 3 + kind] = page;
+      } else if (writer->page[kind] >= 0) {
+        next[writer->page[kind]] = page;
+      }
+      writer->page[kind] = page;
+      writer->used[kind] = 0;
     }
-    writer->page[kind] = page;
-    writer->used[kind] = 0;
   }
   const std::int64_t row = atomicAdd(
       reinterpret_cast<unsigned long long*>(output->logical_counts + kind),
       1ull);
+  if (writer->page[kind] < 0) {
+    ++writer->used[kind];
+    return -1;
+  }
   const std::int64_t physical =
       writer->page[kind] * kAvcPredictionMetadataPageRows +
       writer->used[kind]++;
