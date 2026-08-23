@@ -104,13 +104,14 @@ __device__ inline void avc_assemble_macroblock_residual(
     const std::uint8_t* coefficient_positions,
     const std::int32_t* coefficient_values,
     std::int64_t coefficient_capacity,
-    std::int32_t* residual) {
-  for (int sample = threadIdx.x;
+    std::int32_t* residual,
+    int lane) {
+  for (int sample = lane;
        sample < kAvcResidualSamples;
-       sample += blockDim.x) {
+       sample += 32) {
     residual[sample] = 0;
   }
-  __syncthreads();
+  __syncwarp();
   const std::int64_t terminal_transform =
       static_cast<std::int64_t>(macroblock.transform_begin) +
       macroblock.transform_count;
@@ -118,9 +119,9 @@ __device__ inline void avc_assemble_macroblock_residual(
       terminal_transform <= transform_capacity;
   for (int pass = 0; pass < 2; ++pass) {
     if (valid) {
-      for (int item = threadIdx.x;
+      for (int item = lane;
            item < macroblock.transform_count;
-           item += blockDim.x) {
+           item += 32) {
         const std::int64_t transform_row =
             static_cast<std::int64_t>(macroblock.transform_begin) + item;
         const AvcTransformProgramRow transform = transforms[transform_row];
@@ -138,7 +139,7 @@ __device__ inline void avc_assemble_macroblock_residual(
             transform,values,residual,pass == 0);
       }
     }
-    __syncthreads();
+    __syncwarp();
   }
 }
 

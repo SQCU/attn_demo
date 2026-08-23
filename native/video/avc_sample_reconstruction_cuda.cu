@@ -27,6 +27,9 @@ struct AvcReconstructionShared {
   AvcPreparedInterPrediction inter;
   std::uint8_t inter_windows[2 * kAvcInterReferenceWindowSamples];
   std::int32_t residual[kAvcMacroblockSampleCount];
+  std::int64_t packet;
+  int address;
+  std::uint8_t valid;
 };
 
 __device__ inline bool avc_sparse_sample_task_address(
@@ -35,7 +38,7 @@ __device__ inline bool avc_sparse_sample_task_address(
     std::int64_t* packet,
     int* address) {
   if (unique < 0 || unique >= storage.unique_capacity) {
-    if (threadIdx.x == 0) atomicCAS(storage.status,0,3401);
+    atomicCAS(storage.status,0,3401);
     return false;
   }
   const std::int64_t key = storage.unique_keys[unique];
@@ -47,7 +50,7 @@ __device__ inline bool avc_sparse_sample_task_address(
       *address < 0 || *address >= storage.macroblocks_per_packet ||
       topology_row < 0 || topology_row >= storage.topology_capacity ||
       storage.topology[topology_row].valid == 0) {
-    if (threadIdx.x == 0) atomicCAS(storage.status,0,3402);
+    atomicCAS(storage.status,0,3402);
     return false;
   }
   return true;
@@ -64,27 +67,25 @@ __device__ inline void reconstruct_avc_sparse_sample_task(
     const std::uint8_t* coefficient_positions,
     const std::int32_t* coefficient_values,
     std::int64_t coefficient_capacity,
-    AvcReconstructionShared* shared) {
-  __shared__ std::int64_t packet;
-  __shared__ int address;
-  __shared__ std::uint8_t valid;
-  if (threadIdx.x == 0) {
-    valid = avc_sparse_sample_task_address(
-        unique,storage,&packet,&address) ? 1 : 0;
+    AvcReconstructionShared* shared,
+    int lane) {
+  if (lane == 0) {
+    shared->valid = avc_sparse_sample_task_address(
+        unique,storage,&shared->packet,&shared->address) ? 1 : 0;
   }
-  __syncthreads();
-  if (valid == 0) return;
+  __syncwarp();
+  if (shared->valid == 0) return;
   const std::int64_t topology_row =
-      packet * storage.macroblocks_per_packet + address;
+      shared->packet * storage.macroblocks_per_packet + shared->address;
   avc_assemble_macroblock_residual(
       storage.topology[topology_row],transforms,transform_capacity,
       coefficient_positions,coefficient_values,coefficient_capacity,
-      shared->residual);
+      shared->residual,lane);
   avc_reconstruct_macroblock_samples_at(
       storage,metadata,predictions,prediction_capacity,shared->residual,
-      packet,address,unique,&shared->macroblock,&shared->reference,
-      &shared->inter,shared->inter_windows,
-      threadIdx.x >> 5,kAvcReconstructionWarps);
+      shared->packet,shared->address,unique,
+      &shared->macroblock,&shared->reference,
+      &shared->inter,shared->inter_windows,lane);
 }
 
 __device__ inline void filter_avc_sparse_sample_task(
@@ -94,26 +95,27 @@ __device__ inline void filter_avc_sparse_sample_task(
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
     const AvcTransformProgramRow* transforms,
-    std::int64_t transform_capacity) {
-  __shared__ std::int64_t packet;
-  __shared__ int address;
-  __shared__ std::uint8_t valid;
-  if (threadIdx.x == 0) {
-    valid = avc_sparse_sample_task_address(
-        unique,storage,&packet,&address) ? 1 : 0;
+    std::int64_t transform_capacity,
+    AvcReconstructionShared* shared,
+    int lane) {
+  if (lane == 0) {
+    shared->valid = avc_sparse_sample_task_address(
+        unique,storage,&shared->packet,&shared->address) ? 1 : 0;
   }
-  __syncthreads();
-  if (valid != 0 && threadIdx.x < 32) {
+  __syncwarp();
+  if (shared->valid != 0) {
     avc_deblock_macroblock_samples_at(
         storage,metadata,predictions,prediction_capacity,
-        transforms,transform_capacity,packet,address,unique);
+        transforms,transform_capacity,
+        shared->packet,shared->address,unique);
   }
 }
 
 __device__ inline void finalize_avc_sparse_sample_task(
     std::int64_t unique,
-    const AvcSparseSampleStorage& storage) {
-  if (threadIdx.x == 0) {
+    const AvcSparseSampleStorage& storage,
+    int lane) {
+  if (lane == 0) {
     std::int64_t packet = 0;
     int address = 0;
     if (avc_sparse_sample_task_address(
@@ -141,7 +143,9 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
     std::int64_t* completed_task_count) {
   namespace cg = cooperative_groups;
   const cg::grid_group grid = cg::this_grid();
-  __shared__ AvcReconstructionShared shared;
+  __shared__ AvcReconstructionShared shared[kAvcReconstructionWarps];
+  const int warp = threadIdx.x >> 5;
+  const int lane = threadIdx.x & 31;
   const std::int64_t count = *epoch_count;
   if (blockIdx.x == 0 && threadIdx.x == 0) {
     *live_task_count = count == 0 ? 0 : epoch_offsets[count];
@@ -151,9 +155,12 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
   for (std::int64_t epoch = 0; epoch < count; ++epoch) {
     const std::int64_t begin = epoch_offsets[epoch];
     const std::int64_t terminal = epoch_offsets[epoch + 1];
-    for (std::int64_t item = begin + blockIdx.x;
+    for (std::int64_t item = begin +
+             static_cast<std::int64_t>(blockIdx.x) *
+                 kAvcReconstructionWarps + warp;
          item < terminal;
-         item += gridDim.x) {
+         item += static_cast<std::int64_t>(gridDim.x) *
+             kAvcReconstructionWarps) {
       const std::int64_t task = task_rows[item];
       const std::int64_t unique = task / kAvcSampleTaskPhases;
       const int phase = static_cast<int>(
@@ -163,17 +170,17 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
             unique,storage,metadata,predictions,prediction_capacity,
             transforms,transform_capacity,
             coefficient_positions,coefficient_values,coefficient_capacity,
-            &shared);
+            shared + warp,lane);
       } else if (phase == kAvcFilterPhase) {
         filter_avc_sparse_sample_task(
             unique,storage,metadata,predictions,prediction_capacity,
-            transforms,transform_capacity);
+            transforms,transform_capacity,shared + warp,lane);
       } else if (phase == kAvcFinalizePhase) {
-        finalize_avc_sparse_sample_task(unique,storage);
-      } else if (threadIdx.x == 0) {
+        finalize_avc_sparse_sample_task(unique,storage,lane);
+      } else if (lane == 0) {
         atomicCAS(storage.status,0,3403);
       }
-      __syncthreads();
+      __syncwarp();
     }
     grid.sync();
   }

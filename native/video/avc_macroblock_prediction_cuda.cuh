@@ -143,13 +143,13 @@ __device__ inline int avc_inter_reference_value(
 __device__ inline void avc_stage_inter_reference_window(
     const AvcSparseSampleStorage& storage,
     const AvcInterReferenceCache& reference,
-    std::uint8_t* output) {
+    std::uint8_t* output,
+    int lane) {
   const int luma_count = reference.luma_x_count * reference.luma_y_count;
   const int chroma_count =
       reference.chroma_x_count * reference.chroma_y_count;
   const int sample_count = luma_count + 2 * chroma_count;
-  for (int sample = threadIdx.x; sample < sample_count;
-       sample += blockDim.x) {
+  for (int sample = lane; sample < sample_count; sample += 32) {
     if (sample < luma_count) {
       const int x = sample % reference.luma_x_count;
       const int y = sample / reference.luma_x_count;
@@ -514,9 +514,8 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
     AvcIntraReferenceSamples* shared_reference,
     AvcPreparedInterPrediction* shared_inter,
     std::uint8_t* shared_inter_windows,
-    int sample_partition = 0,
-    int sample_partition_count = 1) {
-  if (threadIdx.x == 0) {
+    int lane) {
+  if (lane == 0) {
     prepared_macroblock->valid = 0;
     const std::int64_t topology_row =
         packet * storage.macroblocks_per_packet + address;
@@ -574,7 +573,7 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
       }
     }
   }
-  __syncthreads();
+  __syncwarp();
   if (prepared_macroblock->valid == 0) return;
   const AvcMacroblockTopologyRow macroblock =
       prepared_macroblock->macroblock;
@@ -584,30 +583,27 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
       metadata.slices + macroblock.nal * kAvcSliceHeaderWidth;
   const std::int64_t* picture = metadata.pictures +
       prepared_macroblock->picture_row * kAvcPictureParameterWidth;
-  const int lane = threadIdx.x & 31;
   if (macroblock.kind == avc_mb_pcm) {
-    for (int sample = lane + sample_partition * 32;
+    for (int sample = lane;
          sample < kAvcMacroblockSampleCount;
-         sample += sample_partition_count * 32) {
+         sample += 32) {
       output[sample] = avc_clip_sample(residual[sample]);
     }
     __syncwarp();
-    if (lane == 0 && sample_partition == 0) {
+    if (lane == 0) {
       __threadfence();
       storage.states[unique] = 1;
     }
     return;
   }
-  for (int sample = lane + sample_partition * 32;
+  for (int sample = lane;
        sample < kAvcMacroblockSampleCount;
-       sample += sample_partition_count * 32) {
+       sample += 32) {
     output[sample] = 0;
   }
   __syncwarp();
   const bool intra = macroblock.kind <= avc_mb_intra16;
   if (intra) {
-    if (sample_partition_count > 1) __syncthreads();
-    if (sample_partition != 0) return;
     const bool constrained = picture[pps_constrained_intra_prediction] != 0;
     for (int item = 0; item < macroblock.prediction_count; ++item) {
       const AvcPredictionProgramRow prediction =
@@ -659,26 +655,22 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
       const int luma_y = static_cast<int>(prediction.y4) * 4;
       const int luma_width = static_cast<int>(prediction.width4) * 4;
       const int luma_height = static_cast<int>(prediction.height4) * 4;
-      if (lane == 0 && sample_partition == 0) {
+      if (lane == 0) {
         avc_prepare_inter_prediction(
             storage,metadata,prediction,slice,picture,packet,
             prepared_macroblock->macroblock_x,
             prepared_macroblock->macroblock_y,shared_inter);
       }
-      if (sample_partition_count > 1) {
-        __syncthreads();
-      } else {
-        __syncwarp();
-      }
+      __syncwarp();
       for (int list = 0; list < 2; ++list) {
         if (shared_inter->used[list]) {
           avc_stage_inter_reference_window(
               storage,shared_inter->references[list],
               shared_inter_windows +
-                  list * kAvcInterReferenceWindowSamples);
+                  list * kAvcInterReferenceWindowSamples,lane);
         }
       }
-      __syncthreads();
+      __syncwarp();
       const int chroma_x = luma_x >> 1;
       const int chroma_y = luma_y >> 1;
       const int chroma_width = luma_width >> 1;
@@ -687,8 +679,8 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
       const int chroma_sample_count = chroma_width * chroma_height;
       const int prediction_sample_count =
           luma_sample_count + 2 * chroma_sample_count;
-      for (int sample = threadIdx.x; sample < prediction_sample_count;
-           sample += blockDim.x) {
+      for (int sample = lane; sample < prediction_sample_count;
+           sample += 32) {
         int plane = 0;
         int x = 0;
         int y = 0;
@@ -719,14 +711,10 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
                     plane_macroblock_width + plane_y + y) +
             residual[destination]);
       }
-      if (sample_partition_count > 1) {
-        __syncthreads();
-      } else {
-        __syncwarp();
-      }
+      __syncwarp();
     }
   }
-  if (lane == 0 && sample_partition == 0) {
+  if (lane == 0) {
     __threadfence();
     storage.states[unique] = 1;
   }
