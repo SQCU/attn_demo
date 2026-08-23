@@ -40,17 +40,14 @@ struct AvcSampleTaskReadyEmitter {
       int row,
       int column,
       int requirement) {
-    if (!ready || packet < 0 || packet >= samples.packet_capacity) return;
-    const int image_height = samples.image_sizes[packet * 2];
-    const int image_width = samples.image_sizes[packet * 2 + 1];
-    const int macroblock_height = (image_height + 15) >> 4;
-    const int macroblock_width = (image_width + 15) >> 4;
-    if (row < 0 || row >= macroblock_height ||
-        column < 0 || column >= macroblock_width) {
-      return;
-    }
+    if (!ready) return;
+    int address = 0;
+    std::int64_t topology_row = 0;
+    if (!avc_sample_dependency_address(
+            samples,packet,row,column,&address,&topology_row)) return;
+    (void)topology_row;
     const std::int64_t predecessor = avc_sample_storage_row(
-        samples,packet,row * macroblock_width + column);
+        samples,packet,address);
     if (predecessor < 0 || predecessor >= samples.unique_capacity) {
       atomicMax(samples.status,31);
       ready = false;

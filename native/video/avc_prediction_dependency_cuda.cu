@@ -30,15 +30,11 @@ struct AvcDependencyClosure {
   std::int64_t* unique_count;
   std::int64_t unique_capacity;
   std::int32_t* status;
-  const AvcMacroblockTopologyRow* topology_macroblocks;
-  std::int64_t topology_macroblock_capacity;
-  std::int64_t topology_macroblocks_per_packet;
-  const std::int64_t* packet_image_sizes;
-  std::int64_t packet_capacity;
 };
 
 struct AvcDependencyClosureEmitter {
   AvcDependencyClosure closure;
+  AvcSparseSampleStorage samples;
   DeviceTransitionQueue queue;
 
   __device__ inline void emit(
@@ -46,25 +42,10 @@ struct AvcDependencyClosureEmitter {
       int row,
       int column,
       int sample_requirement) {
-    if (packet < 0 || packet >= closure.packet_capacity) return;
-    const int macroblock_height =
-        (closure.packet_image_sizes[packet * 2] + 15) >> 4;
-    const int macroblock_width =
-        (closure.packet_image_sizes[packet * 2 + 1] + 15) >> 4;
-    if (row < 0 || row >= macroblock_height ||
-        column < 0 || column >= macroblock_width) {
-      return;
-    }
-    const std::int64_t address =
-        static_cast<std::int64_t>(row) * macroblock_width + column;
-    const std::int64_t topology_row =
-        packet * closure.topology_macroblocks_per_packet + address;
-    if (topology_row < 0 ||
-        topology_row >= closure.topology_macroblock_capacity) {
-      atomicExch(closure.status,5);
-      return;
-    }
-    if (closure.topology_macroblocks[topology_row].valid == 0) return;
+    int address = 0;
+    std::int64_t topology_row = 0;
+    if (!avc_sample_dependency_address(
+            samples,packet,row,column,&address,&topology_row)) return;
     bool inserted = false;
     const std::int64_t unique = avc_sparse_demand_insert(
         (packet << 32) | (address & 0xffffffffll),
@@ -123,7 +104,8 @@ struct AvcDependencyClosureProgram {
     const int processed = atomicOr(
         closure.processed_sample_requirements + unique,requirement);
     const int pending = requirement & ~processed;
-    AvcDependencyClosureEmitter emitter{closure,queue};
+    AvcDependencyClosureEmitter emitter{
+        closure,dependency_view.samples,queue};
     if ((pending & kAvcPredeblockSamples) != 0) {
       enumerate_avc_sample_task_dependencies(
           unique,kAvcReconstructPhase,dependency_view,&emitter);
@@ -224,10 +206,7 @@ void close_avc_prediction_dependencies_cuda_out(
       unique_sample_requirements.data_ptr<std::int32_t>(),
       processed_sample_requirements.data_ptr<std::int32_t>(),
       unique_count.data_ptr<std::int64_t>(),capacity,
-      status.data_ptr<std::int32_t>(),topology_macroblock_rows,
-      topology_macroblocks.size(0),
-      topology_macroblocks_per_packet,
-      packet_image_sizes.data_ptr<std::int64_t>(),packet_image_sizes.size(0)};
+      status.data_ptr<std::int32_t>()};
   std::int64_t topology_macroblock_count = topology_macroblocks.size(0);
   const auto* program_prediction_rows =
       reinterpret_cast<const AvcPredictionProgramRow*>(
