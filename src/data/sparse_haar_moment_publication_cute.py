@@ -256,7 +256,7 @@ class PublishChildMomentHaarBricks:
             )
 
 
-class FinalizeMomentHaarCount:
+class FinalizeMomentHaarCountAndSourceStatus:
     def __init__(self, row_capacity: int) -> None:
         self.row_capacity = row_capacity
 
@@ -460,11 +460,11 @@ def _compile_child_moment_publish(
 
 
 @jit_cache
-def _compile_finalize(row_capacity: int):
+def _compile_source_status_finalize(row_capacity: int):
     scalar_i64 = fake_tensor(Int64, (1,))
     scalar_i32 = fake_tensor(Int32, (1,))
     return cute.compile(
-        FinalizeMomentHaarCount(row_capacity),
+        FinalizeMomentHaarCountAndSourceStatus(row_capacity),
         scalar_i64,
         scalar_i64,
         scalar_i32,
@@ -578,7 +578,7 @@ def _publish_moment_haar_bricks_out(
         required_capacity.reshape(1),
         status.reshape(1),
     )
-    _compile_finalize(output_values.shape[0])(
+    _compile_source_status_finalize(output_values.shape[0])(
         required_capacity.reshape(1),
         output_count.reshape(1),
         status.reshape(1),
