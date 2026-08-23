@@ -1,6 +1,6 @@
 #pragma once
 
-#include "avc_macroblock_prediction_cuda.cuh"
+#include "avc_macroblock_deblocking_cuda.cuh"
 #include "avc_program_cuda.cuh"
 #include "avc_slice_headers.h"
 #include "avc_sparse_sample_storage_cuda.cuh"
@@ -18,15 +18,6 @@ struct AvcExactTranslation {
   int delta_y;
   bool valid;
 };
-
-__device__ inline bool avc_same_exact_translation(
-    const AvcExactTranslation& left,
-    const AvcExactTranslation& right) {
-  return left.valid == right.valid &&
-      (!left.valid ||
-       (left.reference_packet == right.reference_packet &&
-        left.delta_x == right.delta_x && left.delta_y == right.delta_y));
-}
 
 __device__ inline AvcExactTranslation avc_unfiltered_exact_translation(
     const AvcSparseSampleStorage& storage,
@@ -109,6 +100,35 @@ __device__ inline int avc_deblocking_mode(
       slice_disable_deblocking_filter_idc]);
 }
 
+__device__ inline bool avc_external_boundary_is_identity(
+    const AvcSamplePredictionMetadata& metadata,
+    const AvcPredictionProgramRow* predictions,
+    std::int64_t prediction_capacity,
+    const AvcMacroblockTopologyRow& current,
+    const AvcMacroblockTopologyRow& adjacent,
+    int direction) {
+  // Exact translation already proves that the current macroblock is an
+  // inter-predicted, zero-residual block.  A neighbouring residual can only
+  // be ignored without reading its transform program when it is absent.
+  if (adjacent.transform_count != 0) return false;
+  const bool vertical = direction == 0 || direction == 2;
+  const bool adjacent_is_p = direction < 2;
+  const AvcMacroblockTopologyRow& p = adjacent_is_p ? adjacent : current;
+  const AvcMacroblockTopologyRow& q = adjacent_is_p ? current : adjacent;
+  for (int segment = 0; segment < 4; ++segment) {
+    const int p_x = vertical ? 3 : segment;
+    const int p_y = vertical ? segment : 3;
+    const int q_x = vertical ? 0 : segment;
+    const int q_y = vertical ? segment : 0;
+    if (avc_boundary_strength(
+            p,q,predictions,prediction_capacity,metadata,0,0,
+            p_x,p_y,q_x,q_y,true) != 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
 __device__ inline AvcExactTranslation avc_exact_translation_adjoint(
     const AvcSparseSampleStorage& storage,
     const AvcSamplePredictionMetadata& metadata,
@@ -154,10 +174,9 @@ __device__ inline AvcExactTranslation avc_exact_translation_adjoint(
         (disable == 2 && adjacent.nal != macroblock.nal)) {
       continue;
     }
-    const AvcExactTranslation neighbor = avc_unfiltered_exact_translation(
-        storage,metadata,predictions,prediction_capacity,
-        packet,adjacent_address);
-    if (!avc_same_exact_translation(current,neighbor)) {
+    if (!avc_external_boundary_is_identity(
+            metadata,predictions,prediction_capacity,
+            macroblock,adjacent,direction)) {
       return AvcExactTranslation{-1,0,0,false};
     }
   }
