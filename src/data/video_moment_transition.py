@@ -14,6 +14,8 @@ from .video_serial_ring import AvcScheduledVideoProgram
 class AvcMomentTransitionWorkspace(NamedTuple):
     """Caller-owned rows for count, scan, map, and final scatter."""
 
+    mapped_packet_ids: torch.Tensor
+    mapped_bounds: torch.Tensor
     raw_query_ids: torch.Tensor
     raw_packet_ids: torch.Tensor
     raw_addresses: torch.Tensor
@@ -45,6 +47,12 @@ def allocate_avc_moment_transition_workspace(
         .avc_moment_transition_scan_workspace_bytes(output_lengths)
     )
     return AvcMomentTransitionWorkspace(
+        mapped_packet_ids=torch.empty(
+            query_capacity, dtype=torch.int64, device=device
+        ),
+        mapped_bounds=torch.empty(
+            query_capacity, 4, dtype=torch.int32, device=device
+        ),
         raw_query_ids=raw_query_ids,
         raw_packet_ids=torch.empty_like(raw_query_ids),
         raw_addresses=torch.empty_like(raw_query_ids),
@@ -90,6 +98,8 @@ def compile_avc_moment_transitions_out(
         decoded.slices.values,
         decoded.picture_values,
         references.slice_reference_ids,
+        output.mapped_packet_ids,
+        output.mapped_bounds,
         output.raw_query_ids,
         output.raw_packet_ids,
         output.raw_addresses,

@@ -52,7 +52,7 @@ __global__ void initialize_avc_moment_contribution_storage_kernel(
   }
 }
 
-__global__ void count_avc_raw_moment_contributions_kernel(
+__global__ void map_avc_query_prediction_regions_kernel(
     const std::int64_t* query_documents,
     const std::int32_t* query_bounds,
     const std::uint8_t* query_valid,
@@ -61,31 +61,173 @@ __global__ void count_avc_raw_moment_contributions_kernel(
     std::int64_t document_capacity,
     const std::int64_t* packet_image_sizes,
     std::int64_t packet_capacity,
+    AvcSparseSampleStorage storage,
+    AvcSamplePredictionMetadata metadata,
+    const AvcPredictionProgramRow* predictions,
+    std::int64_t prediction_capacity,
+    const AvcTransformProgramRow* transforms,
+    std::int64_t transform_capacity,
+    std::int64_t* mapped_packet_ids,
+    std::int32_t* mapped_bounds,
     std::int64_t* query_lengths,
     std::int32_t* status) {
-  for (std::int64_t query =
-           static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-       query < query_capacity;
-       query += static_cast<std::int64_t>(gridDim.x) * blockDim.x) {
-    std::int64_t count = 0;
+  const std::int64_t query = blockIdx.x;
+  if (query >= query_capacity) return;
+  __shared__ std::int64_t packet;
+  __shared__ int bounds[4];
+  __shared__ int active;
+  __shared__ std::uint8_t warp_state[kAvcMomentTransitionWarps];
+  __shared__ std::int64_t warp_reference[kAvcMomentTransitionWarps];
+  __shared__ int warp_delta_x[kAvcMomentTransitionWarps];
+  __shared__ int warp_delta_y[kAvcMomentTransitionWarps];
+  if (threadIdx.x == 0) {
     const std::int64_t document = query_documents[query];
-    if (query_valid[query] != 0 && document >= 0 &&
-        document < document_capacity) {
-      const std::int64_t packet = document_packet_ids[document];
-      if (packet < 0 || packet >= packet_capacity) {
-        atomicCAS(status,0,3501);
-      } else {
-        const int height = static_cast<int>(packet_image_sizes[packet * 2]);
-        const int width = static_cast<int>(packet_image_sizes[packet * 2 + 1]);
-        const int y0 = max(query_bounds[query * 4],0);
-        const int x0 = max(query_bounds[query * 4 + 1],0);
-        const int y1 = min(query_bounds[query * 4 + 2],height);
-        const int x1 = min(query_bounds[query * 4 + 3],width);
-        if (y0 < y1 && x0 < x1) {
-          count = static_cast<std::int64_t>(((y1 + 15) >> 4) - (y0 >> 4)) *
-              (((x1 + 15) >> 4) - (x0 >> 4));
+    bounds[0] = 0;
+    bounds[1] = 0;
+    bounds[2] = 0;
+    bounds[3] = 0;
+    active = query_valid[query] != 0 && document >= 0 &&
+        document < document_capacity;
+    packet = active ? document_packet_ids[document] : -1;
+    if (active && (packet < 0 || packet >= packet_capacity)) {
+      atomicCAS(status,0,3501);
+      active = 0;
+    }
+    if (active) {
+      const int height = static_cast<int>(packet_image_sizes[packet * 2]);
+      const int width = static_cast<int>(packet_image_sizes[packet * 2 + 1]);
+      bounds[0] = max(query_bounds[query * 4],0);
+      bounds[1] = max(query_bounds[query * 4 + 1],0);
+      bounds[2] = min(query_bounds[query * 4 + 2],height);
+      bounds[3] = min(query_bounds[query * 4 + 3],width);
+      active = bounds[0] < bounds[2] && bounds[1] < bounds[3];
+    }
+  }
+  __syncthreads();
+  for (std::int64_t hop = 0; hop < packet_capacity && active != 0; ++hop) {
+    const int height = static_cast<int>(packet_image_sizes[packet * 2]);
+    const int width = static_cast<int>(packet_image_sizes[packet * 2 + 1]);
+    const int macroblock_width = (width + 15) >> 4;
+    const int row_begin = bounds[0] >> 4;
+    const int row_terminal = (bounds[2] + 15) >> 4;
+    const int column_begin = bounds[1] >> 4;
+    const int column_terminal = (bounds[3] + 15) >> 4;
+    const std::int64_t row_width = column_terminal - column_begin;
+    const std::int64_t count =
+        static_cast<std::int64_t>(row_terminal - row_begin) * row_width;
+    std::uint8_t state = 0;
+    std::int64_t reference = -1;
+    int delta_x = 0;
+    int delta_y = 0;
+    for (std::int64_t local = threadIdx.x;
+         local < count;
+         local += blockDim.x) {
+      const int row = row_begin + static_cast<int>(local / row_width);
+      const int column =
+          column_begin + static_cast<int>(local -
+              static_cast<std::int64_t>(row - row_begin) * row_width);
+      const int address = row * macroblock_width + column;
+      const std::int32_t overlap[4] = {
+          max(bounds[0],row * 16),max(bounds[1],column * 16),
+          min(bounds[2],row * 16 + 16),min(bounds[3],column * 16 + 16)};
+      const AvcExactTranslation item = avc_exact_translation_adjoint(
+          storage,metadata,predictions,prediction_capacity,
+          transforms,transform_capacity,packet,address,overlap);
+      if (!item.valid) {
+        state = 2;
+        continue;
+      }
+      if (state == 0) {
+        reference = item.reference_packet;
+        delta_x = item.delta_x;
+        delta_y = item.delta_y;
+        state = 1;
+      } else if (reference != item.reference_packet ||
+                 delta_x != item.delta_x || delta_y != item.delta_y) {
+        state = 2;
+      }
+    }
+    const unsigned full_mask = 0xffffffffu;
+    const unsigned invalid_mask = __ballot_sync(full_mask,state == 2);
+    const unsigned translated_mask = __ballot_sync(full_mask,state == 1);
+    const int leader = __ffs(translated_mask) - 1;
+    const std::int64_t common_reference = leader >= 0
+        ? __shfl_sync(full_mask,reference,leader) : -1;
+    const int common_delta_x = leader >= 0
+        ? __shfl_sync(full_mask,delta_x,leader) : 0;
+    const int common_delta_y = leader >= 0
+        ? __shfl_sync(full_mask,delta_y,leader) : 0;
+    const unsigned mismatch_mask = __ballot_sync(
+        full_mask,state == 1 &&
+        (reference != common_reference || delta_x != common_delta_x ||
+         delta_y != common_delta_y));
+    if ((threadIdx.x & 31) == 0) {
+      const int warp = threadIdx.x >> 5;
+      warp_state[warp] = invalid_mask != 0 || mismatch_mask != 0
+          ? 2 : (translated_mask != 0 ? 1 : 0);
+      warp_reference[warp] = common_reference;
+      warp_delta_x[warp] = common_delta_x;
+      warp_delta_y[warp] = common_delta_y;
+    }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+      std::int64_t reference_packet = -1;
+      int common_delta_x = 0;
+      int common_delta_y = 0;
+      bool uniform = count > 0;
+      for (int warp = 0; warp < kAvcMomentTransitionWarps; ++warp) {
+        if (warp_state[warp] == 0) continue;
+        if (warp_state[warp] == 2) {
+          uniform = false;
+          break;
+        }
+        if (reference_packet < 0) {
+          reference_packet = warp_reference[warp];
+          common_delta_x = warp_delta_x[warp];
+          common_delta_y = warp_delta_y[warp];
+        } else if (reference_packet != warp_reference[warp] ||
+                   common_delta_x != warp_delta_x[warp] ||
+                   common_delta_y != warp_delta_y[warp]) {
+          uniform = false;
+          break;
         }
       }
+      if (uniform && reference_packet >= 0 &&
+          reference_packet < packet_capacity) {
+        const int next_height = static_cast<int>(
+            packet_image_sizes[reference_packet * 2]);
+        const int next_width = static_cast<int>(
+            packet_image_sizes[reference_packet * 2 + 1]);
+        const int y0 = bounds[0] + common_delta_y;
+        const int x0 = bounds[1] + common_delta_x;
+        const int y1 = bounds[2] + common_delta_y;
+        const int x1 = bounds[3] + common_delta_x;
+        if (y0 >= 0 && x0 >= 0 && y1 <= next_height && x1 <= next_width) {
+          packet = reference_packet;
+          bounds[0] = y0;
+          bounds[1] = x0;
+          bounds[2] = y1;
+          bounds[3] = x1;
+        } else {
+          active = 0;
+        }
+      } else {
+        active = 0;
+      }
+    }
+    __syncthreads();
+  }
+  if (threadIdx.x == 0) {
+    mapped_packet_ids[query] = packet;
+    for (int axis = 0; axis < 4; ++axis) {
+      mapped_bounds[query * 4 + axis] = bounds[axis];
+    }
+    std::int64_t count = 0;
+    if (packet >= 0 && packet < packet_capacity &&
+        bounds[0] < bounds[2] && bounds[1] < bounds[3]) {
+      count = static_cast<std::int64_t>(
+          ((bounds[2] + 15) >> 4) - (bounds[0] >> 4)) *
+          (((bounds[3] + 15) >> 4) - (bounds[1] >> 4));
     }
     query_lengths[query] = count;
   }
@@ -108,13 +250,12 @@ __global__ void finish_avc_raw_moment_count_kernel(
 }
 
 __global__ void scatter_avc_raw_moment_contributions_kernel(
-    const std::int64_t* query_documents,
-    const std::int32_t* query_bounds,
+    const std::int64_t* mapped_packet_ids,
+    const std::int32_t* mapped_bounds,
     const std::uint8_t* query_valid,
     const std::int64_t* query_begins,
     const std::int64_t* query_lengths,
     std::int64_t query_capacity,
-    const std::int64_t* document_packet_ids,
     const std::int64_t* packet_image_sizes,
     std::int64_t* raw_query_ids,
     std::int64_t* raw_packet_ids,
@@ -126,20 +267,20 @@ __global__ void scatter_avc_raw_moment_contributions_kernel(
       (threadIdx.x >> 5);
   const int lane = threadIdx.x & 31;
   if (query >= query_capacity || query_valid[query] == 0) return;
-  const std::int64_t document = query_documents[query];
-  const std::int64_t packet = document_packet_ids[document];
+  const std::int64_t count = query_lengths[query];
+  if (count == 0) return;
+  const std::int64_t packet = mapped_packet_ids[query];
   const int image_width = static_cast<int>(
       packet_image_sizes[packet * 2 + 1]);
   const int macroblock_width = (image_width + 15) >> 4;
-  const int y0 = query_bounds[query * 4];
-  const int x0 = query_bounds[query * 4 + 1];
-  const int y1 = query_bounds[query * 4 + 2];
-  const int x1 = query_bounds[query * 4 + 3];
+  const int y0 = mapped_bounds[query * 4];
+  const int x0 = mapped_bounds[query * 4 + 1];
+  const int y1 = mapped_bounds[query * 4 + 2];
+  const int x1 = mapped_bounds[query * 4 + 3];
   const int row_begin = y0 >> 4;
   const int column_begin = x0 >> 4;
   const int column_count = ((x1 + 15) >> 4) - column_begin;
   const std::int64_t begin = query_begins[query];
-  const std::int64_t count = query_lengths[query];
   for (std::int64_t local = lane; local < count; local += 32) {
     const std::int64_t target = begin + local;
     if (target >= raw_capacity) continue;
@@ -328,6 +469,8 @@ void compile_avc_moment_transitions_cuda_out(
     const at::Tensor& slices,
     const at::Tensor& pictures,
     const at::Tensor& slice_reference_ids,
+    const at::Tensor& mapped_packet_ids,
+    const at::Tensor& mapped_bounds,
     const at::Tensor& raw_query_ids,
     const at::Tensor& raw_packet_ids,
     const at::Tensor& raw_addresses,
@@ -386,7 +529,13 @@ void compile_avc_moment_transitions_cuda_out(
           slice_reference_ids.scalar_type() == at::kLong,
       "AVC moment transition syntax relation is invalid");
   TORCH_CHECK(
-      raw_query_ids.is_cuda() && raw_query_ids.scalar_type() == at::kLong &&
+      mapped_packet_ids.is_cuda() &&
+          mapped_packet_ids.scalar_type() == at::kLong &&
+          mapped_packet_ids.numel() == query_capacity &&
+          mapped_bounds.is_cuda() && mapped_bounds.scalar_type() == at::kInt &&
+          mapped_bounds.dim() == 2 && mapped_bounds.size(0) == query_capacity &&
+          mapped_bounds.size(1) == 4 && raw_query_ids.is_cuda() &&
+          raw_query_ids.scalar_type() == at::kLong &&
           raw_packet_ids.is_cuda() && raw_packet_ids.scalar_type() == at::kLong &&
           raw_packet_ids.numel() == raw_capacity && raw_addresses.is_cuda() &&
           raw_addresses.scalar_type() == at::kLong &&
@@ -457,38 +606,6 @@ void compile_avc_moment_transitions_cuda_out(
       raw_count.data_ptr<std::int64_t>(),
       contribution_count.data_ptr<std::int64_t>(),
       translated_count.data_ptr<std::int64_t>());
-  count_avc_raw_moment_contributions_kernel<<<
-      static_cast<unsigned>((query_capacity + 255) / 256),256,0,stream>>>(
-      query_documents.data_ptr<std::int64_t>(),
-      query_bounds.data_ptr<std::int32_t>(),query_valid.data_ptr<std::uint8_t>(),
-      query_capacity,document_packet_ids.data_ptr<std::int64_t>(),
-      document_packet_ids.numel(),packet_image_sizes.data_ptr<std::int64_t>(),
-      packet_image_sizes.size(0),query_lengths.data_ptr<std::int64_t>(),
-      status.data_ptr<std::int32_t>());
-  std::size_t temporary_bytes = scan_workspace.numel();
-  cub::DeviceScan::ExclusiveSum(
-      scan_workspace.data_ptr(),temporary_bytes,
-      query_lengths.data_ptr<std::int64_t>(),
-      query_begins.data_ptr<std::int64_t>(),
-      static_cast<int>(query_capacity),stream);
-  finish_avc_raw_moment_count_kernel<<<1,1,0,stream>>>(
-      query_lengths.data_ptr<std::int64_t>(),
-      query_begins.data_ptr<std::int64_t>(),query_capacity,raw_capacity,
-      raw_count.data_ptr<std::int64_t>(),
-      query_begins.data_ptr<std::int64_t>(),status.data_ptr<std::int32_t>());
-  scatter_avc_raw_moment_contributions_kernel<<<
-      static_cast<unsigned>((query_capacity + kAvcMomentTransitionWarps - 1) /
-          kAvcMomentTransitionWarps),kAvcMomentTransitionThreads,0,stream>>>(
-      query_documents.data_ptr<std::int64_t>(),
-      query_bounds.data_ptr<std::int32_t>(),query_valid.data_ptr<std::uint8_t>(),
-      query_begins.data_ptr<std::int64_t>(),
-      query_lengths.data_ptr<std::int64_t>(),query_capacity,
-      document_packet_ids.data_ptr<std::int64_t>(),
-      packet_image_sizes.data_ptr<std::int64_t>(),
-      raw_query_ids.data_ptr<std::int64_t>(),
-      raw_packet_ids.data_ptr<std::int64_t>(),
-      raw_addresses.data_ptr<std::int64_t>(),raw_bounds.data_ptr<std::int32_t>(),
-      raw_capacity);
   const AvcSparseSampleStorage storage{
       correction_hash_keys.data_ptr<std::int64_t>(),
       correction_hash_rows.data_ptr<std::int64_t>(),
@@ -505,6 +622,45 @@ void compile_avc_moment_transitions_cuda_out(
       pictures.data_ptr<std::int64_t>(),pictures.size(0),
       nullptr,nullptr,nullptr,nullptr,
       slice_reference_ids.data_ptr<std::int64_t>(),nullptr,nullptr};
+  map_avc_query_prediction_regions_kernel<<<
+      static_cast<unsigned>(query_capacity),kAvcMomentTransitionThreads,
+      0,stream>>>(
+      query_documents.data_ptr<std::int64_t>(),
+      query_bounds.data_ptr<std::int32_t>(),query_valid.data_ptr<std::uint8_t>(),
+      query_capacity,document_packet_ids.data_ptr<std::int64_t>(),
+      document_packet_ids.numel(),packet_image_sizes.data_ptr<std::int64_t>(),
+      packet_image_sizes.size(0),storage,metadata,
+      reinterpret_cast<const AvcPredictionProgramRow*>(
+          predictions.data_ptr<std::uint8_t>()),predictions.size(0),
+      reinterpret_cast<const AvcTransformProgramRow*>(
+          transforms.data_ptr<std::uint8_t>()),transforms.size(0),
+      mapped_packet_ids.data_ptr<std::int64_t>(),
+      mapped_bounds.data_ptr<std::int32_t>(),
+      query_lengths.data_ptr<std::int64_t>(),
+      status.data_ptr<std::int32_t>());
+  std::size_t temporary_bytes = scan_workspace.numel();
+  cub::DeviceScan::ExclusiveSum(
+      scan_workspace.data_ptr(),temporary_bytes,
+      query_lengths.data_ptr<std::int64_t>(),
+      query_begins.data_ptr<std::int64_t>(),
+      static_cast<int>(query_capacity),stream);
+  finish_avc_raw_moment_count_kernel<<<1,1,0,stream>>>(
+      query_lengths.data_ptr<std::int64_t>(),
+      query_begins.data_ptr<std::int64_t>(),query_capacity,raw_capacity,
+      raw_count.data_ptr<std::int64_t>(),
+      query_begins.data_ptr<std::int64_t>(),status.data_ptr<std::int32_t>());
+  scatter_avc_raw_moment_contributions_kernel<<<
+      static_cast<unsigned>((query_capacity + kAvcMomentTransitionWarps - 1) /
+          kAvcMomentTransitionWarps),kAvcMomentTransitionThreads,0,stream>>>(
+      mapped_packet_ids.data_ptr<std::int64_t>(),
+      mapped_bounds.data_ptr<std::int32_t>(),query_valid.data_ptr<std::uint8_t>(),
+      query_begins.data_ptr<std::int64_t>(),
+      query_lengths.data_ptr<std::int64_t>(),query_capacity,
+      packet_image_sizes.data_ptr<std::int64_t>(),
+      raw_query_ids.data_ptr<std::int64_t>(),
+      raw_packet_ids.data_ptr<std::int64_t>(),
+      raw_addresses.data_ptr<std::int64_t>(),raw_bounds.data_ptr<std::int32_t>(),
+      raw_capacity);
   map_avc_prediction_adjoint_kernel<<<
       static_cast<unsigned>((raw_capacity + 255) / 256),256,0,stream>>>(
       raw_count.data_ptr<std::int64_t>(),raw_capacity,
@@ -563,20 +719,21 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "int macroblocks_per_packet, Tensor predictions, Tensor transforms, "
       "Tensor slices, "
       "Tensor pictures, Tensor slice_reference_ids, "
-      "Tensor(c!) raw_query_ids, Tensor(d!) raw_packet_ids, "
-      "Tensor(e!) raw_addresses, Tensor(f!) raw_bounds, "
-      "Tensor(g!) output_lengths, Tensor(h!) output_offsets, "
-      "Tensor scan_workspace, Tensor(i!) raw_count, "
-      "Tensor(j!) correction_hash_keys, Tensor(k!) correction_hash_rows, "
-      "Tensor(l!) correction_unique_keys, "
-      "Tensor(m!) correction_unique_program_rows, "
-      "Tensor(n!) correction_unique_requirements, "
-      "Tensor(o!) correction_processed_requirements, "
-      "Tensor(p!) correction_unique_count, "
-      "Tensor(q!) contribution_query_ids, "
-      "Tensor(r!) contribution_unique_rows, Tensor(s!) contribution_bounds, "
-      "Tensor(t!) contribution_count, Tensor(u!) translated_count, "
-      "Tensor(v!) status) -> ()");
+      "Tensor(c!) mapped_packet_ids, Tensor(d!) mapped_bounds, "
+      "Tensor(e!) raw_query_ids, Tensor(f!) raw_packet_ids, "
+      "Tensor(g!) raw_addresses, Tensor(h!) raw_bounds, "
+      "Tensor(i!) output_lengths, Tensor(j!) output_offsets, "
+      "Tensor scan_workspace, Tensor(k!) raw_count, "
+      "Tensor(l!) correction_hash_keys, Tensor(m!) correction_hash_rows, "
+      "Tensor(n!) correction_unique_keys, "
+      "Tensor(o!) correction_unique_program_rows, "
+      "Tensor(p!) correction_unique_requirements, "
+      "Tensor(q!) correction_processed_requirements, "
+      "Tensor(r!) correction_unique_count, "
+      "Tensor(s!) contribution_query_ids, "
+      "Tensor(t!) contribution_unique_rows, Tensor(u!) contribution_bounds, "
+      "Tensor(v!) contribution_count, Tensor(w!) translated_count, "
+      "Tensor(x!) status) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

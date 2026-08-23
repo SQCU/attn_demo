@@ -162,6 +162,26 @@ loop or program variant.  A rectangle is never eagerly expanded to one row per
 intersecting macroblock merely because downstream code happens to be written
 around macroblock objects.
 
+The first moment transition is therefore rectangle-valued.  One cooperative
+group consumes one queried rectangle, inspects all syntax rows intersecting
+that rectangle in parallel, and returns another rectangle.  If every
+intersected syntax row denotes the same exact integral, unweighted,
+zero-residual, filter-identity translation, the transition changes only
+`(packet, y0, x0, y1, x1)` and continues through the referenced packet.  It
+does not publish macroblock work, reconstruct samples, or allocate a surface.
+At the first mixed or nonlinear packet it returns the remaining rectangle to
+the correction compiler, which alone may scatter the actually intersected
+correction tiles.  Long skip/translation spans consequently cost one compact
+rectangle transition per reference hop rather than one sample row per covered
+macroblock per frame.
+
+This is the executable distinction between `Moment` and `Correct` in the work
+algebra.  CABAC lowering describes prediction, residual, weighting, and filter
+programs; it never decides that those programs must be evaluated as pixels.
+The adjoint compiler decides which portions remain algebraic.  The correction
+evaluator is a terminal leaf for the irreducibly nonlinear support, not a
+second decoder selected by a caller.
+
 The transition compiler joins each child rectangle to the already-lowered
 syntax relation and emits typed contributions for:
 
@@ -171,6 +191,24 @@ syntax relation and emits typed contributions for:
 - weighted-prediction, rounding, clipping, and deblocking correction terms;
 - document square-energy terms; and
 - successor transition addresses plus last-use ownership.
+
+The concrete relation ownership is singular:
+
+```
+length-prefixed NAL index + RBSP compaction
+  -> slice-header relation
+  -> CABAC macroblock/prediction/transform/coefficient relations
+  -> DPB and resolved-reference relation
+  -> rectangle prediction adjoint
+  -> counted correction-tile relation
+  -> four-child moment relation
+  -> shared sparse Haar/ZTC/rejection publication
+```
+
+No later leaf reparses entropy syntax, invents a reference identity, chooses a
+coefficient address, or interprets a capacity row as live.  The public source
+owns the composition and the scheduler owns only deadlines, byte extents, and
+presentation permutation.
 
 Transform, motion, and rectangular moment terms remain algebraic rows.  Only
 the support on which codec rounding, clipping, or edge-filter predicates must
