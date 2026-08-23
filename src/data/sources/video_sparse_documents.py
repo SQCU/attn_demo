@@ -195,9 +195,10 @@ def stage_batch(
     program_slots = source.plan.decoding.demand_slot_ids[demand_ids]
     program_slot = int(program_slots[0])
     window = issue_program_superwindow(source, program_slot)
-    publication_id = (
-        staged.presentation_begin // source.publication_window_documents
+    publication_ids = (
+        source.plan.decoding.sample_publication_batch_ids[presentation]
     )
+    publication_id = int(publication_ids[0])
     packet_capacity = source.resident_horizon.ring.slots[
         program_slot % 2
     ].properties.packet_capacity

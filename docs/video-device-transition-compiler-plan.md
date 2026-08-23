@@ -227,6 +227,12 @@ coefficient address, or interprets a capacity row as live.  The public source
 owns the composition and the scheduler owns only deadlines, byte extents, and
 presentation permutation.
 
+Program, publication, and presentation ordinals are distinct tensor
+relations.  The source consumes the compiler-authored publication ordinal for
+each presentation span; it never reconstructs that ordinal from a trainer row
+number after media/program reordering.  This is what keeps the selected CABAC
+and reference program joined to the samples it actually lowered.
+
 Transform, motion, and rectangular moment terms remain algebraic rows.  Only
 the support on which codec rounding, clipping, or edge-filter predicates must
 be evaluated becomes sample-valued tile work.  Those correction tiles are
