@@ -15,10 +15,6 @@ from .video_serial_cuda import (
 
 
 class AvcPredictionDependencyState(NamedTuple):
-    predeblock_depths: torch.Tensor
-    deblocked_depths: torch.Tensor
-    processed_predeblock_depths: torch.Tensor
-    processed_deblocked_depths: torch.Tensor
     frontier_rows: torch.Tensor
     next_frontier_rows: torch.Tensor
     frontier_size: torch.Tensor
@@ -34,18 +30,6 @@ def allocate_avc_prediction_dependency_state(
 ) -> AvcPredictionDependencyState:
     reference = queries.relation.unique_macroblock_keys
     return AvcPredictionDependencyState(
-        predeblock_depths=torch.empty(
-            reference.shape, dtype=torch.int32, device=reference.device
-        ),
-        deblocked_depths=torch.empty(
-            reference.shape, dtype=torch.int32, device=reference.device
-        ),
-        processed_predeblock_depths=torch.empty(
-            reference.shape, dtype=torch.int32, device=reference.device
-        ),
-        processed_deblocked_depths=torch.empty(
-            reference.shape, dtype=torch.int32, device=reference.device
-        ),
         frontier_rows=torch.empty_like(reference),
         next_frontier_rows=torch.empty_like(reference),
         frontier_size=torch.empty(
@@ -91,10 +75,6 @@ def expand_avc_prediction_dependencies_out(
         relation.unique_program_rows,
         relation.unique_sample_requirements,
         relation.processed_sample_requirements,
-        state.predeblock_depths,
-        state.deblocked_depths,
-        state.processed_predeblock_depths,
-        state.processed_deblocked_depths,
         relation.unique_count,
         state.frontier_rows,
         state.next_frontier_rows,
@@ -114,3 +94,4 @@ __all__ = [
     "allocate_avc_prediction_dependency_state",
     "expand_avc_prediction_dependencies_out",
 ]
+

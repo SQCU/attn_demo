@@ -32,10 +32,6 @@ struct AvcDependencyClosure {
   std::int64_t* unique_program_rows;
   std::int32_t* unique_sample_requirements;
   std::int32_t* processed_sample_requirements;
-  std::int32_t* predeblock_depths;
-  std::int32_t* deblocked_depths;
-  std::int32_t* processed_predeblock_depths;
-  std::int32_t* processed_deblocked_depths;
   std::int64_t* unique_count;
   std::int64_t unique_capacity;
   std::int64_t* inserted_count;
@@ -54,8 +50,6 @@ __device__ inline void insert_avc_macroblock_dependency(
     int macroblock_height,
     int macroblock_width,
     int sample_requirement,
-    int predeblock_depth,
-    int deblocked_depth,
     AvcDependencyClosure closure) {
   if (packet < 0 || row < 0 || row >= macroblock_height ||
       column < 0 || column >= macroblock_width) {
@@ -80,18 +74,8 @@ __device__ inline void insert_avc_macroblock_dependency(
   if (unique < 0) return;
   const int prior = atomicOr(
       closure.unique_sample_requirements + unique,sample_requirement);
-  bool changed = inserted ||
+  const bool changed = inserted ||
       (prior & sample_requirement) != sample_requirement;
-  if ((sample_requirement & kAvcPredeblockSamples) != 0) {
-    const int prior_depth = atomicMax(
-        closure.predeblock_depths + unique,predeblock_depth);
-    changed |= predeblock_depth > prior_depth;
-  }
-  if ((sample_requirement & kAvcDeblockedSamples) != 0) {
-    const int prior_depth = atomicMax(
-        closure.deblocked_depths + unique,deblocked_depth);
-    changed |= deblocked_depth > prior_depth;
-  }
   if (changed) {
     const int queued = atomicOr(
         closure.processed_sample_requirements + unique,
@@ -117,7 +101,6 @@ __device__ inline void insert_avc_deblocking_dependencies(
     int macroblock_width,
     int disable_deblocking_filter_idc,
     std::int64_t packet,
-    int dependency_depth,
     AvcDependencyClosure closure) {
   if (disable_deblocking_filter_idc == 1) return;
   constexpr int offsets[4][2] = {{0,-1},{0,1},{-1,0},{1,0}};
@@ -145,7 +128,7 @@ __device__ inline void insert_avc_deblocking_dependencies(
     }
     insert_avc_macroblock_dependency(
         packet,row,column,macroblock_height,macroblock_width,
-        kAvcPredeblockSamples,dependency_depth,-1,closure);
+        kAvcPredeblockSamples,closure);
   }
 }
 
@@ -156,7 +139,6 @@ __device__ inline void insert_avc_intra_dependencies(
     int image_height,
     int image_width,
     std::int64_t packet,
-    int dependency_depth,
     AvcDependencyClosure closure) {
   bool needs_left = false;
   bool needs_top = false;
@@ -190,16 +172,16 @@ __device__ inline void insert_avc_intra_dependencies(
   const int x = address - y * macroblock_width;
   if (needs_left) insert_avc_macroblock_dependency(
       packet,y,x - 1,macroblock_height,macroblock_width,
-      kAvcPredeblockSamples,dependency_depth,-1,closure);
+      kAvcPredeblockSamples,closure);
   if (needs_top) insert_avc_macroblock_dependency(
       packet,y - 1,x,macroblock_height,macroblock_width,
-      kAvcPredeblockSamples,dependency_depth,-1,closure);
+      kAvcPredeblockSamples,closure);
   if (needs_top_left) insert_avc_macroblock_dependency(
       packet,y - 1,x - 1,macroblock_height,macroblock_width,
-      kAvcPredeblockSamples,dependency_depth,-1,closure);
+      kAvcPredeblockSamples,closure);
   if (needs_top_right) insert_avc_macroblock_dependency(
       packet,y - 1,x + 1,macroblock_height,macroblock_width,
-      kAvcPredeblockSamples,dependency_depth,-1,closure);
+      kAvcPredeblockSamples,closure);
 }
 
 __device__ inline void insert_avc_inter_dependencies(
@@ -210,7 +192,6 @@ __device__ inline void insert_avc_inter_dependencies(
     int macroblock_y,
     int image_height,
     int image_width,
-    int dependency_depth,
     AvcDependencyClosure closure) {
   const int motion_x = list == 0 ? prediction.motion_x0 : prediction.motion_x1;
   const int motion_y = list == 0 ? prediction.motion_y0 : prediction.motion_y1;
@@ -242,8 +223,7 @@ __device__ inline void insert_avc_inter_dependencies(
     for (int column = left >> 4; column <= (right >> 4); ++column) {
       insert_avc_macroblock_dependency(
           reference_packet,row,column,macroblock_height,macroblock_width,
-          kAvcPredeblockSamples | kAvcDeblockedSamples,
-          dependency_depth + 1,dependency_depth,closure);
+          kAvcPredeblockSamples | kAvcDeblockedSamples,closure);
     }
   }
 }
@@ -280,25 +260,9 @@ __global__ void close_avc_prediction_dependencies_kernel(
     *complete = 0;
   }
   for (std::int64_t unique = global_thread;
-       unique < closure.unique_capacity;
-       unique += global_stride) {
-    closure.predeblock_depths[unique] = -1;
-    closure.deblocked_depths[unique] = -1;
-    closure.processed_predeblock_depths[unique] = -1;
-    closure.processed_deblocked_depths[unique] = -1;
-  }
-  grid.sync();
-  for (std::int64_t unique = global_thread;
        unique < *closure.unique_count;
        unique += global_stride) {
     frontier_rows[unique] = unique;
-    const int requirement = closure.unique_sample_requirements[unique];
-    if ((requirement & kAvcPredeblockSamples) != 0) {
-      closure.predeblock_depths[unique] = 0;
-    }
-    if ((requirement & kAvcDeblockedSamples) != 0) {
-      closure.deblocked_depths[unique] = 0;
-    }
     atomicOr(
         closure.processed_sample_requirements + unique,
         kAvcQueuedRequirement);
@@ -315,20 +279,10 @@ __global__ void close_avc_prediction_dependencies_kernel(
           closure.processed_sample_requirements + unique,
           ~kAvcQueuedRequirement);
       const int requirement = closure.unique_sample_requirements[unique];
-      atomicOr(closure.processed_sample_requirements + unique,requirement);
-      const int predeblock_depth = closure.predeblock_depths[unique];
-      const int deblocked_depth = closure.deblocked_depths[unique];
-      const int prior_predeblock_depth = atomicMax(
-          closure.processed_predeblock_depths + unique,predeblock_depth);
-      const int prior_deblocked_depth = atomicMax(
-          closure.processed_deblocked_depths + unique,deblocked_depth);
-      const bool pending_predeblock =
-          (requirement & kAvcPredeblockSamples) != 0 &&
-          predeblock_depth > prior_predeblock_depth;
-      const bool pending_deblocked =
-          (requirement & kAvcDeblockedSamples) != 0 &&
-          deblocked_depth > prior_deblocked_depth;
-      if (!pending_predeblock && !pending_deblocked) continue;
+      const int processed = atomicOr(
+          closure.processed_sample_requirements + unique,requirement);
+      const int pending = requirement & ~processed;
+      if (pending == 0) continue;
       const std::int64_t key = closure.unique_keys[unique];
       const std::int64_t packet = key >> 32;
       const int address = static_cast<int>(key & 0xffffffffll);
@@ -346,7 +300,7 @@ __global__ void close_avc_prediction_dependencies_kernel(
           const int macroblock_y = address / macroblock_width;
           const int macroblock_x = address - macroblock_y * macroblock_width;
           const std::int64_t prediction_begin = macroblock.prediction_begin;
-          if (pending_predeblock &&
+          if ((pending & kAvcPredeblockSamples) != 0 &&
               prediction_begin + macroblock.prediction_count <=
                   program_prediction_capacity) {
             const auto* predictions = program_predictions + prediction_begin;
@@ -354,7 +308,7 @@ __global__ void close_avc_prediction_dependencies_kernel(
                 macroblock.kind == avc_mb_pcm) {
               insert_avc_intra_dependencies(
                   macroblock,predictions,address,image_height,image_width,
-                  packet,predeblock_depth + 1,closure);
+                  packet,closure);
             } else if (macroblock.nal < nal_capacity) {
               for (int item = 0; item < macroblock.prediction_count; ++item) {
                 const AvcPredictionProgramRow prediction = predictions[item];
@@ -369,24 +323,20 @@ __global__ void close_avc_prediction_dependencies_kernel(
                   insert_avc_inter_dependencies(
                       prediction,list,reference_packet,
                       macroblock_x,macroblock_y,image_height,image_width,
-                      predeblock_depth + 1,closure);
+                      closure);
                 }
               }
             }
           }
-          if (pending_deblocked &&
+          if ((pending & kAvcDeblockedSamples) != 0 &&
               macroblock.nal < slice_capacity) {
-            insert_avc_macroblock_dependency(
-                packet,macroblock_y,macroblock_x,
-                macroblock_height,macroblock_width,
-                kAvcPredeblockSamples,deblocked_depth + 1,-1,closure);
             insert_avc_deblocking_dependencies(
                 macroblock,macroblock_y,macroblock_x,
                 macroblock_height,macroblock_width,
                 static_cast<int>(
                     slices[macroblock.nal * kAvcSliceHeaderWidth +
                            slice_disable_deblocking_filter_idc]),
-                packet,deblocked_depth + 1,closure);
+                packet,closure);
           }
         }
       }
@@ -420,10 +370,6 @@ void close_avc_prediction_dependencies_cuda_out(
     const at::Tensor& unique_program_rows,
     const at::Tensor& unique_sample_requirements,
     const at::Tensor& processed_sample_requirements,
-    const at::Tensor& predeblock_depths,
-    const at::Tensor& deblocked_depths,
-    const at::Tensor& processed_predeblock_depths,
-    const at::Tensor& processed_deblocked_depths,
     const at::Tensor& unique_count,
     const at::Tensor& frontier_rows,
     const at::Tensor& next_frontier_rows,
@@ -469,18 +415,6 @@ void close_avc_prediction_dependencies_cuda_out(
           processed_sample_requirements.scalar_type() == at::kInt &&
           unique_sample_requirements.numel() == unique_keys.numel() &&
           processed_sample_requirements.numel() == unique_keys.numel() &&
-          predeblock_depths.is_cuda() &&
-          predeblock_depths.scalar_type() == at::kInt &&
-          deblocked_depths.is_cuda() &&
-          deblocked_depths.scalar_type() == at::kInt &&
-          processed_predeblock_depths.is_cuda() &&
-          processed_predeblock_depths.scalar_type() == at::kInt &&
-          processed_deblocked_depths.is_cuda() &&
-          processed_deblocked_depths.scalar_type() == at::kInt &&
-          predeblock_depths.numel() == unique_keys.numel() &&
-          deblocked_depths.numel() == unique_keys.numel() &&
-          processed_predeblock_depths.numel() == unique_keys.numel() &&
-          processed_deblocked_depths.numel() == unique_keys.numel() &&
           frontier_rows.is_cuda() && frontier_rows.scalar_type() == at::kLong &&
           next_frontier_rows.is_cuda() &&
           next_frontier_rows.scalar_type() == at::kLong &&
@@ -499,10 +433,6 @@ void close_avc_prediction_dependencies_cuda_out(
       unique_program_rows.data_ptr<std::int64_t>(),
       unique_sample_requirements.data_ptr<std::int32_t>(),
       processed_sample_requirements.data_ptr<std::int32_t>(),
-      predeblock_depths.data_ptr<std::int32_t>(),
-      deblocked_depths.data_ptr<std::int32_t>(),
-      processed_predeblock_depths.data_ptr<std::int32_t>(),
-      processed_deblocked_depths.data_ptr<std::int32_t>(),
       unique_count.data_ptr<std::int64_t>(),capacity,
       inserted_count.data_ptr<std::int64_t>(),
       changed_count.data_ptr<std::int64_t>(),
@@ -550,14 +480,11 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(a!) hash_keys, Tensor(b!) hash_rows, Tensor(c!) unique_keys, "
       "Tensor(d!) unique_program_rows, "
       "Tensor(e!) unique_sample_requirements, "
-      "Tensor(f!) processed_sample_requirements, "
-      "Tensor(g!) predeblock_depths, Tensor(h!) deblocked_depths, "
-      "Tensor(i!) processed_predeblock_depths, "
-      "Tensor(j!) processed_deblocked_depths, Tensor(k!) unique_count, "
-      "Tensor(l!) frontier_rows, Tensor(m!) next_frontier_rows, "
-      "Tensor(n!) frontier_size, Tensor(o!) initial_unique_count, "
-      "Tensor(p!) inserted_count, Tensor(q!) changed_count, "
-      "Tensor(r!) complete, Tensor(s!) status, "
+      "Tensor(f!) processed_sample_requirements, Tensor(g!) unique_count, "
+      "Tensor(h!) frontier_rows, Tensor(i!) next_frontier_rows, "
+      "Tensor(j!) frontier_size, Tensor(k!) initial_unique_count, "
+      "Tensor(l!) inserted_count, Tensor(m!) changed_count, "
+      "Tensor(n!) complete, Tensor(o!) status, "
       "int worker_blocks) -> ()");
 }
 
@@ -566,3 +493,4 @@ TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
       "close_avc_prediction_dependencies_out",
       &attn_demo::video::close_avc_prediction_dependencies_cuda_out);
 }
+

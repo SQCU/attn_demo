@@ -117,14 +117,29 @@ class AvcSparseDecodeResult(NamedTuple):
 
 def allocate_avc_sparse_sample_workspace(
     queries: AvcMomentQueryWorkspace,
+    *,
+    packet_capacity: int,
+    macroblocks_per_packet: int,
+    maximum_macroblock_height: int,
+    maximum_macroblock_width: int,
+    demand_capacity: int,
 ) -> AvcSparseSampleWorkspace:
     """Allocate the causal sample-program half of the public composition."""
 
     return AvcSparseSampleWorkspace(
         dependencies=allocate_avc_prediction_dependency_state(queries),
-        schedule=allocate_avc_sample_schedule_relation(queries.relation),
+        schedule=allocate_avc_sample_schedule_relation(
+            queries.relation,
+            packet_capacity=packet_capacity,
+            macroblocks_per_packet=macroblocks_per_packet,
+            maximum_macroblock_height=maximum_macroblock_height,
+            maximum_macroblock_width=maximum_macroblock_width,
+            demand_capacity=demand_capacity,
+        ),
         residuals=allocate_avc_macroblock_residual_relation(queries),
-        samples=allocate_avc_macroblock_sample_relation(queries),
+        samples=allocate_avc_macroblock_sample_relation(
+            queries, demand_capacity=demand_capacity
+        ),
     )
 
 
@@ -243,7 +258,14 @@ def allocate_avc_sparse_decode_workspace(
         reference=allocate_avc_sparse_reference_workspace(
             program, demand_capacity=demand_capacity
         ),
-        sample=allocate_avc_sparse_sample_workspace(queries),
+        sample=allocate_avc_sparse_sample_workspace(
+            queries,
+            packet_capacity=packet_capacity,
+            macroblocks_per_packet=macroblocks_per_packet,
+            maximum_macroblock_height=maximum_macroblock_height,
+            maximum_macroblock_width=maximum_macroblock_width,
+            demand_capacity=demand_capacity,
+        ),
         publication=allocate_avc_sparse_publication_workspace(
             queries,
             publication,
@@ -279,7 +301,8 @@ def reconstruct_avc_sparse_sample_program_out(
     resolve_avc_moment_queries_out(queries)
     compile_avc_sample_schedule_out(
         queries.relation,
-        workspace.dependencies,
+        packet_image_sizes,
+        program.demand_access_unit_offsets,
         workspace.schedule,
     )
     residuals = assemble_avc_macroblock_residuals_out(
