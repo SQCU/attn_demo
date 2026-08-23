@@ -47,8 +47,10 @@ struct AvcSampleReadiness {
             storage,packet,row,column,&address,&topology_row)) return;
     const std::int64_t dependency =
         avc_sample_storage_row(storage,packet,address);
+    const auto* states = reinterpret_cast<volatile const std::uint8_t*>(
+        storage.states);
     ready &= dependency >= 0 && dependency < storage.unique_capacity &&
-        storage.states[dependency] >= avc_sample_required_state(requirement);
+        states[dependency] >= avc_sample_required_state(requirement);
   }
 };
 

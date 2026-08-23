@@ -179,9 +179,10 @@ __global__ void map_avc_prediction_adjoint_kernel(
     }
     std::int64_t packet = raw_packet_ids[row];
     int address = static_cast<int>(raw_addresses[row]);
-    AvcExactTranslation translation = avc_exact_translation_adjoint(
-        storage,metadata,predictions,prediction_capacity,packet,address);
-    if (translation.valid) {
+    for (std::int64_t hop = 0; hop < storage.packet_capacity; ++hop) {
+      AvcExactTranslation translation = avc_exact_translation_adjoint(
+          storage,metadata,predictions,prediction_capacity,packet,address);
+      if (!translation.valid) break;
       const int y0 = raw_bounds[row * 4] + translation.delta_y;
       const int x0 = raw_bounds[row * 4 + 1] + translation.delta_x;
       const int y1 = raw_bounds[row * 4 + 2] + translation.delta_y;
@@ -190,17 +191,22 @@ __global__ void map_avc_prediction_adjoint_kernel(
           storage.image_sizes[translation.reference_packet * 2]);
       const int width = static_cast<int>(
           storage.image_sizes[translation.reference_packet * 2 + 1]);
-      translation.valid = y0 >= 0 && x0 >= 0 && y1 <= height && x1 <= width;
-      if (translation.valid) {
-        packet = translation.reference_packet;
-        raw_packet_ids[row] = packet;
-        raw_bounds[row * 4] = y0;
-        raw_bounds[row * 4 + 1] = x0;
-        raw_bounds[row * 4 + 2] = y1;
-        raw_bounds[row * 4 + 3] = x1;
-        atomicAdd(
-            reinterpret_cast<unsigned long long*>(translated_count),1ull);
-      }
+      if (y0 < 0 || x0 < 0 || y1 > height || x1 > width) break;
+      packet = translation.reference_packet;
+      raw_packet_ids[row] = packet;
+      raw_bounds[row * 4] = y0;
+      raw_bounds[row * 4 + 1] = x0;
+      raw_bounds[row * 4 + 2] = y1;
+      raw_bounds[row * 4 + 3] = x1;
+      atomicAdd(
+          reinterpret_cast<unsigned long long*>(translated_count),1ull);
+      const int macroblock_y = y0 >> 4;
+      const int macroblock_x = x0 >> 4;
+      if (macroblock_y != ((y1 - 1) >> 4) ||
+          macroblock_x != ((x1 - 1) >> 4)) break;
+      const int macroblock_width = (width + 15) >> 4;
+      address = macroblock_y * macroblock_width + macroblock_x;
+      raw_addresses[row] = address;
     }
     const int y0 = raw_bounds[row * 4];
     const int x0 = raw_bounds[row * 4 + 1];
