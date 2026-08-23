@@ -207,7 +207,8 @@ void close_avc_prediction_dependencies_cuda_out(
               unique_keys.numel() * kAvcDependencyPhaseCount &&
           transition_sequence.is_cuda() &&
           transition_sequence.scalar_type() == at::kLong &&
-          transition_sequence.numel() == unique_keys.numel() &&
+          transition_sequence.numel() ==
+              unique_keys.numel() * kAvcDependencyPhaseCount &&
           transition_head.is_cuda() && transition_head.numel() == 1 &&
           transition_tail.is_cuda() && transition_tail.numel() == 1 &&
           transition_outstanding.is_cuda() &&
