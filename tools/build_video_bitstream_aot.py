@@ -14,13 +14,8 @@ from torch.utils.cpp_extension import load
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = (
-    ROOT / "native" / "video" / "avc_block_program.cpp",
-    ROOT / "native" / "video" / "avc_macroblock_syntax.cpp",
     ROOT / "native" / "video" / "avc_parameter_sets.cpp",
-    ROOT / "native" / "video" / "avc_residual_syntax.cpp",
-    ROOT / "native" / "video" / "avc_slice_headers.cpp",
     ROOT / "native" / "video" / "matroska_index.cpp",
-    ROOT / "native" / "video" / "length_prefixed_nal.cpp",
     ROOT / "native" / "video" / "video_bitstream_library.cpp",
     ROOT / "native" / "video" / "video_packet_submission_cuda.cu",
 )

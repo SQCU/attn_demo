@@ -5,7 +5,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 namespace attn_demo::video {
 
@@ -45,14 +44,5 @@ enum AvcSliceField : std::size_t {
 };
 
 using AvcSliceValues = std::array<std::int64_t, kAvcSliceHeaderWidth>;
-
-std::vector<AvcSliceValues> parse_avc_slice_headers(
-    const std::uint8_t* packet_bytes,
-    const std::int64_t* nal_offsets,
-    const std::int64_t* nal_sizes,
-    const std::int64_t* nal_packet_ids,
-    std::size_t nal_count,
-    const std::vector<AvcSequenceValues>& sequence,
-    const std::vector<AvcPictureValues>& picture);
 
 }  // namespace attn_demo::video

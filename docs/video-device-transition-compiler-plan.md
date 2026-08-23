@@ -88,6 +88,14 @@ It reorders future work to coalesce reads and share causal decode spans.  It
 does not parse CABAC, discover device dependencies, construct images, or
 choose coefficient support.
 
+The host bitstream artifact has the same narrow boundary.  It owns Matroska
+index construction, AVC decoder-configuration parsing, and asynchronous
+submission of already-scheduled encoded extents.  NAL indexing, RBSP
+extraction, slice parsing, CABAC syntax lowering, reference resolution,
+prediction, correction, moments, and sparse publication exist only in the
+device transition artifact.  There is no scalar CPU decoder or synchronous
+packet-reader ABI beside that path.
+
 The device transition executors own data-dependent codec progress.  Entropy,
 reference-list resolution, and closure discovery use a counted MPMC work
 relation with device head, tail, outstanding, completion, and status tensors.
