@@ -41,6 +41,8 @@ struct AvcSparseReconstructionProgram {
   const std::int16_t* residuals;
   const std::int64_t* successor_offsets;
   const std::int32_t* successors;
+  const std::int64_t* edge_count;
+  std::int64_t successor_capacity;
   std::int32_t* task_indegrees;
   std::int64_t* completed_task_count;
 
@@ -127,6 +129,10 @@ __global__ void enqueue_avc_sample_roots_kernel(
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   const std::int64_t stride =
       static_cast<std::int64_t>(gridDim.x) * blockDim.x;
+  if (*program.edge_count > program.successor_capacity) {
+    if (thread == 0) atomicCAS(program.storage.status,0,33);
+    return;
+  }
   for (std::int64_t unique = thread; unique < terminal; unique += stride) {
     const int requirements = program.storage.requirements[unique];
     for (int phase = 0; phase < 2; ++phase) {
@@ -189,6 +195,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& residuals,
     const at::Tensor& successor_offsets,
     const at::Tensor& successors,
+    const at::Tensor& edge_count,
     const at::Tensor& task_indegrees,
     const at::Tensor& sample_values,
     const at::Tensor& sample_states,
@@ -222,6 +229,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
           successor_offsets.scalar_type() == at::kLong &&
           successor_offsets.numel() == 2 * unique_keys.numel() + 1 &&
           successors.is_cuda() && successors.scalar_type() == at::kInt &&
+          edge_count.is_cuda() && edge_count.scalar_type() == at::kLong &&
+          edge_count.numel() == 1 &&
           task_indegrees.is_cuda() &&
           task_indegrees.scalar_type() == at::kInt &&
           task_indegrees.numel() == 2 * unique_keys.numel(),
@@ -313,7 +322,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
       prediction_rows,prediction_capacity,transform_rows,transform_capacity,
       residuals.data_ptr<std::int16_t>(),
       successor_offsets.data_ptr<std::int64_t>(),
-      successors.data_ptr<std::int32_t>(),task_indegrees.data_ptr<std::int32_t>(),
+      successors.data_ptr<std::int32_t>(),edge_count.data_ptr<std::int64_t>(),
+      successors.numel(),task_indegrees.data_ptr<std::int32_t>(),
       completed_task_count.data_ptr<std::int64_t>()};
   DeviceTransitionQueue transitions{
       transition_rows.data_ptr<std::int64_t>(),
@@ -384,7 +394,7 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor prediction_weight_page_next, Tensor metadata_nal_page_heads, "
       "Tensor slice_reference_ids, Tensor frame_poc, Tensor frame_long_term, "
       "Tensor residuals, Tensor successor_offsets, Tensor successors, "
-      "Tensor(a!) task_indegrees, Tensor(b!) sample_values, "
+      "Tensor edge_count, Tensor(a!) task_indegrees, Tensor(b!) sample_values, "
       "Tensor(c!) sample_states, Tensor(d!) status, "
       "Tensor(e!) transition_rows, Tensor(f!) transition_sequence, "
       "Tensor(g!) transition_head, Tensor(h!) transition_tail, "

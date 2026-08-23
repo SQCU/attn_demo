@@ -87,6 +87,7 @@ def reconstruct_avc_macroblock_samples_out(
         residuals.values,
         graph.successor_offsets,
         graph.successors,
+        graph.edge_count,
         graph.task_indegrees,
         output.values,
         output.states,

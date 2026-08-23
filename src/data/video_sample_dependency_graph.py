@@ -11,13 +11,6 @@ from .video_reference_program import AvcReferenceProgramRelation
 from .video_serial_ring import AvcScheduledVideoProgram
 
 
-# One AVC macroblock has at most sixteen prediction subpartitions.  Each can
-# use two lists and touch at most a 3-by-3 reference-macroblock footprint.
-# The deblocking transition adds current/neighbor pre-deblock dependencies
-# and the two directional deblock predecessors.
-_MAXIMUM_EDGES_PER_UNIQUE_MACROBLOCK = 16 * 2 * 9 + 7
-
-
 class AvcSampleDependencyGraph(NamedTuple):
     predecessor_counts: torch.Tensor
     successor_offsets: torch.Tensor
@@ -51,10 +44,7 @@ def allocate_avc_sample_dependency_graph(
             task_capacity, dtype=torch.int32, device=reference.device
         ),
         successors=torch.empty(
-            max(
-                unique_capacity * _MAXIMUM_EDGES_PER_UNIQUE_MACROBLOCK,
-                1,
-            ),
+            max(unique_capacity, 1),
             dtype=torch.int32,
             device=reference.device,
         ),
