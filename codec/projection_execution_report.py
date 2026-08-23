@@ -46,25 +46,40 @@ def projection_execution_report(
     hidden_dimension = int(model_configuration["hidden_dim"])
     factorization = model_configuration["projection_factorization"]
     independent = model_configuration["independent_projection"]
+    tied = model_configuration["tied_projection"]
     operations = []
     if factorization is None:
-        backend = str(independent["backend"])
-        for projection, (dimension, rows) in enumerate(
-            zip(patch_dimensions, lane_rows_by_projection, strict=True)
-        ):
+        backend = (
+            "torch_linear"
+            if independent is None and tied is None
+            else str((independent if tied is None else tied)["backend"])
+        )
+        group_indices = (
+            tuple(range(len(patch_dimensions)))
+            if tied is None
+            else tuple(int(value) for value in tied["group_indices"])
+        )
+        for group in range(max(group_indices) + 1):
+            members = tuple(
+                index
+                for index, assigned in enumerate(group_indices)
+                if assigned == group
+            )
+            dimension = int(patch_dimensions[members[0]])
+            rows = sum(int(lane_rows_by_projection[index]) for index in members)
             operations.append(_operation(
-                name=f"encoder.coefficient_type_{projection}.projection",
+                name=f"encoder.coefficient_group_{group}.projection",
                 backend=backend,
-                rows=int(rows),
-                input_dimension=int(dimension),
+                rows=rows,
+                input_dimension=dimension,
                 output_dimension=hidden_dimension,
             ))
             operations.append(_operation(
-                name=f"decoder.coefficient_type_{projection}.projection",
+                name=f"decoder.coefficient_group_{group}.projection",
                 backend=backend,
-                rows=int(rows),
+                rows=rows,
                 input_dimension=hidden_dimension,
-                output_dimension=int(dimension),
+                output_dimension=dimension,
             ))
     else:
         rank = int(factorization["rank"])
