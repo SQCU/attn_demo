@@ -506,7 +506,7 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
-    const std::int16_t* residual,
+    const std::int32_t* residual,
     std::int64_t packet,
     int address,
     std::int64_t unique,

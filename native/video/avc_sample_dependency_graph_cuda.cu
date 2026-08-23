@@ -87,7 +87,6 @@ struct AvcSampleDependencyGraphEmitter {
     const std::int64_t edge =
         graph.successor_offsets[predecessor_task] + local;
     if (edge < 0 || edge >= graph.successor_capacity) {
-      atomicMax(graph.samples.status,33);
       return;
     }
     graph.successors[edge] = static_cast<std::int32_t>(successor_task);

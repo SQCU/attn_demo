@@ -121,7 +121,7 @@ def stage_video_sparse_sample_superwindow(
         if prior is None
         else prior.workspace
     )
-    samples = reconstruct_avc_sparse_sample_program_out(
+    samples, workspace = reconstruct_avc_sparse_sample_program_out(
         resident.program,
         query.queries,
         query.packet_image_sizes,

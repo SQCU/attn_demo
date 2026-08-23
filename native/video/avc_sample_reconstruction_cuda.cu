@@ -1,5 +1,6 @@
 #include "avc_macroblock_deblocking_cuda.cuh"
 #include "avc_macroblock_prediction_cuda.cuh"
+#include "avc_macroblock_residual_cuda.cuh"
 #include "avc_program_cuda.cuh"
 #include "avc_sparse_sample_storage_cuda.cuh"
 #include "device_transition_program.cuh"
@@ -25,6 +26,7 @@ struct AvcReconstructionShared {
   AvcIntraReferenceSamples reference;
   AvcPreparedInterPrediction inter;
   std::uint8_t inter_windows[2 * kAvcInterReferenceWindowSamples];
+  std::int32_t residual[kAvcMacroblockSampleCount];
 };
 
 struct AvcSparseReconstructionProgram {
@@ -38,7 +40,9 @@ struct AvcSparseReconstructionProgram {
   std::int64_t prediction_capacity;
   const AvcTransformProgramRow* transforms;
   std::int64_t transform_capacity;
-  const std::int16_t* residuals;
+  const std::uint8_t* coefficient_positions;
+  const std::int32_t* coefficient_values;
+  std::int64_t coefficient_capacity;
   const std::int64_t* successor_offsets;
   const std::int32_t* successors;
   const std::int64_t* edge_count;
@@ -86,9 +90,16 @@ struct AvcSparseReconstructionProgram {
     }
     __syncthreads();
     if ((task & 1) == 0) {
+      const std::int64_t topology_row =
+          packet * storage.macroblocks_per_packet + address;
+      const AvcMacroblockTopologyRow macroblock =
+          storage.topology[topology_row];
+      avc_assemble_macroblock_residual(
+          macroblock,transforms,transform_capacity,coefficient_positions,
+          coefficient_values,coefficient_capacity,shared.residual);
       avc_reconstruct_macroblock_samples_at(
           storage,metadata,predictions,prediction_capacity,
-          residuals + unique * kAvcMacroblockSampleCount,
+          shared.residual,
           packet,address,unique,&shared.macroblock,&shared.reference,
           &shared.inter,shared.inter_windows,
           threadIdx.x >> 5,kAvcReconstructionWarps);
@@ -192,7 +203,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& slice_reference_ids,
     const at::Tensor& frame_poc,
     const at::Tensor& frame_long_term,
-    const at::Tensor& residuals,
+    const at::Tensor& coefficient_positions,
+    const at::Tensor& coefficient_values,
     const at::Tensor& successor_offsets,
     const at::Tensor& successors,
     const at::Tensor& edge_count,
@@ -250,8 +262,11 @@ void reconstruct_avc_sparse_samples_cuda_out(
           sample_values.size(1) == kAvcMacroblockSampleCount &&
           sample_states.is_cuda() && sample_states.scalar_type() == at::kByte &&
           sample_states.numel() == unique_keys.numel() &&
-          residuals.is_cuda() && residuals.scalar_type() == at::kShort &&
-          residuals.sizes() == sample_values.sizes(),
+          coefficient_positions.is_cuda() &&
+          coefficient_positions.scalar_type() == at::kByte &&
+          coefficient_values.is_cuda() &&
+          coefficient_values.scalar_type() == at::kInt &&
+          coefficient_values.numel() == coefficient_positions.numel(),
       "AVC sparse reconstruction values must share one counted capacity");
   TORCH_CHECK(
       status.is_cuda() && status.scalar_type() == at::kInt &&
@@ -320,7 +335,9 @@ void reconstruct_avc_sparse_samples_cuda_out(
   AvcSparseReconstructionProgram reconstruction{
       storage,metadata,
       prediction_rows,prediction_capacity,transform_rows,transform_capacity,
-      residuals.data_ptr<std::int16_t>(),
+      coefficient_positions.data_ptr<std::uint8_t>(),
+      coefficient_values.data_ptr<std::int32_t>(),
+      coefficient_positions.numel(),
       successor_offsets.data_ptr<std::int64_t>(),
       successors.data_ptr<std::int32_t>(),edge_count.data_ptr<std::int64_t>(),
       successors.numel(),task_indegrees.data_ptr<std::int32_t>(),
@@ -393,7 +410,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor prediction_weights, Tensor prediction_weight_page_lengths, "
       "Tensor prediction_weight_page_next, Tensor metadata_nal_page_heads, "
       "Tensor slice_reference_ids, Tensor frame_poc, Tensor frame_long_term, "
-      "Tensor residuals, Tensor successor_offsets, Tensor successors, "
+      "Tensor coefficient_positions, Tensor coefficient_values, "
+      "Tensor successor_offsets, Tensor successors, "
       "Tensor edge_count, Tensor(a!) task_indegrees, Tensor(b!) sample_values, "
       "Tensor(c!) sample_states, Tensor(d!) status, "
       "Tensor(e!) transition_rows, Tensor(f!) transition_sequence, "

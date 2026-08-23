@@ -9,11 +9,10 @@ operations:
 1. `stage_access_unit_demand`
 2. `compile_avc_sample_demand_out`
 3. `close_avc_prediction_dependencies_out`
-4. `compile_avc_sample_schedule_out`
-5. `assemble_avc_macroblock_residuals_out`
-6. `reconstruct_avc_sparse_samples_out`
-7. `avc_query_child_moments_out`
-8. `publish_avc_sparse_coefficients`
+4. `compile_avc_sample_dependency_graph_out`
+5. `reconstruct_avc_sparse_samples_out` (including CTA-local residuals)
+6. `avc_query_child_moments_out`
+7. `publish_avc_sparse_coefficients`
 
 The last operation already composes the ordinary moment-to-Haar transform,
 ground-truth ZTC construction, and compiled rejection functional used by every

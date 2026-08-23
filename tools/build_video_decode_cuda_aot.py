@@ -24,7 +24,6 @@ SOURCES = (
     ROOT / "native" / "video" / "avc_prediction_dependency_cuda.cu",
     ROOT / "native" / "video" / "avc_sample_dependency_graph_cuda.cu",
     ROOT / "native" / "video" / "avc_sample_schedule_cuda.cu",
-    ROOT / "native" / "video" / "avc_macroblock_residual_cuda.cu",
     ROOT / "native" / "video" / "avc_sample_reconstruction_cuda.cu",
     ROOT / "native" / "video" / "avc_moment_query_cuda.cu",
     ROOT / "native" / "video" / "avc_reference_program_cuda.cu",

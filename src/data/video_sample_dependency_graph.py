@@ -6,6 +6,8 @@ from typing import NamedTuple
 
 import torch
 
+from src.terminal_host import terminal_host_scalar
+
 from .video_moment_query import AvcMomentQueryWorkspace
 from .video_reference_program import AvcReferenceProgramRelation
 from .video_serial_ring import AvcScheduledVideoProgram
@@ -55,7 +57,7 @@ def allocate_avc_sample_dependency_graph(
     )
 
 
-def compile_avc_sample_dependency_graph_out(
+def _compile_avc_sample_dependency_graph_out(
     program: AvcScheduledVideoProgram,
     queries: AvcMomentQueryWorkspace,
     references: AvcReferenceProgramRelation,
@@ -86,6 +88,31 @@ def compile_avc_sample_dependency_graph_out(
         relation.status,
     )
     return output
+
+
+def compile_avc_sample_dependency_graph_out(
+    program: AvcScheduledVideoProgram,
+    queries: AvcMomentQueryWorkspace,
+    references: AvcReferenceProgramRelation,
+    image_sizes: torch.Tensor,
+    output: AvcSampleDependencyGraph,
+) -> AvcSampleDependencyGraph:
+    """Compile exact CSR storage, growing only its exhausted edge carrier."""
+
+    output = _compile_avc_sample_dependency_graph_out(
+        program, queries, references, image_sizes, output
+    )
+    required_edges = int(terminal_host_scalar(output.edge_count))
+    if required_edges <= output.successors.numel():
+        return output
+    grown = output._replace(
+        successors=torch.empty(
+            required_edges, dtype=torch.int32, device=output.successors.device
+        )
+    )
+    return _compile_avc_sample_dependency_graph_out(
+        program, queries, references, image_sizes, grown
+    )
 
 
 __all__ = [

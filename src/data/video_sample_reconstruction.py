@@ -10,7 +10,6 @@ from .device_transition_program import (
     DeviceTransitionWorkspace,
     allocate_device_transition_workspace,
 )
-from .video_macroblock_residual import AvcMacroblockResidualRelation
 from .video_moment_query import AvcMomentQueryWorkspace
 from .video_reference_program import AvcReferenceProgramRelation
 from .video_sample_dependency_graph import AvcSampleDependencyGraph
@@ -55,7 +54,6 @@ def reconstruct_avc_macroblock_samples_out(
     queries: AvcMomentQueryWorkspace,
     graph: AvcSampleDependencyGraph,
     references: AvcReferenceProgramRelation,
-    residuals: AvcMacroblockResidualRelation,
     image_sizes: torch.Tensor,
     pictures: torch.Tensor,
     output: AvcMacroblockSampleRelation,
@@ -84,7 +82,8 @@ def reconstruct_avc_macroblock_samples_out(
         references.slice_reference_ids,
         references.frame_poc,
         references.frame_long_term,
-        residuals.values,
+        decoded.blocks.coefficient_positions,
+        decoded.blocks.coefficient_values,
         graph.successor_offsets,
         graph.successors,
         graph.edge_count,
