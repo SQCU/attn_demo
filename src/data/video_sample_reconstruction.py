@@ -64,16 +64,16 @@ def reconstruct_avc_macroblock_samples_out(
     decoded = program.decoded
     relation = queries.relation
     metadata = decoded.prediction_metadata
-    demand_offsets = program.demand_access_unit_offsets
-    demand_count = demand_offsets.shape[0] - 1
+    demand_count = program.demand_access_unit_offsets.shape[0] - 1
     torch.ops.attn_demo_video_cuda.reconstruct_avc_sparse_samples_out(
-        demand_offsets,
+        schedule.demand_epoch_offsets[:demand_count + 1],
         relation.unique_count,
         relation.unique_macroblock_keys,
         relation.unique_sample_requirements,
         queries.identity_hash_keys,
         queries.identity_hash_rows,
-        schedule.wave_offsets,
+        schedule.epoch_keys,
+        schedule.epoch_offsets,
         schedule.wave_rows,
         schedule.wave_count,
         decoded.topology.macroblocks_per_packet,

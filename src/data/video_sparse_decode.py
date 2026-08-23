@@ -134,6 +134,7 @@ def allocate_avc_sparse_sample_workspace(
             macroblocks_per_packet=macroblocks_per_packet,
             maximum_macroblock_height=maximum_macroblock_height,
             maximum_macroblock_width=maximum_macroblock_width,
+            demand_capacity=demand_capacity,
         ),
         residuals=allocate_avc_macroblock_residual_relation(queries),
         samples=allocate_avc_macroblock_sample_relation(
@@ -301,6 +302,7 @@ def reconstruct_avc_sparse_sample_program_out(
     compile_avc_sample_schedule_out(
         queries.relation,
         packet_image_sizes,
+        program.demand_access_unit_offsets,
         workspace.schedule,
     )
     residuals = assemble_avc_macroblock_residuals_out(
