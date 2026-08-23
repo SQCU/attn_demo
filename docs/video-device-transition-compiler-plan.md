@@ -124,6 +124,13 @@ bitstream order; all admitted slices, media, and decode spans provide the
 parallel width.  CABAC's serial dependency is therefore preserved locally
 without turning slice or macroblock progress into host control flow.
 
+The persistent CABAC and DPB executors obtain their resident block counts from
+CUDA occupancy over their actual compiled kernels and the selected device.
+Worker width is a construction operand retained by the caller-owned workspace;
+it is not a fixed block count hidden in either transition program.  Thus adding
+independent slices or decode spans can fill the accelerator without changing
+CABAC order inside any one slice or DPB order inside any one span.
+
 The current device syntax program covers progressive, 8-bit, 4:2:0 AVC with
 CABAC, one slice group, POC type 0, and the standard scaling matrices,
 including:

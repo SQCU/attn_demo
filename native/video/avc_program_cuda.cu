@@ -9,6 +9,7 @@
 #include <torch/library.h>
 
 #include <cstdint>
+#include <tuple>
 
 namespace attn_demo::video {
 namespace {
@@ -678,7 +679,6 @@ __device__ bool decode_avc_program_lane(
 }
 
 struct AvcEntropyTransitionProgram {
-  static constexpr int kWorkerBlocks = 16;
   static constexpr int kThreads = 256;
   static constexpr int kCohortThreads = 1;
 
@@ -779,7 +779,8 @@ void decode_avc_program_cuda_out(
     const at::Tensor& lane_error_addresses,
     const at::Tensor& lane_error_bits,
     const at::Tensor& lane_error_phases,
-    const at::Tensor& overflow_status) {
+    const at::Tensor& overflow_status,
+    std::int64_t worker_blocks) {
   TORCH_CHECK(rbsp.is_cuda() && rbsp.scalar_type() == at::kByte,
               "AVC RBSP must be CUDA uint8");
   TORCH_CHECK(slices.is_cuda() && slices.scalar_type() == at::kLong &&
@@ -986,7 +987,8 @@ void decode_avc_program_cuda_out(
       lane_error_bits.data_ptr<std::int64_t>(),
       lane_error_phases.data_ptr<std::int32_t>()};
   launch_device_transition_program(
-      entropy_program,transitions,slice_count.data_ptr<std::int64_t>(),stream);
+      entropy_program,transitions,slice_count.data_ptr<std::int64_t>(),
+      static_cast<int>(worker_blocks),stream);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -1002,9 +1004,15 @@ std::int64_t avc_program_scratch_bytes() {
   return sizeof(AvcProgramKernelScratch);
 }
 
-std::int64_t avc_program_entropy_resident_lanes() {
-  return static_cast<std::int64_t>(AvcEntropyTransitionProgram::kWorkerBlocks) *
-      AvcEntropyTransitionProgram::kThreads;
+std::tuple<std::int64_t,std::int64_t>
+avc_program_entropy_compiled_properties_cuda(const at::Tensor& reference) {
+  const auto guard = c10::cuda::CUDAGuard(reference.device());
+  const int worker_blocks = device_transition_compiled_worker_blocks<
+      AvcEntropyTransitionProgram>(reference.get_device());
+  return {
+      worker_blocks,
+      static_cast<std::int64_t>(worker_blocks) *
+          AvcEntropyTransitionProgram::kThreads};
 }
 
 }  // namespace
@@ -1015,7 +1023,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def("avc_cabac_context_bytes() -> int");
   library.def("avc_program_scratch_bytes() -> int");
   library.def(
-      "avc_program_entropy_resident_lanes() -> int");
+      "avc_program_entropy_compiled_properties(Tensor reference) "
+      "-> (int, int)");
   library.def(
       "decode_avc_program_out(Tensor rbsp, Tensor nal_offsets, "
       "Tensor rbsp_sizes, Tensor nal_packet_ids, Tensor slices, "
@@ -1036,10 +1045,13 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor transform_page_lengths, Tensor coefficient_page_lengths, "
       "Tensor lane_status, Tensor lane_error_addresses, "
       "Tensor lane_error_bits, Tensor lane_error_phases, "
-      "Tensor overflow_status) -> ()");
+      "Tensor overflow_status, int worker_blocks) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
+  library.impl(
+      "avc_program_entropy_compiled_properties",
+      &attn_demo::video::avc_program_entropy_compiled_properties_cuda);
   library.impl(
       "decode_avc_program_out",
       &attn_demo::video::decode_avc_program_cuda_out);
@@ -1055,7 +1067,4 @@ TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CatchAll, library) {
   library.impl(
       "avc_program_scratch_bytes",
       &attn_demo::video::avc_program_scratch_bytes);
-  library.impl(
-      "avc_program_entropy_resident_lanes",
-      &attn_demo::video::avc_program_entropy_resident_lanes);
 }

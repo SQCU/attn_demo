@@ -120,6 +120,7 @@ class AvcEntropyDeviceWorkspace(NamedTuple):
     program: AvcProgramDeviceRelation
     topology: AvcPredictionTopologyRelation
     maximum_macroblock_width: int
+    worker_blocks: int
 
 
 class AvcSerialDecodeWorkspace(NamedTuple):
@@ -207,6 +208,10 @@ def allocate_avc_serial_decode_workspace(
     )
     scratch_bytes = int(
         torch.ops.attn_demo_video_cuda.avc_program_scratch_bytes()
+    )
+    worker_blocks, _resident_lanes = (
+        torch.ops.attn_demo_video_cuda
+        .avc_program_entropy_compiled_properties(packet_bytes)
     )
     nal = AvcNALDeviceRelation(
         packet_counts=torch.empty(
@@ -396,6 +401,7 @@ def allocate_avc_serial_decode_workspace(
                 macroblocks_per_packet=topology_macroblocks_per_packet,
             ),
             maximum_macroblock_width=maximum_macroblock_width,
+            worker_blocks=int(worker_blocks),
         ),
     )
 
@@ -503,6 +509,7 @@ def lower_avc_serial_program_out(
         entropy.lane_error_bits,
         entropy.lane_error_phases,
         entropy.overflow_status.reshape(1),
+        entropy.worker_blocks,
     )
     return AvcDecodedVideoProgram(
         nal=workspace.nal,

@@ -24,6 +24,7 @@ class AvcReferenceProgramRelation(NamedTuple):
     demand_status: torch.Tensor
     state_arena: torch.Tensor
     transitions: DeviceTransitionWorkspace
+    worker_blocks: int
 
 
 def allocate_avc_reference_program(
@@ -77,6 +78,10 @@ def allocate_avc_reference_program(
         transitions=allocate_device_transition_workspace(
             transition_reference
         ),
+        worker_blocks=int(
+            torch.ops.attn_demo_video_cuda
+            .avc_reference_compiled_worker_blocks(transition_reference)
+        ),
     )
 
 
@@ -119,6 +124,7 @@ def resolve_avc_reference_program_out(
         transitions.queue_tail,
         transitions.outstanding_count,
         transitions.complete,
+        output.worker_blocks,
     )
     return output
 

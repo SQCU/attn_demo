@@ -586,7 +586,6 @@ __device__ bool resolve_avc_reference_transition(
 }
 
 struct AvcReferenceTransitionProgram {
-  static constexpr int kWorkerBlocks = 16;
   static constexpr int kThreads = 256;
   static constexpr int kCohortThreads = 1;
 
@@ -672,7 +671,8 @@ void resolve_avc_reference_program_cuda_out(
     const at::Tensor& transition_head,
     const at::Tensor& transition_tail,
     const at::Tensor& transition_outstanding,
-    const at::Tensor& transition_complete) {
+    const at::Tensor& transition_complete,
+    std::int64_t worker_blocks) {
   TORCH_CHECK(
       demand_access_unit_offsets.is_cuda() &&
           demand_access_unit_offsets.scalar_type() == at::kLong &&
@@ -782,7 +782,8 @@ void resolve_avc_reference_program_cuda_out(
       reinterpret_cast<AvcReferenceTransitionState*>(
           state_arena.data_ptr<std::uint8_t>())};
   launch_device_transition_program(
-      reference_program,transitions,demand_count,stream);
+      reference_program,transitions,demand_count,
+      static_cast<int>(worker_blocks),stream);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -790,11 +791,20 @@ std::int64_t avc_reference_transition_state_bytes() {
   return sizeof(AvcReferenceTransitionState);
 }
 
+std::int64_t avc_reference_compiled_worker_blocks_cuda(
+    const at::Tensor& reference) {
+  const auto guard = c10::cuda::CUDAGuard(reference.device());
+  return device_transition_compiled_worker_blocks<
+      AvcReferenceTransitionProgram>(reference.get_device());
+}
+
 }  // namespace
 }  // namespace attn_demo::video
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def("avc_reference_transition_state_bytes() -> int");
+  library.def(
+      "avc_reference_compiled_worker_blocks(Tensor reference) -> int");
   library.def(
       "resolve_avc_reference_program_out(Tensor demand_access_unit_offsets, "
       "Tensor nal_packet_offsets, Tensor slice_valid, Tensor slices, "
@@ -810,10 +820,13 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(i!) state_arena, Tensor(j!) transition_rows, "
       "Tensor(k!) transition_sequence, Tensor(l!) transition_head, "
       "Tensor(m!) transition_tail, Tensor(n!) transition_outstanding, "
-      "Tensor(o!) transition_complete) -> ()");
+      "Tensor(o!) transition_complete, int worker_blocks) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
+  library.impl(
+      "avc_reference_compiled_worker_blocks",
+      &attn_demo::video::avc_reference_compiled_worker_blocks_cuda);
   library.impl(
       "resolve_avc_reference_program_out",
       &attn_demo::video::resolve_avc_reference_program_cuda_out);

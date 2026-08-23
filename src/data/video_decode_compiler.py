@@ -52,12 +52,15 @@ class CompiledVideoDecodeSchedule(NamedTuple):
     publication_properties: VideoPublicationBatchProperties
 
 
-def query_video_decode_machine_properties() -> VideoDecodeMachineProperties:
+def query_video_decode_machine_properties(
+    reference: torch.Tensor,
+) -> VideoDecodeMachineProperties:
     """Read resource bounds from the actual registered kernels and device."""
 
     return VideoDecodeMachineProperties(
         resident_entropy_lanes=int(
-            torch.ops.attn_demo_video_cuda.avc_program_entropy_resident_lanes()
+            torch.ops.attn_demo_video_cuda
+            .avc_program_entropy_compiled_properties(reference)[1]
         ),
     )
 

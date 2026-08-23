@@ -40,7 +40,7 @@ def plan_sample_ids(
         sample_ids,
         source.corpus,
         torch.full_like(sample_ids, coefficient_budget),
-        query_video_decode_machine_properties(),
+        query_video_decode_machine_properties(reference),
         population_stride=source.population_stride,
         decode_span=source.decode_span,
         sampling_seed=source.sampling_seed,

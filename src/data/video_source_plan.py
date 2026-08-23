@@ -69,13 +69,11 @@ def compile_avc_program_storage_relation(
 ) -> torch.Tensor:
     """Compile every program arena by segmented reduction over exact demand.
 
-    The four ratios are initial growable high-water widths for macroblock,
-    prediction, transform, and coefficient relations.  One row per traversed
-    macroblock bounds the initial variable-length relations; the serial
-    lowering receipt publishes exact page demand and grows only an exhausted
-    slot before replay.  Exact packet bytes and topology width come from the
-    selected access-unit relation, so the future horizon is never an arena
-    dimension.
+    The four ratios compile physical high-water widths for macroblock,
+    prediction, transform, and coefficient relations. Exact packet bytes and
+    topology width come from the selected access-unit relation, so the future
+    horizon is never an arena dimension and serial lowering never pauses for a
+    host capacity receipt.
     """
 
     demand = decoding.demand

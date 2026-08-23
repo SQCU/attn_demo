@@ -186,13 +186,15 @@ inline void launch_device_transition_program(
 }
 
 template <typename Program>
-inline void launch_device_transition_program(
-    Program program,
-    DeviceTransitionQueue queue,
-    DeviceTransitionInitialCount initial_count,
-    cudaStream_t stream) {
-  launch_device_transition_program(
-      program,queue,initial_count,Program::kWorkerBlocks,stream);
+inline int device_transition_compiled_worker_blocks(int device) {
+  int blocks_per_multiprocessor = 0;
+  cudaOccupancyMaxActiveBlocksPerMultiprocessor(
+      &blocks_per_multiprocessor,
+      execute_device_transition_program_kernel<Program>,
+      Program::kThreads,0);
+  cudaDeviceProp properties{};
+  cudaGetDeviceProperties(&properties,device);
+  return blocks_per_multiprocessor * properties.multiProcessorCount;
 }
 
 template <typename Program>
@@ -200,9 +202,11 @@ inline void launch_device_transition_program(
     Program program,
     DeviceTransitionQueue queue,
     const std::int64_t* initial_count,
+    int worker_blocks,
     cudaStream_t stream) {
   launch_device_transition_program(
-      program,queue,DeviceTransitionInitialCount{initial_count,0},stream);
+      program,queue,DeviceTransitionInitialCount{initial_count,0},
+      worker_blocks,stream);
 }
 
 template <typename Program>
@@ -210,9 +214,11 @@ inline void launch_device_transition_program(
     Program program,
     DeviceTransitionQueue queue,
     std::int64_t initial_count,
+    int worker_blocks,
     cudaStream_t stream) {
   launch_device_transition_program(
-      program,queue,DeviceTransitionInitialCount{nullptr,initial_count},stream);
+      program,queue,DeviceTransitionInitialCount{nullptr,initial_count},
+      worker_blocks,stream);
 }
 
 }  // namespace attn_demo::video
