@@ -132,7 +132,26 @@ __global__ void execute_device_transition_program_kernel(
       while (program(row, queue)) {}
       device_transition_retire(queue);
     }
+  } else if constexpr (Program::kCohortThreads == 32) {
+    constexpr int kCohorts = Program::kThreads / Program::kCohortThreads;
+    __shared__ std::int64_t cohort_rows[kCohorts];
+    __shared__ std::uint8_t cohort_live[kCohorts];
+    const int cohort = threadIdx.x / Program::kCohortThreads;
+    const int lane = threadIdx.x % Program::kCohortThreads;
+    while (true) {
+      if (lane == 0) {
+        cohort_live[cohort] =
+            device_transition_dequeue(queue,cohort_rows + cohort) ? 1 : 0;
+      }
+      __syncwarp();
+      if (cohort_live[cohort] == 0) return;
+      program(cohort_rows[cohort],queue);
+      __syncwarp();
+      if (lane == 0) device_transition_retire(queue);
+      __syncwarp();
+    }
   } else {
+    static_assert(Program::kCohortThreads == Program::kThreads);
     __shared__ std::int64_t cohort_row;
     __shared__ std::uint8_t cohort_live;
     while (true) {

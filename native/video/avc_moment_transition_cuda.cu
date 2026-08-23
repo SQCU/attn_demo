@@ -17,7 +17,7 @@ namespace attn_demo::video {
 namespace {
 
 constexpr int kAvcMomentTransitionThreads = 256;
-constexpr int kAvcMomentTransitionRowsPerTask = 8;
+constexpr int kAvcMomentTransitionRowsPerTask = 1;
 constexpr int kAvcMomentTransitionColumnsPerTask = 32;
 
 struct AvcMomentWorkRelation {
@@ -148,7 +148,7 @@ __device__ inline void append_avc_moment_correction(
 struct AvcMomentTransitionProgram {
   static constexpr int kThreads = kAvcMomentTransitionThreads;
   static constexpr int kWorkerBlocks = 1;
-  static constexpr int kCohortThreads = kAvcMomentTransitionThreads;
+  static constexpr int kCohortThreads = 32;
 
   const std::int64_t* query_documents;
   const std::int32_t* query_bounds;
@@ -191,21 +191,24 @@ struct AvcMomentTransitionProgram {
   __device__ inline void operator()(
       std::int64_t work_row,
       DeviceTransitionQueue queue) const {
-    __shared__ std::int64_t query;
-    __shared__ std::int64_t packet;
-    __shared__ int y0;
-    __shared__ int x0;
-    __shared__ int y1;
-    __shared__ int x1;
-    __shared__ int macroblock_y0;
-    __shared__ int macroblock_x0;
-    __shared__ int macroblock_rows;
-    __shared__ int macroblock_columns;
-    __shared__ int reuse_claimed;
-    __shared__ std::uint8_t execute;
-    if (threadIdx.x == 0) {
+    constexpr int kWarps = kThreads / 32;
+    __shared__ int reuse_claims[kWarps];
+    const int warp = threadIdx.x >> 5;
+    const int lane = threadIdx.x & 31;
+    std::int64_t query = -1;
+    std::int64_t packet = -1;
+    int y0 = 0;
+    int x0 = 0;
+    int y1 = 0;
+    int x1 = 0;
+    int macroblock_y0 = 0;
+    int macroblock_x0 = 0;
+    int macroblock_rows = 0;
+    int macroblock_columns = 0;
+    int execute = 0;
+    if (lane == 0) {
       execute = 0;
-      reuse_claimed = 0;
+      reuse_claims[warp] = 0;
       if (work_row >= 0 && work_row < work.capacity) {
         query = work.query_ids[work_row];
         packet = work.packet_ids[work_row];
@@ -224,43 +227,51 @@ struct AvcMomentTransitionProgram {
         }
       }
     }
-    __syncthreads();
+    query = __shfl_sync(0xffffffffu,query,0);
+    packet = __shfl_sync(0xffffffffu,packet,0);
+    y0 = __shfl_sync(0xffffffffu,y0,0);
+    x0 = __shfl_sync(0xffffffffu,x0,0);
+    y1 = __shfl_sync(0xffffffffu,y1,0);
+    x1 = __shfl_sync(0xffffffffu,x1,0);
+    macroblock_y0 = __shfl_sync(0xffffffffu,macroblock_y0,0);
+    macroblock_x0 = __shfl_sync(0xffffffffu,macroblock_x0,0);
+    macroblock_rows = __shfl_sync(0xffffffffu,macroblock_rows,0);
+    macroblock_columns = __shfl_sync(0xffffffffu,macroblock_columns,0);
+    execute = __shfl_sync(0xffffffffu,execute,0);
     if (execute == 0 || *queue.status != 0) {
-      if (threadIdx.x == 0) {
+      if (lane == 0) {
         release_avc_moment_work(work,work_row,queue.status);
       }
       return;
     }
     if (macroblock_rows > kAvcMomentTransitionRowsPerTask ||
         macroblock_columns > kAvcMomentTransitionColumnsPerTask) {
-      if (threadIdx.x == 0) {
+      if (lane == 0) {
         if (macroblock_columns > kAvcMomentTransitionColumnsPerTask &&
             macroblock_columns >= macroblock_rows * 4) {
           const int split_column =
               (macroblock_x0 + macroblock_columns / 2) * 16;
           publish_avc_moment_work(
-              work,work_row,&reuse_claimed,
+              work,work_row,reuse_claims + warp,
               query,packet,y0,x0,y1,split_column,queue);
           publish_avc_moment_work(
-              work,work_row,&reuse_claimed,
+              work,work_row,reuse_claims + warp,
               query,packet,y0,split_column,y1,x1,queue);
         } else {
           const int split_row =
               (macroblock_y0 + macroblock_rows / 2) * 16;
           publish_avc_moment_work(
-              work,work_row,&reuse_claimed,
+              work,work_row,reuse_claims + warp,
               query,packet,y0,x0,split_row,x1,queue);
           publish_avc_moment_work(
-              work,work_row,&reuse_claimed,
+              work,work_row,reuse_claims + warp,
               query,packet,split_row,x0,y1,x1,queue);
         }
       }
       return;
     }
-    const int warp = threadIdx.x >> 5;
-    const int lane = threadIdx.x & 31;
-    const bool live = warp < macroblock_rows && lane < macroblock_columns;
-    const int macroblock_y = macroblock_y0 + warp;
+    const bool live = lane < macroblock_columns;
+    const int macroblock_y = macroblock_y0;
     const int macroblock_x = macroblock_x0 + lane;
     const int image_width = static_cast<int>(
         storage.image_sizes[packet * 2 + 1]);
@@ -315,7 +326,7 @@ struct AvcMomentTransitionProgram {
         const int run_x0 = max(x0,(macroblock_x0 + lane) * 16);
         const int run_x1 = min(x1,(macroblock_x0 + terminal_lane) * 16);
         publish_avc_moment_work(
-            work,work_row,&reuse_claimed,
+            work,work_row,reuse_claims + warp,
             query,translation.reference_packet,
             local_y0 + translation.delta_y,run_x0 + translation.delta_x,
             local_y1 + translation.delta_y,run_x1 + translation.delta_x,queue);
@@ -323,8 +334,8 @@ struct AvcMomentTransitionProgram {
             reinterpret_cast<unsigned long long*>(translated_count),1ull);
       }
     }
-    __syncthreads();
-    if (threadIdx.x == 0 && reuse_claimed == 0) {
+    __syncwarp();
+    if (lane == 0 && reuse_claims[warp] == 0) {
       release_avc_moment_work(work,work_row,queue.status);
     }
   }
