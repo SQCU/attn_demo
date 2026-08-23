@@ -14,14 +14,14 @@ as limits on the mechanism rather than promoting the inventory demonstrations
 to integration evidence.
 
 Commit `5e223531` implements learned ragged RVQ header framing and ordered
-estimator-prefix consumption.  Commit `6c8f2c02` is the statically reviewed
-integration tranche that also carries a spinner pose program through an opaque packed
-source-row operand.  These paths have not been executed.  The tranche does not select
-or synthesize a chirp/gauged-lifting sparse source, recover token programs for
-synthesis, or establish an end-to-end gauge basis.  A subsequent statically
-reviewed source change removes spinner's same-shape raster batch, but does not
-alter those gauge/chirp blockers.  Chirp consequently remains
-mechanics-only, including the adverse and degenerate results below.
+estimator-prefix consumption.  Commits `5758964f` and `6361ece3` add ragged
+metadata-prefix dropout and source-declared metadata capacity respectively;
+spinner declares one public pose row, current other sources declare zero, and
+spinner candidates are emitted as a flat relation rather than a same-shape
+document raster batch.  No campaign has executed those changes.  They do not
+select or synthesize a chirp/gauged-lifting source, recover token programs for
+synthesis, or establish an end-to-end gauge basis.  Chirp consequently
+remains mechanics-only, including the adverse and degenerate results below.
 
 Construction: 2-D chirplet gauged lifting = (exact pose gauge:
 Paeth three-shear + signed-permutation quarter turn, hoisted to

@@ -235,6 +235,11 @@ def main() -> None:
                     row_capacity=row_count,
                     document_count=document_count,
                     scale_count=scale_count,
+                    metadata_token_capacity_per_document=(
+                        data_module.metadata_token_capacity_per_document(
+                            model.encoder.maximum_single_row_metadata_token_count
+                        )
+                    ),
                     route_mode=arguments.route_mode,
                     sampling_temperature=0.125,
                     rng_counter=begin,

@@ -314,7 +314,6 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
     channels = source.channels
     cpb = source.cells_per_brick
     count = staged.document_count
-    width = 3 * channels * cpb
 
     scale_starts = []
     scale_bricks = []
@@ -390,23 +389,30 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
         )
         bricks = scale_bricks[scale]
         morton = source.morton_order(grid)
-        ordered_positions = (
-            torch.arange(count, dtype=torch.int64, device=device).repeat_interleave(
-                cells
-            )
-            * cells
-            + morton.repeat(count)
-        )
-        brick_rows = details.index_select(0, ordered_positions).reshape(
-            count * bricks, cpb, 3, channels
-        )
-        brick_rows = (
-            brick_rows
-            if source.scalar_order == "cell_major_component_minor"
-            else brick_rows.permute(0, 2, 3, 1)
-        ).reshape(count * bricks, width)
         start = scale_starts[scale]
-        workspace.candidate_values[start : start + count * bricks].copy_(brick_rows)
+        morton_sources = morton.repeat(count)
+        document_cells = torch.arange(
+            count, dtype=torch.int64, device=device
+        ).repeat_interleave(cells)
+        sequence_ordinals = torch.arange(
+            cells, dtype=torch.int64, device=device
+        ).repeat(count)
+        row_positions = document_cells * bricks + sequence_ordinals // cpb
+        cell_positions = sequence_ordinals.remainder(cpb)
+        ordered_details = details.index_select(
+            0, document_cells * cells + morton_sources
+        )
+        candidate_rows = workspace.candidate_values[
+            start : start + count * bricks
+        ]
+        detail_cells = (
+            candidate_rows.reshape(count * bricks, cpb, 3, channels)
+            if source.scalar_order == "cell_major_component_minor"
+            else candidate_rows.reshape(
+                count * bricks, 3, channels, cpb
+            ).permute(0, 3, 1, 2)
+        )
+        detail_cells[row_positions, cell_positions] = ordered_details
         plane = child_sums.sum(dim=1)
 
     coarse_grid = size >> levels
@@ -414,22 +420,30 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
     coarse_documents = torch.arange(
         count, dtype=torch.int64, device=device
     ).repeat_interleave(coarse_cells)
-    coarse_positions = (
-        coarse_documents * coarse_cells
-        + source.morton_order(coarse_grid).repeat(count)
-    )
-    coarse_rows = plane.index_select(0, coarse_positions).reshape(
-        count * scale_bricks[0], cpb, channels
-    ) / (1 << levels)
+    coarse_morton_sources = source.morton_order(coarse_grid).repeat(count)
+    coarse_sequence_ordinals = torch.arange(
+        coarse_grid * coarse_grid, dtype=torch.int64, device=device
+    ).repeat(count)
     coarse_rows = (
-        coarse_rows
-        if source.scalar_order == "cell_major_component_minor"
-        else coarse_rows.permute(0, 2, 1)
-    ).reshape(count * scale_bricks[0], channels * cpb)
+        coarse_documents * scale_bricks[0] + coarse_sequence_ordinals // cpb
+    )
+    coarse_cell_positions = coarse_sequence_ordinals.remainder(cpb)
+    ordered_coarse = plane.index_select(
+        0,
+        coarse_documents * (coarse_grid * coarse_grid) + coarse_morton_sources,
+    ) / (1 << levels)
     coarse_start = scale_starts[0]
-    workspace.candidate_values[
+    candidate_coarse_rows = workspace.candidate_values[
         coarse_start : coarse_start + count * scale_bricks[0], : channels * cpb
-    ].copy_(coarse_rows)
+    ]
+    coarse_cell_values = (
+        candidate_coarse_rows.reshape(count * scale_bricks[0], cpb, channels)
+        if source.scalar_order == "cell_major_component_minor"
+        else candidate_coarse_rows.reshape(
+            count * scale_bricks[0], channels, cpb
+        ).permute(0, 2, 1)
+    )
+    coarse_cell_values[coarse_rows, coarse_cell_positions] = ordered_coarse
 
     workspace.candidate_count.fill_(total)
 

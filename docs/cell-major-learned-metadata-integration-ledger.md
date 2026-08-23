@@ -84,9 +84,11 @@ Completion requires all of the following:
   live-component coverage for
   partial approximation and detail rows;
 - [ / ] no wider coalesced content rows, per-scale Python coefficient object
-  graph, or capacity mask was introduced.  Spinner's pre-existing
-  `frames=[]; torch.stack(frames)` raster analysis remains an explicit blocker
-  under Section 7 rather than being misreported as repaired here.
+  graph, or capacity mask was introduced.  Commit `6361ece3` supersedes
+  spinner's former `frames=[]; torch.stack(frames)` analysis with one flat,
+  doc-major, source-owned device pixel carrier and vectorized coefficient
+  analysis.  The bounded transient raster remains source-local and is not a
+  dense data-module publication; execution evidence is still required.
 
 Commits `5e223531` and `6c8f2c02` contain the reviewed source.  The default
 remains `component_major_cell_minor`; `cell_major_component_minor` is only the
@@ -133,10 +135,10 @@ The metric space records:
 
 - [ / ] live-scalar coverage after the counted valid-prefix operation;
 - [ / ] per-channel and per-orientation retained energy on partial bricks;
-- [ ] reconstruction correlation and histogram W1;
-- [ ] route row rate, coefficient-token rate, and charged metadata rate;
-- [ ] quality versus wallclock, throughput, and peak device memory;
-- [ X ] matched reference/candidate configuration, sample identities, execution
+- [ / ] reconstruction correlation and histogram W1;
+- [ / ] route row rate, coefficient-token rate, and charged metadata rate;
+- [ / ] quality versus wallclock, throughput, and peak device memory;
+- [ / ] matched reference/candidate configuration, sample identities, execution
   recipe, and evaluation profiles.
 
 Cell-major admission requires complete partial-row coverage and a measured
@@ -146,13 +148,18 @@ three series are accepted, the default reference remains closed.
 Commit `6c8f2c02` adds six recursive configurations: planar reference and
 cell-major candidate for spinner gray/iso, analytic dragon, and mixed
 dragon/text.  The candidate in each pair inherits its reference and changes
-only scalar order and artifact destinations.  Committed configuration loading
-confirmed 600 seconds, exact parser residuals, source identity, profile
-inheritance, and distinct destinations for every arm.  `counted_scalar_metric_space`
-is wired into both fixed- and open-depth checkpoint evaluators and reports
-expected, retained, and missing scalars plus partial-row energy by orientation
-and channel.  No campaign ran on this Darwin host, which exposes no
-`nvidia-smi`; all result and user-acceptance boxes stay open.
+only scalar order and artifact destinations.  Static inspection confirms the
+declared recursive pair structure; typed configuration construction and every
+campaign remain blocked on this host's missing Triton package.
+`counted_scalar_metric_space` is wired into both fixed- and open-depth
+checkpoint evaluators and reports expected, retained, and missing scalars plus
+partial-row energy by orientation and channel.  Commit `5758964f` additionally
+wires one `cell_major_admission_receipt`: campaign identity, scalar order,
+evaluation profile, sample keys, charged metadata/route/coefficient rates,
+paths to correlation and histogram-W1 results, wallclock/throughput, and CUDA
+peak-memory fields.  These are receipt fields, not numerical evidence: no
+campaign ran on this Darwin host, which exposes no `nvidia-smi`, and all result
+and user-acceptance boxes stay open.
 
 ## [ / ] 4. Learned ragged metadata image header
 
@@ -177,7 +184,7 @@ Completion requires:
 - [ / ] retain exact residuals for parser-critical rows without demoting the
   learned stages to zero;
 - [ / ] use ragged row/document offsets and one device logical token terminal;
-- [ ] treat arena capacity as storage only, with grow-and-replay at the outer
+- [ / ] treat arena capacity as storage only, with grow-and-replay at the outer
   boundary rather than semantically padded header documents;
 - [ / ] charge every emitted metadata token in evaluation;
 - [ ] measure exact parser recovery plus semantic recovery and downstream
@@ -185,11 +192,17 @@ Completion requires:
 
 Commit `5e223531` removes the base-256 carrier and emits every framed row
 through the configured learned RVQ stages, followed by exact residuals where
-requested.  Commit `6c8f2c02` adds the opaque source-row extension.  The
-current allocation reserves four rows per document (normalization, geometry,
-recipe, and one optional source row); more source rows have no outer
-grow-and-replay status yet.  Metadata stage-prefix dropout and semantic/parser
-recovery have not been exercised, so this remains partial.
+requested.  Commit `6c8f2c02` adds the opaque source-row extension.  Commit
+`6361ece3` replaces the fixed four-row reservation with the selected source's
+one declared public-row bound plus the three framing rows; it converts that
+bound and the model's maximum per-row token count into workspace storage for
+all three execution layouts.  Spinner declares one source row and the current
+analytic, chain, and video sources declare zero.  The public execution entry
+receives that source-owned capacity while its existing outer row-arena
+grow-and-replay remains the only replay path; public decode derives its bound
+from emitted ragged document offsets.  This has not run, and no dynamic source
+with a different declared bound has been exercised, so the item remains
+partial.
 
 ## [ / ] 5. Ordered header conditioning for the estimators
 
@@ -275,12 +288,10 @@ Commit `6c8f2c02` introduces `PackedSourceMetadataProgram`.  Non-spinner
 sources publish zero rows; spinner publishes one exact-residual tag-4100 row
 per document with int64 theta/shear literals at 1/256 precision.  Those same
 literals, not a second Python pose authority, drive rendering.  This does not
-complete the section: spinner still stacks same-shape transient raster frames,
-its analysis is ordinary Haar, decoded metadata does not drive synthesis, and
-no selected sparse source consumes a chirp or gauged-lifting program.  The
-source-program source-shape scan has no valid before-snapshot; its current
-absolute result is 7 files, 108 definitions, 89 normalized behaviors, and 66
-call edges, so historical direction is explicitly unknown.
+complete the section: commit `6361ece3` has removed same-shape frame stacking
+in favor of a flat Triton-rendered doc-major transient carrier, but its
+analysis is still ordinary Haar, decoded metadata does not drive synthesis,
+and no selected sparse source consumes a chirp or gauged-lifting program.
 
 ## [ / ] 8. Correct implementation and evidence reports
 
@@ -343,12 +354,20 @@ the admission gate, or bypass source-owned sampling and packed ragged ABIs.
 - `6c8f2c02` committed the matched campaign configurations and metric,
   source-owned metadata program, handwritten-address removal, report
   corrections, and integration-review fixes before execution.
+- `c8756c8a` recorded the first evidence ledger and its explicit blockers.
+- `5758964f` committed ragged metadata stage-prefix dropout, the sparse
+  checkpoint admission receipt surface, and direct spinner candidate staging
+  before execution.
+- `6361ece3` committed source-owned metadata-capacity propagation through
+  execution/export/evaluation paths and the flat Triton spinner renderer before
+  execution.
 - The unauthorized-test scan was empty before both implementation commits;
   no test was added and pytest was not invoked.
-- Recursive loading of all six committed campaign configurations succeeded.
-  Every arm resolved to 600 seconds and `emit_exact_residual=true`; each pair
-  resolved to the same source/profile inheritance with only the named scalar
-  order and artifact destinations differing.
+- Static configuration review identifies six committed recursive campaign
+  arms.  Typed configuration construction did not run, so the claimed
+  600-second resolution, residual setting, source/profile inheritance, and
+  artifact destinations are configuration intent rather than a loading
+  receipt.
 - Typed model-configuration construction could not start because this local
   `.venv` has no `triton` module.  This is an environment blocker, not a passed
   model-construction result.
@@ -359,6 +378,17 @@ the admission gate, or bypass source-owned sampling and packed ragged ABIs.
   dispatch growth.  The growth buys the two explicit scalar laws across
   heterogeneous backends plus the pre-authorized metric space; it remains
   visible debt rather than being rewritten merely to improve the score.
+- The spinner/metadata-capacity static source-shape scan has no valid
+  pre-change snapshot.  Its current absolute scan covers
+  `spinner_sparse_documents.py`, `sparse_multilod_autoencoding.py`,
+  `sit_capacity_execution.py`, `sit_sparse_multilod_checkpoint_evaluation.py`,
+  `sparse_multilod_model.py`, and `spectral_image_tokenizer_encoder.py`: 5,265
+  lines, 124 definitions, 114 normalized behaviors, and 89 quotient (90 raw)
+  call edges.  It reports `MEGAFILE_GRAVITY`, `FUNCTION_THICKET`, existing
+  `BEHAVIOR_COSPLAY` among coefficient-program lifecycle methods,
+  `FUNCTION_LEDGER`, `POSITIONAL_SWAMP`, `LOOP_SCHEDULER`, and
+  `CONTROL_THICKET`; direction is unknown without a baseline and the findings
+  are structural review obligations, not execution evidence.
 - This host is Darwin and exposes no `nvidia-smi`.  The three matched
   accelerator series, parser/semantic recovery sweep, structured-projection
   speedup, generated lowering receipt, checkpoint migration, and user

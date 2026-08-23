@@ -9,7 +9,8 @@ a complete learned ragged RVQ token series.  It emits only the first seven
 declared fields; it does not establish that an eighth field is represented.
 
 The 360-second M3 campaign **failed** its registered quality gate.  M3 is not
-evidence that the trained path holds.
+evidence that the trained path holds, and no replacement campaign has been
+executed for the later metadata/dropout/capacity changes.
 
 The estimator prefix is historically a per-document mean of raw metadata
 embeddings.  That is a bag: it does not retain token, row, or stage order, and
@@ -21,12 +22,17 @@ against any claim that M3 established a transported gauge program.
 
 Commit `5e223531` replaces that carrier with learned ragged RVQ metadata rows
 and passes the complete ordered metadata token series into the A/B estimator
-prefix.  Commit `6c8f2c02` is the statically reviewed tranche that extends it with
-a spinner pose row carried as packed device literals.  The current statically
-reviewed follow-up emits flat candidate rows without a same-shape document
-raster batch.  It is still blocked from an integration claim by the absence of
-recovered-program synthesis.  Chirp
-remains coefficient-mechanics work only.
+prefix.  Commit `5758964f` extends the shared per-document RVQ-prefix dropout
+to those ragged metadata rows: their learned stage counts and any flagged exact
+residual are recomputed at the selected prefix, and the existing metadata-RVQ
+fit measure therefore covers that selected grammar.  Commit `6361ece3` makes
+metadata workspace capacity source-owned: the data module combines three
+standard framing rows with the source's one scalar public-row bound before
+allocating the token arena.  Spinner declares one such row; current other
+sources declare none.  The same commit emits spinner candidates as one flat
+row relation, never a same-shape document raster batch.  These are source and
+capacity corrections, not campaign evidence.  Recovered-program synthesis is
+still absent, so spinner/gauge integration and chirp remain blocked.
 
 Commit `6c8f2c02` also deletes the handwritten base-256/radix address embeddings
 and uses one learned RVQ query with standard scale/Morton RoPE phases in the

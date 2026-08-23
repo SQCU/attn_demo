@@ -15,6 +15,12 @@ token at every scale.  The scalar ABI is explicit: approximation columns are
 admission campaign.  No result in this document establishes that campaign or
 changes the baseline.
 
+The later metadata-header commits (`5758964f`, `6361ece3`) do not change that
+scope: they add ragged metadata-prefix dropout, a source-owned metadata arena
+bound, and flat spinner candidate publication without a same-shape document
+raster batch.  They execute no bricks-per-scale, cell-major, recovered-program,
+or gauged-synthesis campaign; all such admission claims remain pending.
+
 The remainder records the earlier B-law proposal and its rejected/queued
 assumptions; it must not be read as a current layout contract.
 

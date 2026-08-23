@@ -8,16 +8,17 @@ integration.  The historical committed path supplied no `gauge_pose` to
 `prepare_ground_truth_batch`, so its public gauge row was zero; that fact and
 P-G1's refutation remain controlling adverse evidence.
 
-After commit `5e223531`, commit `6c8f2c02` adds the statically reviewed generic,
-packed source-owned metadata-row operand.  Spinner publishes one device
-resident, exact-residual pose row per document; the same 1/256 pose literals
-drive spinner rendering and enter learned ragged RVQ metadata framing.  The
-ordered header prefix is implemented but has not been executed.
-The current statically reviewed follow-up emits flat candidate rows without a
-same-shape document raster batch, but no decoded token program is recovered
-for gauged synthesis.  The
-receipt-level gauge metadata below is therefore mechanics evidence, not proof
-of end-to-end token transport.
+After commit `5e223531`, commits `5758964f` and `6361ece3` complete the
+current source-side header plumbing: RVQ-prefix dropout is expanded through
+ragged metadata rows, and the metadata arena uses the source-declared public
+row bound plus the three standard framing rows.  Spinner declares one device
+resident exact-residual pose row per document; current other sources declare
+zero.  The same 1/256 pose literals drive spinner rendering and enter learned
+ragged RVQ metadata framing.  Spinner now emits flat candidate rows without a
+same-shape document raster batch.  No decoded token program is recovered for
+gauged synthesis, and no campaign has executed this path.  The receipt-level
+gauge metadata below therefore remains mechanics evidence, not proof of
+end-to-end token transport.
 
 ## Registered predictions (committed BEFORE any run, 2026-08-21)
 
