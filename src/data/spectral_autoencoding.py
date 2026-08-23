@@ -791,7 +791,7 @@ def prepare_spectral_decoder_execution(
     metadata_document_offsets: torch.Tensor,
     decoded_metadata_rows: PackedIntegerDescriptorRows,
 ) -> PreparedSpectralDecoderExecution:
-    """Prepare a decoder input using only DFT-decoded literal metadata."""
+    """Prepare a decoder input using only RVQ-decoded metadata rows."""
 
     metadata_rows = ragged_field_metadata_rows(decoded_metadata_rows)
     metadata = PackedMetadataTokenPrefix(
