@@ -19,6 +19,15 @@ struct DeviceTransitionQueue {
   std::int32_t* status;
 };
 
+struct DeviceTransitionInitialCount {
+  const std::int64_t* device_value;
+  std::int64_t immediate_value;
+
+  __device__ inline std::int64_t load() const {
+    return device_value == nullptr ? immediate_value : *device_value;
+  }
+};
+
 __device__ inline unsigned long long device_transition_load(
     const unsigned long long* value) {
   return atomicAdd(
@@ -84,16 +93,19 @@ template <typename Program>
 __global__ void initialize_device_transition_queue_kernel(
     Program program,
     DeviceTransitionQueue queue,
-    const std::int64_t* initial_count) {
+    DeviceTransitionInitialCount initial_count) {
   const std::int64_t thread =
       static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
   const std::int64_t stride =
       static_cast<std::int64_t>(gridDim.x) * blockDim.x;
-  const std::int64_t count = *initial_count;
+  const std::int64_t requested_count = initial_count.load();
+  const std::int64_t count = requested_count < queue.capacity
+      ? requested_count
+      : queue.capacity;
   for (std::int64_t slot = thread; slot < queue.capacity; slot += stride) {
     queue.sequence[slot] = static_cast<unsigned long long>(slot);
     if (slot < count) {
-      queue.rows[slot] = slot;
+      queue.rows[slot] = program.initial_row(slot);
       queue.sequence[slot] = static_cast<unsigned long long>(slot + 1);
       program.initialize(slot);
     }
@@ -111,10 +123,26 @@ template <typename Program>
 __global__ void execute_device_transition_program_kernel(
     Program program,
     DeviceTransitionQueue queue) {
-  std::int64_t row = -1;
-  while (device_transition_dequeue(queue, &row)) {
-    program(row, queue);
-    device_transition_retire(queue);
+  if constexpr (Program::kCohortThreads == 1) {
+    std::int64_t row = -1;
+    while (device_transition_dequeue(queue, &row)) {
+      program(row, queue);
+      device_transition_retire(queue);
+    }
+  } else {
+    __shared__ std::int64_t cohort_row;
+    __shared__ std::uint8_t cohort_live;
+    while (true) {
+      if (threadIdx.x == 0) {
+        cohort_live = device_transition_dequeue(queue, &cohort_row) ? 1 : 0;
+      }
+      __syncthreads();
+      if (cohort_live == 0) return;
+      program(cohort_row, queue);
+      __syncthreads();
+      if (threadIdx.x == 0) device_transition_retire(queue);
+      __syncthreads();
+    }
   }
 }
 
@@ -122,9 +150,9 @@ template <typename Program>
 inline void launch_device_transition_program(
     Program program,
     DeviceTransitionQueue queue,
-    const std::int64_t* initial_count,
+    DeviceTransitionInitialCount initial_count,
     cudaStream_t stream) {
-  constexpr int kThreads = 256;
+  constexpr int kThreads = Program::kThreads;
   constexpr int kWorkerBlocks = Program::kWorkerBlocks;
   const int initialization_blocks = static_cast<int>(
       (queue.capacity + kThreads - 1) / kThreads);
@@ -133,6 +161,26 @@ inline void launch_device_transition_program(
           program, queue, initial_count);
   execute_device_transition_program_kernel<<<
       kWorkerBlocks, kThreads, 0, stream>>>(program, queue);
+}
+
+template <typename Program>
+inline void launch_device_transition_program(
+    Program program,
+    DeviceTransitionQueue queue,
+    const std::int64_t* initial_count,
+    cudaStream_t stream) {
+  launch_device_transition_program(
+      program,queue,DeviceTransitionInitialCount{initial_count,0},stream);
+}
+
+template <typename Program>
+inline void launch_device_transition_program(
+    Program program,
+    DeviceTransitionQueue queue,
+    std::int64_t initial_count,
+    cudaStream_t stream) {
+  launch_device_transition_program(
+      program,queue,DeviceTransitionInitialCount{nullptr,initial_count},stream);
 }
 
 }  // namespace attn_demo::video

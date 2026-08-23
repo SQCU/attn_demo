@@ -223,6 +223,8 @@ __device__ inline void insert_avc_inter_dependencies(
 
 struct AvcPredictionDependencyProgram {
   static constexpr int kWorkerBlocks = 16;
+  static constexpr int kThreads = 256;
+  static constexpr int kCohortThreads = 1;
 
   const AvcMacroblockTopologyRow* topology_macroblocks;
   std::int64_t topology_macroblock_capacity;
@@ -239,6 +241,9 @@ struct AvcPredictionDependencyProgram {
 
   __device__ inline void initialize_control() const {
     *closure.inserted_count = 0;
+  }
+  __device__ inline std::int64_t initial_row(std::int64_t row) const {
+    return row;
   }
 
   __device__ inline void initialize(std::int64_t unique) const {

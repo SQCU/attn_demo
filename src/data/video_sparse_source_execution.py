@@ -36,13 +36,12 @@ def plan_sample_ids(source, sample_ids: torch.Tensor, scale_count: int) -> None:
         sample_ids,
         source.corpus,
         torch.full_like(sample_ids, coefficient_budget),
-        query_video_decode_machine_properties(reference),
+        query_video_decode_machine_properties(),
         population_stride=source.population_stride,
         decode_span=source.decode_span,
         sampling_seed=source.sampling_seed,
         program_window_documents=source.program_window_documents,
         publication_window_documents=source.publication_window_documents,
-        maximum_wave_population=source.maximum_wave_population,
         coefficient_row_bytes=(
             4 * 3 * 3 * source.serialization.cells_per_brick
         ),

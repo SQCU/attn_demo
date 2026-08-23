@@ -122,7 +122,6 @@ def open_source(
         publication_window_documents=int(
             direct["publication_window_documents"]
         ),
-        maximum_wave_population=int(direct["maximum_wave_population"]),
         nal_rows_per_packet=int(direct["nal_rows_per_packet"]),
         entropy_lanes_per_packet=int(direct["entropy_lanes_per_packet"]),
         program_rows_per_encoded_byte=tuple(

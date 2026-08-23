@@ -18,8 +18,6 @@ class VideoDecodeMachineProperties(NamedTuple):
     """Kernel-derived resident widths for one accelerator."""
 
     resident_entropy_lanes: int
-    resident_reconstruction_blocks: int
-    maximum_reconstruction_cluster_blocks: int
 
 
 class VideoProgramSlotProperties(NamedTuple):
@@ -29,8 +27,6 @@ class VideoProgramSlotProperties(NamedTuple):
     access_unit_counts: torch.Tensor
     maximum_causal_depths: torch.Tensor
     entropy_lane_fill: torch.Tensor
-    parallel_reconstruction_blocks: torch.Tensor
-    reconstruction_block_fill: torch.Tensor
 
 
 class VideoPublicationBatchProperties(NamedTuple):
@@ -56,24 +52,12 @@ class CompiledVideoDecodeSchedule(NamedTuple):
     publication_properties: VideoPublicationBatchProperties
 
 
-def query_video_decode_machine_properties(
-    reference: torch.Tensor,
-) -> VideoDecodeMachineProperties:
+def query_video_decode_machine_properties() -> VideoDecodeMachineProperties:
     """Read resource bounds from the actual registered kernels and device."""
 
     return VideoDecodeMachineProperties(
         resident_entropy_lanes=int(
-            torch.ops.attn_demo_video_cuda.avc_program_entropy_resident_lanes(
-                reference
-            )
-        ),
-        resident_reconstruction_blocks=int(
-            torch.ops.attn_demo_video_cuda
-            .avc_sparse_sample_reconstruction_worker_blocks(reference)
-        ),
-        maximum_reconstruction_cluster_blocks=int(
-            torch.ops.attn_demo_video_cuda
-            .avc_sparse_sample_reconstruction_cluster_blocks(reference)
+            torch.ops.attn_demo_video_cuda.avc_program_entropy_resident_lanes()
         ),
     )
 
@@ -136,7 +120,6 @@ def compile_video_decode_schedule(
     *,
     program_window_documents: int,
     publication_window_documents: int,
-    maximum_wave_population: int,
     coefficient_row_bytes: int,
 ) -> CompiledVideoDecodeSchedule:
     """Lower one future PDF without conflating decode and sample batches."""
@@ -150,19 +133,12 @@ def compile_video_decode_schedule(
     bounds = (
         program_window_documents,
         publication_window_documents,
-        maximum_wave_population,
         coefficient_row_bytes,
         machine.resident_entropy_lanes,
-        machine.resident_reconstruction_blocks,
-        machine.maximum_reconstruction_cluster_blocks,
     )
     if any(value < 1 for value in bounds):
         raise ValueError("compiled video bounds must be positive")
 
-    reconstruction_blocks_per_demand = min(
-        maximum_wave_population,
-        machine.maximum_reconstruction_cluster_blocks,
-    )
     sample_count = schedule.sample_ids.numel()
     future_window_ids = torch.div(
         torch.arange(sample_count, dtype=torch.int64),
@@ -198,8 +174,6 @@ def compile_video_decode_schedule(
     slot_maximum_causal_depths.scatter_reduce_(
         0,demand_slot_ids,demand_lengths,reduce="amax",include_self=True
     )
-    parallel_blocks = slot_demand_counts * reconstruction_blocks_per_demand
-
     sample_slot_ids = demand_slot_ids[demand.sampled_demand_ids]
     sample_program_order = torch.argsort(sample_slot_ids, stable=True)
     ordered_program_ids = sample_slot_ids[sample_program_order]
@@ -255,11 +229,6 @@ def compile_video_decode_schedule(
             entropy_lane_fill=(
                 slot_access_unit_counts.to(torch.float64)
                 / machine.resident_entropy_lanes
-            ),
-            parallel_reconstruction_blocks=parallel_blocks,
-            reconstruction_block_fill=(
-                parallel_blocks.to(torch.float64)
-                / machine.resident_reconstruction_blocks
             ),
         ),
         publication_properties=VideoPublicationBatchProperties(

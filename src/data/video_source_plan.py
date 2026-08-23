@@ -167,7 +167,6 @@ def compile_direct_video_source_plan(
     sampling_seed: int,
     program_window_documents: int,
     publication_window_documents: int,
-    maximum_wave_population: int,
     coefficient_row_bytes: int,
     nal_rows_per_packet: int,
     entropy_lanes_per_packet: int,
@@ -189,7 +188,6 @@ def compile_direct_video_source_plan(
         machine,
         program_window_documents=program_window_documents,
         publication_window_documents=publication_window_documents,
-        maximum_wave_population=maximum_wave_population,
         coefficient_row_bytes=coefficient_row_bytes,
     )
     storage = compile_avc_program_storage_relation(

@@ -19,7 +19,6 @@ class AvcSampleScheduleRelation(NamedTuple):
     packet_capacity: int
     macroblocks_per_packet: int
     wave_count: int
-    maximum_wave_population: int
 
 
 def allocate_avc_sample_schedule_relation(
@@ -62,10 +61,6 @@ def allocate_avc_sample_schedule_relation(
         packet_capacity=packet_capacity,
         macroblocks_per_packet=macroblocks_per_packet,
         wave_count=wave_count,
-        maximum_wave_population=min(
-            maximum_macroblock_height,
-            (maximum_macroblock_width + 1) // 2,
-        ),
     )
 
 

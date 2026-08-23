@@ -1,6 +1,7 @@
 #include "avc_parameter_sets.h"
 #include "avc_prediction_metadata_cuda.cuh"
 #include "avc_slice_headers.h"
+#include "device_transition_program.cuh"
 
 #include <ATen/ATen.h>
 #include <c10/cuda/CUDAGuard.h>
@@ -23,6 +24,14 @@ struct AvcDPBEntry {
   int poc;
   int long_term_index;
   bool long_term;
+};
+
+struct AvcReferenceTransitionState {
+  AvcDPBEntry dpb[kAvcMaximumReferenceFrames];
+  std::int64_t packet;
+  int dpb_count;
+  int previous_poc_msb;
+  int previous_poc_lsb;
 };
 
 __device__ const std::int64_t* find_parameter_row(
@@ -390,7 +399,7 @@ __global__ void initialize_avc_reference_program_kernel(
   if (row < demand_capacity) demand_status[row] = 0;
 }
 
-__global__ void resolve_avc_reference_program_kernel(
+__device__ void resolve_avc_reference_transition(
     const std::int64_t* demand_access_unit_offsets,
     std::int64_t demand_count,
     const std::int64_t* nal_packet_offsets,
@@ -413,18 +422,19 @@ __global__ void resolve_avc_reference_program_kernel(
     std::uint8_t* frame_long_term,
     std::int64_t* slice_reference_ids,
     std::uint8_t* slice_reference_counts,
-    std::int32_t* demand_status) {
-  const std::int64_t demand = blockIdx.x;
-  if (demand >= demand_count || threadIdx.x != 0) return;
-  AvcDPBEntry dpb[kAvcMaximumReferenceFrames]{};
-  int dpb_count = 0;
-  int previous_poc_msb = 0;
-  int previous_poc_lsb = 0;
-  const std::int64_t packet_begin = demand_access_unit_offsets[demand];
+    std::int32_t* demand_status,
+    AvcReferenceTransitionState* states,
+    std::int64_t demand,
+    DeviceTransitionQueue queue) {
+  if (demand >= demand_count) return;
+  auto& state = states[demand];
+  auto* dpb = state.dpb;
+  auto& dpb_count = state.dpb_count;
+  auto& previous_poc_msb = state.previous_poc_msb;
+  auto& previous_poc_lsb = state.previous_poc_lsb;
+  const std::int64_t packet = state.packet;
   const std::int64_t packet_terminal = demand_access_unit_offsets[demand + 1];
-  for (std::int64_t packet = packet_begin;
-       packet < packet_terminal;
-       ++packet) {
+  if (packet < packet_terminal) {
     const std::int64_t nal_begin = nal_packet_offsets[packet];
     const std::int64_t nal_terminal = nal_packet_offsets[packet + 1];
     std::int64_t first_slice = -1;
@@ -434,7 +444,13 @@ __global__ void resolve_avc_reference_program_kernel(
         break;
       }
     }
-    if (first_slice < 0) continue;
+    if (first_slice < 0) {
+      ++state.packet;
+      if (state.packet < packet_terminal) {
+        device_transition_enqueue(queue,demand);
+      }
+      return;
+    }
     const std::int64_t* first = slices + first_slice * kAvcSliceHeaderWidth;
     const std::int64_t* picture = find_parameter_row(
         pictures,picture_count,kAvcPictureParameterWidth,
@@ -445,7 +461,11 @@ __global__ void resolve_avc_reference_program_kernel(
             picture[pps_sequence_id]);
     if (picture == nullptr || sequence == nullptr) {
       demand_status[demand] = 1;
-      continue;
+      ++state.packet;
+      if (state.packet < packet_terminal) {
+        device_transition_enqueue(queue,demand);
+      }
+      return;
     }
     const int current_frame_num = static_cast<int>(first[slice_frame_num]);
     const int maximum_frame_num = 1 << sequence[sps_log2_max_frame_num];
@@ -533,8 +553,68 @@ __global__ void resolve_avc_reference_program_kernel(
         break;
       }
     }
+    ++state.packet;
+    if (state.packet < packet_terminal) {
+      device_transition_enqueue(queue,demand);
+    }
   }
 }
+
+struct AvcReferenceTransitionProgram {
+  static constexpr int kWorkerBlocks = 16;
+  static constexpr int kThreads = 256;
+  static constexpr int kCohortThreads = 1;
+
+  const std::int64_t* demand_access_unit_offsets;
+  std::int64_t demand_count;
+  const std::int64_t* nal_packet_offsets;
+  const std::uint8_t* slice_valid;
+  const std::int64_t* slices;
+  std::int64_t nal_capacity;
+  const std::int64_t* sequences;
+  std::int64_t sequence_count;
+  const std::int64_t* pictures;
+  std::int64_t picture_count;
+  const AvcReferenceListModificationRow* reference_modifications;
+  const AvcReferenceMarkingRow* reference_markings;
+  const std::int32_t* reference_modification_page_lengths;
+  const std::int32_t* reference_marking_page_lengths;
+  const std::int64_t* reference_modification_page_next;
+  const std::int64_t* reference_marking_page_next;
+  const std::int64_t* nal_page_heads;
+  std::int32_t* frame_poc;
+  std::uint8_t* frame_reference;
+  std::uint8_t* frame_long_term;
+  std::int64_t* slice_reference_ids;
+  std::uint8_t* slice_reference_counts;
+  std::int32_t* demand_status;
+  AvcReferenceTransitionState* states;
+
+  __device__ inline void initialize_control() const {}
+  __device__ inline std::int64_t initial_row(std::int64_t demand) const {
+    return demand;
+  }
+  __device__ inline void initialize(std::int64_t demand) const {
+    auto& state = states[demand];
+    state.packet = demand_access_unit_offsets[demand];
+    state.dpb_count = 0;
+    state.previous_poc_msb = 0;
+    state.previous_poc_lsb = 0;
+  }
+  __device__ inline void operator()(
+      std::int64_t demand,
+      DeviceTransitionQueue queue) const {
+    resolve_avc_reference_transition(
+        demand_access_unit_offsets,demand_count,nal_packet_offsets,
+        slice_valid,slices,nal_capacity,sequences,sequence_count,pictures,
+        picture_count,reference_modifications,reference_markings,
+        reference_modification_page_lengths,reference_marking_page_lengths,
+        reference_modification_page_next,reference_marking_page_next,
+        nal_page_heads,frame_poc,frame_reference,frame_long_term,
+        slice_reference_ids,slice_reference_counts,demand_status,states,
+        demand,queue);
+  }
+};
 
 void resolve_avc_reference_program_cuda_out(
     const at::Tensor& demand_access_unit_offsets,
@@ -555,7 +635,14 @@ void resolve_avc_reference_program_cuda_out(
     const at::Tensor& frame_long_term,
     const at::Tensor& slice_reference_ids,
     const at::Tensor& slice_reference_counts,
-    const at::Tensor& demand_status) {
+    const at::Tensor& demand_status,
+    const at::Tensor& state_arena,
+    const at::Tensor& transition_rows,
+    const at::Tensor& transition_sequence,
+    const at::Tensor& transition_head,
+    const at::Tensor& transition_tail,
+    const at::Tensor& transition_outstanding,
+    const at::Tensor& transition_complete) {
   TORCH_CHECK(
       demand_access_unit_offsets.is_cuda() &&
           demand_access_unit_offsets.scalar_type() == at::kLong &&
@@ -601,6 +688,7 @@ void resolve_avc_reference_program_cuda_out(
   const std::int64_t packet_capacity = frame_poc.numel();
   const std::int64_t nal_capacity = slices.size(0);
   const std::int64_t demand_count = demand_access_unit_offsets.numel() - 1;
+  const auto stream = c10::cuda::getCurrentCUDAStream();
   const std::int64_t initialization_rows =
       nal_capacity * 2 * kAvcMaximumReferenceFrames > packet_capacity
       ? nal_capacity * 2 * kAvcMaximumReferenceFrames
@@ -610,16 +698,26 @@ void resolve_avc_reference_program_cuda_out(
           kReferenceInitThreads),
       kReferenceInitThreads,
       0,
-      c10::cuda::getCurrentCUDAStream()>>>(
+      stream>>>(
       frame_poc.data_ptr<std::int32_t>(),
       frame_reference.data_ptr<std::uint8_t>(),
       frame_long_term.data_ptr<std::uint8_t>(),packet_capacity,
       slice_reference_ids.data_ptr<std::int64_t>(),
       slice_reference_counts.data_ptr<std::uint8_t>(),nal_capacity,
       demand_status.data_ptr<std::int32_t>(),demand_count);
-  resolve_avc_reference_program_kernel<<<
-      static_cast<unsigned>(demand_count),1,0,
-      c10::cuda::getCurrentCUDAStream()>>>(
+  DeviceTransitionQueue transitions{
+      transition_rows.data_ptr<std::int64_t>(),
+      reinterpret_cast<unsigned long long*>(
+          transition_sequence.data_ptr<std::int64_t>()),
+      reinterpret_cast<unsigned long long*>(
+          transition_head.data_ptr<std::int64_t>()),
+      reinterpret_cast<unsigned long long*>(
+          transition_tail.data_ptr<std::int64_t>()),
+      reinterpret_cast<unsigned long long*>(
+          transition_outstanding.data_ptr<std::int64_t>()),
+      transition_rows.numel(),transition_complete.data_ptr<std::uint8_t>(),
+      demand_status.data_ptr<std::int32_t>()};
+  const AvcReferenceTransitionProgram reference_program{
       demand_access_unit_offsets.data_ptr<std::int64_t>(),demand_count,
       nal_packet_offsets.data_ptr<std::int64_t>(),
       slice_valid.data_ptr<std::uint8_t>(),slices.data_ptr<std::int64_t>(),
@@ -633,20 +731,28 @@ void resolve_avc_reference_program_cuda_out(
       reference_marking_page_lengths.data_ptr<std::int32_t>(),
       reference_modification_page_next.data_ptr<std::int64_t>(),
       reference_marking_page_next.data_ptr<std::int64_t>(),
-      nal_page_heads.data_ptr<std::int64_t>(),
-      frame_poc.data_ptr<std::int32_t>(),
+      nal_page_heads.data_ptr<std::int64_t>(),frame_poc.data_ptr<std::int32_t>(),
       frame_reference.data_ptr<std::uint8_t>(),
       frame_long_term.data_ptr<std::uint8_t>(),
       slice_reference_ids.data_ptr<std::int64_t>(),
       slice_reference_counts.data_ptr<std::uint8_t>(),
-      demand_status.data_ptr<std::int32_t>());
+      demand_status.data_ptr<std::int32_t>(),
+      reinterpret_cast<AvcReferenceTransitionState*>(
+          state_arena.data_ptr<std::uint8_t>())};
+  launch_device_transition_program(
+      reference_program,transitions,demand_count,stream);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
+std::int64_t avc_reference_transition_state_bytes() {
+  return sizeof(AvcReferenceTransitionState);
 }
 
 }  // namespace
 }  // namespace attn_demo::video
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
+  library.def("avc_reference_transition_state_bytes() -> int");
   library.def(
       "resolve_avc_reference_program_out(Tensor demand_access_unit_offsets, "
       "Tensor nal_packet_offsets, Tensor slice_valid, Tensor slices, "
@@ -657,11 +763,21 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor reference_marking_page_next, Tensor nal_page_heads, "
       "Tensor(a!) frame_poc, Tensor(b!) frame_reference, "
       "Tensor(c!) frame_long_term, Tensor(d!) slice_reference_ids, "
-      "Tensor(e!) slice_reference_counts, Tensor(f!) demand_status) -> ()");
+      "Tensor(e!) slice_reference_counts, Tensor(f!) demand_status, "
+      "Tensor(g!) state_arena, Tensor(h!) transition_rows, "
+      "Tensor(i!) transition_sequence, Tensor(j!) transition_head, "
+      "Tensor(k!) transition_tail, Tensor(l!) transition_outstanding, "
+      "Tensor(m!) transition_complete) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
   library.impl(
       "resolve_avc_reference_program_out",
       &attn_demo::video::resolve_avc_reference_program_cuda_out);
+}
+
+TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CatchAll, library) {
+  library.impl(
+      "avc_reference_transition_state_bytes",
+      &attn_demo::video::avc_reference_transition_state_bytes);
 }

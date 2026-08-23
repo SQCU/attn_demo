@@ -18,6 +18,10 @@ from typing import NamedTuple
 
 import torch
 
+from .device_transition_program import (
+    DeviceTransitionWorkspace,
+    allocate_device_transition_workspace,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 ARTIFACT_DIRECTORY = ROOT / "native" / "artifacts"
@@ -107,6 +111,7 @@ class AvcEntropyDeviceWorkspace(NamedTuple):
     state_arena: torch.Tensor
     motion_arena: torch.Tensor
     scratch_arena: torch.Tensor
+    transitions: DeviceTransitionWorkspace
     lane_status: torch.Tensor
     lane_error_addresses: torch.Tensor
     lane_error_bits: torch.Tensor
@@ -336,6 +341,11 @@ def allocate_avc_serial_decode_workspace(
                 dtype=torch.uint8,
                 device=device,
             ),
+            transitions=allocate_device_transition_workspace(
+                torch.empty(
+                    entropy_lane_capacity, dtype=torch.int64, device=device
+                )
+            ),
             lane_status=torch.empty(
                 entropy_lane_capacity, dtype=torch.int32, device=device
             ),
@@ -482,6 +492,12 @@ def lower_avc_serial_program_out(
         entropy.state_arena,
         entropy.motion_arena,
         entropy.scratch_arena,
+        entropy.transitions.queue_rows,
+        entropy.transitions.queue_sequence,
+        entropy.transitions.queue_head,
+        entropy.transitions.queue_tail,
+        entropy.transitions.outstanding_count,
+        entropy.transitions.complete,
         entropy.maximum_macroblock_width,
         program.macroblocks,
         program.predictions,

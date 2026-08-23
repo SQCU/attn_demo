@@ -12,7 +12,6 @@
     "direct_video": {
       "program_window_documents": 2048,
       "publication_window_documents": 128,
-      "maximum_wave_population": 16,
       "nal_rows_per_packet": 4,
       "entropy_lanes_per_packet": 2,
       "program_rows_per_encoded_byte": [1, 1, 1, 1],

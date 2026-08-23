@@ -6,6 +6,10 @@ from typing import NamedTuple
 
 import torch
 
+from .device_transition_program import (
+    DeviceTransitionWorkspace,
+    allocate_device_transition_workspace,
+)
 from .video_moment_query import AvcMomentQueryWorkspace
 from .video_reference_program import AvcReferenceProgramRelation
 from .video_serial_cuda import (
@@ -15,13 +19,8 @@ from .video_serial_cuda import (
 
 
 class AvcPredictionDependencyState(NamedTuple):
-    queue_rows: torch.Tensor
-    queue_sequence: torch.Tensor
-    queue_head: torch.Tensor
-    outstanding_count: torch.Tensor
+    transitions: DeviceTransitionWorkspace
     inserted_count: torch.Tensor
-    queue_tail: torch.Tensor
-    complete: torch.Tensor
 
 
 def allocate_avc_prediction_dependency_state(
@@ -29,21 +28,10 @@ def allocate_avc_prediction_dependency_state(
 ) -> AvcPredictionDependencyState:
     reference = queries.relation.unique_macroblock_keys
     return AvcPredictionDependencyState(
-        queue_rows=torch.empty_like(reference),
-        queue_sequence=torch.empty_like(reference),
-        queue_head=torch.empty(
-            (), dtype=torch.int64, device=reference.device
-        ),
-        outstanding_count=torch.empty(
-            (), dtype=torch.int64, device=reference.device
-        ),
+        transitions=allocate_device_transition_workspace(reference),
         inserted_count=torch.empty(
             (), dtype=torch.int64, device=reference.device
         ),
-        queue_tail=torch.empty(
-            (), dtype=torch.int64, device=reference.device
-        ),
-        complete=torch.empty((), dtype=torch.uint8, device=reference.device),
     )
 
 
@@ -57,6 +45,7 @@ def expand_avc_prediction_dependencies_out(
     state: AvcPredictionDependencyState,
 ) -> tuple[AvcMomentQueryWorkspace, AvcPredictionDependencyState]:
     relation = queries.relation
+    transitions = state.transitions
     torch.ops.attn_demo_video_cuda.close_avc_prediction_dependencies_out(
         topology.macroblocks,
         program.predictions,
@@ -71,13 +60,13 @@ def expand_avc_prediction_dependencies_out(
         relation.unique_sample_requirements,
         relation.processed_sample_requirements,
         relation.unique_count,
-        state.queue_rows,
-        state.queue_sequence,
-        state.queue_head,
-        state.outstanding_count,
+        transitions.queue_rows,
+        transitions.queue_sequence,
+        transitions.queue_head,
+        transitions.outstanding_count,
         state.inserted_count,
-        state.queue_tail,
-        state.complete,
+        transitions.queue_tail,
+        transitions.complete,
         relation.status,
     )
     return queries, state
