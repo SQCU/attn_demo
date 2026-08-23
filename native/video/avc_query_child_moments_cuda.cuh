@@ -56,7 +56,7 @@ __device__ inline void avc_accumulate_query_child_moment_warp(
   const std::int64_t sample = avc_sample_storage_row(storage,packet,address);
   const std::int64_t document = program.query_document_ids[query];
   if (sample < 0 || sample >= storage.row_capacity ||
-      storage.states[sample] < 2 || packet < 0 ||
+      storage.states[sample] < kAvcSampleFinal || packet < 0 ||
       packet >= storage.packet_capacity || document < 0 ||
       document >= program.document_capacity) {
     if (lane == 0) atomicCAS(storage.status,0,4);

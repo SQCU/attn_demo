@@ -7,10 +7,7 @@
 #include <torch/library.h>
 
 #include <cub/device/device_radix_sort.cuh>
-#include <cub/device/device_run_length_encode.cuh>
-#include <cub/device/device_scan.cuh>
 
-#include <algorithm>
 #include <cstdint>
 #include <limits>
 
@@ -49,6 +46,7 @@ __global__ void encode_avc_sample_schedule_kernel(
     std::int64_t task_capacity,
     std::int64_t* task_keys,
     std::int64_t* task_rows,
+    std::int64_t* task_count,
     std::int32_t* status) {
   const std::int64_t terminal = *unique_count < unique_capacity
       ? *unique_count : unique_capacity;
@@ -109,29 +107,8 @@ __global__ void encode_avc_sample_schedule_kernel(
     task_keys[task] = local_packet * packet_span + phase_offset +
         (phase == kAvcFinalizePhase ? 0 : wave);
     task_rows[task] = task;
-  }
-}
-
-__global__ void trim_invalid_avc_sample_epoch_kernel(
-    std::int64_t* epoch_keys,
-    std::int64_t* epoch_lengths,
-    std::int64_t* epoch_count) {
-  if (blockIdx.x != 0 || threadIdx.x != 0) return;
-  const std::int64_t count = *epoch_count;
-  if (count > 0 &&
-      epoch_keys[count - 1] == std::numeric_limits<std::int64_t>::max()) {
-    epoch_lengths[count - 1] = 0;
-    *epoch_count = count - 1;
-  }
-}
-
-__global__ void finish_avc_sample_epochs_kernel(
-    std::int64_t capacity,
-    std::int64_t* epoch_offsets,
-    const std::int64_t* epoch_count) {
-  const std::int64_t count = *epoch_count;
-  if (threadIdx.x == 0 && count == capacity) {
-    epoch_offsets[count] = capacity;
+    atomicAdd(
+        reinterpret_cast<unsigned long long*>(task_count),1ull);
   }
 }
 
@@ -146,21 +123,7 @@ std::size_t avc_sample_schedule_workspace_bytes(
       static_cast<const std::int64_t*>(nullptr),
       static_cast<std::int64_t*>(nullptr),
       static_cast<int>(capacity),0,64,stream);
-  std::size_t encode_bytes = 0;
-  cub::DeviceRunLengthEncode::Encode(
-      nullptr,encode_bytes,
-      static_cast<const std::int64_t*>(nullptr),
-      static_cast<std::int64_t*>(nullptr),
-      static_cast<std::int64_t*>(nullptr),
-      static_cast<std::int64_t*>(nullptr),
-      static_cast<int>(capacity),stream);
-  std::size_t scan_bytes = 0;
-  cub::DeviceScan::ExclusiveSum(
-      nullptr,scan_bytes,
-      static_cast<const std::int64_t*>(nullptr),
-      static_cast<std::int64_t*>(nullptr),
-      static_cast<int>(capacity),stream);
-  return std::max(sort_bytes,std::max(encode_bytes,scan_bytes));
+  return sort_bytes;
 }
 
 std::int64_t avc_sample_schedule_workspace_bytes_cuda(
@@ -181,10 +144,8 @@ void compile_avc_sample_schedule_cuda_out(
     const at::Tensor& unsorted_task_rows,
     const at::Tensor& sorted_task_keys,
     const at::Tensor& ordered_task_rows,
-    const at::Tensor& epoch_keys,
-    const at::Tensor& epoch_lengths,
-    const at::Tensor& epoch_offsets,
-    const at::Tensor& epoch_count,
+    const at::Tensor& task_count,
+    const at::Tensor& task_head,
     const at::Tensor& workspace,
     const at::Tensor& status) {
   TORCH_CHECK(
@@ -213,22 +174,15 @@ void compile_avc_sample_schedule_cuda_out(
           sorted_task_keys.scalar_type() == at::kLong &&
           ordered_task_rows.is_cuda() &&
           ordered_task_rows.scalar_type() == at::kLong &&
-          epoch_keys.is_cuda() && epoch_keys.scalar_type() == at::kLong &&
-          epoch_lengths.is_cuda() &&
-          epoch_lengths.scalar_type() == at::kLong &&
-          epoch_offsets.is_cuda() &&
-          epoch_offsets.scalar_type() == at::kLong &&
-          epoch_count.is_cuda() && epoch_count.scalar_type() == at::kLong &&
-          epoch_count.numel() == 1,
+          task_count.is_cuda() && task_count.scalar_type() == at::kLong &&
+          task_count.numel() == 1 && task_head.is_cuda() &&
+          task_head.scalar_type() == at::kLong && task_head.numel() == 1,
       "AVC sample schedule output carriers are invalid");
   TORCH_CHECK(
       unsorted_task_keys.numel() == capacity &&
           unsorted_task_rows.numel() == capacity &&
           sorted_task_keys.numel() == capacity &&
           ordered_task_rows.numel() == capacity &&
-          epoch_keys.numel() == capacity &&
-          epoch_lengths.numel() == capacity &&
-          epoch_offsets.numel() == capacity + 1 &&
           capacity <= std::numeric_limits<int>::max() &&
           workspace.is_cuda() && workspace.scalar_type() == at::kByte &&
           status.is_cuda() && status.scalar_type() == at::kInt &&
@@ -239,6 +193,10 @@ void compile_avc_sample_schedule_cuda_out(
   const int blocks = static_cast<int>(
       (capacity + kAvcSampleScheduleThreads - 1) /
       kAvcSampleScheduleThreads);
+  C10_CUDA_CHECK(cudaMemsetAsync(
+      task_count.data_ptr(),0,sizeof(std::int64_t),stream));
+  C10_CUDA_CHECK(cudaMemsetAsync(
+      task_head.data_ptr(),0,sizeof(std::int64_t),stream));
   encode_avc_sample_schedule_kernel<<<
       blocks,kAvcSampleScheduleThreads,0,stream>>>(
       unique_count.data_ptr<std::int64_t>(),
@@ -249,6 +207,7 @@ void compile_avc_sample_schedule_cuda_out(
       macroblocks_per_packet,capacity,
       unsorted_task_keys.data_ptr<std::int64_t>(),
       unsorted_task_rows.data_ptr<std::int64_t>(),
+      task_count.data_ptr<std::int64_t>(),
       status.data_ptr<std::int32_t>());
   std::size_t temporary_bytes = workspace.numel();
   cub::DeviceRadixSort::SortPairs(
@@ -258,28 +217,6 @@ void compile_avc_sample_schedule_cuda_out(
       unsorted_task_rows.data_ptr<std::int64_t>(),
       ordered_task_rows.data_ptr<std::int64_t>(),
       static_cast<int>(capacity),0,64,stream);
-  C10_CUDA_CHECK(cudaMemsetAsync(
-      epoch_lengths.data_ptr(),0,
-      epoch_lengths.numel() * sizeof(std::int64_t),stream));
-  temporary_bytes = workspace.numel();
-  cub::DeviceRunLengthEncode::Encode(
-      workspace.data_ptr(),temporary_bytes,
-      sorted_task_keys.data_ptr<std::int64_t>(),
-      epoch_keys.data_ptr<std::int64_t>(),
-      epoch_lengths.data_ptr<std::int64_t>(),
-      epoch_count.data_ptr<std::int64_t>(),static_cast<int>(capacity),stream);
-  trim_invalid_avc_sample_epoch_kernel<<<1,1,0,stream>>>(
-      epoch_keys.data_ptr<std::int64_t>(),
-      epoch_lengths.data_ptr<std::int64_t>(),
-      epoch_count.data_ptr<std::int64_t>());
-  temporary_bytes = workspace.numel();
-  cub::DeviceScan::ExclusiveSum(
-      workspace.data_ptr(),temporary_bytes,
-      epoch_lengths.data_ptr<std::int64_t>(),
-      epoch_offsets.data_ptr<std::int64_t>(),static_cast<int>(capacity),stream);
-  finish_avc_sample_epochs_kernel<<<1,1,0,stream>>>(
-      capacity,epoch_offsets.data_ptr<std::int64_t>(),
-      epoch_count.data_ptr<std::int64_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -296,9 +233,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "int macroblocks_per_packet, "
       "Tensor(a!) unsorted_task_keys, Tensor(b!) unsorted_task_rows, "
       "Tensor(c!) sorted_task_keys, Tensor(d!) ordered_task_rows, "
-      "Tensor(e!) epoch_keys, Tensor(f!) epoch_lengths, "
-      "Tensor(g!) epoch_offsets, Tensor(h!) epoch_count, "
-      "Tensor workspace, Tensor(i!) status) -> ()");
+      "Tensor(e!) task_count, Tensor(f!) task_head, "
+      "Tensor workspace, Tensor(g!) status) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

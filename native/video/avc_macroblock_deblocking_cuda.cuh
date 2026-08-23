@@ -262,7 +262,7 @@ __device__ inline void avc_deblock_macroblock_samples_at(
             neighbor_y * macroblock_width + neighbor_x;
         p_unique = avc_sample_storage_row(storage,packet,neighbor_address);
         if (p_unique < 0 || p_unique >= storage.unique_capacity ||
-            storage.states[p_unique] < 1) {
+            storage.states[p_unique] < kAvcSampleReconstructed) {
           continue;
         }
         const std::int64_t neighbor_topology =

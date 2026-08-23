@@ -78,7 +78,7 @@ __global__ void accumulate_avc_query_child_moments_kernel(
     const std::int64_t packet = key >> 32;
     const int address = static_cast<int>(key & 0xffffffffll);
     if (sample < 0 || sample >= sample_capacity ||
-        sample_states[sample] < 2) {
+        sample_states[sample] < kAvcSampleFinal) {
       if (lane == 0) atomicCAS(status,0,2);
       continue;
     }

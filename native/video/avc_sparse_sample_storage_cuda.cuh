@@ -16,6 +16,18 @@ constexpr int kAvcSampleTaskPhases = 3;
 constexpr int kAvcReconstructPhase = 0;
 constexpr int kAvcFilterPhase = 1;
 constexpr int kAvcFinalizePhase = 2;
+constexpr std::uint8_t kAvcSampleAbsent = 0;
+constexpr std::uint8_t kAvcSampleReconstructed = 1;
+constexpr std::uint8_t kAvcSampleFilterApplied = 2;
+constexpr std::uint8_t kAvcSampleFinal = 3;
+
+__host__ __device__ inline std::uint8_t avc_sample_required_state(
+    int requirement) {
+  return requirement == kAvcPredeblockSamples
+      ? kAvcSampleReconstructed
+      : (requirement == kAvcFilterSamples
+             ? kAvcSampleFilterApplied : kAvcSampleFinal);
+}
 
 struct AvcSparseSampleStorage {
   const std::int64_t* hash_keys;
@@ -81,7 +93,8 @@ __device__ inline bool avc_sample_macroblock_available(
     bool require_deblocked) {
   const std::int64_t row = avc_sample_storage_row(storage,packet,address);
   if (row < 0 || row >= storage.unique_capacity) return false;
-  const int required_state = require_deblocked ? 2 : 1;
+  const int required_state = require_deblocked
+      ? kAvcSampleFinal : kAvcSampleReconstructed;
   if (storage.states[row] < required_state) return false;
   const std::int64_t topology_row =
       packet * storage.macroblocks_per_packet + address;
@@ -122,7 +135,8 @@ __device__ inline int avc_sample_storage_fetch(
   const int address = block_y * macroblock_width + block_x;
   const std::int64_t row = avc_sample_storage_row(storage,packet,address);
   if (row < 0 || row >= storage.unique_capacity ||
-      storage.states[row] < (require_deblocked ? 2 : 1)) {
+      storage.states[row] < (require_deblocked
+          ? kAvcSampleFinal : kAvcSampleReconstructed)) {
     atomicCAS(storage.status,0,2);
     return 0;
   }

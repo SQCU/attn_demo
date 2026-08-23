@@ -14,10 +14,8 @@ class AvcSampleScheduleRelation(NamedTuple):
     unsorted_task_rows: torch.Tensor
     sorted_task_keys: torch.Tensor
     ordered_task_rows: torch.Tensor
-    epoch_keys: torch.Tensor
-    epoch_lengths: torch.Tensor
-    epoch_offsets: torch.Tensor
-    epoch_count: torch.Tensor
+    task_count: torch.Tensor
+    task_head: torch.Tensor
     workspace: torch.Tensor
 
 
@@ -41,12 +39,8 @@ def allocate_avc_sample_schedule_relation(
         unsorted_task_rows=torch.empty_like(unsorted_task_keys),
         sorted_task_keys=torch.empty_like(unsorted_task_keys),
         ordered_task_rows=torch.empty_like(unsorted_task_keys),
-        epoch_keys=torch.empty_like(unsorted_task_keys),
-        epoch_lengths=torch.empty_like(unsorted_task_keys),
-        epoch_offsets=torch.empty(
-            capacity + 1, dtype=torch.int64, device=device
-        ),
-        epoch_count=torch.empty((), dtype=torch.int64, device=device),
+        task_count=torch.empty((), dtype=torch.int64, device=device),
+        task_head=torch.empty((), dtype=torch.int64, device=device),
         workspace=torch.empty(
             workspace_bytes, dtype=torch.uint8, device=device
         ),
@@ -75,10 +69,8 @@ def compile_avc_sample_schedule_out(
         output.unsorted_task_rows,
         output.sorted_task_keys,
         output.ordered_task_rows,
-        output.epoch_keys,
-        output.epoch_lengths,
-        output.epoch_offsets,
-        output.epoch_count,
+        output.task_count,
+        output.task_head,
         output.workspace,
         relation.status,
     )

@@ -129,7 +129,8 @@ __device__ inline int avc_inter_reference_value(
   }
   const std::int64_t row = reference.rows[
       local_row * reference.column_count + local_column];
-  if (row < 0 || row >= storage.unique_capacity || storage.states[row] < 2) {
+  if (row < 0 || row >= storage.unique_capacity ||
+      storage.states[row] < kAvcSampleFinal) {
     atomicCAS(storage.status,0,20 + plane);
     return 0;
   }
@@ -592,7 +593,7 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
     __syncwarp();
     if (lane == 0) {
       __threadfence();
-      storage.states[unique] = 1;
+      storage.states[unique] = kAvcSampleReconstructed;
     }
     return;
   }
@@ -716,7 +717,7 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
   }
   if (lane == 0) {
     __threadfence();
-    storage.states[unique] = 1;
+    storage.states[unique] = kAvcSampleReconstructed;
   }
 }
 
