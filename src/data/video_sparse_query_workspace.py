@@ -27,7 +27,6 @@ class VideoSparseQueryWorkspace(NamedTuple):
     active_scale_count: torch.Tensor
     work: RasterWorkRelation
     queries: AvcMomentQueryWorkspace
-    transition_capacity: int
 
 
 def _compile_query_geometry(
@@ -109,8 +108,8 @@ def _allocate_query_relation(
             cells_per_brick=cells_per_brick,
             contribution_capacity=contribution_capacity,
             unique_macroblock_capacity=unique_capacity,
+            transition_capacity=transition_capacity,
         ),
-        transition_capacity=transition_capacity,
     )
 
 

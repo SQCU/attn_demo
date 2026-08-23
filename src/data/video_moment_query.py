@@ -34,6 +34,7 @@ class AvcMomentQueryWorkspace(NamedTuple):
     identity_hash_rows: torch.Tensor
     document_capacity: int
     cells_per_brick: int
+    transition_capacity: int
 
 
 def _power_of_two_at_least(value: int) -> int:
@@ -48,6 +49,7 @@ def allocate_avc_moment_query_workspace(
     cells_per_brick: int,
     contribution_capacity: int,
     unique_macroblock_capacity: int,
+    transition_capacity: int,
 ) -> AvcMomentQueryWorkspace:
     """Allocate O(queried moments + intersected sparse macroblocks)."""
 
@@ -120,6 +122,7 @@ def allocate_avc_moment_query_workspace(
         ),
         document_capacity=document_capacity,
         cells_per_brick=cells_per_brick,
+        transition_capacity=transition_capacity,
     )
 
 
