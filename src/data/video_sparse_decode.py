@@ -66,12 +66,17 @@ from .video_sparse_coefficient_publication import (
 class AvcSparseSampleWorkspace(NamedTuple):
     """Caller-owned storage through sparse sample reconstruction."""
 
-    references: AvcReferenceProgramRelation
-    direct_prediction_status: torch.Tensor
     dependencies: AvcPredictionDependencyState
     schedule: AvcSampleScheduleRelation
     residuals: AvcMacroblockResidualRelation
     samples: AvcMacroblockSampleRelation
+
+
+class AvcSparseReferenceWorkspace(NamedTuple):
+    """Resident syntax/reference IR shared by bounded publications."""
+
+    references: AvcReferenceProgramRelation
+    direct_prediction_status: torch.Tensor
 
 
 class AvcSparsePublicationScratch(NamedTuple):
@@ -100,6 +105,7 @@ class AvcSparsePublicationWorkspace(NamedTuple):
 class AvcSparseDecodeWorkspace(NamedTuple):
     """Ordinary composition of sample and publication workspaces."""
 
+    reference: AvcSparseReferenceWorkspace
     sample: AvcSparseSampleWorkspace
     publication: AvcSparsePublicationWorkspace
 
@@ -110,7 +116,6 @@ class AvcSparseDecodeResult(NamedTuple):
 
 
 def allocate_avc_sparse_sample_workspace(
-    program: AvcScheduledVideoProgram,
     queries: AvcMomentQueryWorkspace,
     *,
     packet_capacity: int,
@@ -121,14 +126,7 @@ def allocate_avc_sparse_sample_workspace(
 ) -> AvcSparseSampleWorkspace:
     """Allocate the causal sample-program half of the public composition."""
 
-    references = allocate_avc_reference_program(
-        program, demand_capacity=demand_capacity
-    )
     return AvcSparseSampleWorkspace(
-        references=references,
-        direct_prediction_status=torch.empty(
-            (), dtype=torch.int32, device=queries.relation.status.device
-        ),
         dependencies=allocate_avc_prediction_dependency_state(queries),
         schedule=allocate_avc_sample_schedule_relation(
             queries.relation,
@@ -142,6 +140,40 @@ def allocate_avc_sparse_sample_workspace(
             queries, demand_capacity=demand_capacity
         ),
     )
+
+
+def allocate_avc_sparse_reference_workspace(
+    program: AvcScheduledVideoProgram,
+    *,
+    demand_capacity: int,
+) -> AvcSparseReferenceWorkspace:
+    """Allocate only the resident DPB/reference-list program."""
+
+    return AvcSparseReferenceWorkspace(
+        references=allocate_avc_reference_program(
+            program, demand_capacity=demand_capacity
+        ),
+        direct_prediction_status=torch.empty(
+            (),
+            dtype=torch.int32,
+            device=program.decoded.topology.macroblocks.device,
+        ),
+    )
+
+
+def prepare_avc_sparse_reference_program_out(
+    program: AvcScheduledVideoProgram,
+    workspace: AvcSparseReferenceWorkspace,
+) -> AvcReferenceProgramRelation:
+    """Resolve one resident program's DPB and direct-prediction IR."""
+
+    references = resolve_avc_reference_program_out(
+        program, workspace.references
+    )
+    resolve_avc_direct_predictions_out(
+        program, references, workspace.direct_prediction_status
+    )
+    return references
 
 
 def allocate_avc_sparse_publication_workspace(
@@ -222,8 +254,10 @@ def allocate_avc_sparse_decode_workspace(
     """Allocate the ordinary six-leaf composition."""
 
     return AvcSparseDecodeWorkspace(
+        reference=allocate_avc_sparse_reference_workspace(
+            program, demand_capacity=demand_capacity
+        ),
         sample=allocate_avc_sparse_sample_workspace(
-            program,
             queries,
             packet_capacity=packet_capacity,
             macroblocks_per_packet=macroblocks_per_packet,
@@ -247,18 +281,16 @@ def allocate_avc_sparse_decode_workspace(
 def reconstruct_avc_sparse_sample_program_out(
     program: AvcScheduledVideoProgram,
     queries: AvcMomentQueryWorkspace,
+    demand_begins: torch.Tensor,
+    demand_terminals: torch.Tensor,
+    active_demand_count: torch.Tensor,
     packet_image_sizes: torch.Tensor,
     picture_parameter_sets: torch.Tensor,
+    references: AvcReferenceProgramRelation,
     workspace: AvcSparseSampleWorkspace,
 ) -> AvcSparseSampleProgram:
     """Execute syntax-conditioned closure and sparse sample reconstruction."""
 
-    references = resolve_avc_reference_program_out(
-        program, workspace.references
-    )
-    resolve_avc_direct_predictions_out(
-        program, references, workspace.direct_prediction_status
-    )
     expand_avc_prediction_dependencies_out(
         program.decoded.topology,
         program.decoded.blocks,
@@ -281,6 +313,9 @@ def reconstruct_avc_sparse_sample_program_out(
     )
     samples = reconstruct_avc_macroblock_samples_out(
         program,
+        demand_begins,
+        demand_terminals,
+        active_demand_count,
         queries,
         workspace.schedule,
         references,
@@ -342,6 +377,9 @@ def publish_avc_sparse_coefficients_from_samples_out(
 def decode_avc_sparse_coefficients_out(
     program: AvcScheduledVideoProgram,
     queries: AvcMomentQueryWorkspace,
+    demand_begins: torch.Tensor,
+    demand_terminals: torch.Tensor,
+    active_demand_count: torch.Tensor,
     packet_image_sizes: torch.Tensor,
     document_packet_ids: torch.Tensor,
     active_document_count: torch.Tensor,
@@ -350,11 +388,18 @@ def decode_avc_sparse_coefficients_out(
 ) -> AvcSparseDecodeResult:
     """Execute the ordinary composition of the exact six public leaves."""
 
+    references = prepare_avc_sparse_reference_program_out(
+        program, workspace.reference
+    )
     sample_program = reconstruct_avc_sparse_sample_program_out(
         program,
         queries,
+        demand_begins,
+        demand_terminals,
+        active_demand_count,
         packet_image_sizes,
         picture_parameter_sets,
+        references,
         workspace.sample,
     )
     return publish_avc_sparse_coefficients_from_samples_out(
@@ -374,14 +419,17 @@ __all__ = [
     "AvcSparsePublicationWorkspace",
     "AvcSparsePublicationOutput",
     "AvcSparsePublicationScratch",
+    "AvcSparseReferenceWorkspace",
     "AvcSparseSampleProgram",
     "AvcSparseSampleWorkspace",
     "allocate_avc_sparse_decode_workspace",
     "allocate_avc_sparse_publication_workspace",
+    "allocate_avc_sparse_reference_workspace",
     "allocate_avc_sparse_publication_scratch",
     "allocate_avc_sparse_sample_workspace",
     "bind_avc_sparse_publication_workspace",
     "decode_avc_sparse_coefficients_out",
     "publish_avc_sparse_coefficients_from_samples_out",
+    "prepare_avc_sparse_reference_program_out",
     "reconstruct_avc_sparse_sample_program_out",
 ]

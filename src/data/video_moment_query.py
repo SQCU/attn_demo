@@ -192,52 +192,6 @@ def compile_avc_moment_demand_out(
     )
 
 
-def compile_avc_sample_demand_out(
-    workspace: AvcMomentQueryWorkspace,
-    *,
-    image_sizes: torch.Tensor,
-    levels: torch.Tensor,
-    document_packet_ids: torch.Tensor,
-    active_document_count: torch.Tensor,
-    active_scale_count: torch.Tensor,
-    work_group_ids: torch.Tensor,
-    work_local_units: torch.Tensor,
-    publish_topology: torch.Tensor,
-    topology_macroblocks_per_packet: int,
-) -> AvcMacroblockPublicationOperand:
-    """Compile only the keyed sample closure roots for a future superwindow."""
-
-    output = workspace.relation
-    torch.ops.attn_demo_video_cuda.compile_avc_sample_demand_out(
-        image_sizes,
-        levels,
-        document_packet_ids,
-        active_document_count,
-        active_scale_count,
-        work_group_ids,
-        work_local_units,
-        workspace.document_capacity,
-        workspace.cells_per_brick,
-        output.unique_macroblock_keys,
-        output.unique_program_rows,
-        output.unique_sample_requirements,
-        output.processed_sample_requirements,
-        output.unique_count,
-        workspace.identity_hash_keys,
-        workspace.identity_hash_rows,
-        publish_topology,
-        topology_macroblocks_per_packet,
-        output.status,
-    )
-    return AvcMacroblockPublicationOperand(
-        hash_keys=workspace.identity_hash_keys,
-        hash_rows=workspace.identity_hash_rows,
-        program_rows=output.unique_program_rows,
-        publish_all=workspace.publish_all,
-        publish_topology=publish_topology,
-    )
-
-
 def resolve_avc_moment_queries_out(
     workspace: AvcMomentQueryWorkspace,
 ) -> AvcMomentQueryRelation:
@@ -258,6 +212,5 @@ __all__ = [
     "AvcMacroblockPublicationOperand",
     "allocate_avc_moment_query_workspace",
     "compile_avc_moment_demand_out",
-    "compile_avc_sample_demand_out",
     "resolve_avc_moment_queries_out",
 ]

@@ -8,7 +8,10 @@ from .video_decode_compiler import CompiledVideoDecodeSchedule
 from .video_sparse_corpus import DirectVideoCorpus
 from .video_sparse_prepared_types import VideoSparsePreparedSuperwindow
 from .video_sparse_resident_execution import VideoResidentProgramGroup
-from .video_sparse_superwindow import VideoSparseSampleSuperwindow
+from .video_sparse_decode import (
+    allocate_avc_sparse_reference_workspace,
+    prepare_avc_sparse_reference_program_out,
+)
 
 
 def video_sparse_superwindow_publication_bounds(
@@ -27,51 +30,42 @@ def video_sparse_superwindow_publication_bounds(
 def video_sparse_prepared_superwindow_signature(
     resident: VideoResidentProgramGroup,
     corpus: DirectVideoCorpus,
-    *,
-    coefficient_budget: int,
-    scale_count: int,
-    target_coarsest_dimension: int,
-    minimum_levels: int,
-    cells_per_brick: int,
-    packet_capacity: int,
-    sample_document_capacity: int,
 ) -> tuple[int, ...]:
-    """Return the allocation signature of one sparse-sample ring slot."""
+    """Return the physical signature of one resident reference program."""
 
     media_id = resident.plan.media_id
     return (
-        packet_capacity,
+        resident.program.demand_access_unit_offsets.shape[0] - 1,
         int(corpus.image_sizes[media_id, 0]),
         int(corpus.image_sizes[media_id, 1]),
-        coefficient_budget,
-        scale_count,
-        target_coarsest_dimension,
-        minimum_levels,
-        cells_per_brick,
-        sample_document_capacity,
+        resident.program.decoded.slices.values.shape[0],
+        resident.program.decoded.topology.macroblocks.shape[0],
     )
 
 
 def prepare_video_sparse_superwindow(
     resident: VideoResidentProgramGroup,
-    sample: VideoSparseSampleSuperwindow,
     decoding: CompiledVideoDecodeSchedule,
     corpus: DirectVideoCorpus,
     *,
-    coefficient_budget: int,
-    scale_count: int,
-    target_coarsest_dimension: int,
-    minimum_levels: int,
-    cells_per_brick: int,
-    packet_capacity: int,
-    sample_document_capacity: int,
     prior: VideoSparsePreparedSuperwindow | None,
 ) -> VideoSparsePreparedSuperwindow:
-    """Publish ownership of one sample program without coefficient outputs."""
+    """Resolve and retain only syntax/reference IR for one future window."""
 
     first_publication, publication_count = (
         video_sparse_superwindow_publication_bounds(resident, decoding)
     )
+    reference = (
+        allocate_avc_sparse_reference_workspace(
+            resident.program,
+            demand_capacity=(
+                resident.program.demand_access_unit_offsets.shape[0] - 1
+            ),
+        )
+        if prior is None
+        else prior.reference
+    )
+    prepare_avc_sparse_reference_program_out(resident.program, reference)
     ready = (
         prior.ready
         if prior is not None
@@ -84,18 +78,11 @@ def prepare_video_sparse_superwindow(
         first_publication_batch=first_publication,
         publication_count=publication_count,
         resident=resident,
-        sample=sample,
+        reference=reference,
         ready=ready,
         physical_signature=video_sparse_prepared_superwindow_signature(
             resident,
             corpus,
-            coefficient_budget=coefficient_budget,
-            scale_count=scale_count,
-            target_coarsest_dimension=target_coarsest_dimension,
-            minimum_levels=minimum_levels,
-            cells_per_brick=cells_per_brick,
-            packet_capacity=packet_capacity,
-            sample_document_capacity=sample_document_capacity,
         ),
     )
 

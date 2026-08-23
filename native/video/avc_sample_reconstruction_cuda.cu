@@ -53,12 +53,15 @@ __device__ inline std::int64_t avc_reconstruction_token_demand(
 }
 
 struct AvcReconstructionTransitionProgram {
-  static constexpr int kWorkerBlocks = 16;
+  // One cohort reconstructs one macroblock. Keep enough independent cohorts
+  // resident to occupy the SM120 preparation device while leaving headroom
+  // for the packet producer and coefficient publisher streams.
+  static constexpr int kWorkerBlocks = 160;
   static constexpr int kThreads = kAvcReconstructionThreads;
   static constexpr int kCohortThreads = kAvcReconstructionThreads;
 
-  const std::int64_t* demand_offsets;
-  std::int64_t demand_count;
+  const std::int64_t* demand_begins;
+  const std::int64_t* demand_terminals;
   const std::int64_t* wave_offsets;
   const std::int64_t* wave_rows;
   std::int64_t wave_count;
@@ -100,10 +103,10 @@ struct AvcReconstructionTransitionProgram {
       if (threadIdx.x == 0) {
         demand = bits & 0x7fffffffffffffffull;
         live = 0;
-        while (packet_depths[demand] <
-               demand_offsets[demand + 1] - demand_offsets[demand]) {
+        while (demand_begins[demand] + packet_depths[demand] <
+               demand_terminals[demand]) {
           const std::int64_t packet =
-              demand_offsets[demand] + packet_depths[demand];
+              demand_begins[demand] + packet_depths[demand];
           while (waves[demand] < wave_count) {
             const std::int64_t bucket =
                 packet * wave_count + waves[demand];
@@ -169,7 +172,9 @@ struct AvcReconstructionTransitionProgram {
 };
 
 void reconstruct_avc_sparse_samples_cuda_out(
-    const at::Tensor& demand_offsets,
+    const at::Tensor& demand_begins,
+    const at::Tensor& demand_terminals,
+    const at::Tensor& active_demand_count,
     const at::Tensor& unique_count,
     const at::Tensor& unique_keys,
     const at::Tensor& unique_requirements,
@@ -207,8 +212,13 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& phases,
     const at::Tensor& pending_rows) {
   TORCH_CHECK(
-      demand_offsets.is_cuda() && demand_offsets.scalar_type() == at::kLong &&
-          demand_offsets.numel() > 1 && unique_count.is_cuda() &&
+      demand_begins.is_cuda() && demand_begins.scalar_type() == at::kLong &&
+          demand_terminals.is_cuda() &&
+          demand_terminals.scalar_type() == at::kLong &&
+          demand_terminals.numel() == demand_begins.numel() &&
+          demand_begins.numel() > 0 && active_demand_count.is_cuda() &&
+          active_demand_count.scalar_type() == at::kLong &&
+          active_demand_count.numel() == 1 && unique_count.is_cuda() &&
           unique_count.scalar_type() == at::kLong && unique_count.numel() == 1,
       "AVC sparse reconstruction requires counted demand/key relations");
   TORCH_CHECK(
@@ -247,7 +257,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
       "AVC sparse reconstruction values must share one counted capacity");
   TORCH_CHECK(
       demand_status.is_cuda() && demand_status.scalar_type() == at::kInt &&
-          demand_status.numel() == demand_offsets.numel() - 1,
+          demand_status.numel() == demand_begins.numel(),
       "AVC sparse reconstruction status must match demand capacity");
   TORCH_CHECK(
       slices.is_cuda() && slices.scalar_type() == at::kLong &&
@@ -286,7 +296,6 @@ void reconstruct_avc_sparse_samples_cuda_out(
       slice_reference_ids.data_ptr<std::int64_t>(),
       frame_poc.data_ptr<std::int32_t>(),
       frame_long_term.data_ptr<std::uint8_t>()};
-  const std::int64_t demand_count = demand_offsets.numel() - 1;
   auto* prediction_rows = reinterpret_cast<const AvcPredictionProgramRow*>(
       predictions.data_ptr<std::uint8_t>());
   std::int64_t prediction_capacity = predictions.size(0);
@@ -307,7 +316,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
       transition_rows.numel(),transition_complete.data_ptr<std::uint8_t>(),
       demand_status.data_ptr<std::int32_t>()};
   const AvcReconstructionTransitionProgram reconstruction_program{
-      demand_offsets.data_ptr<std::int64_t>(),demand_count,
+      demand_begins.data_ptr<std::int64_t>(),
+      demand_terminals.data_ptr<std::int64_t>(),
       wave_offsets.data_ptr<std::int64_t>(),
       wave_rows.data_ptr<std::int64_t>(),wave_count,storage,metadata,
       prediction_rows,prediction_capacity,transform_rows,transform_capacity,
@@ -315,7 +325,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
       packet_depths.data_ptr<std::int64_t>(),waves.data_ptr<std::int64_t>(),
       phases.data_ptr<std::uint8_t>(),pending_rows.data_ptr<std::int64_t>()};
   launch_device_transition_program(
-      reconstruction_program,transitions,demand_count,stream);
+      reconstruction_program,transitions,
+      active_demand_count.data_ptr<std::int64_t>(),stream);
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -324,8 +335,10 @@ void reconstruct_avc_sparse_samples_cuda_out(
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
-      "reconstruct_avc_sparse_samples_out(Tensor demand_offsets, "
-      "Tensor unique_count, Tensor unique_keys, Tensor unique_requirements, "
+      "reconstruct_avc_sparse_samples_out(Tensor demand_begins, "
+      "Tensor demand_terminals, Tensor active_demand_count, "
+      "Tensor unique_count, Tensor unique_keys, "
+      "Tensor unique_requirements, "
       "Tensor hash_keys, Tensor hash_rows, Tensor wave_offsets, "
       "Tensor wave_rows, int wave_count, int macroblocks_per_packet, "
       "Tensor image_sizes, Tensor topology, Tensor predictions, "

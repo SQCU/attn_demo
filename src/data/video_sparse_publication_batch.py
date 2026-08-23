@@ -10,8 +10,10 @@ from .video_moment_query import compile_avc_moment_demand_out
 from .video_sparse_decode import (
     AvcSparseDecodeResult,
     AvcSparsePublicationWorkspace,
-    AvcSparseSampleProgram,
+    AvcSparseReferenceWorkspace,
+    AvcSparseSampleWorkspace,
     publish_avc_sparse_coefficients_from_samples_out,
+    reconstruct_avc_sparse_sample_program_out,
 )
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
@@ -23,6 +25,8 @@ def stage_video_sparse_publication_operands_out(
     *,
     sample_ids: torch.Tensor,
     document_packet_ids: torch.Tensor,
+    demand_begins: torch.Tensor,
+    demand_terminals: torch.Tensor,
     sampled_packet_ids: torch.Tensor,
     image_height: int,
     image_width: int,
@@ -43,6 +47,14 @@ def stage_video_sparse_publication_operands_out(
     query.sample_ids[:documents].copy_(sample_ids, non_blocking=True)
     query.document_packet_ids[:documents].copy_(
         document_packet_ids, non_blocking=True
+    )
+    demand_count = demand_begins.numel()
+    query.active_demand_count.fill_(demand_count)
+    query.demand_begins[:demand_count].copy_(
+        demand_begins, non_blocking=True
+    )
+    query.demand_terminals[:demand_count].copy_(
+        demand_terminals, non_blocking=True
     )
     query.packet_image_sizes[:, 0].fill_(image_height)
     query.packet_image_sizes[:, 1].fill_(image_width)
@@ -86,13 +98,15 @@ def stage_video_sparse_publication_operands_out(
 
 def publish_video_sparse_batch_out(
     resident: VideoResidentProgramGroup,
-    sample_program: AvcSparseSampleProgram,
+    references: AvcSparseReferenceWorkspace,
+    samples: AvcSparseSampleWorkspace,
     batch: VideoSparseBatchWorkspace,
     workspace: AvcSparsePublicationWorkspace,
+    picture_parameter_sets: torch.Tensor,
     *,
     topology_macroblocks_per_packet: int,
 ) -> AvcSparseDecodeResult:
-    """Compile batch-local moments and call the shared publication functional."""
+    """Compile, reconstruct, and publish one batch-local counted relation."""
 
     query = batch.query
     compile_avc_moment_demand_out(
@@ -106,6 +120,17 @@ def publish_video_sparse_batch_out(
         work_local_units=query.work.local_units,
         publish_topology=query.publish_topology,
         topology_macroblocks_per_packet=topology_macroblocks_per_packet,
+    )
+    sample_program = reconstruct_avc_sparse_sample_program_out(
+        resident.program,
+        query.queries,
+        query.demand_begins,
+        query.demand_terminals,
+        query.active_demand_count,
+        query.packet_image_sizes,
+        picture_parameter_sets,
+        references.references,
+        samples,
     )
     return publish_avc_sparse_coefficients_from_samples_out(
         resident.program,

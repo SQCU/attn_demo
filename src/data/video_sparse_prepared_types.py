@@ -4,15 +4,15 @@ from typing import NamedTuple
 
 import torch
 
-from .video_decode_compiler import CompiledVideoDecodeSchedule
 from .video_sparse_corpus import DirectVideoCorpus
 from .video_sparse_decode import (
     AvcSparseDecodeResult,
     AvcSparsePublicationWorkspace,
+    AvcSparseReferenceWorkspace,
+    AvcSparseSampleWorkspace,
 )
 from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
 from .video_sparse_resident_execution import VideoResidentProgramGroup
-from .video_sparse_superwindow import VideoSparseSampleSuperwindow
 from .ztc_rejection import RejectionFamilyConfiguration
 
 
@@ -20,6 +20,7 @@ class VideoSparsePreparedPublication(NamedTuple):
     """One retained output batch and the workspace which produced it."""
 
     batch: VideoSparseBatchWorkspace
+    sample: AvcSparseSampleWorkspace
     execution: AvcSparsePublicationWorkspace
     result: AvcSparseDecodeResult
 
@@ -31,7 +32,7 @@ class VideoSparsePreparedSuperwindow(NamedTuple):
     first_publication_batch: int
     publication_count: int
     resident: VideoResidentProgramGroup
-    sample: VideoSparseSampleSuperwindow
+    reference: AvcSparseReferenceWorkspace
     ready: torch.cuda.Event
     physical_signature: tuple[int, ...]
 
@@ -39,11 +40,14 @@ class VideoSparsePreparedSuperwindow(NamedTuple):
 class VideoSparsePublicationOperands(NamedTuple):
     """Runtime operands for exactly one borrowed publication slot."""
 
-    publication_id: int
     resident: VideoResidentProgramGroup
-    sample: VideoSparseSampleSuperwindow
-    decoding: CompiledVideoDecodeSchedule
-    scheduled_sample_ids: torch.Tensor
+    reference: AvcSparseReferenceWorkspace
+    sample: AvcSparseSampleWorkspace
+    sample_ids: torch.Tensor
+    document_packet_ids: torch.Tensor
+    sampled_packet_ids: torch.Tensor
+    demand_begins: torch.Tensor
+    demand_terminals: torch.Tensor
     corpus: DirectVideoCorpus
     coefficient_reference: torch.Tensor
     query: object

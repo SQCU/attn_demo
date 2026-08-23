@@ -64,6 +64,9 @@ def allocate_avc_macroblock_sample_relation(
 
 def reconstruct_avc_macroblock_samples_out(
     program: AvcScheduledVideoProgram,
+    demand_begins: torch.Tensor,
+    demand_terminals: torch.Tensor,
+    active_demand_count: torch.Tensor,
     queries: AvcMomentQueryWorkspace,
     schedule: AvcSampleScheduleRelation,
     references: AvcReferenceProgramRelation,
@@ -75,10 +78,11 @@ def reconstruct_avc_macroblock_samples_out(
     decoded = program.decoded
     relation = queries.relation
     metadata = decoded.prediction_metadata
-    demand_count = program.demand_access_unit_offsets.shape[0] - 1
     transitions = output.transitions
     torch.ops.attn_demo_video_cuda.reconstruct_avc_sparse_samples_out(
-        program.demand_access_unit_offsets,
+        demand_begins,
+        demand_terminals,
+        active_demand_count,
         relation.unique_count,
         relation.unique_macroblock_keys,
         relation.unique_sample_requirements,
@@ -104,17 +108,17 @@ def reconstruct_avc_macroblock_samples_out(
         residuals.values,
         output.values,
         output.states,
-        output.demand_status[:demand_count],
+        output.demand_status,
         transitions.queue_rows,
         transitions.queue_sequence,
         transitions.queue_head,
         transitions.queue_tail,
         transitions.outstanding_count,
         transitions.complete,
-        output.packet_depths[:demand_count],
-        output.waves[:demand_count],
-        output.phases[:demand_count],
-        output.pending_rows[:demand_count],
+        output.packet_depths,
+        output.waves,
+        output.phases,
+        output.pending_rows,
     )
     return output
 
