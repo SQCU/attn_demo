@@ -4,7 +4,7 @@
 #include "avc_macroblock_prediction_cuda.cuh"
 #include "avc_program_cuda.cuh"
 #include "avc_slice_headers.h"
-#include "avc_sparse_sample_storage_cuda.cuh"
+#include "avc_sample_ring_storage_cuda.cuh"
 
 #include <cstdint>
 
@@ -201,18 +201,23 @@ __device__ inline void avc_filter_sparse_edge(
   }
 }
 
-__device__ inline void avc_deblock_macroblock_samples(
-    const AvcSparseSampleStorage& storage,
+__device__ inline bool avc_sample_requires_deblocked(
+    const AvcSampleRingStorage& storage,
+    std::int64_t row) {
+  return row >= 0 && row < storage.row_capacity;
+}
+
+__device__ inline void avc_deblock_macroblock_samples_at(
+    const AvcSampleRingStorage& storage,
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
     const AvcTransformProgramRow* transforms,
     std::int64_t transform_capacity,
+    std::int64_t packet,
+    int address,
     std::int64_t unique) {
   const int lane = threadIdx.x & 31;
-  const std::int64_t key = storage.unique_keys[unique];
-  const std::int64_t packet = key >> 32;
-  const int address = static_cast<int>(key & 0xffffffffll);
   const int image_width =
       static_cast<int>(storage.image_sizes[packet * 2 + 1]);
   const int macroblock_width = (image_width + 15) >> 4;
@@ -228,16 +233,14 @@ __device__ inline void avc_deblock_macroblock_samples(
   const int disable =
       static_cast<int>(slice[slice_disable_deblocking_filter_idc]);
   if (disable == 1) {
-    if (lane == 0 &&
-        (storage.requirements[unique] & kAvcDeblockedSamples) != 0) {
+    if (lane == 0 && avc_sample_requires_deblocked(storage,unique)) {
       storage.states[unique] = 2;
     }
     return;
   }
   std::uint8_t* q_values =
       storage.values + unique * kAvcMacroblockSampleCount;
-  const bool current_required =
-      (storage.requirements[unique] & kAvcDeblockedSamples) != 0;
+  const bool current_required = avc_sample_requires_deblocked(storage,unique);
   std::uint32_t current_coefficient_mask = lane == 0
       ? avc_luma_coefficient_mask(current,transforms,transform_capacity) : 0;
   current_coefficient_mask = __shfl_sync(
@@ -261,7 +264,7 @@ __device__ inline void avc_deblock_macroblock_samples(
         const int neighbor_address =
             neighbor_y * macroblock_width + neighbor_x;
         p_unique = avc_sample_storage_row(storage,packet,neighbor_address);
-        if (p_unique < 0 || p_unique >= storage.unique_capacity ||
+        if (p_unique < 0 || p_unique >= storage.row_capacity ||
             storage.states[p_unique] < 1) {
           continue;
         }
@@ -274,8 +277,7 @@ __device__ inline void avc_deblock_macroblock_samples(
         adjacent = storage.topology[neighbor_topology];
         if (disable == 2 && adjacent.nal != current.nal) continue;
         p_values = storage.values + p_unique * kAvcMacroblockSampleCount;
-        adjacent_required =
-            (storage.requirements[p_unique] & kAvcDeblockedSamples) != 0;
+        adjacent_required = avc_sample_requires_deblocked(storage,p_unique);
         if (!current_required && !adjacent_required) continue;
         adjacent_coefficient_mask = lane == 0
             ? avc_luma_coefficient_mask(

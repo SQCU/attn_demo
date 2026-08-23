@@ -1,7 +1,7 @@
 #pragma once
 
 #include "avc_program_cuda.cuh"
-#include "avc_sparse_demand_cuda.cuh"
+
 #include <cstdint>
 
 namespace attn_demo::video {
@@ -12,45 +12,51 @@ constexpr int kAvcMacroblockSampleCount = 384;
 constexpr int kAvcPredeblockSamples = 1;
 constexpr int kAvcDeblockedSamples = 2;
 
-struct AvcSparseSampleStorage {
-  const std::int64_t* hash_keys;
-  const std::int64_t* hash_rows;
-  std::int64_t hash_capacity;
-  const std::int64_t* unique_keys;
-  const std::int32_t* requirements;
-  std::int64_t unique_capacity;
+struct AvcSampleRingStorage {
   std::uint8_t* values;
   std::uint8_t* states;
+  std::int64_t row_capacity;
   const AvcMacroblockTopologyRow* topology;
   std::int64_t topology_capacity;
   std::int64_t macroblocks_per_packet;
   const std::int64_t* image_sizes;
   std::int64_t packet_capacity;
   std::int32_t* status;
+  const std::int32_t* frame_sample_slots;
+  int sample_slots_per_lane;
+  int lane;
 };
 
 __device__ inline std::int64_t avc_sample_storage_row(
-    const AvcSparseSampleStorage& storage,
+    const AvcSampleRingStorage& storage,
     std::int64_t packet,
     int address) {
   if (packet < 0 || packet >= storage.packet_capacity || address < 0 ||
       address >= storage.macroblocks_per_packet) {
     return -1;
   }
-  return avc_sparse_demand_find(
-      (packet << 32) | (static_cast<std::int64_t>(address) & 0xffffffffll),
-      storage.hash_keys,storage.hash_rows,storage.hash_capacity);
+  const int slot = storage.frame_sample_slots[packet];
+  if (slot < 0 || slot >= storage.sample_slots_per_lane || storage.lane < 0) {
+    return -1;
+  }
+  const std::int64_t row =
+      (static_cast<std::int64_t>(storage.lane) *
+           storage.sample_slots_per_lane +
+       slot) *
+          storage.macroblocks_per_packet +
+      address;
+  return row < storage.row_capacity ? row : -1;
 }
 
 __device__ inline bool avc_sample_macroblock_available(
-    const AvcSparseSampleStorage& storage,
+    const AvcSampleRingStorage& storage,
     std::int64_t packet,
     int address,
     std::int64_t nal,
     bool constrained_intra,
     bool require_deblocked) {
   const std::int64_t row = avc_sample_storage_row(storage,packet,address);
-  if (row < 0 || row >= storage.unique_capacity) return false;
+  if (row < 0 || row >= storage.row_capacity) return false;
   const int required_state = require_deblocked ? 2 : 1;
   if (storage.states[row] < required_state) return false;
   const std::int64_t topology_row =
@@ -73,7 +79,7 @@ __device__ inline int avc_sample_plane_offset(int plane) {
 }
 
 __device__ inline int avc_sample_storage_fetch(
-    const AvcSparseSampleStorage& storage,
+    const AvcSampleRingStorage& storage,
     std::int64_t packet,
     int plane,
     int x,
@@ -91,7 +97,7 @@ __device__ inline int avc_sample_storage_fetch(
   const int macroblock_width = (luma_width + 15) >> 4;
   const int address = block_y * macroblock_width + block_x;
   const std::int64_t row = avc_sample_storage_row(storage,packet,address);
-  if (row < 0 || row >= storage.unique_capacity ||
+  if (row < 0 || row >= storage.row_capacity ||
       storage.states[row] < (require_deblocked ? 2 : 1)) {
     atomicCAS(storage.status,0,2);
     return 0;
@@ -104,7 +110,7 @@ __device__ inline int avc_sample_storage_fetch(
 }
 
 __device__ inline bool avc_intra_sample_available(
-    const AvcSparseSampleStorage& storage,
+    const AvcSampleRingStorage& storage,
     std::int64_t packet,
     int plane,
     int x,

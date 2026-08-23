@@ -137,8 +137,7 @@ def allocate_video_sparse_query_workspace(
     target_coarsest_dimension: int,
     minimum_levels: int,
     cells_per_brick: int,
-    contribution_rows_per_macroblock_scale: int,
-    sample_macroblock_capacity: int,
+    target_macroblock_capacity: int,
 ) -> VideoSparseQueryWorkspace:
     """Allocate batch-local moment queries and actual contribution carriers."""
 
@@ -154,8 +153,22 @@ def allocate_video_sparse_query_workspace(
         device=reference.device,
     )
     query_capacity = max(work.group_ids.numel() * cells_per_brick * 4, 1)
+    level = coefficient_level_for_image(
+        image_height,
+        image_width,
+        target_coarsest_dimension,
+        minimum_levels,
+    )
+    maximum_quadrant_span = 1 << max(level - 1, 0)
+    maximum_query_rows = (
+        min(image_height, maximum_quadrant_span) + 15
+    ) // 16
+    maximum_query_columns = (
+        min(image_width, maximum_quadrant_span) + 15
+    ) // 16
     contribution_capacity = max(
-        query_capacity * contribution_rows_per_macroblock_scale, 1
+        query_capacity * maximum_query_rows * maximum_query_columns,
+        1,
     )
     return _allocate_query_relation(
         reference,
@@ -167,7 +180,7 @@ def allocate_video_sparse_query_workspace(
         cells_per_brick=cells_per_brick,
         query_work_capacity=max(work.group_ids.numel(), 1),
         contribution_capacity=contribution_capacity,
-        unique_capacity=max(sample_macroblock_capacity, 1),
+        unique_capacity=max(target_macroblock_capacity, 1),
     )
 
 

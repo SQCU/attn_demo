@@ -141,9 +141,6 @@ def open_source(
         program_rows_per_encoded_byte=tuple(
             int(value) for value in direct["program_rows_per_encoded_byte"]
         ),
-        contribution_rows_per_macroblock_scale=int(
-            direct["contribution_rows_per_macroblock_scale"]
-        ),
         unspecified_matrix_coefficients=int(
             direct["unspecified_matrix_coefficients"]
         ),
@@ -217,8 +214,8 @@ def stage_batch(
         source.plan.decoding, publication_id
     )
     program_rows = source.plan.decoding.sample_program_rows[sample_rows]
-    demand_begins, demand_terminals, sample_packet_capacity = (
-        video_sparse_publication_demand_spans(window, program_rows)
+    demand_begins, demand_terminals = video_sparse_publication_demand_spans(
+        window, program_rows
     )
     physical = staged.slot_index
     host_slot = source.slots[physical]
@@ -241,16 +238,11 @@ def stage_batch(
     signature = video_sparse_publication_signature(
         window,
         source.corpus,
-        demand_count=demand_begins.numel(),
-        sample_packet_capacity=sample_packet_capacity,
         coefficient_budget=int(source.rejection_family.budget_bounds[1]),
         scale_count=maximum_scale_count,
         target_coarsest_dimension=source.target_coarsest_dimension,
         minimum_levels=source.minimum_levels,
         cells_per_brick=source.serialization.cells_per_brick,
-        contribution_rows_per_macroblock_scale=(
-            source.contribution_rows_per_macroblock_scale
-        ),
         packet_capacity=packet_capacity,
         publication_document_capacity=source.publication_window_documents,
     )
@@ -269,16 +261,12 @@ def stage_batch(
             sampled_packet_ids=host_sampled_packet_ids,
             demand_begins=host_demand_begins,
             demand_terminals=host_demand_terminals,
-            sample_packet_capacity=sample_packet_capacity,
             coefficient_reference=source.coefficient_reference,
             coefficient_budget=int(source.rejection_family.budget_bounds[1]),
             scale_count=maximum_scale_count,
             target_coarsest_dimension=source.target_coarsest_dimension,
             minimum_levels=source.minimum_levels,
             cells_per_brick=source.serialization.cells_per_brick,
-            contribution_rows_per_macroblock_scale=(
-                source.contribution_rows_per_macroblock_scale
-            ),
             unspecified_matrix_coefficients=(
                 source.unspecified_matrix_coefficients
             ),

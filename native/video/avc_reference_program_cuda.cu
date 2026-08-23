@@ -15,6 +15,7 @@ namespace attn_demo::video {
 namespace {
 
 constexpr int kAvcMaximumReferenceFrames = 32;
+constexpr int kAvcSampleRingSlots = kAvcMaximumReferenceFrames + 1;
 constexpr int kReferenceInitThreads = 256;
 
 struct AvcDPBEntry {
@@ -23,6 +24,7 @@ struct AvcDPBEntry {
   int pic_num;
   int poc;
   int long_term_index;
+  int sample_slot;
   bool long_term;
 };
 
@@ -285,7 +287,8 @@ __device__ inline void apply_reference_marking(
     const std::int64_t* nal_page_heads,
     AvcDPBEntry* dpb,
     int* dpb_count,
-    int poc) {
+    int poc,
+    int current_sample_slot) {
   if (slice[slice_nal_reference_idc] == 0) return;
   const int maximum_frame_num = 1 << sequence[sps_log2_max_frame_num];
   const int frame_num = static_cast<int>(slice[slice_frame_num]);
@@ -294,7 +297,8 @@ __device__ inline void apply_reference_marking(
     const bool long_term = reference_marking_has_operation(
         nal,8,rows,page_lengths,page_next,nal_page_heads);
     dpb[(*dpb_count)++] = AvcDPBEntry{
-        packet,frame_num,frame_num,poc,long_term ? 0 : -1,long_term};
+        packet,frame_num,frame_num,poc,long_term ? 0 : -1,
+        current_sample_slot,long_term};
     return;
   }
   for (int row = 0; row < *dpb_count; ++row) {
@@ -371,14 +375,30 @@ __device__ inline void apply_reference_marking(
   if (*dpb_count < kAvcMaximumReferenceFrames) {
     dpb[(*dpb_count)++] = AvcDPBEntry{
         packet,frame_num,frame_num,poc,current_long_term_index,
-        current_long_term};
+        current_sample_slot,current_long_term};
   }
+}
+
+__device__ inline int unused_sample_slot(
+    const AvcDPBEntry* dpb,
+    int dpb_count) {
+  bool used[kAvcSampleRingSlots]{};
+  for (int row = 0; row < dpb_count; ++row) {
+    const int slot = dpb[row].sample_slot;
+    if (slot >= 0 && slot < kAvcSampleRingSlots) used[slot] = true;
+  }
+  for (int slot = 0; slot < kAvcSampleRingSlots; ++slot) {
+    if (!used[slot]) return slot;
+  }
+  return -1;
 }
 
 __global__ void initialize_avc_reference_program_kernel(
     std::int32_t* frame_poc,
     std::uint8_t* frame_reference,
     std::uint8_t* frame_long_term,
+    std::int32_t* frame_sample_slots,
+    std::int32_t* packet_demand_ids,
     std::int64_t packet_capacity,
     std::int64_t* slice_reference_ids,
     std::uint8_t* slice_reference_counts,
@@ -391,6 +411,8 @@ __global__ void initialize_avc_reference_program_kernel(
     frame_poc[row] = 0;
     frame_reference[row] = 0;
     frame_long_term[row] = 0;
+    frame_sample_slots[row] = -1;
+    packet_demand_ids[row] = -1;
   }
   if (row < nal_capacity * 2 * kAvcMaximumReferenceFrames) {
     slice_reference_ids[row] = -1;
@@ -420,6 +442,8 @@ __device__ bool resolve_avc_reference_transition(
     std::int32_t* frame_poc,
     std::uint8_t* frame_reference,
     std::uint8_t* frame_long_term,
+    std::int32_t* frame_sample_slots,
+    std::int32_t* packet_demand_ids,
     std::int64_t* slice_reference_ids,
     std::uint8_t* slice_reference_counts,
     std::int32_t* demand_status,
@@ -435,6 +459,7 @@ __device__ bool resolve_avc_reference_transition(
   const std::int64_t packet = state.packet;
   const std::int64_t packet_terminal = demand_access_unit_offsets[demand + 1];
   if (packet < packet_terminal) {
+    packet_demand_ids[packet] = static_cast<std::int32_t>(demand);
     const std::int64_t nal_begin = nal_packet_offsets[packet];
     const std::int64_t nal_terminal = nal_packet_offsets[packet + 1];
     std::int64_t first_slice = -1;
@@ -471,8 +496,15 @@ __device__ bool resolve_avc_reference_transition(
     }
     const int poc = derive_picture_order_count(
         first,sequence,&previous_poc_msb,&previous_poc_lsb);
+    const int current_sample_slot = unused_sample_slot(dpb,dpb_count);
+    if (current_sample_slot < 0) {
+      demand_status[demand] = 3;
+      ++state.packet;
+      return state.packet < packet_terminal;
+    }
     frame_poc[packet] = poc;
     frame_reference[packet] = first[slice_nal_reference_idc] != 0;
+    frame_sample_slots[packet] = current_sample_slot;
     for (std::int64_t nal = nal_begin; nal < nal_terminal; ++nal) {
       if (nal >= nal_capacity || slice_valid[nal] == 0) continue;
       const std::int64_t* slice = slices + nal * kAvcSliceHeaderWidth;
@@ -540,7 +572,7 @@ __device__ bool resolve_avc_reference_transition(
     apply_reference_marking(
         first_slice,packet,first,sequence,reference_markings,
         reference_marking_page_lengths,reference_marking_page_next,
-        nal_page_heads,dpb,&dpb_count,poc);
+        nal_page_heads,dpb,&dpb_count,poc,current_sample_slot);
     for (int row = 0; row < dpb_count; ++row) {
       if (dpb[row].packet == packet) {
         frame_long_term[packet] = dpb[row].long_term ? 1 : 0;
@@ -578,6 +610,8 @@ struct AvcReferenceTransitionProgram {
   std::int32_t* frame_poc;
   std::uint8_t* frame_reference;
   std::uint8_t* frame_long_term;
+  std::int32_t* frame_sample_slots;
+  std::int32_t* packet_demand_ids;
   std::int64_t* slice_reference_ids;
   std::uint8_t* slice_reference_counts;
   std::int32_t* demand_status;
@@ -604,7 +638,8 @@ struct AvcReferenceTransitionProgram {
         reference_modification_page_lengths,reference_marking_page_lengths,
         reference_modification_page_next,reference_marking_page_next,
         nal_page_heads,frame_poc,frame_reference,frame_long_term,
-        slice_reference_ids,slice_reference_counts,demand_status,states,
+        frame_sample_slots,packet_demand_ids,slice_reference_ids,
+        slice_reference_counts,demand_status,states,
         demand,queue);
   }
 };
@@ -626,6 +661,8 @@ void resolve_avc_reference_program_cuda_out(
     const at::Tensor& frame_poc,
     const at::Tensor& frame_reference,
     const at::Tensor& frame_long_term,
+    const at::Tensor& frame_sample_slots,
+    const at::Tensor& packet_demand_ids,
     const at::Tensor& slice_reference_ids,
     const at::Tensor& slice_reference_counts,
     const at::Tensor& demand_status,
@@ -666,6 +703,12 @@ void resolve_avc_reference_program_cuda_out(
           frame_long_term.is_cuda() &&
           frame_long_term.scalar_type() == at::kByte &&
           frame_long_term.numel() == frame_reference.numel() &&
+          frame_sample_slots.is_cuda() &&
+          frame_sample_slots.scalar_type() == at::kInt &&
+          frame_sample_slots.numel() == frame_reference.numel() &&
+          packet_demand_ids.is_cuda() &&
+          packet_demand_ids.scalar_type() == at::kInt &&
+          packet_demand_ids.numel() == frame_reference.numel() &&
           slice_reference_ids.is_cuda() &&
           slice_reference_ids.scalar_type() == at::kLong &&
           slice_reference_ids.dim() == 3 &&
@@ -682,10 +725,11 @@ void resolve_avc_reference_program_cuda_out(
   const std::int64_t nal_capacity = slices.size(0);
   const std::int64_t demand_count = demand_access_unit_offsets.numel() - 1;
   const auto stream = c10::cuda::getCurrentCUDAStream();
-  const std::int64_t initialization_rows =
+  std::int64_t initialization_rows =
       nal_capacity * 2 * kAvcMaximumReferenceFrames > packet_capacity
       ? nal_capacity * 2 * kAvcMaximumReferenceFrames
       : packet_capacity;
+  if (demand_count > initialization_rows) initialization_rows = demand_count;
   initialize_avc_reference_program_kernel<<<
       static_cast<unsigned>((initialization_rows + kReferenceInitThreads - 1) /
           kReferenceInitThreads),
@@ -694,7 +738,10 @@ void resolve_avc_reference_program_cuda_out(
       stream>>>(
       frame_poc.data_ptr<std::int32_t>(),
       frame_reference.data_ptr<std::uint8_t>(),
-      frame_long_term.data_ptr<std::uint8_t>(),packet_capacity,
+      frame_long_term.data_ptr<std::uint8_t>(),
+      frame_sample_slots.data_ptr<std::int32_t>(),
+      packet_demand_ids.data_ptr<std::int32_t>(),
+      packet_capacity,
       slice_reference_ids.data_ptr<std::int64_t>(),
       slice_reference_counts.data_ptr<std::uint8_t>(),nal_capacity,
       demand_status.data_ptr<std::int32_t>(),demand_count);
@@ -727,6 +774,8 @@ void resolve_avc_reference_program_cuda_out(
       nal_page_heads.data_ptr<std::int64_t>(),frame_poc.data_ptr<std::int32_t>(),
       frame_reference.data_ptr<std::uint8_t>(),
       frame_long_term.data_ptr<std::uint8_t>(),
+      frame_sample_slots.data_ptr<std::int32_t>(),
+      packet_demand_ids.data_ptr<std::int32_t>(),
       slice_reference_ids.data_ptr<std::int64_t>(),
       slice_reference_counts.data_ptr<std::uint8_t>(),
       demand_status.data_ptr<std::int32_t>(),
@@ -755,12 +804,13 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor reference_modification_page_next, "
       "Tensor reference_marking_page_next, Tensor nal_page_heads, "
       "Tensor(a!) frame_poc, Tensor(b!) frame_reference, "
-      "Tensor(c!) frame_long_term, Tensor(d!) slice_reference_ids, "
-      "Tensor(e!) slice_reference_counts, Tensor(f!) demand_status, "
-      "Tensor(g!) state_arena, Tensor(h!) transition_rows, "
-      "Tensor(i!) transition_sequence, Tensor(j!) transition_head, "
-      "Tensor(k!) transition_tail, Tensor(l!) transition_outstanding, "
-      "Tensor(m!) transition_complete) -> ()");
+      "Tensor(c!) frame_long_term, Tensor(d!) frame_sample_slots, "
+      "Tensor(e!) packet_demand_ids, Tensor(f!) slice_reference_ids, "
+      "Tensor(g!) slice_reference_counts, Tensor(h!) demand_status, "
+      "Tensor(i!) state_arena, Tensor(j!) transition_rows, "
+      "Tensor(k!) transition_sequence, Tensor(l!) transition_head, "
+      "Tensor(m!) transition_tail, Tensor(n!) transition_outstanding, "
+      "Tensor(o!) transition_complete) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

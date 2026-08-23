@@ -9,10 +9,10 @@ from .video_sparse_decode import (
     AvcSparseDecodeResult,
     AvcSparsePublicationWorkspace,
     AvcSparseReferenceWorkspace,
-    AvcSparseSampleWorkspace,
 )
 from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
 from .video_sparse_resident_execution import VideoResidentProgramGroup
+from .video_streaming_reconstruction import AvcStreamingMomentWorkspace
 from .ztc_rejection import RejectionFamilyConfiguration
 
 
@@ -20,7 +20,7 @@ class VideoSparsePreparedPublication(NamedTuple):
     """One retained output batch and the workspace which produced it."""
 
     batch: VideoSparseBatchWorkspace
-    sample: AvcSparseSampleWorkspace
+    streaming: AvcStreamingMomentWorkspace
     execution: AvcSparsePublicationWorkspace
     result: AvcSparseDecodeResult
 
@@ -42,7 +42,7 @@ class VideoSparsePublicationOperands(NamedTuple):
 
     resident: VideoResidentProgramGroup
     reference: AvcSparseReferenceWorkspace
-    sample: AvcSparseSampleWorkspace
+    streaming: AvcStreamingMomentWorkspace
     sample_ids: torch.Tensor
     document_packet_ids: torch.Tensor
     sampled_packet_ids: torch.Tensor

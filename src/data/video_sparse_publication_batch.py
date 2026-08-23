@@ -1,4 +1,4 @@
-"""One source-neutral batch publication from a resident sparse sample program."""
+"""One source-neutral batch publication from a resident AVC program."""
 
 from __future__ import annotations
 
@@ -11,12 +11,11 @@ from .video_sparse_decode import (
     AvcSparseDecodeResult,
     AvcSparsePublicationWorkspace,
     AvcSparseReferenceWorkspace,
-    AvcSparseSampleWorkspace,
-    publish_avc_sparse_coefficients_from_samples_out,
-    reconstruct_avc_sparse_sample_program_out,
+    decode_avc_sparse_coefficients_out,
 )
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
+from .video_streaming_reconstruction import AvcStreamingMomentWorkspace
 from .ztc_rejection import RejectionFamilyConfiguration
 
 
@@ -99,7 +98,7 @@ def stage_video_sparse_publication_operands_out(
 def publish_video_sparse_batch_out(
     resident: VideoResidentProgramGroup,
     references: AvcSparseReferenceWorkspace,
-    samples: AvcSparseSampleWorkspace,
+    streaming: AvcStreamingMomentWorkspace,
     batch: VideoSparseBatchWorkspace,
     workspace: AvcSparsePublicationWorkspace,
     picture_parameter_sets: torch.Tensor,
@@ -121,24 +120,18 @@ def publish_video_sparse_batch_out(
         publish_topology=query.publish_topology,
         topology_macroblocks_per_packet=topology_macroblocks_per_packet,
     )
-    sample_program = reconstruct_avc_sparse_sample_program_out(
+    return decode_avc_sparse_coefficients_out(
         resident.program,
         query.queries,
         query.demand_begins,
         query.demand_terminals,
         query.active_demand_count,
         query.packet_image_sizes,
-        picture_parameter_sets,
-        references.references,
-        samples,
-    )
-    return publish_avc_sparse_coefficients_from_samples_out(
-        resident.program,
-        query.queries,
-        sample_program,
-        query.packet_image_sizes,
         query.document_packet_ids,
         query.active_document_count,
+        picture_parameter_sets,
+        references.references,
+        streaming,
         workspace,
     )
 

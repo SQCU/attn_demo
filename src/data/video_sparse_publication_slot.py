@@ -79,12 +79,12 @@ def prepare_video_sparse_publication_slot(
     )
     return VideoSparsePreparedPublication(
         batch=batch,
-        sample=operands.sample,
+        streaming=operands.streaming,
         execution=execution,
         result=publish_video_sparse_batch_out(
             operands.resident,
             operands.reference,
-            operands.sample,
+            operands.streaming,
             batch,
             execution,
             operands.corpus.device_picture_values[

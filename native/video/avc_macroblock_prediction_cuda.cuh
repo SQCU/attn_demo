@@ -5,7 +5,7 @@
 #include "avc_program_cuda.cuh"
 #include "avc_sample_prediction_cuda.cuh"
 #include "avc_slice_headers.h"
-#include "avc_sparse_sample_storage_cuda.cuh"
+#include "avc_sample_ring_storage_cuda.cuh"
 
 #include <cstdint>
 
@@ -66,7 +66,7 @@ struct AvcPreparedInterPrediction {
 };
 
 struct AvcInterSampleFetch {
-  const AvcSparseSampleStorage* storage;
+  const AvcSampleRingStorage* storage;
   const AvcInterReferenceCache* reference;
   const std::uint8_t* values;
   int plane;
@@ -104,7 +104,7 @@ struct AvcInterSampleFetch {
 };
 
 __device__ inline int avc_inter_reference_value(
-    const AvcSparseSampleStorage& storage,
+    const AvcSampleRingStorage& storage,
     const AvcInterReferenceCache& reference,
     int plane,
     int x,
@@ -121,7 +121,7 @@ __device__ inline int avc_inter_reference_value(
   }
   const std::int64_t row = reference.rows[
       local_row * reference.column_count + local_column];
-  if (row < 0 || row >= storage.unique_capacity || storage.states[row] < 2) {
+  if (row < 0 || row >= storage.row_capacity || storage.states[row] < 2) {
     atomicCAS(storage.status,0,20 + plane);
     return 0;
   }
@@ -133,7 +133,7 @@ __device__ inline int avc_inter_reference_value(
 }
 
 __device__ inline void avc_stage_inter_reference_window(
-    const AvcSparseSampleStorage& storage,
+    const AvcSampleRingStorage& storage,
     const AvcInterReferenceCache& reference,
     std::uint8_t* output) {
   const int luma_count = reference.luma_x_count * reference.luma_y_count;
@@ -198,7 +198,7 @@ __device__ inline const AvcPredictionWeightRow* avc_sample_weight_row(
 }
 
 __device__ inline int avc_intra_current_fetch(
-    const AvcSparseSampleStorage& storage,
+    const AvcSampleRingStorage& storage,
     const std::uint8_t* current,
     std::int64_t packet,
     int address,
@@ -221,7 +221,7 @@ __device__ inline int avc_intra_current_fetch(
 }
 
 __device__ inline void avc_collect_intra_references(
-    const AvcSparseSampleStorage& storage,
+    const AvcSampleRingStorage& storage,
     const std::uint8_t* current,
     std::int64_t packet,
     int address,
@@ -273,7 +273,7 @@ __device__ inline void avc_collect_intra_references(
 }
 
 __device__ inline void avc_prepare_inter_reference_cache(
-    const AvcSparseSampleStorage& storage,
+    const AvcSampleRingStorage& storage,
     const AvcPredictionProgramRow& prediction,
     std::int64_t reference_packet,
     int list,
@@ -358,7 +358,7 @@ __device__ inline void avc_prepare_inter_reference_cache(
 }
 
 __device__ inline void avc_prepare_inter_prediction(
-    const AvcSparseSampleStorage& storage,
+    const AvcSampleRingStorage& storage,
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow& prediction,
     const std::int64_t* slice,
@@ -453,7 +453,7 @@ __device__ inline void avc_prepare_inter_prediction(
 }
 
 __device__ inline int avc_inter_prediction_sample(
-    const AvcSparseSampleStorage& storage,
+    const AvcSampleRingStorage& storage,
     const AvcPreparedInterPrediction& prediction,
     const std::uint8_t* reference_windows,
     int plane,
@@ -493,21 +493,20 @@ __device__ inline int avc_inter_prediction_sample(
       prediction.offsets[plane][1]);
 }
 
-__device__ inline void avc_reconstruct_macroblock_samples(
-    const AvcSparseSampleStorage& storage,
+__device__ inline void avc_reconstruct_macroblock_samples_at(
+    const AvcSampleRingStorage& storage,
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
-    const std::int16_t* residuals,
+    const std::int16_t* residual,
+    std::int64_t packet,
+    int address,
     std::int64_t unique,
     AvcIntraReferenceSamples* shared_reference,
     AvcPreparedInterPrediction* shared_inter,
     std::uint8_t* shared_inter_windows,
     int sample_partition = 0,
     int sample_partition_count = 1) {
-  const std::int64_t key = storage.unique_keys[unique];
-  const std::int64_t packet = key >> 32;
-  const int address = static_cast<int>(key & 0xffffffffll);
   const std::int64_t topology_row =
       packet * storage.macroblocks_per_packet + address;
   if (topology_row < 0 || topology_row >= storage.topology_capacity) {
@@ -523,8 +522,6 @@ __device__ inline void avc_reconstruct_macroblock_samples(
   }
   std::uint8_t* output =
       storage.values + unique * kAvcMacroblockSampleCount;
-  const std::int16_t* residual =
-      residuals + unique * kAvcMacroblockSampleCount;
   const std::int64_t* slice =
       metadata.slices + macroblock.nal * kAvcSliceHeaderWidth;
   const std::int64_t* picture = avc_sample_picture_row(

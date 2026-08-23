@@ -17,6 +17,8 @@ class AvcReferenceProgramRelation(NamedTuple):
     frame_poc: torch.Tensor
     frame_reference: torch.Tensor
     frame_long_term: torch.Tensor
+    frame_sample_slots: torch.Tensor
+    packet_demand_ids: torch.Tensor
     slice_reference_ids: torch.Tensor
     slice_reference_counts: torch.Tensor
     demand_status: torch.Tensor
@@ -50,6 +52,12 @@ def allocate_avc_reference_program(
         ),
         frame_long_term=torch.empty(
             packet_capacity, dtype=torch.uint8, device=device
+        ),
+        frame_sample_slots=torch.empty(
+            packet_capacity, dtype=torch.int32, device=device
+        ),
+        packet_demand_ids=torch.empty(
+            packet_capacity, dtype=torch.int32, device=device
         ),
         slice_reference_ids=torch.empty(
             nal_capacity, 2, 32, dtype=torch.int64, device=device
@@ -99,6 +107,8 @@ def resolve_avc_reference_program_out(
         output.frame_poc,
         output.frame_reference,
         output.frame_long_term,
+        output.frame_sample_slots,
+        output.packet_demand_ids,
         output.slice_reference_ids,
         output.slice_reference_counts,
         output.demand_status[:demand_count],

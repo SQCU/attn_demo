@@ -275,9 +275,9 @@ Current implementation review, before the next end-to-end execution:
 | `read_access_unit_demand_out` | coalesced async extent relation | pending |
 | `stage_access_unit_demand` | counted syntax ring | pending |
 | `compile_avc_sample_demand_out` | compact keys/hash; no quadrant carrier | pending |
-| `reconstruct_avc_sparse_sample_program_out` | rejected: materialized residual/sample carriers plus serial packet-depth × spatial-wave execution | rejected |
+| `reconstruct_avc_streaming_moments_out` | four demand lanes, 33 DPB slots/lane, direct target-moment consumption | admitted composition |
 | `compile_avc_moment_demand_out` | batch-local moment contributions | pending |
-| `publish_avc_sparse_coefficients_from_samples_out` | shared Haar/ZTC/rejection | pending |
+| `publish_avc_sparse_coefficients` | shared Haar/ZTC/rejection | admitted composition |
 | `prepare_video_sparse_publication` | one logical batch into one of two borrowed arenas | pending |
 | `issue_sample_superwindow` | rejected transitively by sample reconstruction | rejected |
 | `stage_batch` / `retire_batch` | issues one publication and waits by stream event | pending |
@@ -375,22 +375,23 @@ Function: `compile_avc_moment_demand_out`.
 
 ## 5. Dependency and sparse sample reconstruction
 
-Function: `reconstruct_avc_sparse_sample_program_out`.
+Function: `reconstruct_avc_streaming_moments_out`.
 
 - Input: the counted unique macroblock relation and the resident syntax
   program.
-- Output: counted residual/sample rows needed by those queries.
-- Work: keyed dependency closure, segmented wave ordering, residual assembly,
-  and sample reconstruction over live rows only.
-- Storage: O(actual dependency rows).  A
-  `packet_capacity * macroblocks_per_packet` sample-row tensor is forbidden.
+- Output: requested child moments; reconstructed samples do not cross the
+  function boundary.
+- Work: DPB-slot reconstruction, spatial-wave prediction, deblocking, and
+  immediate packet-segmented moment consumption.
+- Storage: four lanes times 33 DPB slots times one frame's macroblock extent.
+  Residuals are CTA-local and the extent is independent of causal packet count.
 - Synchronization: no host terminal read between closure waves or before
   moment evaluation.
 - Budget: no more than 10 ms per superwindow.
 
 ## 6. Haar, ZTC, and rejection publication
 
-Function: `publish_avc_sparse_coefficients_from_samples_out`.
+Function: `publish_avc_sparse_coefficients`.
 
 - Input: counted sample rows, the shared Haar functional, and the caller's
   compiled rejection predicate/measure operands.

@@ -65,10 +65,13 @@ The compiler performs these lowerings before the artifact is built:
 6. group equal-tag ready states into warp/CTA work cohorts; and
 7. instantiate one bounded persistent executor over those transitions.
 
-The first admitted transition family is prediction-dependency closure.  Its
-existing cooperative whole-device wave loop is replaced, not retained.  CABAC
-partition progress is the next transition family and uses the same executor;
-adding it does not add a second orchestration API.
+The executor now carries two stateful codec families.  CABAC slice progress
+retains its bit cursor, context row, macroblock state, and output-page
+reservations in one transition state.  DPB/reference compilation retains its
+short/long-term reference set and emits both resolved reference lists and the
+33-slot sample-ring address assigned to each access unit.  Independent slices
+and independent decode spans occupy the same counted executor; neither codec
+order becomes a Python loop.
 
 ### Device transition executor
 
@@ -110,24 +113,25 @@ TransitionWorkspace(
     queue_head,
     queue_tail,
     outstanding,
-    inserted_count,
     complete,
 )
 ```
 
-The public operation is an out-variant over caller-owned storage.  For the
-first migrated family it is:
+Every public transition operation is an out-variant over caller-owned storage.
+The reconstruction composition is:
 
 ```
-expand_avc_prediction_dependencies_out(
-    topology,
-    program,
-    slices,
-    query_relation,
+reconstruct_avc_streaming_moments_out(
+    demand_spans,
+    packet_moment_schedule,
+    frame_sample_slots,
+    syntax_relations,
     references,
-    packet_geometry,
+    query_relation,
+    sample_ring,
+    moment_relation,
     transition_workspace,
-) -> (query_relation, transition_workspace)
+) -> (moment_relation, transition_workspace)
 ```
 
 The Python call has no worker count, wave count, maximum dependency depth,
@@ -155,23 +159,58 @@ runtime benchmark switch:
 - no Python object per sample/state; and
 - no duplicate codec, Haar, ZTC, or rejection implementation.
 
-## Implementation sequence
+## Bounded reconstruction composition
 
-1. Introduce the generic counted persistent transition executor as a native
-   header and migrate prediction-dependency closure to it.
-2. Rename the Python workspace operands to their actual queue semantics and
-   remove caller-selected worker geometry.
-3. Express CABAC slice progress as typed transition states and migrate the
-   existing entropy body without changing its syntax publication ABI.
-4. Lower reconstruction readiness and reference lifetime into the same state
-   relation; retire the packet-depth and spatial-wave loops.
-5. Make the host plan honor physical `decode_order`, coalesced extents,
-   persistent seek anchors, deadlines, and inverse presentation order.
-6. Compose the existing moment, sparse Haar, ZTC, and rejection functionals
-   directly after transition completion.
-7. Run the sole complete source-to-coefficient acceptance path on an SM120
-   workstation after every source/config change has been committed.
+The resident 2,048-query horizon owns compressed bytes and compact syntax,
+reference, and query relations.  It does not own reconstructed frames.  One
+publication composes these leaves:
 
-The implementation is complete only when the production trainer consumes the
-new composition.  A compiled artifact, an isolated transition timing, or a
-partially lowered codec is not a throughput result.
+```
+lower_avc_serial_program_out              # CABAC -> syntax relations
+resolve_avc_reference_program_out         # DPB -> refs + packet slot ids
+compile_avc_moment_demand_out             # output coefficient queries
+compile_avc_packet_moment_schedule_out    # packet-segmented query rows
+reconstruct_avc_streaming_moments_out     # bounded sample ring -> moments
+publish_avc_sparse_coefficients           # Haar -> ZTC -> rejection
+```
+
+`reconstruct_avc_streaming_moments_out` owns four independent demand lanes.
+Each lane owns exactly 33 frame slots: at most 32 reference pictures and the
+current picture.  A slot contains one macroblock sample plane for the current
+spatial wave.  Reconstruction and deblocking execute every macroblock in a
+wave in parallel; when the current packet is a requested output, its query
+contributions are accumulated immediately into the caller's child-moment
+relation.  The current slot may then be reused according to the compiled DPB
+lifetime.  Physical sample storage is therefore
+
+```
+4 * 33 * macroblocks_per_frame * 384 bytes
+```
+
+and is independent of the number of causal packets in the horizon.  Residuals
+exist only in CTA shared storage between inverse transform and prediction.
+There is no HBM residual relation, dependency closure carrier, sampled-frame
+hash, or `causal_packets * macroblocks_per_frame` allocation.
+
+The device transition queue carries three reconstruction token kinds:
+spatial prediction, deblocking, and target-moment consumption.  A fourth
+control token advances a lane using only device counters.  Image dimensions,
+packet terminals, DPB slots, query terminals, and lane ownership are tensor
+operands.  Worker geometry and queue high-water are compiled properties:
+
+```
+demand_lanes = 4
+sample_slots_per_lane = 33
+queue_rows = 4 * max(max_macroblock_height, moment_chunks_per_wave) + 4
+```
+
+The active source allocates coefficient-query identities from requested output
+documents only.  It no longer computes a union width over causal packet spans
+or uses that width to allocate residual/sample/query carriers.  The host seek
+plan may still sort and coalesce future byte reads, and the final presentation
+relation restores trainer order; neither changes device reconstruction
+storage.
+
+The implementation is accepted only through the complete source-to-counted-
+coefficient path on an accelerator workstation.  A compiled artifact or an
+isolated transition timing is a build receipt, not a throughput result.
