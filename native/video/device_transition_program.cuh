@@ -22,9 +22,12 @@ struct DeviceTransitionQueue {
 struct DeviceTransitionInitialCount {
   const std::int64_t* device_value;
   std::int64_t immediate_value;
+  std::int64_t multiplier = 1;
 
   __device__ inline std::int64_t load() const {
-    return device_value == nullptr ? immediate_value : *device_value;
+    const std::int64_t value =
+        device_value == nullptr ? immediate_value : *device_value;
+    return value * multiplier;
   }
 };
 
@@ -151,16 +154,26 @@ inline void launch_device_transition_program(
     Program program,
     DeviceTransitionQueue queue,
     DeviceTransitionInitialCount initial_count,
+    int worker_blocks,
     cudaStream_t stream) {
   constexpr int kThreads = Program::kThreads;
-  constexpr int kWorkerBlocks = Program::kWorkerBlocks;
   const int initialization_blocks = static_cast<int>(
       (queue.capacity + kThreads - 1) / kThreads);
   initialize_device_transition_queue_kernel<<<
       initialization_blocks, kThreads, 0, stream>>>(
           program, queue, initial_count);
   execute_device_transition_program_kernel<<<
-      kWorkerBlocks, kThreads, 0, stream>>>(program, queue);
+      worker_blocks, kThreads, 0, stream>>>(program, queue);
+}
+
+template <typename Program>
+inline void launch_device_transition_program(
+    Program program,
+    DeviceTransitionQueue queue,
+    DeviceTransitionInitialCount initial_count,
+    cudaStream_t stream) {
+  launch_device_transition_program(
+      program,queue,initial_count,Program::kWorkerBlocks,stream);
 }
 
 template <typename Program>

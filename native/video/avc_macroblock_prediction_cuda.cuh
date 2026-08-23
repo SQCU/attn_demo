@@ -592,7 +592,10 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
       output[sample] = avc_clip_sample(residual[sample]);
     }
     __syncwarp();
-    if (lane == 0 && sample_partition == 0) storage.states[unique] = 1;
+    if (lane == 0 && sample_partition == 0) {
+      __threadfence();
+      storage.states[unique] = 1;
+    }
     return;
   }
   for (int sample = lane + sample_partition * 32;
@@ -723,7 +726,10 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
       }
     }
   }
-  if (lane == 0 && sample_partition == 0) storage.states[unique] = 1;
+  if (lane == 0 && sample_partition == 0) {
+    __threadfence();
+    storage.states[unique] = 1;
+  }
 }
 
 }  // namespace attn_demo::video

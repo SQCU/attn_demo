@@ -122,7 +122,6 @@ def allocate_avc_sparse_sample_workspace(
     macroblocks_per_packet: int,
     maximum_macroblock_height: int,
     maximum_macroblock_width: int,
-    demand_capacity: int,
 ) -> AvcSparseSampleWorkspace:
     """Allocate the causal sample-program half of the public composition."""
 
@@ -134,12 +133,9 @@ def allocate_avc_sparse_sample_workspace(
             macroblocks_per_packet=macroblocks_per_packet,
             maximum_macroblock_height=maximum_macroblock_height,
             maximum_macroblock_width=maximum_macroblock_width,
-            demand_capacity=demand_capacity,
         ),
         residuals=allocate_avc_macroblock_residual_relation(queries),
-        samples=allocate_avc_macroblock_sample_relation(
-            queries, demand_capacity=demand_capacity
-        ),
+        samples=allocate_avc_macroblock_sample_relation(queries),
     )
 
 
@@ -264,7 +260,6 @@ def allocate_avc_sparse_decode_workspace(
             macroblocks_per_packet=macroblocks_per_packet,
             maximum_macroblock_height=maximum_macroblock_height,
             maximum_macroblock_width=maximum_macroblock_width,
-            demand_capacity=demand_capacity,
         ),
         publication=allocate_avc_sparse_publication_workspace(
             queries,

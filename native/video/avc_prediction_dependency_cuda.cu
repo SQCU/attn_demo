@@ -1,4 +1,5 @@
 #include "avc_program_cuda.cuh"
+#include "avc_prediction_dependency_geometry_cuda.cuh"
 #include "avc_slice_headers.h"
 #include "avc_sparse_demand_cuda.cuh"
 
@@ -16,13 +17,7 @@
 namespace attn_demo::video {
 namespace {
 
-constexpr int kAvcPredeblockSamples = 1;
-constexpr int kAvcDeblockedSamples = 2;
 constexpr int kAvcQueuedRequirement = 1 << 8;
-
-__device__ inline int avc_floor_divide4(int value) {
-  return value >= 0 ? value >> 2 : -((-value + 3) >> 2);
-}
 
 struct AvcDependencyClosure {
   std::int64_t* hash_keys;
@@ -41,75 +36,26 @@ struct AvcDependencyClosure {
   const AvcMacroblockTopologyRow* topology_macroblocks;
   std::int64_t topology_macroblock_capacity;
   std::int64_t topology_macroblocks_per_packet;
+  const std::int64_t* packet_image_sizes;
+  std::int64_t packet_capacity;
 };
 
-__device__ inline void insert_avc_macroblock_dependency(
-    std::int64_t packet,
-    int row,
-    int column,
-    int macroblock_height,
-    int macroblock_width,
-    int sample_requirement,
-    AvcDependencyClosure closure) {
-  if (packet < 0 || row < 0 || row >= macroblock_height ||
-      column < 0 || column >= macroblock_width) {
-    return;
-  }
-  const std::int64_t address =
-      static_cast<std::int64_t>(row) * macroblock_width + column;
-  const std::int64_t topology_row =
-      packet * closure.topology_macroblocks_per_packet + address;
-  if (topology_row < 0 ||
-      topology_row >= closure.topology_macroblock_capacity) {
-    atomicExch(closure.status,5);
-    return;
-  }
-  if (closure.topology_macroblocks[topology_row].valid == 0) return;
-  bool inserted = false;
-  const std::int64_t unique = avc_sparse_demand_insert(
-      (packet << 32) | (address & 0xffffffffll),
-      closure.hash_keys,closure.hash_rows,closure.hash_capacity,
-      closure.unique_keys,closure.unique_program_rows,closure.unique_count,
-      closure.unique_capacity,closure.inserted_count,closure.status,&inserted);
-  if (unique < 0) return;
-  const int prior = atomicOr(
-      closure.unique_sample_requirements + unique,sample_requirement);
-  const bool changed = inserted ||
-      (prior & sample_requirement) != sample_requirement;
-  if (changed) {
-    const int queued = atomicOr(
-        closure.processed_sample_requirements + unique,
-        kAvcQueuedRequirement);
-    if ((queued & kAvcQueuedRequirement) == 0) {
-      const std::int64_t frontier = atomicAdd(
-          reinterpret_cast<unsigned long long*>(closure.changed_count),1ull);
-      if (frontier < closure.unique_capacity) {
-        closure.next_frontier_rows[frontier] = unique;
-      } else {
-        atomicExch(closure.status,6);
-      }
-    }
-  }
-  if (inserted) closure.unique_program_rows[unique] = topology_row;
-}
+struct AvcDependencyClosureEmitter {
+  AvcDependencyClosure closure;
 
-__device__ inline void insert_avc_deblocking_dependencies(
-    const AvcMacroblockTopologyRow& macroblock,
-    int macroblock_y,
-    int macroblock_x,
-    int macroblock_height,
-    int macroblock_width,
-    int disable_deblocking_filter_idc,
-    std::int64_t packet,
-    AvcDependencyClosure closure) {
-  if (disable_deblocking_filter_idc == 1) return;
-  constexpr int offsets[4][2] = {{0,-1},{0,1},{-1,0},{1,0}};
-  for (int neighbor = 0; neighbor < 4; ++neighbor) {
-    const int row = macroblock_y + offsets[neighbor][0];
-    const int column = macroblock_x + offsets[neighbor][1];
+  __device__ inline void emit(
+      std::int64_t packet,
+      int row,
+      int column,
+      int sample_requirement) {
+    if (packet < 0 || packet >= closure.packet_capacity) return;
+    const int macroblock_height =
+        (closure.packet_image_sizes[packet * 2] + 15) >> 4;
+    const int macroblock_width =
+        (closure.packet_image_sizes[packet * 2 + 1] + 15) >> 4;
     if (row < 0 || row >= macroblock_height ||
         column < 0 || column >= macroblock_width) {
-      continue;
+      return;
     }
     const std::int64_t address =
         static_cast<std::int64_t>(row) * macroblock_width + column;
@@ -117,116 +63,39 @@ __device__ inline void insert_avc_deblocking_dependencies(
         packet * closure.topology_macroblocks_per_packet + address;
     if (topology_row < 0 ||
         topology_row >= closure.topology_macroblock_capacity) {
-      continue;
+      atomicExch(closure.status,5);
+      return;
     }
-    const AvcMacroblockTopologyRow adjacent =
-        closure.topology_macroblocks[topology_row];
-    if (adjacent.valid == 0 ||
-        (disable_deblocking_filter_idc == 2 &&
-         adjacent.nal != macroblock.nal)) {
-      continue;
+    if (closure.topology_macroblocks[topology_row].valid == 0) return;
+    bool inserted = false;
+    const std::int64_t unique = avc_sparse_demand_insert(
+        (packet << 32) | (address & 0xffffffffll),
+        closure.hash_keys,closure.hash_rows,closure.hash_capacity,
+        closure.unique_keys,closure.unique_program_rows,closure.unique_count,
+        closure.unique_capacity,closure.inserted_count,closure.status,
+        &inserted);
+    if (unique < 0) return;
+    const int prior = atomicOr(
+        closure.unique_sample_requirements + unique,sample_requirement);
+    const bool changed = inserted ||
+        (prior & sample_requirement) != sample_requirement;
+    if (changed) {
+      const int queued = atomicOr(
+          closure.processed_sample_requirements + unique,
+          kAvcQueuedRequirement);
+      if ((queued & kAvcQueuedRequirement) == 0) {
+        const std::int64_t frontier = atomicAdd(
+            reinterpret_cast<unsigned long long*>(closure.changed_count),1ull);
+        if (frontier < closure.unique_capacity) {
+          closure.next_frontier_rows[frontier] = unique;
+        } else {
+          atomicExch(closure.status,6);
+        }
+      }
     }
-    insert_avc_macroblock_dependency(
-        packet,row,column,macroblock_height,macroblock_width,
-        kAvcPredeblockSamples,closure);
+    if (inserted) closure.unique_program_rows[unique] = topology_row;
   }
-}
-
-__device__ inline void insert_avc_intra_dependencies(
-    const AvcMacroblockTopologyRow& macroblock,
-    const AvcPredictionProgramRow* predictions,
-    int address,
-    int image_height,
-    int image_width,
-    std::int64_t packet,
-    AvcDependencyClosure closure) {
-  bool needs_left = false;
-  bool needs_top = false;
-  bool needs_top_left = false;
-  bool needs_top_right = false;
-  for (int item = 0; item < macroblock.prediction_count; ++item) {
-    const AvcPredictionProgramRow prediction = predictions[item];
-    const int mode = prediction.mode;
-    const bool vertical = mode == 0;
-    const bool horizontal = mode == 1;
-    const bool dc = mode == 2;
-    const bool diagonal_left = mode == 3 || mode == 7;
-    const bool diagonal_right = mode == 4 || mode == 5 || mode == 6;
-    const bool horizontal_up = mode == 8;
-    needs_top |= prediction.y4 == 0 &&
-        (vertical || dc || diagonal_left || diagonal_right);
-    needs_left |= prediction.x4 == 0 &&
-        (horizontal || dc || diagonal_right || horizontal_up);
-    needs_top_left |= prediction.x4 == 0 && prediction.y4 == 0 &&
-        diagonal_right;
-    needs_top_right |= prediction.y4 == 0 &&
-        prediction.x4 + prediction.width4 == 4 && diagonal_left;
-  }
-  const int chroma = macroblock.chroma_prediction_mode;
-  needs_left |= chroma == 0 || chroma == 1 || chroma == 3;
-  needs_top |= chroma == 0 || chroma == 2 || chroma == 3;
-  needs_top_left |= chroma == 3;
-  const int macroblock_height = (image_height + 15) >> 4;
-  const int macroblock_width = (image_width + 15) >> 4;
-  const int y = address / macroblock_width;
-  const int x = address - y * macroblock_width;
-  if (needs_left) insert_avc_macroblock_dependency(
-      packet,y,x - 1,macroblock_height,macroblock_width,
-      kAvcPredeblockSamples,closure);
-  if (needs_top) insert_avc_macroblock_dependency(
-      packet,y - 1,x,macroblock_height,macroblock_width,
-      kAvcPredeblockSamples,closure);
-  if (needs_top_left) insert_avc_macroblock_dependency(
-      packet,y - 1,x - 1,macroblock_height,macroblock_width,
-      kAvcPredeblockSamples,closure);
-  if (needs_top_right) insert_avc_macroblock_dependency(
-      packet,y - 1,x + 1,macroblock_height,macroblock_width,
-      kAvcPredeblockSamples,closure);
-}
-
-__device__ inline void insert_avc_inter_dependencies(
-    const AvcPredictionProgramRow& prediction,
-    int list,
-    std::int64_t reference_packet,
-    int macroblock_x,
-    int macroblock_y,
-    int image_height,
-    int image_width,
-    AvcDependencyClosure closure) {
-  const int motion_x = list == 0 ? prediction.motion_x0 : prediction.motion_x1;
-  const int motion_y = list == 0 ? prediction.motion_y0 : prediction.motion_y1;
-  const int x0 = macroblock_x * 16 + prediction.x4 * 4;
-  const int y0 = macroblock_y * 16 + prediction.y4 * 4;
-  const int x1 = x0 + prediction.width4 * 4 - 1;
-  const int y1 = y0 + prediction.height4 * 4 - 1;
-  const int source_x0 = avc_floor_divide4(x0 * 4 + motion_x);
-  const int source_y0 = avc_floor_divide4(y0 * 4 + motion_y);
-  const int source_x1 = avc_floor_divide4(x1 * 4 + motion_x);
-  const int source_y1 = avc_floor_divide4(y1 * 4 + motion_y);
-  // The same relation serves luma's six-tap interpolation and chroma's
-  // eighth-sample bilinear interpolation.  Chroma can cross a macroblock
-  // boundary even when the luma quarter-sample fraction is zero, so closure
-  // and the prepared reference cache share this conservative footprint.
-  int left = source_x0 - 2;
-  int top = source_y0 - 2;
-  int right = source_x1 + 3;
-  int bottom = source_y1 + 3;
-  left = left < 0 ? 0 : (left >= image_width ? image_width - 1 : left);
-  top = top < 0 ? 0 : (top >= image_height ? image_height - 1 : top);
-  right = right < 0 ? 0 : (
-      right >= image_width ? image_width - 1 : right);
-  bottom = bottom < 0 ? 0 : (
-      bottom >= image_height ? image_height - 1 : bottom);
-  const int macroblock_height = (image_height + 15) >> 4;
-  const int macroblock_width = (image_width + 15) >> 4;
-  for (int row = top >> 4; row <= (bottom >> 4); ++row) {
-    for (int column = left >> 4; column <= (right >> 4); ++column) {
-      insert_avc_macroblock_dependency(
-          reference_packet,row,column,macroblock_height,macroblock_width,
-          kAvcPredeblockSamples | kAvcDeblockedSamples,closure);
-    }
-  }
-}
+};
 
 __global__ void close_avc_prediction_dependencies_kernel(
     const AvcMacroblockTopologyRow* topology_macroblocks,
@@ -300,15 +169,16 @@ __global__ void close_avc_prediction_dependencies_kernel(
           const int macroblock_y = address / macroblock_width;
           const int macroblock_x = address - macroblock_y * macroblock_width;
           const std::int64_t prediction_begin = macroblock.prediction_begin;
+          AvcDependencyClosureEmitter emitter{closure};
           if ((pending & kAvcPredeblockSamples) != 0 &&
               prediction_begin + macroblock.prediction_count <=
                   program_prediction_capacity) {
             const auto* predictions = program_predictions + prediction_begin;
             if (macroblock.kind <= avc_mb_intra16 ||
                 macroblock.kind == avc_mb_pcm) {
-              insert_avc_intra_dependencies(
+              emit_avc_intra_dependencies(
                   macroblock,predictions,address,image_height,image_width,
-                  packet,closure);
+                  packet,&emitter);
             } else if (macroblock.nal < nal_capacity) {
               for (int item = 0; item < macroblock.prediction_count; ++item) {
                 const AvcPredictionProgramRow prediction = predictions[item];
@@ -320,23 +190,24 @@ __global__ void close_avc_prediction_dependencies_kernel(
                   const std::int64_t reference_packet = slice_reference_ids[
                       (static_cast<std::int64_t>(macroblock.nal) * 2 + list) *
                           32 + reference];
-                  insert_avc_inter_dependencies(
+                  emit_avc_inter_dependencies(
                       prediction,list,reference_packet,
                       macroblock_x,macroblock_y,image_height,image_width,
-                      closure);
+                      &emitter);
                 }
               }
             }
           }
           if ((pending & kAvcDeblockedSamples) != 0 &&
               macroblock.nal < slice_capacity) {
-            insert_avc_deblocking_dependencies(
+            emit_avc_deblocking_dependencies(
                 macroblock,macroblock_y,macroblock_x,
                 macroblock_height,macroblock_width,
                 static_cast<int>(
                     slices[macroblock.nal * kAvcSliceHeaderWidth +
                            slice_disable_deblocking_filter_idc]),
-                packet,closure);
+                packet,topology_macroblocks,topology_macroblock_capacity,
+                topology_macroblocks_per_packet,&emitter);
           }
         }
       }
@@ -439,7 +310,8 @@ void close_avc_prediction_dependencies_cuda_out(
       next_frontier_rows.data_ptr<std::int64_t>(),
       status.data_ptr<std::int32_t>(),topology_macroblock_rows,
       topology_macroblocks.size(0),
-      topology_macroblocks_per_packet};
+      topology_macroblocks_per_packet,
+      packet_image_sizes.data_ptr<std::int64_t>(),packet_image_sizes.size(0)};
   std::int64_t topology_macroblock_count = topology_macroblocks.size(0);
   const auto* program_prediction_rows =
       reinterpret_cast<const AvcPredictionProgramRow*>(
@@ -493,4 +365,3 @@ TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
       "close_avc_prediction_dependencies_out",
       &attn_demo::video::close_avc_prediction_dependencies_cuda_out);
 }
-

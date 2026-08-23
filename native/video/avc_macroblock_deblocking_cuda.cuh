@@ -235,6 +235,7 @@ __device__ inline void avc_deblock_macroblock_samples_at(
       static_cast<int>(slice[slice_disable_deblocking_filter_idc]);
   if (disable == 1) {
     if (lane == 0 && avc_sample_requires_deblocked(storage,unique)) {
+      __threadfence();
       storage.states[unique] = 2;
     }
     return;
@@ -372,7 +373,10 @@ __device__ inline void avc_deblock_macroblock_samples_at(
       __syncwarp();
     }
   }
-  if (lane == 0 && current_required) storage.states[unique] = 2;
+  if (lane == 0 && current_required) {
+    __threadfence();
+    storage.states[unique] = 2;
+  }
 }
 
 }  // namespace attn_demo::video

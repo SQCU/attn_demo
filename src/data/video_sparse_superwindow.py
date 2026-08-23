@@ -117,9 +117,6 @@ def stage_video_sparse_sample_superwindow(
             ),
             maximum_macroblock_height=corpus.maximum_macroblock_height,
             maximum_macroblock_width=corpus.maximum_macroblock_width,
-            demand_capacity=(
-                resident.program.demand_access_unit_offsets.shape[0] - 1
-            ),
         )
         if prior is None
         else prior.workspace
