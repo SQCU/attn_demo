@@ -39,7 +39,7 @@ struct AvcDependencyReadiness {
       int requirement) {
     if (!ready) return;
     if (packet < 0 || packet >= storage.packet_capacity) {
-      ready = false;
+      atomicCAS(storage.status,0,4);
       return;
     }
     const int image_height = storage.image_sizes[packet * 2];
@@ -95,7 +95,7 @@ struct AvcSparseReconstructionProgram {
         prediction_begin + macroblock.prediction_count;
     if (prediction_begin < 0 || prediction_terminal > prediction_capacity) {
       atomicCAS(storage.status,0,6);
-      return false;
+      return true;
     }
     const auto* dependency_predictions =
         predictions + prediction_begin;
