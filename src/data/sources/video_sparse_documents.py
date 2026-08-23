@@ -293,10 +293,43 @@ def release_batch(source, staged, consumer_stream: torch.cuda.Stream) -> None:
 
 
 def statistics(source, coefficients, document_row_counts):
-    del source, coefficients
-    return {
+    del coefficients
+    windows = tuple(
+        window for window in source.sample_superwindows
+        if window is not None
+    )
+    output = {
         "video_mean_sparse_rows": document_row_counts.to(torch.float32).mean()
     }
+    if not windows:
+        return output
+    output.update(
+        video_dependency_unique_rows=torch.stack(tuple(
+            window.sample.query.queries.relation.unique_count
+            for window in windows
+        )).sum(),
+        video_dependency_edges=torch.stack(tuple(
+            window.sample.workspace.graph.edge_count
+            for window in windows
+        )).sum(),
+        video_reconstruction_live_tasks=torch.stack(tuple(
+            window.sample.workspace.samples.live_task_count
+            for window in windows
+        )).sum(),
+        video_reconstruction_completed_tasks=torch.stack(tuple(
+            window.sample.workspace.samples.completed_task_count
+            for window in windows
+        )).sum(),
+        video_reference_status=torch.stack(tuple(
+            window.sample.reference.references.demand_status.max()
+            for window in windows
+        )).max(),
+        video_direct_prediction_status=torch.stack(tuple(
+            window.sample.reference.direct_prediction_status
+            for window in windows
+        )).max(),
+    )
+    return output
 
 
 def close_source(source: VideoSparseDocumentSource) -> None:

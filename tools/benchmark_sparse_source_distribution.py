@@ -50,6 +50,7 @@ def _measure_span(
     consumer_stream = torch.cuda.current_stream(device)
     published_rows = torch.zeros((), dtype=torch.int64, device=device)
     published_status = torch.zeros((), dtype=torch.int32, device=device)
+    final_coefficients = None
     torch.cuda.synchronize(device)
     begin = perf_counter()
     module.plan_coefficient_programs(planned_sample_ids, scale_count)
@@ -58,6 +59,7 @@ def _measure_span(
         staged.sample_ids.copy_(planned_sample_ids[batch_index])
         module.stage_coefficient_program(staged, scale_count)
         coefficients = module.retire_coefficient_program(staged)
+        final_coefficients = coefficients
         published_rows.add_(coefficients.logical_row_count)
         published_status.bitwise_or_(coefficients.status)
         module.release_coefficient_program(staged, consumer_stream)
@@ -65,7 +67,14 @@ def _measure_span(
     elapsed = perf_counter() - begin
     rows = int(terminal_host_scalar(published_rows))
     status = int(terminal_host_scalar(published_status))
-    return {
+    source_statistics = module.source_statistics(
+        final_coefficients,
+        (
+            final_coefficients.document_row_offsets[1:]
+            - final_coefficients.document_row_offsets[:-1]
+        ),
+    )
+    receipt = {
         "label": span.label,
         "configuration": span.configuration,
         "sample_key_start": span.sample_key_start,
@@ -78,6 +87,13 @@ def _measure_span(
         "mean_rows_per_document": rows / span.document_count,
         "complete_horizon_milliseconds": 1e3 * elapsed,
     }
+    receipt.update({
+        name: int(terminal_host_scalar(value))
+        if value.dtype in (torch.int32, torch.int64, torch.uint8)
+        else float(terminal_host_scalar(value))
+        for name, value in source_statistics.items()
+    })
+    return receipt
 
 
 def main() -> None:
