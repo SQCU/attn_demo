@@ -25,7 +25,8 @@ __device__ inline AvcExactTranslation avc_unfiltered_exact_translation(
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
     std::int64_t packet,
-    int address) {
+    int address,
+    const std::int32_t* bounds) {
   AvcExactTranslation output{-1,0,0,false};
   if (packet < 0 || packet >= storage.packet_capacity || address < 0 ||
       address >= storage.macroblocks_per_packet) {
@@ -38,32 +39,14 @@ __device__ inline AvcExactTranslation avc_unfiltered_exact_translation(
   }
   const AvcMacroblockTopologyRow macroblock = storage.topology[topology_row];
   if (macroblock.valid == 0 || macroblock.transform_count != 0 ||
-      macroblock.prediction_count != 1 ||
+      macroblock.prediction_count < 1 ||
       macroblock.nal >= metadata.slice_capacity) {
     return output;
   }
-  const std::int64_t prediction_row = macroblock.prediction_begin;
-  if (prediction_row < 0 || prediction_row >= prediction_capacity) {
-    return output;
-  }
-  const AvcPredictionProgramRow prediction = predictions[prediction_row];
-  if (prediction.x4 != 0 || prediction.y4 != 0 ||
-      prediction.width4 != 4 || prediction.height4 != 4 ||
-      (prediction.list_mask != 1 && prediction.list_mask != 2)) {
-    return output;
-  }
-  const int list = prediction.list_mask == 1 ? 0 : 1;
-  const int reference = list == 0
-      ? prediction.reference0 : prediction.reference1;
-  const int motion_x = list == 0
-      ? prediction.motion_x0 : prediction.motion_x1;
-  const int motion_y = list == 0
-      ? prediction.motion_y0 : prediction.motion_y1;
-  // A multiple of eight quarter-luma units is simultaneously integral in
-  // luma and 4:2:0 chroma coordinates.  The RGB moment therefore translates
-  // as one rectangle rather than three channel-specific programs.
-  if (reference < 0 || reference >= 32 || (motion_x & 7) != 0 ||
-      (motion_y & 7) != 0) {
+  const std::int64_t prediction_begin = macroblock.prediction_begin;
+  const std::int64_t prediction_terminal =
+      prediction_begin + macroblock.prediction_count;
+  if (prediction_begin < 0 || prediction_terminal > prediction_capacity) {
     return output;
   }
   const std::int64_t* slice =
@@ -78,16 +61,62 @@ __device__ inline AvcExactTranslation avc_unfiltered_exact_translation(
       (slice_kind == 0 && picture[pps_weighted_prediction] != 0) ||
       (slice_kind == 1 && weighted_bipred == 1);
   if (explicit_weight) return output;
-  output.reference_packet = metadata.slice_reference_ids[
-      (static_cast<std::int64_t>(macroblock.nal) * 2 + list) * 32 +
-      reference];
-  if (output.reference_packet < 0 ||
-      output.reference_packet >= storage.packet_capacity) {
+
+  const int image_width = static_cast<int>(storage.image_sizes[packet * 2 + 1]);
+  const int macroblock_width = (image_width + 15) >> 4;
+  const int macroblock_y = address / macroblock_width;
+  const int macroblock_x = address - macroblock_y * macroblock_width;
+  const int local_y0 = bounds[0] - macroblock_y * 16;
+  const int local_x0 = bounds[1] - macroblock_x * 16;
+  const int local_y1 = bounds[2] - macroblock_y * 16;
+  const int local_x1 = bounds[3] - macroblock_x * 16;
+  int covered_area = 0;
+  for (std::int64_t row = prediction_begin; row < prediction_terminal; ++row) {
+    const AvcPredictionProgramRow prediction = predictions[row];
+    const int prediction_y0 = prediction.y4 * 4;
+    const int prediction_x0 = prediction.x4 * 4;
+    const int prediction_y1 = prediction_y0 + prediction.height4 * 4;
+    const int prediction_x1 = prediction_x0 + prediction.width4 * 4;
+    const int overlap_y0 = max(local_y0,prediction_y0);
+    const int overlap_x0 = max(local_x0,prediction_x0);
+    const int overlap_y1 = min(local_y1,prediction_y1);
+    const int overlap_x1 = min(local_x1,prediction_x1);
+    if (overlap_y1 <= overlap_y0 || overlap_x1 <= overlap_x0) continue;
+    if (prediction.list_mask != 1 && prediction.list_mask != 2) return output;
+    const int list = prediction.list_mask == 1 ? 0 : 1;
+    const int reference = list == 0
+        ? prediction.reference0 : prediction.reference1;
+    const int motion_x = list == 0
+        ? prediction.motion_x0 : prediction.motion_x1;
+    const int motion_y = list == 0
+        ? prediction.motion_y0 : prediction.motion_y1;
+    // A multiple of eight quarter-luma units is simultaneously integral in
+    // luma and 4:2:0 chroma coordinates.  The RGB moment therefore translates
+    // as one rectangle rather than three channel-specific programs.
+    if (reference < 0 || reference >= 32 || (motion_x & 7) != 0 ||
+        (motion_y & 7) != 0) {
+      return AvcExactTranslation{-1,0,0,false};
+    }
+    const std::int64_t reference_packet = metadata.slice_reference_ids[
+        (static_cast<std::int64_t>(macroblock.nal) * 2 + list) * 32 +
+        reference];
+    if (reference_packet < 0 || reference_packet >= storage.packet_capacity) {
+      return AvcExactTranslation{-1,0,0,false};
+    }
+    const AvcExactTranslation item{
+        reference_packet,motion_x / 4,motion_y / 4,true};
+    if (output.valid &&
+        (output.reference_packet != item.reference_packet ||
+         output.delta_x != item.delta_x || output.delta_y != item.delta_y)) {
+      return AvcExactTranslation{-1,0,0,false};
+    }
+    output = item;
+    covered_area +=
+        (overlap_y1 - overlap_y0) * (overlap_x1 - overlap_x0);
+  }
+  if (covered_area != (local_y1 - local_y0) * (local_x1 - local_x0)) {
     return AvcExactTranslation{-1,0,0,false};
   }
-  output.delta_x = motion_x / 4;
-  output.delta_y = motion_y / 4;
-  output.valid = true;
   return output;
 }
 
@@ -129,15 +158,40 @@ __device__ inline bool avc_external_boundary_is_identity(
   return true;
 }
 
+__device__ inline bool avc_internal_boundaries_are_identity(
+    const AvcSamplePredictionMetadata& metadata,
+    const AvcPredictionProgramRow* predictions,
+    std::int64_t prediction_capacity,
+    const AvcMacroblockTopologyRow& macroblock) {
+  for (int vertical = 0; vertical < 2; ++vertical) {
+    for (int edge = 1; edge < 4; ++edge) {
+      if (macroblock.transform_8x8 != 0 && (edge & 1) != 0) continue;
+      for (int segment = 0; segment < 4; ++segment) {
+        const int p_x = vertical != 0 ? edge - 1 : segment;
+        const int p_y = vertical != 0 ? segment : edge - 1;
+        const int q_x = vertical != 0 ? edge : segment;
+        const int q_y = vertical != 0 ? segment : edge;
+        if (avc_boundary_strength(
+                macroblock,macroblock,predictions,prediction_capacity,
+                metadata,0,0,p_x,p_y,q_x,q_y,false) != 0) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
 __device__ inline AvcExactTranslation avc_exact_translation_adjoint(
     const AvcSparseSampleStorage& storage,
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
     std::int64_t packet,
-    int address) {
+    int address,
+    const std::int32_t* bounds) {
   const AvcExactTranslation current = avc_unfiltered_exact_translation(
-      storage,metadata,predictions,prediction_capacity,packet,address);
+      storage,metadata,predictions,prediction_capacity,packet,address,bounds);
   if (!current.valid) return current;
   const int width =
       (static_cast<int>(storage.image_sizes[packet * 2 + 1]) + 15) >> 4;
@@ -147,6 +201,10 @@ __device__ inline AvcExactTranslation avc_exact_translation_adjoint(
   const int x = address - y * width;
   const AvcMacroblockTopologyRow macroblock =
       storage.topology[packet * storage.macroblocks_per_packet + address];
+  if (!avc_internal_boundaries_are_identity(
+          metadata,predictions,prediction_capacity,macroblock)) {
+    return AvcExactTranslation{-1,0,0,false};
+  }
   constexpr int kNeighbors[4][2] = {{0,-1},{-1,0},{0,1},{1,0}};
   for (int direction = 0; direction < 4; ++direction) {
     const int adjacent_y = y + kNeighbors[direction][0];

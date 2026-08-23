@@ -181,7 +181,8 @@ __global__ void map_avc_prediction_adjoint_kernel(
     int address = static_cast<int>(raw_addresses[row]);
     for (std::int64_t hop = 0; hop < storage.packet_capacity; ++hop) {
       AvcExactTranslation translation = avc_exact_translation_adjoint(
-          storage,metadata,predictions,prediction_capacity,packet,address);
+          storage,metadata,predictions,prediction_capacity,packet,address,
+          raw_bounds + row * 4);
       if (!translation.valid) break;
       const int y0 = raw_bounds[row * 4] + translation.delta_y;
       const int x0 = raw_bounds[row * 4 + 1] + translation.delta_x;
