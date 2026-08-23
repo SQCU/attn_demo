@@ -15,27 +15,29 @@ class AvcSampleScheduleRelation(NamedTuple):
     sorted_task_keys: torch.Tensor
     ordered_task_rows: torch.Tensor
     task_count: torch.Tensor
-    task_head: torch.Tensor
-    task_sequence: torch.Tensor
-    task_tail: torch.Tensor
-    task_outstanding: torch.Tensor
-    task_complete: torch.Tensor
+    demand_task_lengths: torch.Tensor
+    demand_task_offsets: torch.Tensor
     workspace: torch.Tensor
 
 
 def allocate_avc_sample_schedule_relation(
     queries: AvcMomentQueryWorkspace,
+    *,
+    demand_capacity: int,
 ) -> AvcSampleScheduleRelation:
-    """Allocate three typed tasks per physical sparse sample row."""
+    """Allocate three typed tasks and one demand-segmented schedule."""
 
     capacity = 3 * queries.relation.unique_macroblock_keys.shape[0]
     device = queries.relation.unique_macroblock_keys.device
+    demand_task_lengths = torch.empty(
+        demand_capacity + 1, dtype=torch.int64, device=device
+    )
     unsorted_task_keys = torch.empty(
         capacity, dtype=torch.int64, device=device
     )
     workspace_bytes = int(
         torch.ops.attn_demo_video_cuda.avc_sample_schedule_workspace_bytes(
-            unsorted_task_keys
+            unsorted_task_keys, demand_task_lengths
         )
     )
     return AvcSampleScheduleRelation(
@@ -44,11 +46,8 @@ def allocate_avc_sample_schedule_relation(
         sorted_task_keys=torch.empty_like(unsorted_task_keys),
         ordered_task_rows=torch.empty_like(unsorted_task_keys),
         task_count=torch.empty((), dtype=torch.int64, device=device),
-        task_head=torch.empty((), dtype=torch.int64, device=device),
-        task_sequence=torch.empty_like(unsorted_task_keys),
-        task_tail=torch.empty((), dtype=torch.int64, device=device),
-        task_outstanding=torch.empty((), dtype=torch.int64, device=device),
-        task_complete=torch.empty((), dtype=torch.uint8, device=device),
+        demand_task_lengths=demand_task_lengths,
+        demand_task_offsets=torch.empty_like(demand_task_lengths),
         workspace=torch.empty(
             workspace_bytes, dtype=torch.uint8, device=device
         ),
@@ -78,7 +77,8 @@ def compile_avc_sample_schedule_out(
         output.sorted_task_keys,
         output.ordered_task_rows,
         output.task_count,
-        output.task_head,
+        output.demand_task_lengths,
+        output.demand_task_offsets,
         output.workspace,
         relation.status,
     )

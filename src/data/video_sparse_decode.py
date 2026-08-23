@@ -111,12 +111,16 @@ class AvcSparseDecodeResult(NamedTuple):
 
 def allocate_avc_sparse_sample_workspace(
     queries: AvcMomentQueryWorkspace,
+    *,
+    demand_capacity: int,
 ) -> AvcSparseSampleWorkspace:
     """Allocate the causal sample-program half of the public composition."""
 
     return AvcSparseSampleWorkspace(
         dependencies=allocate_avc_prediction_dependency_state(queries),
-        schedule=allocate_avc_sample_schedule_relation(queries),
+        schedule=allocate_avc_sample_schedule_relation(
+            queries, demand_capacity=demand_capacity
+        ),
         samples=allocate_avc_macroblock_sample_relation(queries),
     )
 
@@ -208,6 +212,7 @@ def allocate_avc_sparse_publication_scratch(
         ),
         corrections=allocate_avc_sparse_sample_workspace(
             queries,
+            demand_capacity=packet_capacity,
         ),
     )
 

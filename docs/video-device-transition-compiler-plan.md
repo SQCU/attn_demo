@@ -88,9 +88,10 @@ It reorders future work to coalesce reads and share causal decode spans.  It
 does not parse CABAC, discover device dependencies, construct images, or
 choose coefficient support.
 
-The device transition executor owns data-dependent codec progress.  It is a
-counted MPMC work relation with device head, tail, outstanding, completion,
-and status tensors.  A transition is the ordinary typed function
+The device transition executors own data-dependent codec progress.  Entropy,
+reference-list resolution, and closure discovery use a counted MPMC work
+relation with device head, tail, outstanding, completion, and status tensors.
+A transition is the ordinary typed function
 
 ```
 transition(state_address, immutable_relations, output_arenas)
@@ -101,6 +102,16 @@ Device state is numeric tensor data.  Image depth, frame count, slice count,
 bit positions, dependency depth, logical terminals, and pointer values are
 never Python loop bounds or specialization keys.  Physical queue capacity is
 only storage high-water.  Logical liveness is the device terminal.
+
+Reconstruction is not an MPMC retry queue.  Its dependencies are already
+known after syntax/reference lowering.  The compiler maps every task to
+`(demand, codec_rank)`, radix-orders that numeric relation once, and emits one
+counted segment per independent demand.  One device block owns a demand; all
+blocks are mutually independent, while eight warp cohorts execute every task
+at a common codec rank in parallel and synchronize before advancing the local
+rank.  Thus local CABAC/prediction/filter order is retained without global
+epochs, host launches, busy-waiting warps, or unresolved tasks circulating
+behind the whole work relation.
 
 ## CABAC and syntax lowering
 
@@ -194,15 +205,15 @@ completion in that receipt validates syntax lowering; it does not validate
 that work decomposition.
 
 The first structural removal after that receipt deletes the explicit
-predecessor/successor CSR relation.  Exact reconstruction/filter/finalization
-dependencies are now queried from the one shared codec dependency functional
-by a counted device transition queue.  Appended closure rows are presented in
-reverse insertion order so causal leaves are attempted before their former
-parents; completion is a device byte relation.  This removes the
-`226,496,628`-edge carrier and its host-visible grow/replay boundary.  It does
-not by itself satisfy this document: rectangle-to-macroblock demand expansion
-and capacity-sized sample rows remain until the `Moment`/`Residual`/`Predict`/
-`Correct` constructors above replace them.
+predecessor/successor CSR relation.  Exact dependencies are queried from the
+one shared codec dependency functional while closure is compiled.  The final
+sample work is then ranked by `(demand, local packet, phase, spatial wave)`;
+the rank is a proof of the same dependency order, not a runtime readiness
+poll.  This removes the `226,496,628`-edge carrier and its host-visible
+grow/replay boundary.  It does not by itself satisfy this document:
+rectangle-to-macroblock demand expansion and capacity-sized sample rows remain
+until the `Moment`/`Residual`/`Predict`/`Correct` constructors above replace
+them.
 
 ## Moment and coefficient publication
 
