@@ -6,7 +6,7 @@
     },
     "linux-x86_64-torch2.13.0-cu13.0-sm120-cxx11abi1": {
       "path": "video-decode-linux-x86_64-torch2.13.0-cu13.0-sm120-cxx11abi1.so",
-      "sha256": "bdcdfc877cec736eafedf3304364e9f5e544c0cd237209c8ac1b83ce4a518878"
+      "sha256": "ddbcde35c47a1e0edeca2883cba62349a3e701f9bb0c68e39013f5dc90a42a3b"
     },
     "linux-x86_64-torch2.13.0-cu13.0-sm90-cxx11abi1": {
       "path": "video-decode-linux-x86_64-torch2.13.0-cu13.0-sm90-cxx11abi1.so",
