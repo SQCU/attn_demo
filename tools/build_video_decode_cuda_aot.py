@@ -4,7 +4,6 @@ from argparse import ArgumentParser
 import hashlib
 import json
 from pathlib import Path
-import platform
 import shutil
 import sys
 
@@ -13,6 +12,11 @@ from torch.utils.cpp_extension import load
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src.cuda_artifact_identity import cuda_artifact_key
+
+
 SOURCES = (
     ROOT / "native" / "video" / "avc_length_nal_cuda.cu",
     ROOT / "native" / "video" / "avc_rbsp_cuda.cu",
@@ -32,18 +36,6 @@ ARTIFACT_DIRECTORY = ROOT / "native" / "artifacts"
 MANIFEST = ARTIFACT_DIRECTORY / "video_decode_cuda_manifest.json"
 
 
-def artifact_key() -> str:
-    torch_abi = int(torch._C._GLIBCXX_USE_CXX11_ABI)
-    cuda = "cpu" if torch.version.cuda is None else f"cu{torch.version.cuda}"
-    return "-".join((
-        sys.platform,
-        platform.machine().lower(),
-        f"torch{torch.__version__.split('+', 1)[0]}",
-        cuda,
-        f"cxx11abi{torch_abi}",
-    )).replace("/", "_")
-
-
 def main() -> None:
     parser = ArgumentParser()
     parser.add_argument("--build-directory", type=Path, required=True)
@@ -59,7 +51,7 @@ def main() -> None:
         is_python_module=False,
         verbose=True,
     )
-    key = artifact_key()
+    key = cuda_artifact_key()
     destination = ARTIFACT_DIRECTORY / f"video-decode-{key}.so"
     ARTIFACT_DIRECTORY.mkdir(parents=True, exist_ok=True)
     shutil.copy2(Path(module), destination)

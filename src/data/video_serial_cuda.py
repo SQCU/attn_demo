@@ -12,11 +12,11 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-import platform
-import sys
 from typing import NamedTuple
 
 import torch
+
+from ..cuda_artifact_identity import cuda_artifact_key
 
 from .device_transition_program import (
     DeviceTransitionWorkspace,
@@ -152,21 +152,9 @@ def allocate_complete_avc_publication_operand(
     )
 
 
-def artifact_key() -> str:
-    torch_abi = int(torch._C._GLIBCXX_USE_CXX11_ABI)
-    cuda = "cpu" if torch.version.cuda is None else f"cu{torch.version.cuda}"
-    return "-".join((
-        sys.platform,
-        platform.machine().lower(),
-        f"torch{torch.__version__.split('+', 1)[0]}",
-        cuda,
-        f"cxx11abi{torch_abi}",
-    )).replace("/", "_")
-
-
 def load_video_decode_cuda_artifact() -> Path:
     manifest = json.loads(MANIFEST.read_text())
-    entry = manifest["artifacts"][artifact_key()]
+    entry = manifest["artifacts"][cuda_artifact_key()]
     artifact = ARTIFACT_DIRECTORY / str(entry["path"])
     if hashlib.sha256(artifact.read_bytes()).hexdigest() != entry["sha256"]:
         raise RuntimeError("direct video CUDA artifact digest disagrees")
