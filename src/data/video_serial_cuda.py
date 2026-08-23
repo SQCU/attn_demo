@@ -21,6 +21,7 @@ from ..cuda_artifact_identity import cuda_artifact_key
 from .device_transition_program import (
     DeviceTransitionWorkspace,
     allocate_device_transition_workspace,
+    bounded_transition_worker_blocks,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -209,7 +210,7 @@ def allocate_avc_serial_decode_workspace(
     scratch_bytes = int(
         torch.ops.attn_demo_video_cuda.avc_program_scratch_bytes()
     )
-    worker_blocks, _resident_lanes = (
+    compiled_entropy = (
         torch.ops.attn_demo_video_cuda
         .avc_program_entropy_compiled_properties(packet_bytes)
     )
@@ -401,7 +402,9 @@ def allocate_avc_serial_decode_workspace(
                 macroblocks_per_packet=topology_macroblocks_per_packet,
             ),
             maximum_macroblock_width=maximum_macroblock_width,
-            worker_blocks=int(worker_blocks),
+            worker_blocks=bounded_transition_worker_blocks(
+                compiled_entropy, entropy_lane_capacity
+            ),
         ),
     )
 

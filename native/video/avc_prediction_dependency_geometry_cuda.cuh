@@ -136,7 +136,6 @@ __device__ inline void emit_avc_intra_dependencies(
   needs_left |= chroma == 0 || chroma == 1 || chroma == 3;
   needs_top |= chroma == 0 || chroma == 2 || chroma == 3;
   needs_top_left |= chroma == 3;
-  const int macroblock_height = (image_height + 15) >> 4;
   const int macroblock_width = (image_width + 15) >> 4;
   const int y = address / macroblock_width;
   const int x = address - y * macroblock_width;
@@ -180,8 +179,6 @@ __device__ inline void emit_avc_inter_dependencies(
       (right >= image_width ? image_width - 1 : right);
   bottom = bottom < 0 ? 0 :
       (bottom >= image_height ? image_height - 1 : bottom);
-  const int macroblock_height = (image_height + 15) >> 4;
-  const int macroblock_width = (image_width + 15) >> 4;
   for (int row = top >> 4; row <= (bottom >> 4); ++row) {
     for (int column = left >> 4; column <= (right >> 4); ++column) {
       consumer->emit(

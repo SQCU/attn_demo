@@ -10,6 +10,7 @@
 #include <torch/library.h>
 
 #include <cstdint>
+#include <tuple>
 
 namespace attn_demo::video {
 namespace {
@@ -791,11 +792,15 @@ std::int64_t avc_reference_transition_state_bytes() {
   return sizeof(AvcReferenceTransitionState);
 }
 
-std::int64_t avc_reference_compiled_worker_blocks_cuda(
+std::tuple<std::int64_t,std::int64_t> avc_reference_compiled_properties_cuda(
     const at::Tensor& reference) {
   const auto guard = c10::cuda::CUDAGuard(reference.device());
-  return device_transition_compiled_worker_blocks<
+  const int worker_blocks = device_transition_compiled_worker_blocks<
       AvcReferenceTransitionProgram>(reference.get_device());
+  return {
+      worker_blocks,
+      static_cast<std::int64_t>(worker_blocks) *
+          AvcReferenceTransitionProgram::kThreads};
 }
 
 }  // namespace
@@ -804,7 +809,7 @@ std::int64_t avc_reference_compiled_worker_blocks_cuda(
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def("avc_reference_transition_state_bytes() -> int");
   library.def(
-      "avc_reference_compiled_worker_blocks(Tensor reference) -> int");
+      "avc_reference_compiled_properties(Tensor reference) -> (int, int)");
   library.def(
       "resolve_avc_reference_program_out(Tensor demand_access_unit_offsets, "
       "Tensor nal_packet_offsets, Tensor slice_valid, Tensor slices, "
@@ -825,8 +830,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
   library.impl(
-      "avc_reference_compiled_worker_blocks",
-      &attn_demo::video::avc_reference_compiled_worker_blocks_cuda);
+      "avc_reference_compiled_properties",
+      &attn_demo::video::avc_reference_compiled_properties_cuda);
   library.impl(
       "resolve_avc_reference_program_out",
       &attn_demo::video::resolve_avc_reference_program_cuda_out);

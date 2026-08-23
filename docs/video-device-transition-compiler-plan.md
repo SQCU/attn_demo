@@ -128,9 +128,10 @@ The persistent CABAC, DPB, and sparse-dependency executors obtain their
 resident block counts from CUDA occupancy over their actual compiled kernels
 and the selected device.
 Worker width is a construction operand retained by the caller-owned workspace;
-it is not a fixed block count hidden in either transition program.  Thus adding
-independent slices or decode spans can fill the accelerator without changing
-CABAC order inside any one slice or DPB order inside any one span.
+it is the smaller of the occupancy roof and the blocks needed by the physical
+work relation, not a fixed count hidden in a transition program.  Thus adding
+independent slices or decode spans can fill the accelerator without launching
+idle cohorts or changing CABAC order inside a slice or DPB order inside a span.
 
 The current device syntax program covers progressive, 8-bit, 4:2:0 AVC with
 CABAC, one slice group, POC type 0, and the standard scaling matrices,

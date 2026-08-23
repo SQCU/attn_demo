@@ -13,6 +13,7 @@
 #include <cuda_runtime.h>
 
 #include <cstdint>
+#include <tuple>
 
 namespace attn_demo::video {
 namespace {
@@ -274,11 +275,16 @@ void close_avc_prediction_dependencies_cuda_out(
       static_cast<int>(worker_blocks),stream);
 }
 
-std::int64_t avc_prediction_dependency_compiled_worker_blocks_cuda(
+std::tuple<std::int64_t,std::int64_t>
+avc_prediction_dependency_compiled_properties_cuda(
     const at::Tensor& reference) {
   const auto guard = c10::cuda::CUDAGuard(reference.device());
-  return device_transition_compiled_worker_blocks<
+  const int worker_blocks = device_transition_compiled_worker_blocks<
       AvcDependencyClosureProgram>(reference.get_device());
+  return {
+      worker_blocks,
+      static_cast<std::int64_t>(worker_blocks) *
+          AvcDependencyClosureProgram::kThreads};
 }
 
 }  // namespace
@@ -286,8 +292,8 @@ std::int64_t avc_prediction_dependency_compiled_worker_blocks_cuda(
 
 TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
   library.def(
-      "avc_prediction_dependency_compiled_worker_blocks(Tensor reference) "
-      "-> int");
+      "avc_prediction_dependency_compiled_properties(Tensor reference) "
+      "-> (int, int)");
   library.def(
       "close_avc_prediction_dependencies_out(Tensor topology_macroblocks, "
       "Tensor program_predictions, Tensor slices, "
@@ -306,9 +312,9 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
   library.impl(
-      "avc_prediction_dependency_compiled_worker_blocks",
+      "avc_prediction_dependency_compiled_properties",
       &attn_demo::video::
-          avc_prediction_dependency_compiled_worker_blocks_cuda);
+          avc_prediction_dependency_compiled_properties_cuda);
   library.impl(
       "close_avc_prediction_dependencies_out",
       &attn_demo::video::close_avc_prediction_dependencies_cuda_out);

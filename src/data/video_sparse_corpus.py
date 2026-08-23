@@ -7,6 +7,7 @@ from typing import NamedTuple
 import torch
 
 from .video_bitstream_aot import (
+    AVC_CODEC,
     AvcParameterSetRelation,
     MatroskaVideoIndex,
     index_matroska_video,
@@ -47,6 +48,8 @@ def open_direct_video_corpus(
     load_video_decode_cuda_artifact()
     records = tuple(record for population in populations for record in population)
     indices = tuple(index_matroska_video(record.path) for record in records)
+    if any(index.codec != AVC_CODEC for index in indices):
+        raise ValueError("the direct sparse source currently admits AVC only")
     parameters = tuple(
         parse_avc_parameter_sets(index.codec_private) for index in indices
     )

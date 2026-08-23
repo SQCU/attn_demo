@@ -16,6 +16,18 @@ class DeviceTransitionWorkspace(NamedTuple):
     complete: torch.Tensor
 
 
+def bounded_transition_worker_blocks(
+    compiled_properties: tuple[int, int],
+    row_capacity: int,
+) -> int:
+    """Bound resident blocks by both kernel occupancy and available work."""
+
+    resident_blocks, resident_lanes = map(int, compiled_properties)
+    lanes_per_block = resident_lanes // resident_blocks
+    useful_blocks = (row_capacity + lanes_per_block - 1) // lanes_per_block
+    return min(resident_blocks, max(useful_blocks, 1))
+
+
 def allocate_device_transition_workspace(
     reference: torch.Tensor,
 ) -> DeviceTransitionWorkspace:
@@ -36,4 +48,5 @@ def allocate_device_transition_workspace(
 __all__ = [
     "DeviceTransitionWorkspace",
     "allocate_device_transition_workspace",
+    "bounded_transition_worker_blocks",
 ]

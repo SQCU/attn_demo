@@ -9,6 +9,7 @@ import torch
 from .device_transition_program import (
     DeviceTransitionWorkspace,
     allocate_device_transition_workspace,
+    bounded_transition_worker_blocks,
 )
 from .video_serial_ring import AvcScheduledVideoProgram
 
@@ -78,9 +79,10 @@ def allocate_avc_reference_program(
         transitions=allocate_device_transition_workspace(
             transition_reference
         ),
-        worker_blocks=int(
+        worker_blocks=bounded_transition_worker_blocks(
             torch.ops.attn_demo_video_cuda
-            .avc_reference_compiled_worker_blocks(transition_reference)
+            .avc_reference_compiled_properties(transition_reference),
+            demand_capacity,
         ),
     )
 

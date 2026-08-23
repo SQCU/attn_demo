@@ -15,6 +15,7 @@ import torch
 ROOT = Path(__file__).resolve().parents[2]
 ARTIFACT_DIRECTORY = ROOT / "native" / "artifacts"
 MANIFEST = ARTIFACT_DIRECTORY / "video_bitstream_manifest.json"
+AVC_CODEC = 1
 
 
 class MatroskaVideoIndex(NamedTuple):
@@ -248,6 +249,7 @@ def decode_avc_intra_block_program(
 
 
 __all__ = [
+    "AVC_CODEC",
     "AvcBlockProgramRelation",
     "AvcParameterSetRelation",
     "AvcSliceHeaderRelation",

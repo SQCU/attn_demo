@@ -9,6 +9,7 @@ import torch
 from .device_transition_program import (
     DeviceTransitionWorkspace,
     allocate_device_transition_workspace,
+    bounded_transition_worker_blocks,
 )
 from .video_moment_query import AvcMomentQueryWorkspace
 from .video_reference_program import AvcReferenceProgramRelation
@@ -34,9 +35,10 @@ def allocate_avc_prediction_dependency_state(
     )
     return AvcPredictionDependencyState(
         transitions=allocate_device_transition_workspace(phase_rows),
-        worker_blocks=int(
+        worker_blocks=bounded_transition_worker_blocks(
             torch.ops.attn_demo_video_cuda
-            .avc_prediction_dependency_compiled_worker_blocks(reference)
+            .avc_prediction_dependency_compiled_properties(reference),
+            phase_rows.numel(),
         ),
     )
 
