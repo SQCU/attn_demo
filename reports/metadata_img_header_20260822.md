@@ -8,12 +8,13 @@ Component-major and model-level scalar-order selection are deleted, not active
 reference/candidate arms.  Prepacked archives retain the literal
 `cell_major_component_minor` tag only as an I/O identity: missing or other
 tags refuse/rebuild, never reinterpret.  Fixed-C coefficient projections are
-also deleted.  The pending implementation takes per-document C from exact RVQ
+also deleted.  The committed implementation takes per-document C from exact RVQ
 geometry, applies shared B/3B channel-lane projections with learned recurrent
 channel embedding/unembedding, and reduces to one attention token per brick.
-Physical channel capacity is high-water storage only. This named `[ / ]`
-ablation is uncommitted, unexecuted, and not fully reviewed; fixed
-mixed-C/public-route seams may remain, so it is not evidence for the historical
+Physical channel capacity is high-water storage only. Commits `30860d00`,
+`571544de`, and `e6849430` contain this implementation and its mixed-C
+workspace/API corrections.  This named `[ / ]` ablation has not constructed or
+executed on an accelerator, so it is not evidence for the historical
 registrations below.
 
 The implementation has landed, but it does not satisfy the completed-header

@@ -14,9 +14,10 @@ refusal or rebuild. Fixed-C projections are replaced by shared B/3B
 channel-lane banks: exact RVQ geometry supplies each document's C, and a
 learned recurrent channel embedding/unembedding ablation contracts lanes to
 one attention token per physical brick. Capacity is storage, not a channel
-semantic. This source state and named `[ / ]` ablation are uncommitted,
-unexecuted, and incompletely reviewed; they cannot upgrade any historical
-result or erase the adverse record below.
+semantic. Commits `30860d00`, `571544de`, and `e6849430` contain this source
+state and its mixed-C workspace/API corrections.  The named `[ / ]` ablation
+has not constructed or executed on an accelerator and cannot upgrade any
+historical result or erase the adverse record below.
 
 This document states the intended design; it is not evidence that every
 stated mechanism is integrated.  The 174-token fixed-width base-256 carrier,

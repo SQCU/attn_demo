@@ -12,10 +12,11 @@ embedding/unembedding ablation contracts those lanes back to one attention
 token per physical brick.  Physical channel capacity remains high-water
 storage only.  Component-major/model scalar-order
 is deleted; `cell_major_component_minor` is an archive-only refusal/rebuild
-identity tag, never a model or public-data option.  This implementation is
-uncommitted, unexecuted, and not fully reviewed.  The learned recurrence is a
-named `[ / ]` ablation, not a baseline admission; mixed-C/public-route seams
-may still remain.
+identity tag, never a model or public-data option.  Commits `30860d00`,
+`571544de`, and `e6849430` contain the implementation and the mixed-C
+workspace/API review corrections.  The learned recurrence is a named `[ / ]`
+ablation, not a baseline admission; accelerator execution and acceptance
+evidence remain absent.
 
 The fixed-count B=5/B=10 brick proposal is outside the current integration
 order and is not implemented.  Open-depth storage instead keeps one constant

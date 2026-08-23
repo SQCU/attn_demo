@@ -37,9 +37,11 @@ identity; missing or other tags refuse/rebuild.  The replacement has one
 cell-major prefix law, exact RVQ geometry-derived per-document C, shared B/3B
 channel-lane projection, learned recurrent channel embedding/unembedding, and
 one attention token per retained brick.  Channel capacity is high-water storage
-only.  The recurrence is a named `[ / ]` ablation, not baseline admission. All
-new implementation claims are `[ / ]`: the worktree is uncommitted, unexecuted,
-and incompletely reviewed, and fixed mixed-C/public-route seams may remain.
+only.  The recurrence is a named `[ / ]` ablation, not baseline admission.
+Commits `30860d00`, `571544de`, and `e6849430` contain the implementation and
+its mixed-C workspace/API corrections.  The work is committed and statically
+reviewed, but has not constructed or executed on an accelerator, so all new
+implementation claims remain `[ / ]`.
 Earlier candidate/reference and fixed-C language below is historical
 unless explicitly superseded by sections 1–3; it is not a live plan.
 
@@ -103,8 +105,10 @@ Completion requires all of the following:
   analysis.  The bounded transient raster remains source-local and is not a
   dense data-module publication; execution evidence is still required.
 
-The current implementation is uncommitted, unexecuted, and only statically
-reviewed; mixed-C/public-route seams may remain.  It therefore stays `[ / ]`.
+The current implementation is committed and statically reviewed, including
+mixed-C reconstruction and width-changing workspace replay.  It has not run
+through an accelerator producer/inverse/evaluation transaction, so it stays
+`[ / ]`.
 
 ## [ / ] 2. Serialization and artifact identity
 
@@ -121,7 +125,7 @@ Completion requires:
 - [ / ] old component-major or untagged prepacked archives rebuild or refuse at
   the artifact boundary.
 
-No archive rebuild/refusal path has been executed on this uncommitted source.
+No archive rebuild/refusal path has been executed on the committed source.
 
 ## [ / ] 3. Dynamic-C shared lane projection
 
@@ -132,10 +136,13 @@ lanes, use learned recurrent channel embedding/unembedding, and reduce back to
 exactly one content token per retained physical brick before attention. No
 per-channel attention token, capacity mask, or support tensor is admitted.
 
-The implementation is `[ / ]`: it is uncommitted, unexecuted, and statically
-reviewed only.  The recurrence is a named ablation and not baseline admission;
-fixed mixed-C and public-route allocation/call seams may still remain; no
-performance or quality claim is recorded.
+The implementation is `[ / ]`: commits `30860d00`, `571544de`, and `e6849430`
+remove fixed-C parameter and constructor authority, use exact per-document C,
+and replay token/model/loss workspaces when physical channel width changes.
+Commit `1f9fc4eb` corrects projection accounting to charge channel-lane rows,
+including direct, tied, independent, and factorized banks.  The recurrence is
+a named ablation and not baseline admission; no accelerator performance or
+quality claim is recorded.
 
 ## [ / ] 4. Learned ragged metadata image header
 
@@ -345,25 +352,42 @@ the admission gate, or bypass source-owned sampling and packed ragged ABIs.
 - `7ed2a94f` committed the missing modeltrue capacity call, correct
   Morton-ordinal partial-row scatter, ledger reconciliation, and the five
   corrected reports before execution.
+- `30860d00` deleted component-major/model scalar-order and fixed-C projection
+  architectures, retired the fixed-C LogSNRCat/probe surfaces, and committed
+  the shared runtime channel-lane ABI.
+- `571544de` lowered channel order into one learned C-independent GRU relation
+  and made token/model/loss workspaces replay when physical row width changes.
+- `e6849430` removed the ignored fixed-width constructor operands from the
+  production and reference codec APIs.
+- `e4863b6b` preserved the first executed lane-accounting reporter, whose
+  direct-bank path failed because it still assumed an independent backend.
+- `1f9fc4eb` corrected that reporter for direct, tied, independent, and
+  factorized runtime channel-lane banks before its successful rerun.
 - The unauthorized-test scan was empty before the implementation commits;
   no test was added and pytest was not invoked.
-- The repository's committed backend-free configuration composer loaded all
-  six recursive scalar-order arms and the named metadata-prefix-dropout arm.
-  Every arm resolved to 600 seconds and exact parser residuals; each scalar
-  pair retained its source, only the scalar order changed between reference
-  and candidate, and only the named dropout arm enabled adaptive metadata
-  stages.  This is a composition receipt, not typed construction or campaign
-  evidence.
+- The committed backend-free configuration composer loaded the three mandatory
+  channel-agnostic arms: spinner, analytic dragon, and mixed dragon+text.  Each
+  resolved to 600 seconds, `cells_per_brick=16`, variable depth, its registered
+  source identity, and no `coefficient_channels` or model/archive
+  `scalar_order` key.  This is a composition receipt, not typed construction
+  or campaign evidence.
+- The committed projection-accounting relation executed for direct, tied,
+  independent, and factorized B/3B banks.  With illustrative lane row counts
+  `(6, 27)`, direct/tied/independent each reported four actual matmul launches;
+  factorized reported eight strip+basis launches.  The first direct-bank
+  failure remains preserved in `e4863b6b` rather than being erased.
 - Typed model-configuration construction could not start because this local
   `.venv` has no `triton` module.  This is an environment blocker, not a passed
   model-construction result.
-- The selected cell-major source-shape comparison is
-  6,233 lines/162 definitions/151 normalized behaviors/96 call edges before,
-  versus 6,798/169/158/104 after.  The tool reports
-  `MEANDERING_QUA_MEANDERING`, a 143-line counted metric relation, and literal
-  dispatch growth.  The growth buys the two explicit scalar laws across
-  heterogeneous backends plus the pre-authorized metric space; it remains
-  visible debt rather than being rewritten merely to improve the score.
+- The exact 11-file channel-agnostic source-shape comparison moved from 212
+  definitions/202 normalized behaviors/146 call edges to 232/222/171, with
+  832 added lines.  It reports `MEANDERING_QUA_MEANDERING`, two residual
+  `LOOP_SCHEDULER` findings in the selected legacy data surface, and existing
+  large-module/thicket findings.  The new `learned_channel_sequence.py` has an
+  absolute 5-definition/5-behavior/1-edge scan with no finding after its Python
+  loop was replaced by one resident GRU call.  The measured growth buys mixed-C
+  packet geometry, lane gather/reduce/scatter, and one-token-per-brick
+  projection mechanics; it remains visible structural debt.
 - The spinner/metadata-capacity static source-shape scan has no valid
   pre-change snapshot.  Its current absolute scan covers
   `spinner_sparse_documents.py`, `sparse_multilod_autoencoding.py`,

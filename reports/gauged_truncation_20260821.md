@@ -4,14 +4,15 @@
 
 ### [ / ] 2026-08-22 coefficient ABI supersession
 
-The current pending sparse ABI deletes component-major/model scalar-order and
+The current committed sparse ABI deletes component-major/model scalar-order and
 fixed-C projections.  It has one cell-major prefix law, archive-only
 `cell_major_component_minor` refusal/rebuild identity, per-document C from
 exact RVQ geometry, shared B/3B lane projection with learned recurrent channel
 embedding/unembedding, and one attention token per retained brick. Channel
-capacity remains storage only. This named ablation is `[ / ]`, uncommitted,
-unexecuted, and not fully reviewed; mixed-C/public-route seams may remain. It
-does not alter the mechanics-only status of this report.
+capacity remains storage only. Commits `30860d00`, `571544de`, and `e6849430`
+contain this implementation and its mixed-C workspace/API corrections.  This
+named ablation remains `[ / ]` because it has not constructed or executed on
+an accelerator; it does not alter the mechanics-only status of this report.
 
 This report demonstrates coefficient-space gauged lifting, truncation, and a
 real-AE inventory path.  It does **not** demonstrate modeltrue gauge-token
