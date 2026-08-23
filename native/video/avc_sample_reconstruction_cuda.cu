@@ -63,13 +63,13 @@ struct AvcSparseReconstructionProgram {
     if (threadIdx.x == 0) {
       unique = task >> 1;
       if (unique < 0 || unique >= storage.unique_capacity) {
-        atomicCAS(storage.status,0,4);
+        atomicMax(storage.status,4);
       } else {
         const int phase = static_cast<int>(task & 1);
         const int requirement = phase == 0
             ? kAvcPredeblockSamples : kAvcDeblockedSamples;
         if ((storage.requirements[unique] & requirement) == 0) {
-          atomicCAS(storage.status,0,41);
+          atomicMax(storage.status,41);
         } else {
           const std::int64_t key = storage.unique_keys[unique];
           packet = key >> 32;
@@ -79,7 +79,7 @@ struct AvcSparseReconstructionProgram {
           if (packet < 0 || packet >= storage.packet_capacity ||
               topology_row < 0 || topology_row >= storage.topology_capacity ||
               storage.topology[topology_row].valid == 0) {
-            atomicCAS(storage.status,0,5);
+            atomicMax(storage.status,5);
           }
         }
       }
@@ -104,7 +104,7 @@ struct AvcSparseReconstructionProgram {
       for (std::int64_t edge = begin; edge < terminal; ++edge) {
         const std::int64_t successor = successors[edge];
         if (successor < 0 || successor >= 2 * storage.unique_capacity) {
-          atomicCAS(storage.status,0,42);
+          atomicMax(storage.status,42);
           continue;
         }
         if (atomicSub(task_indegrees + successor,1) == 1) {
@@ -130,7 +130,7 @@ __global__ void enqueue_avc_sample_roots_kernel(
   const std::int64_t stride =
       static_cast<std::int64_t>(gridDim.x) * blockDim.x;
   if (*program.edge_count > program.successor_capacity) {
-    if (thread == 0) atomicCAS(program.storage.status,0,33);
+    if (thread == 0) atomicMax(program.storage.status,33);
     return;
   }
   for (std::int64_t unique = thread; unique < terminal; unique += stride) {
@@ -145,7 +145,7 @@ __global__ void enqueue_avc_sample_roots_kernel(
       if (program.task_indegrees[task] != 0) continue;
       const unsigned long long position = atomicAdd(queue.tail,1ull);
       if (position >= static_cast<unsigned long long>(queue.capacity)) {
-        atomicCAS(program.storage.status,0,43);
+        atomicMax(program.storage.status,43);
         continue;
       }
       queue.rows[position] = task;
@@ -162,14 +162,14 @@ __global__ void finalize_avc_sample_roots_kernel(
   const unsigned long long roots = *queue.tail;
   *queue.outstanding = roots;
   *queue.complete = roots == 0 ? 1 : 0;
-  if (*live_task_count != 0 && roots == 0) atomicCAS(status,0,44);
+  if (*live_task_count != 0 && roots == 0) atomicMax(status,44);
 }
 
 __global__ void validate_avc_sample_execution_kernel(
     const std::int64_t* live_task_count,
     const std::int64_t* completed_task_count,
     std::int32_t* status) {
-  if (*live_task_count != *completed_task_count) atomicCAS(status,0,45);
+  if (*live_task_count != *completed_task_count) atomicMax(status,45);
 }
 
 void reconstruct_avc_sparse_samples_cuda_out(

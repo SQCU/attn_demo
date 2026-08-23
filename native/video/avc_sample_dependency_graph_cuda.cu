@@ -44,7 +44,7 @@ struct AvcSampleDependencyGraphEmitter {
       int column,
       int requirement) {
     if (packet < 0 || packet >= graph.samples.packet_capacity) {
-      atomicCAS(graph.samples.status,0,30);
+      atomicMax(graph.samples.status,30);
       return;
     }
     const int image_height = graph.samples.image_sizes[packet * 2];
@@ -59,7 +59,7 @@ struct AvcSampleDependencyGraphEmitter {
         graph.samples,packet,row * macroblock_width + column);
     if (predecessor_unique < 0 ||
         predecessor_unique >= graph.samples.unique_capacity) {
-      atomicCAS(graph.samples.status,0,31);
+      atomicMax(graph.samples.status,31);
       return;
     }
     const int predecessor_phase =
@@ -67,7 +67,7 @@ struct AvcSampleDependencyGraphEmitter {
     const int required_bit = predecessor_phase == 0
         ? kAvcPredeblockSamples : kAvcDeblockedSamples;
     if ((graph.samples.requirements[predecessor_unique] & required_bit) == 0) {
-      atomicCAS(graph.samples.status,0,32);
+      atomicMax(graph.samples.status,32);
       return;
     }
     const std::int64_t predecessor_task =
@@ -87,7 +87,7 @@ struct AvcSampleDependencyGraphEmitter {
     const std::int64_t edge =
         graph.successor_offsets[predecessor_task] + local;
     if (edge < 0 || edge >= graph.successor_capacity) {
-      atomicCAS(graph.samples.status,0,33);
+      atomicMax(graph.samples.status,33);
       return;
     }
     graph.successors[edge] = static_cast<std::int32_t>(successor_task);
@@ -104,7 +104,7 @@ __device__ inline void enumerate_avc_sample_task_dependencies(
   const std::int64_t packet = key >> 32;
   const int address = static_cast<int>(key & 0xffffffffll);
   if (packet < 0 || packet >= graph.samples.packet_capacity) {
-    atomicCAS(graph.samples.status,0,34);
+    atomicMax(graph.samples.status,34);
     return;
   }
   const int image_height = graph.samples.image_sizes[packet * 2];
@@ -117,18 +117,18 @@ __device__ inline void enumerate_avc_sample_task_dependencies(
       packet * graph.samples.macroblocks_per_packet + address;
   if (topology_row < 0 ||
       topology_row >= graph.samples.topology_capacity) {
-    atomicCAS(graph.samples.status,0,35);
+    atomicMax(graph.samples.status,35);
     return;
   }
   const AvcMacroblockTopologyRow macroblock =
       graph.samples.topology[topology_row];
   if (macroblock.valid == 0) {
-    atomicCAS(graph.samples.status,0,36);
+    atomicMax(graph.samples.status,36);
     return;
   }
   if (phase == 1) {
     if (macroblock.nal >= graph.metadata.slice_capacity) {
-      atomicCAS(graph.samples.status,0,37);
+      atomicMax(graph.samples.status,37);
       return;
     }
     const int disable = static_cast<int>(graph.metadata.slices[
@@ -158,7 +158,7 @@ __device__ inline void enumerate_avc_sample_task_dependencies(
   const std::int64_t prediction_terminal =
       prediction_begin + macroblock.prediction_count;
   if (prediction_terminal > graph.prediction_capacity) {
-    atomicCAS(graph.samples.status,0,38);
+    atomicMax(graph.samples.status,38);
     return;
   }
   const auto* predictions = graph.predictions + prediction_begin;
@@ -169,7 +169,7 @@ __device__ inline void enumerate_avc_sample_task_dependencies(
     return;
   }
   if (macroblock.nal >= graph.metadata.slice_capacity) {
-    atomicCAS(graph.samples.status,0,39);
+    atomicMax(graph.samples.status,39);
     return;
   }
   for (int item = 0; item < macroblock.prediction_count; ++item) {
@@ -179,7 +179,7 @@ __device__ inline void enumerate_avc_sample_task_dependencies(
       const int reference = list == 0
           ? prediction.reference0 : prediction.reference1;
       if (reference < 0 || reference >= 32) {
-        atomicCAS(graph.samples.status,0,40);
+        atomicMax(graph.samples.status,40);
         continue;
       }
       const std::int64_t reference_packet =
