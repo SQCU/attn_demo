@@ -204,7 +204,7 @@ __device__ inline void avc_filter_sparse_edge(
 __device__ inline bool avc_sample_requires_deblocked(
     const AvcSparseSampleStorage& storage,
     std::int64_t row) {
-  return row >= 0 && row < storage.row_capacity;
+    return row >= 0 && row < storage.unique_capacity;
 }
 
 __device__ inline void avc_deblock_macroblock_samples_at(
@@ -264,7 +264,7 @@ __device__ inline void avc_deblock_macroblock_samples_at(
         const int neighbor_address =
             neighbor_y * macroblock_width + neighbor_x;
         p_unique = avc_sample_storage_row(storage,packet,neighbor_address);
-        if (p_unique < 0 || p_unique >= storage.row_capacity ||
+          if (p_unique < 0 || p_unique >= storage.unique_capacity ||
             storage.states[p_unique] < 1) {
           continue;
         }

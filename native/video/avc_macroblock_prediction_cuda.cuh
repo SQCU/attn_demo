@@ -121,7 +121,7 @@ __device__ inline int avc_inter_reference_value(
   }
   const std::int64_t row = reference.rows[
       local_row * reference.column_count + local_column];
-  if (row < 0 || row >= storage.row_capacity || storage.states[row] < 2) {
+  if (row < 0 || row >= storage.unique_capacity || storage.states[row] < 2) {
     atomicCAS(storage.status,0,20 + plane);
     return 0;
   }
