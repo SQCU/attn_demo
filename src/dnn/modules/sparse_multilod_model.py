@@ -64,7 +64,6 @@ from .epsilon_successor import (
 )
 from .epsilon_ztc_route import (
     CountedEpsilonZTCRoute,
-    epsilon_ztc_field_positions,
     sample_counted_epsilon_ztc_carrier,
 )
 from .epsilon_ztc_public_route import decode_counted_epsilon_ztc_public_route
@@ -360,7 +359,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             latent_dim=field_config.rvq_document_latent_dim,
             stage_count=field_config.rvq_stage_count,
             codebook_size=field_config.rvq_codebook_size,
-            position_radix_count=(field_config.rvq_index_bits + 7) // 8,
             feature_dtype=self.encoder.coefficient_projection_dtype,
         )
         ground_truth_layout = self._allocate_execution_layout(
@@ -677,21 +675,6 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             )
         return target
 
-    @staticmethod
-    def _field_positions(
-        scale_ids: torch.Tensor,
-        ordinals: torch.Tensor,
-    ) -> torch.Tensor:
-        """Encode stable scale/Morton addresses, independent of route density.
-
-        Separate int64 coordinates preserve the complete scale and ordinal
-        domains. Unlike packed sequence indices, they do not shift when an
-        earlier policy edge is missed or added, so the same short field
-        program means the same function in A, B, and public decoding.
-        """
-
-        return epsilon_ztc_field_positions(scale_ids, ordinals)
-
     def _route_token_rows(
         self,
         code: EpsilonZTCFieldRVQCode,
@@ -818,7 +801,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 positions=packed.local_ordinals,
                 query_indices=packed.continuous_positions,
                 field_document_offsets=execution.content_document_offsets,
-                field_positions=self._field_positions(
+                field_positions=(
                     execution.sequence_scale_ids,
                     execution.sequence_ordinals,
                 ),

@@ -20,6 +20,7 @@ import torch
 from src.data.analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
     PackedSparseHaarWorkspace,
+    PackedSourceMetadataProgram,
     allocate_sparse_haar_workspace,
     bind_sparse_haar_producer_arena,
 )
@@ -49,26 +50,25 @@ from src.data.ztc_rejection import (
 
 _ISO_COLOR_A = (0.75, 0.35, 0.55)
 _ISO_COLOR_B = (0.35, 0.5537, 0.55)
+_SPINNER_GAUGE_PROGRAM_ROW_TAG = 4100
+_SPINNER_GAUGE_PROGRAM_FRACTIONAL_BITS = 8
 
 
 def _render_board_pooled(
-    frame_index: int,
-    frame_count: int,
     size: int,
+    pose: torch.Tensor,
     device: torch.device,
-) -> tuple[torch.Tensor, float, float]:
-    """The 2026-08-20 spinner schedule, verbatim board math."""
+) -> torch.Tensor:
+    """Render one board from its source-owned public pose program."""
 
-    progress = frame_index / frame_count
-    theta = 2.0 * math.pi * progress
-    shear = 0.6 * math.sin(2.0 * math.pi * 3.0 * progress)
+    theta, shear = pose.unbind(0)
     supersize = size * 2
     coordinates = torch.linspace(
         -1.0, 1.0, supersize, dtype=torch.float64, device=device
     )
     grid_y, grid_x = torch.meshgrid(coordinates, coordinates, indexing="ij")
-    cos_t = math.cos(-theta)
-    sin_t = math.sin(-theta)
+    cos_t = torch.cos(-theta)
+    sin_t = torch.sin(-theta)
     rotated_x = cos_t * grid_x - sin_t * grid_y
     rotated_y = sin_t * grid_x + cos_t * grid_y
     board_x = rotated_x - shear * rotated_y
@@ -78,18 +78,17 @@ def _render_board_pooled(
         torch.floor(board_x * frequency) + torch.floor(board_y * frequency)
     ).remainder(2.0)
     pooled = parity.view(size, 2, size, 2).mean(dim=(1, 3))
-    return pooled, theta, shear
+    return pooled
 
 
 def _render_frame(
-    frame_index: int,
-    frame_count: int,
     size: int,
     board: str,
+    pose: torch.Tensor,
     device: torch.device,
-) -> tuple[torch.Tensor, float, float]:
-    pooled, theta, shear = _render_board_pooled(
-        frame_index, frame_count, size, device
+) -> torch.Tensor:
+    pooled = _render_board_pooled(
+        size, pose, device
     )
     if board == "gray":
         frame = pooled[..., None].expand(size, size, 3)
@@ -99,7 +98,7 @@ def _render_frame(
         frame = pooled[..., None] * color_a + (1.0 - pooled[..., None]) * color_b
         if board == "iso_swapped":
             frame = frame[..., [2, 0, 1]]
-    return frame.to(torch.float32), theta, shear
+    return frame.to(torch.float32)
 
 
 class _SpinnerSlot:
@@ -130,7 +129,6 @@ class StagedSpinnerBatch:
         self.document_count = 0
         self.maximum_scale_count = 0
         self.coefficients = None
-        self.gauge_parameters: list[tuple[float, float]] = []
 
 
 class SpinnerBoardSource:
@@ -262,7 +260,7 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
     the shared ground-truth ZTC stream.
     """
 
-    source, staged, image_sizes = operands
+    source, staged, image_sizes, public_metadata_values = operands
     device = source.device
     size = source.size
     levels = source.levels
@@ -272,14 +270,14 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
     width = 3 * channels * cpb
 
     frames = []
-    staged.gauge_parameters = []
     for document in range(count):
-        frame_index = int(staged.sample_ids[document]) % source.frames
-        frame, theta, shear = _render_frame(
-            frame_index, source.frames, size, source.board, device
+        frame = _render_frame(
+            size,
+            source.board,
+            public_metadata_values[document],
+            device,
         )
         frames.append(frame)
-        staged.gauge_parameters.append((theta, shear))
     raster = torch.stack(frames, dim=0)  # [D, H, W, C] float32
 
     # Exact child-sum pyramid: sums[e] holds cell sums at span 2**e.
@@ -447,6 +445,34 @@ def stage_batch(
             )
             * 16
         )
+        progress = device_sample_ids.remainder(source.frames).to(
+            torch.float64
+        ) / source.frames
+        public_metadata_values = (
+            torch.stack(
+                (
+                    2.0 * math.pi * progress,
+                    0.6 * torch.sin(2.0 * math.pi * 3.0 * progress),
+                ),
+                dim=1,
+            )
+            * (1 << _SPINNER_GAUGE_PROGRAM_FRACTIONAL_BITS)
+        ).round().to(torch.int64)
+        public_metadata_program = PackedSourceMetadataProgram(
+            row_tags=torch.full(
+                (count,),
+                _SPINNER_GAUGE_PROGRAM_ROW_TAG,
+                dtype=torch.int64,
+                device=source.device,
+            ),
+            values=public_metadata_values,
+            document_row_offsets=torch.arange(
+                count + 1, dtype=torch.int64, device=source.device
+            ),
+            residual_flags=torch.ones(
+                count, dtype=torch.bool, device=source.device
+            ),
+        )
         coarse_grid = source.size >> source.levels
         geometry = PackedAnalyticFieldGeometry(
             image_sizes=image_sizes,
@@ -468,6 +494,7 @@ def stage_batch(
             ),
             source_parameter_bytes=provenance,
             source_parameter_offsets=provenance_offsets,
+            public_metadata_program=public_metadata_program,
             maximum_scale_count=scale_count,
             maximum_morton_bit_count=(
                 (coarse_grid - 1).bit_length() + max(scale_count - 2, 0)
@@ -510,7 +537,13 @@ def stage_batch(
         input_stream = SparseHaarZTCInputStream(
             transform=CompiledSparseHaarTransform(
                 function=_fill_candidates,
-                operands=(source, staged, image_sizes),
+                operands=(
+                    source,
+                    staged,
+                    image_sizes,
+                    public_metadata_program.values.to(torch.float64)
+                    / (1 << _SPINNER_GAUGE_PROGRAM_FRACTIONAL_BITS),
+                ),
             ),
             geometry=geometry,
             output=output,

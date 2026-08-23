@@ -14,6 +14,37 @@ from .text_point_reduction_workspace import (
 )
 
 
+class PackedSourceMetadataProgram(NamedTuple):
+    """Opaque source-owned rows for the learned metadata boundary.
+
+    Source modules choose the tags and payload semantics.  Shared sparse data
+    only retains the packed device relation and aligns it to documents; it
+    neither names nor injects source axes into coefficient content.
+    """
+
+    row_tags: torch.Tensor
+    values: torch.Tensor
+    document_row_offsets: torch.Tensor
+    residual_flags: torch.Tensor
+
+
+def empty_source_metadata_program(
+    document_count: int,
+    *,
+    device: torch.device,
+) -> PackedSourceMetadataProgram:
+    """Return the zero-row public program for a source with no opt-in rows."""
+
+    return PackedSourceMetadataProgram(
+        row_tags=torch.empty(0, dtype=torch.int64, device=device),
+        values=torch.empty(0, 0, dtype=torch.int64, device=device),
+        document_row_offsets=torch.zeros(
+            document_count + 1, dtype=torch.int64, device=device
+        ),
+        residual_flags=torch.empty(0, dtype=torch.bool, device=device),
+    )
+
+
 class PackedAnalyticFieldGeometry(NamedTuple):
     """Exact logical image geometry and source provenance for one batch."""
 
@@ -28,6 +59,7 @@ class PackedAnalyticFieldGeometry(NamedTuple):
     source_artifact_ids: torch.Tensor
     source_parameter_bytes: torch.Tensor
     source_parameter_offsets: torch.Tensor
+    public_metadata_program: PackedSourceMetadataProgram
     maximum_scale_count: int
     maximum_morton_bit_count: int
     maximum_root_row_count: int
@@ -77,6 +109,7 @@ class PackedSparseHaarCoefficients(NamedTuple):
     source_artifact_ids: torch.Tensor
     source_parameter_bytes: torch.Tensor
     source_parameter_offsets: torch.Tensor
+    public_metadata_program: PackedSourceMetadataProgram
     channels: int
     cells_per_brick: int
     scale_count: int
@@ -417,6 +450,7 @@ def bind_sparse_haar_producer_arena(
         source_artifact_ids=geometry.source_artifact_ids,
         source_parameter_bytes=geometry.source_parameter_bytes,
         source_parameter_offsets=geometry.source_parameter_offsets,
+        public_metadata_program=geometry.public_metadata_program,
         channels=geometry.channels,
         cells_per_brick=geometry.cells_per_brick,
         scale_count=scales,
@@ -425,8 +459,10 @@ def bind_sparse_haar_producer_arena(
 
 __all__ = [
     "PackedAnalyticFieldGeometry",
+    "PackedSourceMetadataProgram",
     "PackedSparseHaarWorkspace",
     "PackedSparseHaarCoefficients",
     "allocate_sparse_haar_workspace",
     "bind_sparse_haar_producer_arena",
+    "empty_source_metadata_program",
 ]

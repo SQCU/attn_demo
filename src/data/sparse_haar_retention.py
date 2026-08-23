@@ -2,7 +2,10 @@
 
 import torch
 
-from .analytic_sparse_haar import PackedSparseHaarCoefficients
+from .analytic_sparse_haar import (
+    PackedSourceMetadataProgram,
+    PackedSparseHaarCoefficients,
+)
 
 
 def allocate_retained_sparse_haar_coefficients(
@@ -13,6 +16,8 @@ def allocate_retained_sparse_haar_coefficients(
     document_capacity: int,
     scale_capacity: int,
     source_parameter_byte_capacity: int,
+    source_metadata_row_capacity: int,
+    source_metadata_payload_width: int,
     channels: int,
     cells_per_brick: int,
     rejection_minimum_threshold_scale: int,
@@ -118,6 +123,27 @@ def allocate_retained_sparse_haar_coefficients(
         source_parameter_offsets=torch.empty(
             document_capacity + 1, dtype=torch.int64, device=device
         ),
+        public_metadata_program=PackedSourceMetadataProgram(
+            row_tags=torch.empty(
+                source_metadata_row_capacity,
+                dtype=torch.int64,
+                device=device,
+            ),
+            values=torch.empty(
+                source_metadata_row_capacity,
+                source_metadata_payload_width,
+                dtype=torch.int64,
+                device=device,
+            ),
+            document_row_offsets=torch.empty(
+                document_capacity + 1, dtype=torch.int64, device=device
+            ),
+            residual_flags=torch.empty(
+                source_metadata_row_capacity,
+                dtype=torch.bool,
+                device=device,
+            ),
+        ),
         channels=channels,
         cells_per_brick=cells_per_brick,
         scale_count=scale_capacity,
@@ -196,6 +222,20 @@ def retain_sparse_haar_coefficients(
     destination.source_parameter_offsets[: documents + 1].copy_(
         source.source_parameter_offsets
     )
+    source_program = source.public_metadata_program
+    source_program_rows = source_program.row_tags.shape[0]
+    destination.public_metadata_program.row_tags[:source_program_rows].copy_(
+        source_program.row_tags
+    )
+    destination.public_metadata_program.values[:source_program_rows].copy_(
+        source_program.values
+    )
+    destination.public_metadata_program.document_row_offsets[
+        : documents + 1
+    ].copy_(source_program.document_row_offsets)
+    destination.public_metadata_program.residual_flags[
+        :source_program_rows
+    ].copy_(source_program.residual_flags)
     return destination._replace(
         values=destination.values[:rows],
         document_ids=destination.document_ids[:rows],
@@ -244,6 +284,26 @@ def retain_sparse_haar_coefficients(
         ),
         source_parameter_offsets=(
             destination.source_parameter_offsets[: documents + 1]
+        ),
+        public_metadata_program=PackedSourceMetadataProgram(
+            row_tags=(
+                destination.public_metadata_program.row_tags[
+                    :source_program_rows
+                ]
+            ),
+            values=(
+                destination.public_metadata_program.values[:source_program_rows]
+            ),
+            document_row_offsets=(
+                destination.public_metadata_program.document_row_offsets[
+                    : documents + 1
+                ]
+            ),
+            residual_flags=(
+                destination.public_metadata_program.residual_flags[
+                    :source_program_rows
+                ]
+            ),
         ),
         scale_count=scales,
     )

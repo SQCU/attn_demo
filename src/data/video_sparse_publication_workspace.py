@@ -11,6 +11,7 @@ from .analytic_sparse_haar import (
     PackedSparseHaarWorkspace,
     allocate_sparse_haar_workspace,
     bind_sparse_haar_producer_arena,
+    empty_source_metadata_program,
 )
 from .sparse_coefficient_rejection import (
     compile_ground_truth_epsilon_rejection,
@@ -116,6 +117,9 @@ def allocate_video_sparse_publication_batch_workspace(
             torch.arange(document_count + 1, dtype=torch.int64, device=device)
             * VIDEO_PROVENANCE_I64_WIDTH
             * 8
+        ),
+        public_metadata_program=empty_source_metadata_program(
+            document_count, device=device
         ),
         maximum_scale_count=scale_count,
         maximum_morton_bit_count=max(maximum_morton_bit_count, 1),

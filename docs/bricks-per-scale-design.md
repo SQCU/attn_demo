@@ -2,6 +2,22 @@
 
 User-directed redesign of data processing and embed/unembed, 2026-08-21.
 
+## Scope correction (2026-08-22)
+
+The fixed-count B=5/B=10 brick proposal is outside the current integration
+order and is not implemented.  Open-depth storage instead keeps one constant
+model-owned physical width and one retained physical brick row per content
+token at every scale.  The scalar ABI is explicit: approximation columns are
+`cell*C + channel`; detail columns are
+`cell*(3*C) + orientation*C + channel` for the cell-major candidate.
+`component_major_cell_minor` remains the approved planar reference and
+`cell_major_component_minor` remains a candidate pending its separate
+admission campaign.  No result in this document establishes that campaign or
+changes the baseline.
+
+The remainder records the earlier B-law proposal and its rejected/queued
+assumptions; it must not be read as a current layout contract.
+
 ## Diagnosis of the current layout
 
 cells_per_brick = 16 fixed at all scales; bricks are C channel-planar

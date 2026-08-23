@@ -48,6 +48,8 @@ class EpsilonZTCFieldEstimator(nn.Module):
             config.quantizer,
             config.rvq_rate_selector,
             projection=config.contextualizer.projection,
+            rope_theta=config.contextualizer.rope_theta,
+            rope_rotary_dims=config.contextualizer.rotary_dims,
             device=device,
             dtype=dtype,
         )

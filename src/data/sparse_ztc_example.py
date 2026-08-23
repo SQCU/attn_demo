@@ -2,7 +2,10 @@
 
 import torch
 
-from .analytic_sparse_haar import PackedSparseHaarCoefficients
+from .analytic_sparse_haar import (
+    PackedSparseHaarCoefficients,
+    empty_source_metadata_program,
+)
 
 
 def sparse_ztc_chain_image(
@@ -245,6 +248,9 @@ def sparse_ztc_chain_image(
                 document_count + 1, dtype=torch.int64, device=device
             )
             * provenance_row.numel()
+        ),
+        public_metadata_program=empty_source_metadata_program(
+            document_count, device=device
         ),
         channels=channels,
         cells_per_brick=cells_per_brick,

@@ -3,23 +3,30 @@
 User-dictated design statement, 2026-08-21. Supersedes every prior
 positional/metadata mechanism description.
 
-## Corrected implementation boundary (2026-08-22)
+## Historical correction and current implementation boundary (2026-08-22)
 
 This document states the intended design; it is not evidence that every
-stated mechanism is integrated.  The landed `metadata_img` carrier is a
-174-token, fixed-width base-256 literal expansion with zero learned-RVQ
-stages, and it emits seven fields rather than a complete framed program.  Its
-360-second M3 campaign failed.  The estimator currently consumes a
-per-document raw-embedding mean, not the ordered token series prescribed
-here.  The public gauge row is always zero on the modeltrue path because no
-caller supplies `gauge_pose` to `prepare_ground_truth_batch`.
+stated mechanism is integrated.  The 174-token fixed-width base-256 carrier,
+its seven-field truncation, its bag-mean estimator prefix, zero gauge row, and
+failed 360-second M3 campaign are historical adverse evidence and remain in
+the record.
 
-The design's removal of additive payload position features is also incomplete
-in the implementation: scale/Morton byte/radix embeddings remain in the field
-path.  Gauge and chirp coefficient demonstrations establish named coefficient
-mechanics only; they do not establish modeltrue learned-token transport,
-recovery, or conditioning.  The following is therefore a specification and
-admission target, not a completion report.
+Commit `5e223531` implements learned ragged RVQ metadata rows and passes their
+complete ordered token series to the A/B estimator prefix.  The current
+statically reviewed integration tranche admits an opaque packed source-row
+operand: spinner contributes
+an exact-residual pose row, while sources without an opted-in program publish
+zero rows.  It remains incomplete as an end-to-end gauge claim because spinner
+still makes a same-shape raster stack and no token program is recovered for
+synthesis.  Chirp and gauged-lifting remain named coefficient-mechanics
+ablations, not learned-token integration.
+
+The same tranche deletes the handwritten byte/radix `EmbeddingBag` address
+path.  Its replacement rotates one learned RVQ program query with the
+configured standard RoPE over separate scale and Morton phases before the
+learned atom contraction.  That source change is statically reviewed but has
+not been exercised end to end; it is not an admission result.  The following
+remains a specification and admission target, not a completion report.
 
 ## The one positional innovation this repository wants
 

@@ -89,7 +89,7 @@ def _field_losses(
         query_indices=states.content_indices,
         packed_logical_row_count=states.document_offsets[-1].to(torch.int32),
         field_document_offsets=targets.document_offsets,
-        field_positions=torch.stack((targets.rate_ids, targets.positions), dim=1),
+        field_positions=(targets.rate_ids, targets.positions),
         field_logical_row_count=targets.document_offsets[-1].to(torch.int32),
         contextualizer_block_mask=a_estimator.build_block_mask(
             states.document_offsets,

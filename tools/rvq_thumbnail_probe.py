@@ -19,6 +19,8 @@ stage_count, latent_dim = sub["fsq_down"].shape[0], sub["fsq_down"].shape[1]
 m = EpsilonZTCFieldRVQ(
     stage_count, 256, latent_dim, 63, "finite_scalar_residual", None,
     projection=IndependentProjectionConfig(backend="torch_bf16", bias=True),
+    rope_theta=1_000_000.0,
+    rope_rotary_dims=16,
     device="cuda", dtype=torch.bfloat16,
 ).cuda()
 missing, unexpected = m.load_state_dict(sub, strict=False)
@@ -34,7 +36,6 @@ if tokens is None:
 eps = d["sampled_log_relative_epsilon_by_document"]
 print("documents:", len(tokens), "tokens per doc:", [len(t) for t in tokens])
 
-SCALE = 3  # deepest trained scale; ordinals are Morton codes
 side = 16  # 16x16 Morton cells at scale 3 covers ordinals 0..255
 for doc, ids in enumerate(tokens):
     token_ids = torch.tensor(ids, dtype=torch.int64, device="cuda")
@@ -42,11 +43,11 @@ for doc, ids in enumerate(tokens):
     counts = torch.tensor([len(ids)], dtype=torch.int32, device="cuda")
     n = side * side
     ordinals = torch.arange(n, dtype=torch.int64, device="cuda")
-    scales = torch.full((n,), SCALE, dtype=torch.int64, device="cuda")
+    scales = torch.full((n,), 3, dtype=torch.int64, device="cuda")
     document_offsets = torch.tensor([0, n], dtype=torch.int64, device="cuda")
     field = m.decode(
         token_ids, offsets, counts, document_offsets,
-        torch.stack([scales, ordinals], dim=1),
+        (scales, ordinals),
     )
     tau = field.log_critical_epsilon.float()      # [n, 4]
     precision = field.precision.float()           # [n, 4]

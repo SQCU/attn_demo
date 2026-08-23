@@ -1,6 +1,6 @@
 # metadata_img header: frozen registrations and corrected implementation record
 
-## Correction (2026-08-22)
+## Historical correction and current implementation state (2026-08-22)
 
 The implementation has landed, but it does not satisfy the completed-header
 claim in the frozen registration below.  It is a three-row, **174-token**
@@ -15,13 +15,24 @@ The estimator prefix is historically a per-document mean of raw metadata
 embeddings.  That is a bag: it does not retain token, row, or stage order, and
 must not be described as ordered-token-series conditioning.
 
-The public gauge row is physically present but always zero in the modeltrue
-path: no caller supplies `gauge_pose` to `prepare_ground_truth_batch`.
-Likewise, deleting `sparsity_geometry_projection` did not complete the
-positional purge: the field path still base-256/radix-decomposes and embeds
-`(scale, Morton ordinal)`.  These corrections do not erase the landed
-carrier, inventory change, or the frozen expectations; they demote their
-completion interpretation.
+The zero gauge-row observation is historical: it describes the committed
+literal-carrier path that produced the M3 result.  It remains adverse evidence
+against any claim that M3 established a transported gauge program.
+
+Commit `5e223531` replaces that carrier with learned ragged RVQ metadata rows
+and passes the complete ordered metadata token series into the A/B estimator
+prefix.  The current statically reviewed integration tranche extends it with
+a spinner pose row carried as packed device literals,
+but is still blocked from an integration claim by the spinner raster
+`frames=[]; torch.stack(frames)` path and by the absence of recovered-program
+synthesis.  Chirp remains coefficient-mechanics work only.
+
+The same tranche deletes the handwritten base-256/radix address embeddings
+and uses one learned RVQ query with standard scale/Morton RoPE phases in the
+learned atom contraction.  It has been statically reviewed but not executed;
+no final positional admission claim follows from that source state.  The
+historical base-256/radix finding remains in the record rather than being
+silently converted into execution evidence.
 
 Delta 3 of docs/dual-metadata-header-design.md: the metadata_img header
 becomes a complete RVQ token series framing each document's sequence —
@@ -65,7 +76,9 @@ crashes), post-run-review gate in full.
 Gauge-pose row: registered as a hook — implemented if the spinner
 batch plumbing exposes per-document gauge scalars within this session;
 otherwise the row tag and residual-flag plumbing land now and the
-source wiring is named as the follow-up. Budget-law note: the recipe
+source wiring is named as the follow-up. The current source-program wiring
+satisfies only the packed-row part of that hook; it does not
+yet recover the program for synthesis. Budget-law note: the recipe
 row carries the operands as staged in the prepared batch; the
 forward-time budget redraw remains execution state (budget law stays
 model-side, never data configs).

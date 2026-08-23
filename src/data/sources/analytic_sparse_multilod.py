@@ -12,6 +12,7 @@ from src.data.analytic_sparse_haar import (
     PackedSparseHaarCoefficients,
     allocate_sparse_haar_workspace,
     bind_sparse_haar_producer_arena,
+    empty_source_metadata_program,
 )
 from src.data.counted_capacity import reserve_counted_capacity
 from src.data.analytic_field_triton import (
@@ -1014,6 +1015,9 @@ def _stage_operands(
             source_artifact_ids=slot.device_artifact_ids[:count],
             source_parameter_bytes=provenance_values,
             source_parameter_offsets=provenance_offsets,
+            public_metadata_program=empty_source_metadata_program(
+                count, device=source.device
+            ),
             maximum_scale_count=scale_count,
             maximum_morton_bit_count=(
                 (source.target_coarsest_dimension - 1).bit_length()

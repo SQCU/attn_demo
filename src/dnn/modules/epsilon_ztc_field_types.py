@@ -115,7 +115,7 @@ class PackedEpsilonZTCSequence(NamedTuple):
     query_indices: torch.Tensor
     packed_logical_row_count: torch.Tensor
     field_document_offsets: torch.Tensor
-    field_positions: torch.Tensor | tuple[torch.Tensor, torch.Tensor]
+    field_positions: tuple[torch.Tensor, torch.Tensor]
     field_logical_row_count: torch.Tensor
     contextualizer_block_mask: BlockMask
 

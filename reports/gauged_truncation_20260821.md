@@ -1,16 +1,22 @@
 # Gauged truncation demonstration: registration and results
 
-## Integration correction (2026-08-22)
+## Integration correction and current implementation state (2026-08-22)
 
 This report demonstrates coefficient-space gauged lifting, truncation, and a
 real-AE inventory path.  It does **not** demonstrate modeltrue gauge-token
-integration.  In the modeltrue sparse path, `gauge_pose` is not supplied to
-`prepare_ground_truth_batch`; the public gauge row is consequently always
-zero.  The receipt-level gauge metadata described below is evidence for the
-mechanics demonstration, not evidence that a source-owned gauge program was
-learned-tokenized, transported to modeltrue estimators, recovered for
-synthesis, or used for conditioning.  P-G1's refutation remains controlling
-adverse evidence.
+integration.  The historical committed path supplied no `gauge_pose` to
+`prepare_ground_truth_batch`, so its public gauge row was zero; that fact and
+P-G1's refutation remain controlling adverse evidence.
+
+After commit `5e223531`, the current statically reviewed integration tranche
+adds a generic, packed source-owned metadata-row operand.  Spinner publishes one device
+resident, exact-residual pose row per document; the same 1/256 pose literals
+drive spinner rendering and enter learned ragged RVQ metadata framing.  The
+ordered header prefix is implemented but has not been executed.
+This remains partial integration: spinner still constructs a same-shape raster
+batch with `frames=[]; torch.stack(frames)`, and no decoded token program is
+recovered for gauged synthesis.  The receipt-level gauge metadata below is
+therefore mechanics evidence, not proof of end-to-end token transport.
 
 ## Registered predictions (committed BEFORE any run, 2026-08-21)
 
@@ -66,7 +72,8 @@ accommodation — the gauged mode touches only data-boundary image ops
 init-contractive speckle class (brightness mean 5.1e-4). The gauge
 program (theta, shear per frame, 192 entries) rides as header-operand
 metadata in the receipt, not in any payload.  This is not modeltrue learned
-token transport (see the integration correction above).
+token transport; the current unexecuted source-row plumbing does not revise
+that verdict (see the integration correction above).
 
 **Video inventory (ws-2 ffmpeg/x264):** gt 963,005; ztc_identity_mideps
 963,472; ztc_gauged_mideps 964,363; ztc_identity_budget 426,246 (heavy

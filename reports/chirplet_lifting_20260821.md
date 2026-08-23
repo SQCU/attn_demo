@@ -1,17 +1,25 @@
 # 2-D chirplet gauged lifting: registered predictions and results
 
-## Integration correction (2026-08-22)
+## Integration correction and current implementation state (2026-08-22)
 
 The registered and scored material below is evidence for chirplet coefficient
 mechanics and named ablations, including its refutations and degenerate
 operating points.  It is not evidence of modeltrue chirp-token integration.
 No result here establishes that a source-owned chirp/gauge program is emitted
 as learned metadata tokens, supplied to modeltrue estimator conditioning, or
-recovered from those tokens for synthesis.  In particular, the modeltrue
-public gauge row remains zero when no caller supplies `gauge_pose` to
+recovered from those tokens for synthesis.  The historical committed path had
+a zero modeltrue gauge row when no caller supplied `gauge_pose` to
 `prepare_ground_truth_batch`.  Preserve the P-C3/P-C4/P-C6 adverse verdicts
 as limits on the mechanism rather than promoting the inventory demonstrations
 to integration evidence.
+
+Commit `5e223531` implements learned ragged RVQ header framing and ordered
+estimator-prefix consumption.  The current statically reviewed integration
+tranche also carries a spinner pose program through an opaque packed
+source-row operand.  These paths have not been executed.  The tranche does not select
+or synthesize a chirp/gauged-lifting sparse source, recover token programs for
+synthesis, or remove spinner's raster-stack blocker.  Chirp consequently
+remains mechanics-only, including the adverse and degenerate results below.
 
 Construction: 2-D chirplet gauged lifting = (exact pose gauge:
 Paeth three-shear + signed-permutation quarter turn, hoisted to

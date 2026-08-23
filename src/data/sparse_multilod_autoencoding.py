@@ -74,11 +74,9 @@ SPARSE_SCALE_NORMALIZATION_PHYSICAL_HEADER_VALUES = 4
 # metadata_img header rows (docs/dual-metadata-header-design.md delta 3):
 # geometry+ordering-law and knockout-recipe rows framing every document,
 # emitted with exact residual so the public decoder recovers them
-# losslessly; the gauge-pose row is populated when a gauge program
-# exists for the document.
+# losslessly; selected sources may append opaque public program rows.
 SPARSE_GEOMETRY_LAW_ROW_TAG = 4098
 SPARSE_RECIPE_ROW_TAG = 4099
-SPARSE_GAUGE_POSE_ROW_TAG = 4100
 SPARSE_ORDERING_LAW_SCALE_MAJOR_MORTON_MINOR = 1
 
 
@@ -283,14 +281,13 @@ def frame_sparse_multilod_header_rows(
     coefficients: PackedSparseHaarCoefficients,
     ground_truth: PackedSparseHaarCoefficients,
     fractional_bits: int,
-    gauge_pose: torch.Tensor | None,
 ) -> tuple[PackedIntegerDescriptorRows, torch.Tensor]:
     """Frame each document with the complete metadata_img header rows.
 
     Row plan per document, in order: the learned scale-normalization
     row (RVQ stages, lossy), then a geometry+ordering-law row and a
     knockout-recipe row (exact residual: the public decoder recovers
-    them losslessly), then an optional gauge-pose row.  Returns one
+    them losslessly), then any opaque source-owned public rows.  Returns one
     ragged descriptor table and exact-residual flags aligned to its rows.
     """
 
@@ -339,30 +336,51 @@ def frame_sparse_multilod_header_rows(
     recipe_row[:, 4] = quantized(ground_truth.rejection_w_sibling_deviation)
     recipe_row[:, 5] = quantized(ground_truth.rejection_w_concentration)
 
-    plan = [normalization, geometry_row, recipe_row]
-    flags_plan = [False, True, True]
-    if gauge_pose is not None:
-        gauge_row = torch.zeros(
-            documents, width, dtype=torch.int64, device=device
-        )
-        gauge_row[:, 0] = SPARSE_GAUGE_POSE_ROW_TAG
-        gauge_row[:, 1:3] = (
-            gauge_pose[:documents].to(torch.float64) * scale
-        ).round().to(torch.int64)
-        plan.append(gauge_row)
-        flags_plan.append(True)
-
-    published_row_count = len(plan)
-    framed = torch.stack(plan, dim=1).reshape(
-        documents * published_row_count, width
-    )
+    source_program = coefficients.public_metadata_program
+    source_rows = source_program.row_tags.shape[0]
+    source_counts = source_program.document_row_offsets.diff()
     offsets = (
-        torch.arange(documents + 1, dtype=torch.int64, device=device)
-        * published_row_count
+        torch.arange(documents + 1, dtype=torch.int64, device=device) * 3
+        + source_program.document_row_offsets
     )
-    flags = torch.tensor(
-        flags_plan, dtype=torch.bool, device=device
-    ).repeat(documents)
+    framed = torch.zeros(
+        documents * 3 + source_rows,
+        width,
+        dtype=torch.int64,
+        device=device,
+    )
+    header_positions = (
+        offsets[:-1, None]
+        + torch.arange(3, dtype=torch.int64, device=device)[None, :]
+    ).reshape(-1)
+    framed[header_positions] = torch.stack(
+        (normalization, geometry_row, recipe_row), dim=1
+    ).reshape(-1, width)
+    flags = torch.zeros(
+        documents * 3 + source_rows, dtype=torch.bool, device=device
+    )
+    flags[header_positions.reshape(documents, 3)[:, 1:].reshape(-1)] = True
+    source_documents = torch.repeat_interleave(
+        torch.arange(documents, dtype=torch.int64, device=device),
+        source_counts,
+    )
+    source_positions = (
+        offsets[:-1].index_select(0, source_documents)
+        + 3
+        + torch.arange(source_rows, dtype=torch.int64, device=device)
+        - source_program.document_row_offsets.index_select(
+            0, source_documents
+        )
+    )
+    source_framed = torch.zeros(
+        source_rows, width, dtype=torch.int64, device=device
+    )
+    source_framed[:, 0] = source_program.row_tags
+    source_framed[:, 1 : 1 + source_program.values.shape[1]] = (
+        source_program.values.to(torch.int64)
+    )
+    framed[source_positions] = source_framed
+    flags[source_positions] = source_program.residual_flags
     return (
         PackedIntegerDescriptorRows(
             values=framed, document_row_offsets=offsets
@@ -377,7 +395,6 @@ def prepare_sparse_multilod_batch(
     *,
     scale_normalization_fractional_bits: int,
     ground_truth_coefficients: PackedSparseHaarCoefficients,
-    gauge_pose: torch.Tensor | None = None,
 ) -> SparseCoefficientAutoencodingBatch:
     """Frame an already packed sampler batch without reconstructing documents."""
 
@@ -400,7 +417,6 @@ def prepare_sparse_multilod_batch(
             coefficients=coefficients,
             ground_truth=ground_truth,
             fractional_bits=scale_normalization_fractional_bits,
-            gauge_pose=gauge_pose,
         )
     )
     source_execution = SparseTreeExecution(

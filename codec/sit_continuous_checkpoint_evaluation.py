@@ -36,13 +36,29 @@ from src.data.sparse_haar_device_view import (
 )
 from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.spectral_morton_device_rows import (
+    counted_scalar_metric_space,
     spectral_morton_chunks_to_counted_haar_rows,
 )
-from src.terminal_host import terminal_host_values
+from src.terminal_host import terminal_host_scalar, terminal_host_values
 
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT_FORMAT = "sit_continuous_strict_evaluation_v2_literal_metadata"
+
+
+def _terminal_counted_row_metric_space(
+    metric_space: Mapping[str, torch.Tensor],
+) -> dict[str, object]:
+    """Move compact counted-row metric coordinates through the receipt boundary."""
+
+    return {
+        name: (
+            terminal_host_scalar(value)
+            if value.ndim == 0
+            else terminal_host_values(value)
+        )
+        for name, value in metric_space.items()
+    }
 
 
 def evaluate_checkpoint_envelope(
@@ -212,6 +228,32 @@ def evaluate_checkpoint_envelope(
         ),
         configuration=evaluation,
     )
+    target_counted_metric_space = counted_scalar_metric_space(
+        values=target_rows.values,
+        document_ids=target_rows.document_ids,
+        scale_ids=target_rows.scale_ids,
+        ordinals=target_rows.ordinals,
+        valid_counts=target_rows.valid_counts,
+        coefficient_layout_geometry=(
+            target_rows.coefficient_layout_geometry
+        ),
+        channels=target_rows.channels,
+        cells_per_brick=target_rows.cells_per_brick,
+        scalar_order=serialization.scalar_order,
+    )
+    reconstruction_counted_metric_space = counted_scalar_metric_space(
+        values=reconstruction_rows.values,
+        document_ids=reconstruction_rows.document_ids,
+        scale_ids=reconstruction_rows.scale_ids,
+        ordinals=reconstruction_rows.ordinals,
+        valid_counts=reconstruction_rows.valid_counts,
+        coefficient_layout_geometry=(
+            reconstruction_rows.coefficient_layout_geometry
+        ),
+        channels=reconstruction_rows.channels,
+        cells_per_brick=reconstruction_rows.cells_per_brick,
+        scalar_order=serialization.scalar_order,
+    )
     metric_finished.record()
     evidence_rate_indices = (
         tuple(range(len(rates)))
@@ -266,6 +308,15 @@ def evaluate_checkpoint_envelope(
     device_evaluation_seconds = (
         metric_started.elapsed_time(metric_finished) / 1000.0
     )
+    counted_scalar_metrics = {
+        "scalar_order": serialization.scalar_order,
+        "target": _terminal_counted_row_metric_space(
+            target_counted_metric_space
+        ),
+        "reconstruction": _terminal_counted_row_metric_space(
+            reconstruction_counted_metric_space
+        ),
+    }
     metadata_transport = literal_metadata_transport(
         model,
         output.encoding.metadata_document_offsets,
@@ -312,6 +363,7 @@ def evaluate_checkpoint_envelope(
             else None
         ),
         "evaluation_shapes": device_report.report["display_shapes"],
+        "counted_scalar_metric_space": counted_scalar_metrics,
         "literal_metadata_transport": metadata_transport,
         "projection_execution": projection_execution_report(
             model_values,

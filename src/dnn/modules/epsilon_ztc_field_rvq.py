@@ -9,23 +9,20 @@ import os
 import torch
 
 from src.dnn.modules.counted_document_ids import counted_document_ids
-import torch.nn.functional as functional
 from torch import nn
+from dc_attention.rope import StandardRoPE
 from de_fault_transformer.factorized_projection import (
     ConfiguredProjection,
     IndependentProjectionConfig,
 )
 from de_fault_transformer.counted_terminal import (
     counted_bias,
-    counted_layer_norm,
-    counted_silu,
 )
 
 from .counted_epsilon_ztc_document_moments import counted_epsilon_ztc_document_moments
 from .counted_epsilon_ztc_feature_copy import copy_counted_epsilon_ztc_features
 from .counted_epsilon_ztc_field_fit import counted_epsilon_ztc_field_fit_loss
 from .counted_epsilon_ztc_field_vectors import counted_epsilon_ztc_field_vectors
-from .counted_epsilon_ztc_position_embedding import counted_epsilon_ztc_field_position_embedding
 from .counted_epsilon_ztc_public_precision import counted_epsilon_ztc_public_precision
 from .counted_epsilon_ztc_reconstruction import counted_epsilon_ztc_reconstruction
 from .counted_epsilon_ztc_rvq_documents import prepare_counted_epsilon_ztc_documents
@@ -48,8 +45,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
     """Quantize a complete ragged document field into a few RVQ tokens.
 
     Each atom is a high-dimensional program.  Projecting the selected atom
-    against a nonlinear binary-ordinal basis reconstructs eight continuous
-    field coordinates at every packed row.  The public representation is
+    against a learned RoPE query over scale and Morton phases reconstructs
+    eight continuous field coordinates at every packed row.  The public representation is
     therefore at most ``stage_count`` IDs per image, not IDs per coefficient
     row.  Its fixed carrier capacity never implies logical token presence.
     """
@@ -63,6 +60,8 @@ class EpsilonZTCFieldRVQ(nn.Module):
         quantizer: str,
         rate_selector: EpsilonZTCRVQRateConfig | None,
         projection: IndependentProjectionConfig,
+        rope_theta: float,
+        rope_rotary_dims: int,
         *,
         device: torch.device | str,
         dtype: torch.dtype,
@@ -88,48 +87,16 @@ class EpsilonZTCFieldRVQ(nn.Module):
             device=device,
             dtype=torch.float32,
         ))
-        self.position_radix_count = (index_bits + 7) // 8
-        self.position_embeddings = nn.EmbeddingBag(
-            2 * self.position_radix_count * 256,
-            document_latent_dim,
-            mode="sum",
-            device=device,
-            dtype=dtype,
-        )
-        self.position_input_norm = nn.LayerNorm(
+        self.field_query = nn.Parameter(torch.empty(
             document_latent_dim,
             device=device,
             dtype=dtype,
-        )
-        self.position_output_norm = nn.LayerNorm(
-            document_latent_dim,
-            device=device,
-            dtype=dtype,
-        )
-        self.position_hidden_projection = ConfiguredProjection(
-            document_latent_dim,
-            document_latent_dim * 2,
-            replace(
-                projection,
-                seed=projection.seed + 20,
-                rht_seed=projection.rht_seed + 20,
-            ),
-            seed_offset=0,
-            device=device,
-            dtype=dtype,
-        )
-        self.position_output_projection = ConfiguredProjection(
-            document_latent_dim * 2,
-            document_latent_dim,
-            replace(
-                projection,
-                seed=projection.seed + 21,
-                rht_seed=projection.rht_seed + 21,
-            ),
-            seed_offset=0,
-            device=device,
-            dtype=dtype,
-        )
+        ))
+        self.field_query_rope = StandardRoPE(
+            head_dim=document_latent_dim // 2,
+            theta=rope_theta,
+            rotary_dims=rope_rotary_dims,
+        ).to(device=device)
         self.document_source_projection = ConfiguredProjection(
             8,
             document_latent_dim,
@@ -242,7 +209,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
                 )
             )
         nn.init.normal_(
-            self.position_embeddings.weight,
+            self.field_query,
             mean=0.0,
             std=document_latent_dim**-0.5,
         )
@@ -429,87 +396,66 @@ class EpsilonZTCFieldRVQ(nn.Module):
     ) -> torch.Tensor:
         return counted_document_ids(document_offsets, row_count)
 
-    def _position_features(
+    def _field_rope_features(
         self,
-        positions: torch.Tensor,
+        positions: tuple[torch.Tensor, torch.Tensor],
     ) -> torch.Tensor:
-        """Evaluate the shared basis over exact ``(scale, Morton)`` pairs."""
+        """Rotate one learned program query over exact scale/Morton phases.
 
-        shifts = 8 * torch.arange(
-            self.position_radix_count,
-            dtype=torch.int64,
-            device=positions.device,
-        )
-        coordinate_offsets = (
-            torch.arange(2, dtype=torch.int64, device=positions.device)
-            * self.position_radix_count
-            * 256
-        )
-        digits = torch.bitwise_and(
-            torch.bitwise_right_shift(
-                positions[:, :, None],
-                shifts[None, None, :],
-            ),
-            255,
-        ) + coordinate_offsets[None, :, None] + 256 * torch.arange(
-            self.position_radix_count,
-            dtype=torch.int64,
-            device=positions.device,
-        )[None, None, :]
-        digits = digits.flatten(1)
-        embedded = self.position_embeddings(digits)
-        normalized = self.position_input_norm(
-            embedded * (2 * self.position_radix_count)**-0.5
-        )
-        hidden = self.position_hidden_projection(normalized)
-        projected = self.position_output_projection(functional.silu(hidden))
-        return self.position_output_norm(projected)
+        The two coordinates are consumed only by standard RoPE Q/K geometry:
+        scale and Morton ordinal rotate disjoint halves of the learned query.
+        The existing atom contraction supplies the learned code keys; no
+        coordinate payload is added to a field feature.
+        """
 
-    def _position_features_counted_sequence(
+        scale_ids, ordinals = positions
+        query = self.field_query[None].expand(scale_ids.shape[0], -1)
+        scale_query, ordinal_query = query.chunk(2, dim=-1)
+        scale_query = self.field_query_rope.apply(
+            scale_query[None, None],
+            [scale_ids],
+        )[0, 0]
+        ordinal_query = self.field_query_rope.apply(
+            ordinal_query[None, None],
+            [ordinals],
+        )[0, 0]
+        return torch.cat((scale_query, ordinal_query), dim=-1)
+
+    def _field_rope_features_counted(
         self,
         positions: tuple[torch.Tensor, torch.Tensor],
         address_row_base: torch.Tensor,
         logical_row_count: torch.Tensor,
         workspace: CountedEpsilonZTCFieldRVQWorkspace,
     ) -> torch.Tensor:
-        """Evaluate full-sequence address features under a device terminal."""
+        """Publish RoPE query rows while the device terminal owns presence."""
 
-        embedded = counted_epsilon_ztc_field_position_embedding(
-            positions[0],
-            positions[1],
-            address_row_base,
-            self.position_embeddings,
-            logical_row_count,
-            workspace,
-            radix_count=self.position_radix_count,
+        rows = address_row_base.to(torch.int64).reshape(()) + torch.arange(
+            workspace.row_capacity,
+            dtype=torch.int64,
+            device=positions[0].device,
         )
-        normalized = counted_layer_norm(
-            embedded,
-            self.position_input_norm.weight,
-            self.position_input_norm.bias,
-            self.position_input_norm.eps,
-            logical_row_count,
+        live = torch.arange(
+            workspace.row_capacity,
+            device=positions[0].device,
+        ).lt(logical_row_count.to(torch.int64))
+        scale_ids = positions[0].gather(
+            0,
+            rows.clamp(0, positions[0].shape[0] - 1),
         )
-        hidden = self.position_hidden_projection.forward_with_terminal_offset(
-            normalized,
-            logical_row_count,
+        ordinals = positions[1].gather(
+            0,
+            rows.clamp(0, positions[1].shape[0] - 1),
         )
-        projected = self.position_output_projection.forward_with_terminal_offset(
-            counted_silu(hidden, logical_row_count),
-            logical_row_count,
-        )
-        features = counted_layer_norm(
-            projected,
-            self.position_output_norm.weight,
-            self.position_output_norm.bias,
-            self.position_output_norm.eps,
-            logical_row_count,
-        )
+        features = self._field_rope_features((
+            torch.where(live, scale_ids, torch.zeros_like(scale_ids)),
+            torch.where(live, ordinals, torch.zeros_like(ordinals)),
+        ))
         return copy_counted_epsilon_ztc_features(
             features,
             logical_row_count,
-            workspace.position_features,
-            workspace.position_feature_gradient,
+            workspace.rope_features,
+            workspace.rope_feature_gradient,
         )
 
     def _document_latents(
@@ -535,7 +481,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             1.0
         )[:, None]
         normalized = self.document_input_norm(
-            moment.to(self.position_embeddings.weight.dtype)
+            moment.to(self.document_input_norm.weight.dtype)
         )
         projected = self.document_projection(normalized)
         return self.document_output_norm(projected).float()
@@ -551,7 +497,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         # Pooling is position-free: the FSQ-quantized latent may not carry
         # any component of the positional basis (docs/positional-mechanisms.md).
         projected_source = self.document_source_projection(
-            source.to(self.position_embeddings.weight.dtype)
+            source.to(self.document_input_norm.weight.dtype)
         )
         row_moments = projected_source.float()
         return torch.zeros(
@@ -594,7 +540,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         lengths = document_offsets.diff().to(moment.dtype).clamp_min(1.0)
         normalized = self.document_input_norm(
             (moment / lengths[:, None]).to(
-                self.position_embeddings.weight.dtype
+                self.document_input_norm.weight.dtype
             )
         )
         projected = self.document_projection(normalized)
@@ -808,13 +754,13 @@ class EpsilonZTCFieldRVQ(nn.Module):
         token_document_offsets: torch.Tensor,
         active_stage_counts: torch.Tensor,
         document_offsets: torch.Tensor,
-        positions: torch.Tensor | tuple[torch.Tensor, torch.Tensor],
+        positions: tuple[torch.Tensor, torch.Tensor],
     ) -> torch.Tensor:
         document_ids = self._document_ids(
             document_offsets,
-            positions.shape[0],
+            positions[0].shape[0],
         )
-        features = self._position_features(positions)
+        features = self._field_rope_features(positions)
         return self.base_field[None] + self._selected_program_contributions(
             features,
             document_ids,
@@ -838,7 +784,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
     ) -> torch.Tensor:
         """Decode a Kcap field while the device count owns row presence."""
 
-        features = self._position_features_counted_sequence(
+        features = self._field_rope_features_counted(
             positions,
             row_base,
             logical_row_count,
@@ -872,7 +818,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         token_document_offsets: torch.Tensor,
         active_stage_counts: torch.Tensor,
         candidate_document_offsets: torch.Tensor,
-        candidate_positions: torch.Tensor,
+        candidate_positions: tuple[torch.Tensor, torch.Tensor],
     ) -> ContinuousEpsilonZTCField:
         """Reconstruct a ragged field from a public prefix-code carrier."""
 
@@ -931,7 +877,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             candidate_document_offsets,
             logical_row_count,
         )
-        features = self._position_features_counted_sequence(
+        features = self._field_rope_features_counted(
             candidate_positions,
             bounded_offsets[:1],
             logical_row_count,
@@ -1032,7 +978,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self,
         field: ContinuousEpsilonZTCField,
         document_offsets: torch.Tensor,
-        positions: torch.Tensor,
+        positions: tuple[torch.Tensor, torch.Tensor],
         rng_state: torch.Tensor,
     ) -> EpsilonZTCFieldRVQEncoding:
         source = field.vectors().float()
@@ -1043,7 +989,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         document_count = document_offsets.shape[0] - 1
         reconstructed = self.base_field[None].expand_as(source)
         scale = source.detach().square().mean().clamp_min(1.0)
-        features = self._position_features(positions)
+        features = self._field_rope_features(positions)
         document_latents = self._document_latents(
             source,
             document_ids,
@@ -1129,7 +1075,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
         self,
         field: ContinuousEpsilonZTCField,
         document_offsets: torch.Tensor,
-        positions: torch.Tensor,
+        positions: tuple[torch.Tensor, torch.Tensor],
         logical_row_count: torch.Tensor,
         workspace: CountedEpsilonZTCFieldRVQWorkspace,
         rng_state: torch.Tensor,
@@ -1155,7 +1101,7 @@ class EpsilonZTCFieldRVQ(nn.Module):
             logical_row_count,
             workspace,
         )
-        features = self._position_features_counted_sequence(
+        features = self._field_rope_features_counted(
             positions,
             bounded_offsets[:1],
             logical_row_count,

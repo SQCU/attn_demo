@@ -51,6 +51,7 @@ from src.data.sparse_haar_device_view import (
     sparse_haar_prefix_device_view,
     sparse_haar_prefix_device_view_from_rows,
 )
+from src.data.spectral_morton_device_rows import counted_scalar_metric_space
 from src.dnn.modules import ContinuousSpectralImageTokenizer
 from src.terminal_host import terminal_host_scalar, terminal_host_values
 
@@ -58,6 +59,21 @@ from src.terminal_host import terminal_host_scalar, terminal_host_values
 ROOT = Path(__file__).resolve().parents[1]
 CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v7_ground_truth_policy_gate"
 REPORT_FORMAT = "sit_sparse_multilod_device_statistical_evaluation_v2"
+
+
+def _terminal_counted_scalar_metric_space(
+    metric_space: Mapping[str, torch.Tensor],
+) -> dict[str, object]:
+    """Move compact counted-prefix coordinates through the receipt boundary."""
+
+    return {
+        name: (
+            terminal_host_scalar(value)
+            if value.ndim == 0
+            else terminal_host_values(value)
+        )
+        for name, value in metric_space.items()
+    }
 
 
 def _checkpoint_rvq_temperature(
@@ -682,6 +698,39 @@ def evaluate_checkpoint_envelope(
     decoded_counts = _row_counts(decoding.scale_document_offsets)
     target_total = int(terminal_host_scalar(references.logical_row_count))
     decoded_total = int(terminal_host_scalar(decoding.logical_row_count))
+    counted_scalar_metrics = {
+        "scalar_order": scalar_order,
+        "target": _terminal_counted_scalar_metric_space(
+            counted_scalar_metric_space(
+                values=references.values[:target_total],
+                document_ids=references.document_ids[:target_total],
+                scale_ids=references.scale_ids[:target_total],
+                ordinals=references.ordinals[:target_total],
+                valid_counts=references.valid_counts[:target_total],
+                coefficient_layout_geometry=(
+                    references.coefficient_layout_geometry
+                ),
+                channels=references.channels,
+                cells_per_brick=references.cells_per_brick,
+                scalar_order=scalar_order,
+            )
+        ),
+        "reconstruction": _terminal_counted_scalar_metric_space(
+            counted_scalar_metric_space(
+                values=decoding.values[:decoded_total],
+                document_ids=decoding.document_ids[:decoded_total],
+                scale_ids=decoding.scale_ids[:decoded_total],
+                ordinals=decoding.ordinals[:decoded_total],
+                valid_counts=decoding.valid_counts[:decoded_total],
+                coefficient_layout_geometry=(
+                    references.coefficient_layout_geometry
+                ),
+                channels=references.channels,
+                cells_per_brick=references.cells_per_brick,
+                scalar_order=scalar_order,
+            )
+        ),
+    }
     decoded_row_addresses = None
     if evaluation.get("dump_route_rows"):
         dump_documents = terminal_host_values(
@@ -789,6 +838,7 @@ def evaluate_checkpoint_envelope(
         "source_native_shapes": [
             geometry[:2] for geometry in native_geometry
         ],
+        "counted_scalar_metric_space": counted_scalar_metrics,
         "literal_metadata_transport": metadata_transport,
         "compact_route_transport": {
             "rvq_tokens_by_document": route_counts,

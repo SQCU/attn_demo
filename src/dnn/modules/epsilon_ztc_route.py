@@ -338,19 +338,8 @@ def sample_counted_epsilon_ztc_carrier(
         supervised_count=supervised_count,
     )
 
-
-def epsilon_ztc_field_positions(
-    scale_ids: torch.Tensor,
-    ordinals: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return exact scale/Morton coordinates independent of route density."""
-
-    return scale_ids, ordinals
-
-
 __all__ = [
     "CountedEpsilonZTCRoute",
     "counted_route_from_workspace",
-    "epsilon_ztc_field_positions",
     "sample_counted_epsilon_ztc_carrier",
 ]
