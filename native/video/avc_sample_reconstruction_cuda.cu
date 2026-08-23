@@ -224,7 +224,7 @@ __global__ void validate_avc_sample_execution_kernel(
     const std::int64_t* live_task_count,
     const std::int64_t* completed_task_count,
     std::int32_t* status) {
-  if (*live_task_count != *completed_task_count) atomicMax(status,45);
+  if (*live_task_count != *completed_task_count) atomicCAS(status,0,45);
 }
 
 void reconstruct_avc_sparse_samples_cuda_out(
