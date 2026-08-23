@@ -98,7 +98,7 @@ def main() -> None:
     dtype = {"bfloat16": torch.bfloat16, "float32": torch.float32}[
         str(model_values["dtype"])
     ]
-    model = build_codec(model_values, (48, 144), device=device, dtype=dtype)
+    model = build_codec(model_values, device=device, dtype=dtype)
     model = model.to(device)
     model.eval()
 

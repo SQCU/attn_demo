@@ -28,7 +28,6 @@ CHECKPOINT_FORMAT = "sit_continuous_training_v3_channel_lanes"
 
 def build_reference_codec(
     model_configuration,
-    checkpoint_patch_dimensions: tuple[int, ...],
     *,
     device: torch.device | str,
     dtype: torch.dtype,
@@ -37,10 +36,7 @@ def build_reference_codec(
 
     bind_model_accelerator_backends(model_configuration, device)
     return ReferenceContinuousSpectralImageTokenizer(
-        reference_sit_config_from_mapping(
-            model_configuration,
-            checkpoint_patch_dimensions,
-        ),
+        reference_sit_config_from_mapping(model_configuration),
         device=device,
         dtype=dtype,
     )

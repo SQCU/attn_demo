@@ -114,7 +114,7 @@ def train(
     dtype = DTYPES[str(model_values["dtype"])]
     model = cast(
         ContinuousSpectralImageTokenizer,
-        build_codec(model_values, (48, 144), device=device, dtype=dtype),
+        build_codec(model_values, device=device, dtype=dtype),
     ).to(device).train()
     if bool(training["activation_recomputation"]):
         model.encoder.backbone.enable_layer_recomputation_()

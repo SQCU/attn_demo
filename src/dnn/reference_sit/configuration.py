@@ -75,7 +75,6 @@ def _causal_head_config(
 
 def reference_sit_config_from_mapping(
     config: Mapping[str, object],
-    _checkpoint_patch_dimensions: tuple[int, ...],
 ) -> ReferenceSITConfig:
     """Recover the reference topology with B/3B channel-lane projections."""
 

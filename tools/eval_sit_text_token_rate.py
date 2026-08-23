@@ -255,18 +255,8 @@ def evaluate(
         device=device,
         model_dtype=dtype,
     )
-    first_encoder_tensors, _ = data_module.prepare(sample_keys[:1])
-    patch_dimensions = (
-        (
-            first_encoder_tensors.values.shape[-1],
-            first_encoder_tensors.values.shape[-1],
-        )
-        if envelope is None
-        else tuple(int(value) for value in envelope["patch_dimensions"])
-    )
     model = build_reference_codec(
         model_values,
-        patch_dimensions,
         device=device,
         dtype=dtype,
     )

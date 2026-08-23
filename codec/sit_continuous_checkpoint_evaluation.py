@@ -103,7 +103,6 @@ def evaluate_checkpoint_envelope(
     training_context = prepared[1]
     model = build_reference_codec(
         model_values,
-        tuple(int(value) for value in envelope["patch_dimensions"]),
         device=device,
         dtype=dtype,
     )

@@ -452,7 +452,7 @@ def evaluate_checkpoint_envelope(
         )
         model = cast(
             ContinuousSpectralImageTokenizer,
-            build_codec(model_values, (48, 144), device=device, dtype=dtype),
+            build_codec(model_values, device=device, dtype=dtype),
         ).to(device)
         model.load_state_dict(
             cast(Mapping[str, torch.Tensor], envelope["model_state"]),

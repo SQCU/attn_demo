@@ -138,7 +138,6 @@ def _iter_projection_configurations(
 
 def build_codec(
     model_configuration: Mapping[str, object],
-    patch_dimensions: tuple[int, ...],
     *,
     device: torch.device | str,
     dtype: torch.dtype,

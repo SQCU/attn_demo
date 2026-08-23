@@ -448,7 +448,7 @@ def main() -> None:
     device = torch.device("cuda", 0)
     torch.cuda.set_device(device)
     dtype = DTYPES[str(model_values["dtype"])]
-    model = build_codec(model_values, (48, 144), device=device, dtype=dtype).to(device).eval()
+    model = build_codec(model_values, device=device, dtype=dtype).to(device).eval()
     if arguments.checkpoint is not None:
         envelope = torch.load(arguments.checkpoint, map_location="cpu", weights_only=False)
         if envelope["format"] != "sit_sparse_multilod_training_v8_channel_lanes":

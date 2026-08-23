@@ -65,7 +65,6 @@ def run(configuration_path: Path) -> dict[str, object]:
     dtype = DTYPES[str(model_values["dtype"])]
     model = build_codec(
         model_values,
-        (48, 144),
         device=device,
         dtype=dtype,
     ).to(device).eval()

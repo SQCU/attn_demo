@@ -49,7 +49,6 @@ def _measure(
     preparation_seconds = time.perf_counter() - preparation_started
     model = build_reference_codec(
         model_values,
-        (),
         device=device,
         dtype=dtype,
     ).eval()
