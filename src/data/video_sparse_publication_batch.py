@@ -6,12 +6,11 @@ import torch
 
 from .source_epsilon_sampling_triton import fill_source_epsilon_schedule
 from .sparse_coefficient_rejection_kernels import draw_rejection_operands
-from .video_moment_query import compile_avc_moment_demand_out
 from .video_sparse_decode import (
     AvcSparseDecodeResult,
     AvcSparsePublicationWorkspace,
-    AvcSparseSampleProgram,
-    publish_avc_sparse_coefficients_from_samples_out,
+    AvcSparseReferenceWorkspace,
+    decode_avc_sparse_coefficients_out,
 )
 from .video_sparse_resident_execution import VideoResidentProgramGroup
 from .video_sparse_publication_workspace import VideoSparseBatchWorkspace
@@ -86,31 +85,17 @@ def stage_video_sparse_publication_operands_out(
 
 def publish_video_sparse_batch_out(
     resident: VideoResidentProgramGroup,
-    sample_program: AvcSparseSampleProgram,
+    reference: AvcSparseReferenceWorkspace,
     batch: VideoSparseBatchWorkspace,
     workspace: AvcSparsePublicationWorkspace,
-    *,
-    topology_macroblocks_per_packet: int,
 ) -> AvcSparseDecodeResult:
     """Compile batch-local moments and call the shared publication functional."""
 
     query = batch.query
-    compile_avc_moment_demand_out(
-        query.queries,
-        image_sizes=query.image_sizes,
-        levels=query.levels,
-        document_packet_ids=query.document_packet_ids,
-        active_document_count=query.active_document_count,
-        active_scale_count=query.active_scale_count,
-        work_group_ids=query.work.group_ids,
-        work_local_units=query.work.local_units,
-        publish_topology=query.publish_topology,
-        topology_macroblocks_per_packet=topology_macroblocks_per_packet,
-    )
-    return publish_avc_sparse_coefficients_from_samples_out(
+    return decode_avc_sparse_coefficients_out(
         resident.program,
         query.queries,
-        sample_program,
+        reference.references,
         query.packet_image_sizes,
         query.document_packet_ids,
         query.active_document_count,

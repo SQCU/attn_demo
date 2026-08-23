@@ -1,0 +1,167 @@
+#pragma once
+
+#include "avc_macroblock_prediction_cuda.cuh"
+#include "avc_program_cuda.cuh"
+#include "avc_slice_headers.h"
+#include "avc_sparse_sample_storage_cuda.cuh"
+
+#include <cstdint>
+
+namespace attn_demo::video {
+
+// An exact translation is the zero-correction member of the AVC prediction
+// adjoint.  It is intentionally a value returned by the syntax functional:
+// callers neither request rows nor select a second decoder path.
+struct AvcExactTranslation {
+  std::int64_t reference_packet;
+  int delta_x;
+  int delta_y;
+  bool valid;
+};
+
+__device__ inline bool avc_same_exact_translation(
+    const AvcExactTranslation& left,
+    const AvcExactTranslation& right) {
+  return left.valid == right.valid &&
+      (!left.valid ||
+       (left.reference_packet == right.reference_packet &&
+        left.delta_x == right.delta_x && left.delta_y == right.delta_y));
+}
+
+__device__ inline AvcExactTranslation avc_unfiltered_exact_translation(
+    const AvcSparseSampleStorage& storage,
+    const AvcSamplePredictionMetadata& metadata,
+    const AvcPredictionProgramRow* predictions,
+    std::int64_t prediction_capacity,
+    std::int64_t packet,
+    int address) {
+  AvcExactTranslation output{-1,0,0,false};
+  if (packet < 0 || packet >= storage.packet_capacity || address < 0 ||
+      address >= storage.macroblocks_per_packet) {
+    return output;
+  }
+  const std::int64_t topology_row =
+      packet * storage.macroblocks_per_packet + address;
+  if (topology_row < 0 || topology_row >= storage.topology_capacity) {
+    return output;
+  }
+  const AvcMacroblockTopologyRow macroblock = storage.topology[topology_row];
+  if (macroblock.valid == 0 || macroblock.transform_count != 0 ||
+      macroblock.prediction_count != 1 ||
+      macroblock.nal >= metadata.slice_capacity) {
+    return output;
+  }
+  const std::int64_t prediction_row = macroblock.prediction_begin;
+  if (prediction_row < 0 || prediction_row >= prediction_capacity) {
+    return output;
+  }
+  const AvcPredictionProgramRow prediction = predictions[prediction_row];
+  if (prediction.x4 != 0 || prediction.y4 != 0 ||
+      prediction.width4 != 4 || prediction.height4 != 4 ||
+      (prediction.list_mask != 1 && prediction.list_mask != 2)) {
+    return output;
+  }
+  const int list = prediction.list_mask == 1 ? 0 : 1;
+  const int reference = list == 0
+      ? prediction.reference0 : prediction.reference1;
+  const int motion_x = list == 0
+      ? prediction.motion_x0 : prediction.motion_x1;
+  const int motion_y = list == 0
+      ? prediction.motion_y0 : prediction.motion_y1;
+  // A multiple of eight quarter-luma units is simultaneously integral in
+  // luma and 4:2:0 chroma coordinates.  The RGB moment therefore translates
+  // as one rectangle rather than three channel-specific programs.
+  if (reference < 0 || reference >= 32 || (motion_x & 7) != 0 ||
+      (motion_y & 7) != 0) {
+    return output;
+  }
+  const std::int64_t* slice =
+      metadata.slices + macroblock.nal * kAvcSliceHeaderWidth;
+  const std::int64_t* picture = avc_sample_picture_row(
+      metadata,slice[slice_picture_parameter_id]);
+  if (picture == nullptr) return output;
+  const int slice_kind = static_cast<int>(slice[slice_type]);
+  const int weighted_bipred =
+      static_cast<int>(picture[pps_weighted_bipred_idc]);
+  const bool explicit_weight =
+      (slice_kind == 0 && picture[pps_weighted_prediction] != 0) ||
+      (slice_kind == 1 && weighted_bipred == 1);
+  if (explicit_weight) return output;
+  output.reference_packet = metadata.slice_reference_ids[
+      (static_cast<std::int64_t>(macroblock.nal) * 2 + list) * 32 +
+      reference];
+  if (output.reference_packet < 0 ||
+      output.reference_packet >= storage.packet_capacity) {
+    return AvcExactTranslation{-1,0,0,false};
+  }
+  output.delta_x = motion_x / 4;
+  output.delta_y = motion_y / 4;
+  output.valid = true;
+  return output;
+}
+
+__device__ inline int avc_deblocking_mode(
+    const AvcSamplePredictionMetadata& metadata,
+    const AvcMacroblockTopologyRow& macroblock) {
+  if (macroblock.nal >= metadata.slice_capacity) return 0;
+  return static_cast<int>(metadata.slices[
+      macroblock.nal * kAvcSliceHeaderWidth +
+      slice_disable_deblocking_filter_idc]);
+}
+
+__device__ inline AvcExactTranslation avc_exact_translation_adjoint(
+    const AvcSparseSampleStorage& storage,
+    const AvcSamplePredictionMetadata& metadata,
+    const AvcPredictionProgramRow* predictions,
+    std::int64_t prediction_capacity,
+    std::int64_t packet,
+    int address) {
+  const AvcExactTranslation current = avc_unfiltered_exact_translation(
+      storage,metadata,predictions,prediction_capacity,packet,address);
+  if (!current.valid) return current;
+  const int width =
+      (static_cast<int>(storage.image_sizes[packet * 2 + 1]) + 15) >> 4;
+  const int height =
+      (static_cast<int>(storage.image_sizes[packet * 2]) + 15) >> 4;
+  const int y = address / width;
+  const int x = address - y * width;
+  const AvcMacroblockTopologyRow macroblock =
+      storage.topology[packet * storage.macroblocks_per_packet + address];
+  constexpr int kNeighbors[4][2] = {{0,-1},{-1,0},{0,1},{1,0}};
+  for (int direction = 0; direction < 4; ++direction) {
+    const int adjacent_y = y + kNeighbors[direction][0];
+    const int adjacent_x = x + kNeighbors[direction][1];
+    if (adjacent_y < 0 || adjacent_y >= height ||
+        adjacent_x < 0 || adjacent_x >= width) {
+      continue;
+    }
+    const int adjacent_address = adjacent_y * width + adjacent_x;
+    const std::int64_t adjacent_topology_row =
+        packet * storage.macroblocks_per_packet + adjacent_address;
+    if (adjacent_topology_row < 0 ||
+        adjacent_topology_row >= storage.topology_capacity) {
+      return AvcExactTranslation{-1,0,0,false};
+    }
+    const AvcMacroblockTopologyRow adjacent =
+        storage.topology[adjacent_topology_row];
+    if (adjacent.valid == 0) return AvcExactTranslation{-1,0,0,false};
+    // Left/top edges are owned by the current q block.  Right/bottom edges
+    // are owned later by the adjacent q block.
+    const AvcMacroblockTopologyRow owner =
+        direction < 2 ? macroblock : adjacent;
+    const int disable = avc_deblocking_mode(metadata,owner);
+    if (disable == 1 ||
+        (disable == 2 && adjacent.nal != macroblock.nal)) {
+      continue;
+    }
+    const AvcExactTranslation neighbor = avc_unfiltered_exact_translation(
+        storage,metadata,predictions,prediction_capacity,
+        packet,adjacent_address);
+    if (!avc_same_exact_translation(current,neighbor)) {
+      return AvcExactTranslation{-1,0,0,false};
+    }
+  }
+  return current;
+}
+
+}  // namespace attn_demo::video

@@ -26,6 +26,7 @@ __global__ void accumulate_avc_query_child_moments_kernel(
     std::int64_t query_capacity,
     const std::int64_t* contribution_query_ids,
     const std::int64_t* contribution_unique_rows,
+    const std::int32_t* contribution_bounds,
     const std::int64_t* contribution_count,
     std::int64_t contribution_capacity,
     const std::int64_t* query_unique_keys,
@@ -89,21 +90,16 @@ __global__ void accumulate_avc_query_child_moments_kernel(
     }
     const int macroblock_width =
         (static_cast<int>(image_sizes[packet * 2 + 1]) + 15) >> 4;
-    const int query_row_begin = query_bounds[query * 4];
-    const int query_column_begin = query_bounds[query * 4 + 1];
-    const int query_row_terminal = query_bounds[query * 4 + 2];
-    const int query_column_terminal = query_bounds[query * 4 + 3];
     if (macroblock_width < 1) {
       if (lane == 0) atomicCAS(status,0,5);
       continue;
     }
     const int macroblock_y = address / macroblock_width;
     const int macroblock_x = address - macroblock_y * macroblock_width;
-    const int row_begin = max(query_row_begin,macroblock_y * 16);
-    const int column_begin = max(query_column_begin,macroblock_x * 16);
-    const int row_terminal = min(query_row_terminal,macroblock_y * 16 + 16);
-    const int column_terminal = min(
-        query_column_terminal,macroblock_x * 16 + 16);
+    const int row_begin = contribution_bounds[contribution * 4];
+    const int column_begin = contribution_bounds[contribution * 4 + 1];
+    const int row_terminal = contribution_bounds[contribution * 4 + 2];
+    const int column_terminal = contribution_bounds[contribution * 4 + 3];
     const int height = max(row_terminal - row_begin,0);
     const int width = max(column_terminal - column_begin,0);
     const int area = height * width;
@@ -243,6 +239,7 @@ void avc_query_child_moments_cuda_out(
     const at::Tensor& query_valid,
     const at::Tensor& contribution_query_ids,
     const at::Tensor& contribution_unique_rows,
+    const at::Tensor& contribution_bounds,
     const at::Tensor& contribution_count,
     const at::Tensor& query_unique_keys,
     const at::Tensor& sample_hash_keys,
@@ -285,6 +282,11 @@ void avc_query_child_moments_cuda_out(
           contribution_unique_rows.is_cuda() &&
           contribution_unique_rows.scalar_type() == at::kLong &&
           contribution_unique_rows.numel() == contribution_query_ids.numel() &&
+          contribution_bounds.is_cuda() &&
+          contribution_bounds.scalar_type() == at::kInt &&
+          contribution_bounds.dim() == 2 &&
+          contribution_bounds.size(0) == contribution_query_ids.numel() &&
+          contribution_bounds.size(1) == 4 &&
           contribution_count.is_cuda() &&
           contribution_count.scalar_type() == at::kLong &&
       contribution_count.numel() == 1 && query_unique_keys.is_cuda() &&
@@ -372,6 +374,7 @@ void avc_query_child_moments_cuda_out(
       query_bounds.data_ptr<std::int32_t>(),query_capacity,
       contribution_query_ids.data_ptr<std::int64_t>(),
       contribution_unique_rows.data_ptr<std::int64_t>(),
+      contribution_bounds.data_ptr<std::int32_t>(),
       contribution_count.data_ptr<std::int64_t>(),
       contribution_unique_rows.numel(),
       query_unique_keys.data_ptr<std::int64_t>(),query_unique_keys.numel(),
@@ -422,7 +425,8 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor query_work_ids, Tensor query_cells, Tensor query_quadrants, "
       "Tensor query_bounds, Tensor query_normalization_spans, "
       "Tensor query_valid, Tensor contribution_query_ids, "
-      "Tensor contribution_unique_rows, Tensor contribution_count, "
+      "Tensor contribution_unique_rows, Tensor contribution_bounds, "
+      "Tensor contribution_count, "
       "Tensor query_unique_keys, Tensor sample_hash_keys, "
       "Tensor sample_hash_rows, Tensor image_sizes, "
       "Tensor sample_values, Tensor sample_states, Tensor sample_status, "

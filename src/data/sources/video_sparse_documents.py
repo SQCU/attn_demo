@@ -18,7 +18,7 @@ from src.data.video_sparse_publication_issue import (
     video_sparse_publication_signature,
 )
 from src.data.video_sparse_source_execution import (
-    issue_sample_superwindow,
+    issue_program_superwindow,
     plan_sample_ids,
 )
 from src.data.ztc_rejection import RejectionFamilyConfiguration
@@ -98,7 +98,7 @@ def open_source(
         serialization=serialization,
         plan=None,
         resident_horizon=None,
-        sample_superwindows=(None, None),
+        program_superwindows=(None, None),
         publication_slots=(None, None),
         publication_signatures=(None, None),
         publication_ready_events=(
@@ -111,6 +111,8 @@ def open_source(
         next_presentation_row=0,
         document_capacity=int(workspace["initial_document_capacity"]),
         scale_capacity=int(workspace["initial_scale_capacity"]),
+        correction_row_capacity=int(workspace["initial_row_capacity"]),
+        correction_work_capacity=int(workspace["initial_work_capacity"]),
         target_coarsest_dimension=int(
             scale_depth["target_coarsest_dimension"]
         ),
@@ -182,7 +184,7 @@ def stage_batch(
 ) -> None:
     staged.maximum_scale_count = maximum_scale_count
     if source.plan is None:
-        plan_sample_ids(source, staged.sample_ids[None], maximum_scale_count)
+        plan_sample_ids(source, staged.sample_ids[None])
     presentation = slice(
         staged.presentation_begin,
         staged.presentation_begin + staged.document_count,
@@ -192,9 +194,7 @@ def stage_batch(
     )
     program_slots = source.plan.decoding.demand_slot_ids[demand_ids]
     program_slot = int(program_slots[0])
-    window = issue_sample_superwindow(
-        source, program_slot, maximum_scale_count
-    )
+    window = issue_program_superwindow(source, program_slot)
     publication_id = (
         staged.presentation_begin // source.publication_window_documents
     )
@@ -211,6 +211,8 @@ def stage_batch(
         cells_per_brick=source.serialization.cells_per_brick,
         packet_capacity=packet_capacity,
         publication_document_capacity=source.publication_window_documents,
+        correction_row_capacity=source.correction_row_capacity,
+        correction_work_capacity=source.correction_work_capacity,
     )
     physical = staged.slot_index
     prior = (
@@ -247,6 +249,8 @@ def stage_batch(
             publication_document_capacity=(
                 source.publication_window_documents
             ),
+            correction_row_capacity=source.correction_row_capacity,
+            correction_work_capacity=source.correction_work_capacity,
         )
         ready = source.publication_ready_events[physical]
         ready.record(source.stream)
@@ -276,7 +280,7 @@ def retire_batch(source: VideoSparseDocumentSource, staged):
 def release_batch(source, staged, consumer_stream: torch.cuda.Stream) -> None:
     reuse = source.slots[staged.slot_index].reuse_event
     reuse.record(consumer_stream)
-    window = source.sample_superwindows[staged.program_slot % 2]
+    window = source.program_superwindows[staged.program_slot % 2]
     final_publication = (
         window.first_publication_batch + window.publication_count - 1
     )
@@ -287,15 +291,13 @@ def release_batch(source, staged, consumer_stream: torch.cuda.Stream) -> None:
         and next_program_slot < program_count
     ):
         source.stream.wait_event(reuse)
-        issue_sample_superwindow(
-            source, next_program_slot, staged.maximum_scale_count
-        )
+        issue_program_superwindow(source, next_program_slot)
 
 
 def statistics(source, coefficients, document_row_counts):
     del coefficients
     windows = tuple(
-        window for window in source.sample_superwindows
+        window for window in source.program_superwindows
         if window is not None
     )
     output = {
@@ -304,28 +306,12 @@ def statistics(source, coefficients, document_row_counts):
     if not windows:
         return output
     output.update(
-        video_dependency_unique_rows=torch.stack(tuple(
-            window.sample.query.queries.relation.unique_count
-            for window in windows
-        )).sum(),
-        video_reconstruction_live_tasks=torch.stack(tuple(
-            window.sample.workspace.samples.live_task_count
-            for window in windows
-        )).sum(),
-        video_reconstruction_completed_tasks=torch.stack(tuple(
-            window.sample.workspace.samples.completed_task_count
-            for window in windows
-        )).sum(),
-        video_sample_status=torch.stack(tuple(
-            window.sample.workspace.samples.status
-            for window in windows
-        )).max(),
         video_reference_status=torch.stack(tuple(
-            window.sample.reference.references.demand_status.max()
+            window.program.reference.references.demand_status.max()
             for window in windows
         )).max(),
         video_direct_prediction_status=torch.stack(tuple(
-            window.sample.reference.direct_prediction_status
+            window.program.reference.direct_prediction_status
             for window in windows
         )).max(),
     )
@@ -334,6 +320,30 @@ def statistics(source, coefficients, document_row_counts):
         if publication is not None
     )
     if publications:
+        output["video_moment_transition_peak"] = torch.stack(tuple(
+            publication.execution.scratch.transitions.peak_count
+            for publication in publications
+        )).max()
+        output["video_moment_translated_runs"] = torch.stack(tuple(
+            publication.execution.scratch.transitions.translated_count
+            for publication in publications
+        )).sum()
+        output["video_correction_unique_rows"] = torch.stack(tuple(
+            publication.batch.query.queries.relation.unique_count
+            for publication in publications
+        )).sum()
+        output["video_correction_live_tasks"] = torch.stack(tuple(
+            publication.execution.scratch.corrections.samples.live_task_count
+            for publication in publications
+        )).sum()
+        output["video_correction_completed_tasks"] = torch.stack(tuple(
+            publication.execution.scratch.corrections.samples.completed_task_count
+            for publication in publications
+        )).sum()
+        output["video_correction_status"] = torch.stack(tuple(
+            publication.execution.scratch.corrections.samples.status
+            for publication in publications
+        )).max()
         output["video_moment_status"] = torch.stack(tuple(
             publication.execution.scratch.moments.status
             for publication in publications

@@ -89,10 +89,9 @@ def prepare_video_sparse_publication_slot(
         execution=execution,
         result=publish_video_sparse_batch_out(
             operands.resident,
-            operands.sample.samples,
+            operands.program.reference,
             batch,
             execution,
-            topology_macroblocks_per_packet=operands.topology_width,
         ),
     )
 

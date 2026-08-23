@@ -31,6 +31,8 @@ def video_sparse_publication_signature(
     cells_per_brick: int,
     packet_capacity: int,
     publication_document_capacity: int,
+    correction_row_capacity: int,
+    correction_work_capacity: int,
 ) -> tuple[int, ...]:
     """Return the exact physical requirements of one publication arena."""
 
@@ -45,6 +47,8 @@ def video_sparse_publication_signature(
         minimum_levels,
         cells_per_brick,
         publication_document_capacity,
+        correction_row_capacity,
+        correction_work_capacity,
     )
 
 
@@ -72,6 +76,8 @@ def prepare_video_sparse_publication(
     prior: VideoSparsePreparedPublication | None,
     packet_capacity: int,
     publication_document_capacity: int,
+    correction_row_capacity: int,
+    correction_work_capacity: int,
 ) -> VideoSparsePreparedPublication:
     """Evaluate one publication while retaining at most one borrowed output."""
 
@@ -91,6 +97,8 @@ def prepare_video_sparse_publication(
             target_coarsest_dimension=target_coarsest_dimension,
             minimum_levels=minimum_levels,
             cells_per_brick=cells_per_brick,
+            correction_row_capacity=correction_row_capacity,
+            correction_work_capacity=correction_work_capacity,
         )
         if prior is None
         else prior.batch.query
@@ -116,7 +124,7 @@ def prepare_video_sparse_publication(
         VideoSparsePublicationOperands(
             publication_id=publication_id,
             resident=window.resident,
-            sample=window.sample,
+            program=window.program,
             decoding=decoding,
             scheduled_sample_ids=scheduled_sample_ids,
             corpus=corpus,
@@ -134,10 +142,6 @@ def prepare_video_sparse_publication(
             epsilon_minimum_log2=epsilon_minimum_log2,
             epsilon_maximum_log2=epsilon_maximum_log2,
             rejection=rejection,
-            topology_width=(
-                corpus.maximum_macroblock_width
-                * corpus.maximum_macroblock_height
-            ),
         ),
     )
 

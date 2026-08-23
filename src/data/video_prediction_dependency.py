@@ -27,8 +27,13 @@ def allocate_avc_prediction_dependency_state(
     queries: AvcMomentQueryWorkspace,
 ) -> AvcPredictionDependencyState:
     reference = queries.relation.unique_macroblock_keys
+    phase_rows = torch.empty(
+        reference.numel() * 3,
+        dtype=torch.int64,
+        device=reference.device,
+    )
     return AvcPredictionDependencyState(
-        transitions=allocate_device_transition_workspace(reference),
+        transitions=allocate_device_transition_workspace(phase_rows),
         worker_blocks=(
             torch.cuda.get_device_properties(reference.device)
             .multi_processor_count

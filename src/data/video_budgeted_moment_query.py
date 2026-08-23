@@ -17,7 +17,6 @@ from .sparse_raster_work_relation import RasterWorkRelation
 
 class BudgetedVideoMomentQueryPlan(NamedTuple):
     work: RasterWorkRelation
-    contribution_capacity: int
 
 
 def compile_budgeted_video_moment_queries(
@@ -29,7 +28,7 @@ def compile_budgeted_video_moment_queries(
     cells_per_brick: int,
     device: torch.device,
 ) -> BudgetedVideoMomentQueryPlan:
-    """Return coarse-first work and its analytic macroblock-intersection bound."""
+    """Return coarse-first work selected by the caller's coefficient budget."""
 
     documents = image_sizes.shape[0]
     scales = torch.arange(maximum_scale_count, dtype=torch.int64)[:, None]
@@ -60,20 +59,6 @@ def compile_budgeted_video_moment_queries(
     )
     group_counts = selected.reshape(-1)
     total = int(group_counts.sum())
-    half_spans = torch.div(spans, 2, rounding_mode="floor")
-    macroblocks_per_axis = torch.where(
-        half_spans > 0,
-        torch.clamp(
-            torch.div(half_spans, 16, rounding_mode="floor"), min=1
-        ),
-        0,
-    )
-    contributions_per_brick = (
-        cells_per_brick * 4 * macroblocks_per_axis.square()
-    )
-    contribution_capacity = int(
-        (selected * contributions_per_brick).sum()
-    )
     device_counts = group_counts.to(device=device, non_blocking=True)
     group_offsets = torch.empty(
         group_counts.shape[0] + 1, dtype=torch.int64, device=device
@@ -93,7 +78,6 @@ def compile_budgeted_video_moment_queries(
             - group_begins,
             group_offsets=group_offsets,
         ),
-        contribution_capacity=contribution_capacity,
     )
 
 

@@ -22,7 +22,13 @@ from .video_document_color import (
 )
 from .video_moment_query import (
     AvcMomentQueryWorkspace,
+    compile_avc_moment_geometry_out,
     resolve_avc_moment_queries_out,
+)
+from .video_moment_transition import (
+    AvcMomentTransitionWorkspace,
+    allocate_avc_moment_transition_workspace,
+    compile_avc_moment_transitions_out,
 )
 from .video_prediction_dependency import (
     AvcPredictionDependencyState,
@@ -72,6 +78,8 @@ class AvcSparsePublicationScratch(NamedTuple):
 
     color: AvcDocumentColorWorkspace
     moments: AvcQueryChildMomentWorkspace
+    transitions: AvcMomentTransitionWorkspace
+    corrections: AvcSparseSampleWorkspace
 
 
 class AvcSparsePublicationOutput(NamedTuple):
@@ -90,14 +98,6 @@ class AvcSparsePublicationWorkspace(NamedTuple):
     output: AvcSparsePublicationOutput
 
 
-class AvcSparseDecodeWorkspace(NamedTuple):
-    """Ordinary composition of sample and publication workspaces."""
-
-    reference: AvcSparseReferenceWorkspace
-    sample: AvcSparseSampleWorkspace
-    publication: AvcSparsePublicationWorkspace
-
-
 class AvcSparseDecodeResult(NamedTuple):
     coefficients: PackedSparseHaarCoefficients
     continuation: AvcSparseCoefficientPublicationContinuation
@@ -105,11 +105,6 @@ class AvcSparseDecodeResult(NamedTuple):
 
 def allocate_avc_sparse_sample_workspace(
     queries: AvcMomentQueryWorkspace,
-    *,
-    packet_capacity: int,
-    macroblocks_per_packet: int,
-    maximum_macroblock_height: int,
-    maximum_macroblock_width: int,
 ) -> AvcSparseSampleWorkspace:
     """Allocate the causal sample-program half of the public composition."""
 
@@ -200,6 +195,13 @@ def allocate_avc_sparse_publication_scratch(
             unspecified_full_range=unspecified_full_range,
         ),
         moments=allocate_avc_query_child_moment_workspace(queries),
+        transitions=allocate_avc_moment_transition_workspace(
+            queries,
+            transition_capacity=queries.transition_capacity,
+        ),
+        corrections=allocate_avc_sparse_sample_workspace(
+            queries,
+        ),
     )
 
 
@@ -212,58 +214,36 @@ def bind_avc_sparse_publication_workspace(
     return AvcSparsePublicationWorkspace(scratch=scratch, output=output)
 
 
-def allocate_avc_sparse_decode_workspace(
+def decode_avc_sparse_coefficients_out(
     program: AvcScheduledVideoProgram,
     queries: AvcMomentQueryWorkspace,
-    publication: AvcSparseCoefficientPublicationOperands,
-    haar: PackedSparseHaarWorkspace,
-    rejection: CompiledCoefficientRejection,
-    rejection_arena: SampledEpsilonPublicationArena,
-    *,
-    packet_capacity: int,
-    macroblocks_per_packet: int,
-    maximum_macroblock_height: int,
-    maximum_macroblock_width: int,
-    unspecified_matrix_coefficients: int,
-    unspecified_full_range: bool,
-    demand_capacity: int,
-) -> AvcSparseDecodeWorkspace:
-    """Allocate the ordinary six-leaf composition."""
-
-    return AvcSparseDecodeWorkspace(
-        reference=allocate_avc_sparse_reference_workspace(
-            program, demand_capacity=demand_capacity
-        ),
-        sample=allocate_avc_sparse_sample_workspace(
-            queries,
-            packet_capacity=packet_capacity,
-            macroblocks_per_packet=macroblocks_per_packet,
-            maximum_macroblock_height=maximum_macroblock_height,
-            maximum_macroblock_width=maximum_macroblock_width,
-        ),
-        publication=allocate_avc_sparse_publication_workspace(
-            queries,
-            publication,
-            haar,
-            rejection,
-            rejection_arena,
-            packet_capacity=packet_capacity,
-            unspecified_matrix_coefficients=unspecified_matrix_coefficients,
-            unspecified_full_range=unspecified_full_range,
-        ),
-    )
-
-
-def reconstruct_avc_sparse_sample_program_out(
-    program: AvcScheduledVideoProgram,
-    queries: AvcMomentQueryWorkspace,
-    packet_image_sizes: torch.Tensor,
-    picture_parameter_sets: torch.Tensor,
     references: AvcReferenceProgramRelation,
-    workspace: AvcSparseSampleWorkspace,
-) -> tuple[AvcSparseSampleProgram, AvcSparseSampleWorkspace]:
-    """Execute syntax-conditioned closure and sparse sample reconstruction."""
+    packet_image_sizes: torch.Tensor,
+    document_packet_ids: torch.Tensor,
+    active_document_count: torch.Tensor,
+    workspace: AvcSparsePublicationWorkspace,
+) -> AvcSparseDecodeResult:
+    """Compile moment adjoints and evaluate only counted correction tiles."""
 
+    scratch = workspace.scratch
+    output = workspace.output
+    compile_avc_moment_geometry_out(
+        queries,
+        image_sizes=output.publication.geometry.image_sizes,
+        levels=output.publication.geometry.levels,
+        active_document_count=active_document_count,
+        active_scale_count=output.publication.active_scale_count,
+        work_group_ids=output.publication.work_group_ids,
+        work_local_units=output.publication.work_local_units,
+    )
+    compile_avc_moment_transitions_out(
+        program,
+        queries,
+        document_packet_ids,
+        packet_image_sizes,
+        references,
+        scratch.transitions,
+    )
     expand_avc_prediction_dependencies_out(
         program.decoded.topology,
         program.decoded.blocks,
@@ -271,7 +251,7 @@ def reconstruct_avc_sparse_sample_program_out(
         queries,
         references,
         packet_image_sizes,
-        workspace.dependencies,
+        scratch.corrections.dependencies,
     )
     resolve_avc_moment_queries_out(queries)
     samples = reconstruct_avc_macroblock_samples_out(
@@ -279,34 +259,9 @@ def reconstruct_avc_sparse_sample_program_out(
         queries,
         references,
         packet_image_sizes,
-        picture_parameter_sets,
-        workspace.samples,
+        program.decoded.picture_values,
+        scratch.corrections.samples,
     )
-    return (
-        AvcSparseSampleProgram(
-            samples=samples,
-            unique_macroblock_keys=queries.relation.unique_macroblock_keys,
-            identity_hash_keys=queries.identity_hash_keys,
-            identity_hash_rows=queries.identity_hash_rows,
-        ),
-        workspace,
-    )
-
-
-def publish_avc_sparse_coefficients_from_samples_out(
-    program: AvcScheduledVideoProgram,
-    queries: AvcMomentQueryWorkspace,
-    sample_program: AvcSparseSampleProgram,
-    packet_image_sizes: torch.Tensor,
-    document_packet_ids: torch.Tensor,
-    active_document_count: torch.Tensor,
-    workspace: AvcSparsePublicationWorkspace,
-) -> AvcSparseDecodeResult:
-    """Join batch queries to resident samples and publish sparse coefficients."""
-
-    resolve_avc_moment_queries_out(queries)
-    scratch = workspace.scratch
-    output = workspace.output
     color_transform = compile_avc_document_color_transforms_out(
         program.decoded,
         document_packet_ids,
@@ -315,7 +270,12 @@ def publish_avc_sparse_coefficients_from_samples_out(
     )
     moments = avc_query_child_moments_out(
         queries,
-        sample_program,
+        AvcSparseSampleProgram(
+            samples=samples,
+            unique_macroblock_keys=queries.relation.unique_macroblock_keys,
+            identity_hash_keys=queries.identity_hash_keys,
+            identity_hash_rows=queries.identity_hash_rows,
+        ),
         packet_image_sizes,
         output.publication.work_group_ids,
         output.publication.active_scale_count,
@@ -335,60 +295,19 @@ def publish_avc_sparse_coefficients_from_samples_out(
     )
 
 
-def decode_avc_sparse_coefficients_out(
-    program: AvcScheduledVideoProgram,
-    queries: AvcMomentQueryWorkspace,
-    packet_image_sizes: torch.Tensor,
-    document_packet_ids: torch.Tensor,
-    active_document_count: torch.Tensor,
-    picture_parameter_sets: torch.Tensor,
-    workspace: AvcSparseDecodeWorkspace,
-) -> tuple[AvcSparseDecodeResult, AvcSparseDecodeWorkspace]:
-    """Execute the ordinary composition of the exact six public leaves."""
-
-    references = prepare_avc_sparse_reference_program_out(
-        program, workspace.reference
-    )
-    sample_program, sample_workspace = reconstruct_avc_sparse_sample_program_out(
-        program,
-        queries,
-        packet_image_sizes,
-        picture_parameter_sets,
-        references,
-        workspace.sample,
-    )
-    workspace = workspace._replace(sample=sample_workspace)
-    return (
-        publish_avc_sparse_coefficients_from_samples_out(
-            program,
-            queries,
-            sample_program,
-            packet_image_sizes,
-            document_packet_ids,
-            active_document_count,
-            workspace.publication,
-        ),
-        workspace,
-    )
-
-
 __all__ = [
     "AvcSparseDecodeResult",
-    "AvcSparseDecodeWorkspace",
     "AvcSparsePublicationWorkspace",
     "AvcSparsePublicationOutput",
     "AvcSparsePublicationScratch",
     "AvcSparseReferenceWorkspace",
     "AvcSparseSampleProgram",
     "AvcSparseSampleWorkspace",
-    "allocate_avc_sparse_decode_workspace",
     "allocate_avc_sparse_publication_workspace",
     "allocate_avc_sparse_reference_workspace",
     "allocate_avc_sparse_publication_scratch",
     "allocate_avc_sparse_sample_workspace",
     "bind_avc_sparse_publication_workspace",
     "decode_avc_sparse_coefficients_out",
-    "publish_avc_sparse_coefficients_from_samples_out",
     "prepare_avc_sparse_reference_program_out",
-    "reconstruct_avc_sparse_sample_program_out",
 ]

@@ -90,6 +90,7 @@ def avc_query_child_moments_out(
         relation.valid,
         relation.contribution_query_ids,
         relation.contribution_unique_rows,
+        relation.contribution_bounds,
         relation.contribution_count,
         relation.unique_macroblock_keys,
         sample_program.identity_hash_keys,

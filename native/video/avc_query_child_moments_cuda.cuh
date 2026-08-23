@@ -17,6 +17,7 @@ struct AvcQueryChildMomentProgram {
   std::int64_t query_capacity;
   const std::int64_t* contribution_query_ids;
   const std::int64_t* contribution_unique_rows;
+  const std::int32_t* contribution_bounds;
   const std::int64_t* query_unique_keys;
   std::int64_t query_unique_capacity;
   const float* color_transform;
@@ -69,14 +70,13 @@ __device__ inline void avc_accumulate_query_child_moment_warp(
   }
   const int macroblock_y = address / macroblock_width;
   const int macroblock_x = address - macroblock_y * macroblock_width;
-  const int row_begin = max(
-      program.query_bounds[query * 4],macroblock_y * 16);
-  const int column_begin = max(
-      program.query_bounds[query * 4 + 1],macroblock_x * 16);
-  const int row_terminal = min(
-      program.query_bounds[query * 4 + 2],macroblock_y * 16 + 16);
-  const int column_terminal = min(
-      program.query_bounds[query * 4 + 3],macroblock_x * 16 + 16);
+  const int row_begin = program.contribution_bounds[contribution * 4];
+  const int column_begin =
+      program.contribution_bounds[contribution * 4 + 1];
+  const int row_terminal =
+      program.contribution_bounds[contribution * 4 + 2];
+  const int column_terminal =
+      program.contribution_bounds[contribution * 4 + 3];
   const int height = max(row_terminal - row_begin,0);
   const int width = max(column_terminal - column_begin,0);
   const int area = height * width;

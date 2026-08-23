@@ -17,7 +17,18 @@
 namespace attn_demo::video {
 namespace {
 
-constexpr int kAvcQueuedRequirement = 1 << 8;
+constexpr int kAvcDependencyPhaseCount = 3;
+constexpr int kAvcQueuedRequirementShift = 8;
+
+__device__ inline int avc_requirement_for_phase(int phase) {
+  return phase == 0 ? kAvcPredeblockSamples
+      : (phase == 1 ? kAvcFilterSamples : kAvcDeblockedSamples);
+}
+
+__device__ inline int avc_phase_for_requirement(int requirement) {
+  return requirement == kAvcPredeblockSamples ? 0
+      : (requirement == kAvcFilterSamples ? 1 : 2);
+}
 
 struct AvcDependencyClosure {
   std::int64_t* hash_keys;
@@ -54,19 +65,21 @@ struct AvcDependencyClosureEmitter {
         closure.unique_capacity,nullptr,closure.status,
         &inserted);
     if (unique < 0) return;
+    if (inserted) closure.unique_program_rows[unique] = topology_row;
     const int prior = atomicOr(
         closure.unique_sample_requirements + unique,sample_requirement);
-    const bool changed = inserted ||
-        (prior & sample_requirement) != sample_requirement;
-    if (changed) {
+    if ((prior & sample_requirement) == 0) {
+      const int phase = avc_phase_for_requirement(sample_requirement);
+      const int queued_requirement =
+          sample_requirement << kAvcQueuedRequirementShift;
       const int queued = atomicOr(
           closure.processed_sample_requirements + unique,
-          kAvcQueuedRequirement);
-      if ((queued & kAvcQueuedRequirement) == 0) {
-        device_transition_enqueue(queue,unique);
+          queued_requirement);
+      if ((queued & queued_requirement) == 0) {
+        device_transition_enqueue(
+            queue,unique * kAvcDependencyPhaseCount + phase);
       }
     }
-    if (inserted) closure.unique_program_rows[unique] = topology_row;
   }
 };
 
@@ -83,38 +96,47 @@ struct AvcDependencyClosureProgram {
   }
 
   __device__ inline void initialize(std::int64_t slot) const {
-    atomicOr(
-        closure.processed_sample_requirements + slot,
-        kAvcQueuedRequirement);
+    const std::int64_t unique = slot / kAvcDependencyPhaseCount;
+    const int phase = static_cast<int>(slot % kAvcDependencyPhaseCount);
+    const int requirement = avc_requirement_for_phase(phase);
+    if ((closure.unique_sample_requirements[unique] & requirement) != 0) {
+      atomicOr(
+          closure.processed_sample_requirements + unique,
+          requirement << kAvcQueuedRequirementShift);
+    }
   }
 
   __device__ inline void initialize_control() const {}
 
   __device__ inline bool operator()(
-      std::int64_t unique,
+      std::int64_t task,
       DeviceTransitionQueue queue) const {
+    const std::int64_t unique = task / kAvcDependencyPhaseCount;
+    const int phase = static_cast<int>(task % kAvcDependencyPhaseCount);
     if (unique < 0 || unique >= closure.unique_capacity) {
       atomicMax(closure.status,4);
       return false;
     }
+    const int requirement = avc_requirement_for_phase(phase);
+    const int queued_requirement = requirement << kAvcQueuedRequirementShift;
     atomicAnd(
         closure.processed_sample_requirements + unique,
-        ~kAvcQueuedRequirement);
-    const int requirement = closure.unique_sample_requirements[unique];
+        ~queued_requirement);
+    if ((closure.unique_sample_requirements[unique] & requirement) == 0) {
+      return false;
+    }
     const int processed = atomicOr(
         closure.processed_sample_requirements + unique,requirement);
-    const int pending = requirement & ~processed;
+    if ((processed & requirement) != 0) return false;
     AvcDependencyClosureEmitter emitter{
         closure,dependency_view.samples,queue};
-    if ((pending & kAvcPredeblockSamples) != 0) {
+    if (phase == 0) {
       enumerate_avc_sample_task_dependencies(
           unique,kAvcReconstructPhase,dependency_view,&emitter);
-    }
-    if ((pending & kAvcFilterSamples) != 0) {
+    } else if (phase == 1) {
       enumerate_avc_sample_task_dependencies(
           unique,kAvcFilterPhase,dependency_view,&emitter);
-    }
-    if ((pending & kAvcDeblockedSamples) != 0) {
+    } else {
       enumerate_avc_sample_task_dependencies(
           unique,kAvcFinalizePhase,dependency_view,&emitter);
     }
@@ -181,7 +203,8 @@ void close_avc_prediction_dependencies_cuda_out(
           processed_sample_requirements.numel() == unique_keys.numel() &&
           transition_rows.is_cuda() &&
           transition_rows.scalar_type() == at::kLong &&
-          transition_rows.numel() == unique_keys.numel() &&
+          transition_rows.numel() ==
+              unique_keys.numel() * kAvcDependencyPhaseCount &&
           transition_sequence.is_cuda() &&
           transition_sequence.scalar_type() == at::kLong &&
           transition_sequence.numel() == unique_keys.numel() &&
@@ -247,7 +270,7 @@ void close_avc_prediction_dependencies_cuda_out(
   launch_device_transition_program(
       program,transitions,
       DeviceTransitionInitialCount{
-          unique_count.data_ptr<std::int64_t>(),0,1},
+          unique_count.data_ptr<std::int64_t>(),0,kAvcDependencyPhaseCount},
       static_cast<int>(worker_blocks),stream);
 }
 

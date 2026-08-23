@@ -25,9 +25,9 @@ class VideoSparseQueryWorkspace(NamedTuple):
     packet_image_sizes: torch.Tensor
     active_document_count: torch.Tensor
     active_scale_count: torch.Tensor
-    publish_topology: torch.Tensor
     work: RasterWorkRelation
     queries: AvcMomentQueryWorkspace
+    transition_capacity: int
 
 
 def _compile_query_geometry(
@@ -41,7 +41,7 @@ def _compile_query_geometry(
     minimum_levels: int,
     cells_per_brick: int,
     device: torch.device,
-) -> tuple[torch.Tensor, torch.Tensor, RasterWorkRelation, int]:
+) -> tuple[torch.Tensor, torch.Tensor, RasterWorkRelation]:
     level = coefficient_level_for_image(
         image_height,
         image_width,
@@ -62,7 +62,7 @@ def _compile_query_geometry(
         cells_per_brick=cells_per_brick,
         device=device,
     )
-    return image_sizes, levels, plan.work, plan.contribution_capacity
+    return image_sizes, levels, plan.work
 
 
 def _allocate_query_relation(
@@ -77,6 +77,7 @@ def _allocate_query_relation(
     query_work_capacity: int,
     contribution_capacity: int,
     unique_capacity: int,
+    transition_capacity: int,
 ) -> VideoSparseQueryWorkspace:
     device = reference.device
     document_count = image_sizes_cpu.shape[0]
@@ -100,7 +101,6 @@ def _allocate_query_relation(
         active_scale_count=torch.tensor(
             scale_count, dtype=torch.int64, device=device
         ),
-        publish_topology=torch.ones((), dtype=torch.uint8, device=device),
         work=work,
         queries=allocate_avc_moment_query_workspace(
             reference,
@@ -110,6 +110,7 @@ def _allocate_query_relation(
             contribution_capacity=contribution_capacity,
             unique_macroblock_capacity=unique_capacity,
         ),
+        transition_capacity=transition_capacity,
     )
 
 
@@ -125,10 +126,12 @@ def allocate_video_sparse_query_workspace(
     target_coarsest_dimension: int,
     minimum_levels: int,
     cells_per_brick: int,
+    correction_row_capacity: int,
+    correction_work_capacity: int,
 ) -> VideoSparseQueryWorkspace:
     """Allocate batch-local moment queries and actual contribution carriers."""
 
-    image_sizes, levels, work, contribution_capacity = _compile_query_geometry(
+    image_sizes, levels, work = _compile_query_geometry(
         document_count=document_count,
         image_height=image_height,
         image_width=image_width,
@@ -138,9 +141,6 @@ def allocate_video_sparse_query_workspace(
         minimum_levels=minimum_levels,
         cells_per_brick=cells_per_brick,
         device=reference.device,
-    )
-    macroblocks = (
-        (image_height + 15) // 16 * (image_width + 15) // 16
     )
     query_capacity = max(work.group_ids.numel() * cells_per_brick * 4, 1)
     return _allocate_query_relation(
@@ -152,58 +152,13 @@ def allocate_video_sparse_query_workspace(
         scale_count=scale_count,
         cells_per_brick=cells_per_brick,
         query_work_capacity=max(work.group_ids.numel(), 1),
-        contribution_capacity=max(contribution_capacity, 1),
-        unique_capacity=max(
-            min(packet_count * macroblocks, contribution_capacity), 1
-        ),
-    )
-
-
-def allocate_video_sparse_sample_demand_workspace(
-    reference: torch.Tensor,
-    *,
-    document_count: int,
-    packet_count: int,
-    image_height: int,
-    image_width: int,
-    coefficient_budget: int,
-    scale_count: int,
-    target_coarsest_dimension: int,
-    minimum_levels: int,
-    cells_per_brick: int,
-) -> VideoSparseQueryWorkspace:
-    """Allocate keyed closure roots without any per-quadrant carriers."""
-
-    image_sizes, levels, work, _contribution_capacity = _compile_query_geometry(
-        document_count=document_count,
-        image_height=image_height,
-        image_width=image_width,
-        coefficient_budget=coefficient_budget,
-        scale_count=scale_count,
-        target_coarsest_dimension=target_coarsest_dimension,
-        minimum_levels=minimum_levels,
-        cells_per_brick=cells_per_brick,
-        device=reference.device,
-    )
-    macroblocks_per_packet = (
-        (image_height + 15) // 16 * (image_width + 15) // 16
-    )
-    return _allocate_query_relation(
-        reference,
-        image_sizes_cpu=image_sizes,
-        levels_cpu=levels,
-        work=work,
-        packet_count=packet_count,
-        scale_count=scale_count,
-        cells_per_brick=cells_per_brick,
-        query_work_capacity=1,
-        contribution_capacity=1,
-        unique_capacity=max(packet_count * macroblocks_per_packet, 1),
+        contribution_capacity=max(correction_work_capacity, 1),
+        unique_capacity=max(correction_row_capacity, 1),
+        transition_capacity=query_capacity + max(correction_work_capacity, 1),
     )
 
 
 __all__ = [
     "VideoSparseQueryWorkspace",
     "allocate_video_sparse_query_workspace",
-    "allocate_video_sparse_sample_demand_workspace",
 ]

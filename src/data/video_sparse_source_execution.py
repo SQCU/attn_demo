@@ -20,16 +20,16 @@ from .video_sparse_prepared_window import (
     prepare_video_sparse_superwindow,
     video_sparse_prepared_superwindow_signature,
 )
-from .video_sparse_superwindow import stage_video_sparse_sample_superwindow
+from .video_sparse_superwindow import stage_video_sparse_program_superwindow
 
 
-def plan_sample_ids(source, sample_ids: torch.Tensor, scale_count: int) -> None:
+def plan_sample_ids(source, sample_ids: torch.Tensor) -> None:
     """Compile one future PDF and prime its exact two-slot high-water plan."""
 
     if source.resident_horizon is not None:
         release_video_sparse_horizon(source.resident_horizon)
         source.resident_horizon = None
-        source.sample_superwindows = (None, None)
+        source.program_superwindows = (None, None)
     coefficient_budget = int(source.rejection_family.budget_bounds[1])
     reference = torch.empty((), dtype=torch.uint8, device=source.device)
     plan = compile_direct_video_source_plan(
@@ -75,20 +75,19 @@ def plan_sample_ids(source, sample_ids: torch.Tensor, scale_count: int) -> None:
     )
     program_count = plan.decoding.slot_demand_offsets.numel() - 1
     if program_count > 0:
-        issue_sample_superwindow(source, 0, scale_count)
+        issue_program_superwindow(source, 0)
     if program_count > 1:
-        issue_sample_superwindow(source, 1, scale_count)
+        issue_program_superwindow(source, 1)
 
 
-def issue_sample_superwindow(
+def issue_program_superwindow(
     source,
     program_slot: int,
-    scale_count: int,
 ) -> VideoSparsePreparedSuperwindow:
-    """Fill one borrowed slot by the compiled sample/publication composition."""
+    """Fill one borrowed slot with its resident syntax/reference program."""
 
     physical = program_slot % 2
-    existing = source.sample_superwindows[physical]
+    existing = source.program_superwindows[physical]
     if existing is not None and existing.program_slot == program_slot:
         return existing
     resident, source.resident_horizon = claim_video_sparse_horizon_group(
@@ -97,27 +96,15 @@ def issue_sample_superwindow(
     packet_capacity = source.resident_horizon.ring.slots[
         physical
     ].properties.packet_capacity
-    # Each physical program slot already owns the producer stream which lowers
-    # its encoded program.  Sample reconstruction is the direct continuation
-    # of that program and must remain on the same stream.  Running both
-    # parities on ``source.stream`` serialized the entire double buffer and put
-    # the second reconstruction ahead of the first coefficient publication.
+    # Reference resolution is the direct continuation of syntax lowering and
+    # remains on the physical program slot's producer stream.
     producer_stream = source.resident_horizon.ring.slots[
         physical
     ].producer_stream
     with torch.cuda.device(source.device), torch.cuda.stream(producer_stream):
         signature = video_sparse_prepared_superwindow_signature(
             resident,
-            source.corpus,
-            coefficient_budget=int(
-                source.rejection_family.budget_bounds[1]
-            ),
-            scale_count=scale_count,
-            target_coarsest_dimension=source.target_coarsest_dimension,
-            minimum_levels=source.minimum_levels,
-            cells_per_brick=source.serialization.cells_per_brick,
             packet_capacity=packet_capacity,
-            sample_document_capacity=source.program_window_documents,
         )
         reusable = (
             existing
@@ -125,38 +112,24 @@ def issue_sample_superwindow(
             and existing.physical_signature == signature
             else None
         )
-        sample = stage_video_sparse_sample_superwindow(
+        program = stage_video_sparse_program_superwindow(
             resident,
             source.corpus,
-            coefficient_budget=int(source.rejection_family.budget_bounds[1]),
-            scale_count=scale_count,
-            target_coarsest_dimension=source.target_coarsest_dimension,
-            minimum_levels=source.minimum_levels,
-            cells_per_brick=source.serialization.cells_per_brick,
-            packet_capacity=packet_capacity,
-            document_capacity=source.program_window_documents,
-            prior=None if reusable is None else reusable.sample,
+            prior=None if reusable is None else reusable.program,
         )
         window = prepare_video_sparse_superwindow(
             resident,
-            sample,
+            program,
             source.plan.decoding,
-            source.corpus,
-            coefficient_budget=int(source.rejection_family.budget_bounds[1]),
-            scale_count=scale_count,
-            target_coarsest_dimension=source.target_coarsest_dimension,
-            minimum_levels=source.minimum_levels,
-            cells_per_brick=source.serialization.cells_per_brick,
             prior=reusable,
             packet_capacity=packet_capacity,
-            sample_document_capacity=source.program_window_documents,
         )
-    source.sample_superwindows = (
-        (window, source.sample_superwindows[1])
+    source.program_superwindows = (
+        (window, source.program_superwindows[1])
         if physical == 0
-        else (source.sample_superwindows[0], window)
+        else (source.program_superwindows[0], window)
     )
     return window
 
 
-__all__ = ["issue_sample_superwindow", "plan_sample_ids"]
+__all__ = ["issue_program_superwindow", "plan_sample_ids"]
