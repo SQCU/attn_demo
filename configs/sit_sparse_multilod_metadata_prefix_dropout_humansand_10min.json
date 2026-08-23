@@ -1,0 +1,24 @@
+{
+  "experiment_configuration": "configs/sit_sparse_multilod_fit_coupled_prefix_dropout_humansand_10min.json",
+  "name": "sit_sparse_multilod_metadata_prefix_dropout_humansand_10min",
+  "metadata_prefix_dropout_campaign": {
+    "role": "metadata_learned_stage_prefix_candidate",
+    "reference_configuration": "configs/sit_sparse_multilod_fit_coupled_prefix_dropout_humansand_10min.json",
+    "comparison": "iso_wallclock_600_seconds",
+    "execution_path": "tools/train_sit_sparse_multilod.py then tools/eval_sit_sparse_multilod_checkpoint.py"
+  },
+  "model": {
+    "metadata_rvq": {
+      "rate_adaptive_stages": true
+    }
+  },
+  "checkpoint": {
+    "directory": "runs/sit_sparse_multilod_metadata_prefix_dropout_humansand_10min"
+  },
+  "telemetry": {
+    "path": "runs/sit_sparse_multilod_metadata_prefix_dropout_humansand_10min/training.jsonl"
+  },
+  "evaluation": {
+    "output_directory": "figures/training_evidence/sit_sparse_multilod_metadata_prefix_dropout_humansand_10min"
+  }
+}

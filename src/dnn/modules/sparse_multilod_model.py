@@ -1155,9 +1155,26 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         source_execution = prepared.source_execution
         ground_truth = prepared.ground_truth_coefficients
         geometry = self._geometry_header(prepared)
+        metadata_document_stage_counts = None
+        if self.config.metadata_rvq_rate_adaptive_stages:
+            document_count = (
+                prepared.metadata_rvq_rows.document_row_offsets.shape[0] - 1
+            )
+            omitted_route_stages = (
+                self.config.epsilon_ztc_field.rvq_stage_count
+                - sparsity_operands.a_rvq_active_stage_counts[
+                    :document_count
+                ].to(torch.int64)
+            )
+            metadata_document_stage_counts = torch.clamp(
+                self.config.metadata_rvq_stage_count - omitted_route_stages,
+                min=1,
+                max=self.config.metadata_rvq_stage_count,
+            )
         metadata = self.encoder.tokenize_metadata_rows(
             prepared.metadata_rvq_rows,
             residual_emission=prepared.metadata_residual_flags,
+            document_stage_counts=metadata_document_stage_counts,
         )
         metadata = self._metadata_token_arena(
             metadata,

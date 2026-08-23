@@ -6,6 +6,7 @@ from collections.abc import Mapping
 import json
 import math
 import statistics
+import time
 from pathlib import Path
 from typing import cast
 
@@ -354,6 +355,7 @@ def evaluate_checkpoint_envelope(
 ) -> Path:
     """Evaluate one sparse checkpoint through its public encode/decode ABI."""
 
+    evaluation_wallclock_started = time.perf_counter()
     configuration = cast(Mapping[str, object], envelope["configuration"])
     evaluation = resolve_evaluation_configuration(
         cast(Mapping[str, object], configuration["evaluation"]),
@@ -481,6 +483,8 @@ def evaluate_checkpoint_envelope(
         # _evaluation_source_configuration): pin every document's count
         # budget so quality can be reported per rate point.
         prepared.rejection_budget.fill_(int(pinned_budget))
+    evaluation_memory_baseline_bytes = torch.cuda.memory_allocated(device)
+    torch.cuda.reset_peak_memory_stats(device)
     started = torch.cuda.Event(enable_timing=True)
     finished = torch.cuda.Event(enable_timing=True)
     with torch.no_grad():
@@ -806,6 +810,69 @@ def evaluate_checkpoint_envelope(
     reported_training_state["presented_images_seen"] = (
         reported_training_state.pop("images_seen")
     )
+    evaluation_peak_memory_bytes = torch.cuda.max_memory_allocated(device)
+    evaluation_wallclock_seconds = (
+        time.perf_counter() - evaluation_wallclock_started
+    )
+    admission_receipt = {
+        "campaign_identity": {
+            "configuration_name": str(configuration["name"]),
+            "registration": configuration.get(
+                "cell_major_admission_campaign"
+            ),
+            "scalar_order": scalar_order,
+            "evaluation_profile": evaluation_profile,
+        },
+        "charged_token_rates": {
+            "unit": "tokens_per_document",
+            "metadata_tokens_by_document": metadata_transport[
+                "token_counts_by_document"
+            ],
+            "route_tokens_by_document": route_counts,
+            "target_route_rows_by_document_and_scale": target_counts,
+            "decoded_route_rows_by_document_and_scale": decoded_counts,
+            "coefficient_tokens_by_complete_content_scales": [
+                {
+                    "complete_scales": rate,
+                    "tokens_by_document": [
+                        sum(row[:rate]) for row in decoded_counts
+                    ],
+                }
+                for rate in rates
+            ],
+        },
+        "quality_measure_paths": {
+            "reconstruction_correlation": (
+                "image_statistics_by_complete_content_scales/"
+                "*/spatial_correlation"
+            ),
+            "reconstruction_histogram_w1": (
+                "image_statistics_by_complete_content_scales/"
+                "*/color_histogram_w1"
+            ),
+        },
+        "execution_resources": {
+            "wallclock_measurement_span": (
+                "checkpoint_envelope_evaluation_before_eval_json_write"
+            ),
+            "wallclock_seconds": evaluation_wallclock_seconds,
+            "documents_per_wallclock_second": (
+                document_count / evaluation_wallclock_seconds
+            ),
+            "memory_measurement_span": (
+                "public_model_execution_through_terminal_receipt_relations"
+            ),
+            "device_memory_baseline_bytes": (
+                evaluation_memory_baseline_bytes
+            ),
+            "peak_device_memory_bytes": evaluation_peak_memory_bytes,
+            "peak_device_memory_delta_bytes": max(
+                0,
+                evaluation_peak_memory_bytes
+                - evaluation_memory_baseline_bytes,
+            ),
+        },
+    }
     report = {
         "format": REPORT_FORMAT,
         "checkpoint": str(path),
@@ -833,6 +900,7 @@ def evaluate_checkpoint_envelope(
                 document_count / device_evaluation_seconds
             ),
         },
+        "cell_major_admission_receipt": admission_receipt,
         "evaluation_shape": terminal["evaluation_shape"],
         "evaluation_shapes": terminal["native_shapes"],
         "source_native_shapes": [

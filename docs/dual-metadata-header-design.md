@@ -16,8 +16,8 @@ complete ordered token series to the A/B estimator prefix.  Commit `6c8f2c02`
 is the statically reviewed integration tranche that admits an opaque packed source-row
 operand: spinner contributes
 an exact-residual pose row, while sources without an opted-in program publish
-zero rows.  It remains incomplete as an end-to-end gauge claim because spinner
-still makes a same-shape raster stack and no token program is recovered for
+zero rows.  The current follow-up emits flat spinner candidate rows directly.
+It remains incomplete as an end-to-end gauge claim because no token program is recovered for
 synthesis.  Chirp and gauged-lifting remain named coefficient-mechanics
 ablations, not learned-token integration.
 

@@ -215,21 +215,35 @@ class ContinuousSITEncoder(nn.Module):
         self,
         metadata_rows: PackedIntegerDescriptorRows,
         residual_emission: torch.Tensor | None = None,
+        document_stage_counts: torch.Tensor | None = None,
     ) -> PackedIntegerMetadataTokens:
         """Encode an already packed descriptor with the configured rate law.
 
-        Every row uses the one learned RVQ grammar.  ``residual_emission``
-        retains the exact sparse residual for parser-critical rows after
-        their active learned-stage prefix; it never substitutes a separate
-        literal carrier or demotes those rows to zero learned stages.
+        Every row uses the one learned RVQ grammar.  When present,
+        ``document_stage_counts`` is expanded through the ragged document
+        rows so prefix dropout has the same rate for every row in that
+        document.  ``residual_emission`` retains the exact sparse residual
+        for parser-critical rows after their active learned-stage prefix; it
+        never substitutes a separate literal carrier or demotes those rows
+        to zero learned stages.
         """
 
         values = metadata_rows.values
-        stage_counts = torch.full(
-            (values.shape[0],),
-            self.config.metadata_rvq_stage_count,
-            dtype=torch.int64,
-            device=values.device,
+        stage_counts = (
+            torch.full(
+                (values.shape[0],),
+                self.config.metadata_rvq_stage_count,
+                dtype=torch.int64,
+                device=values.device,
+            )
+            if document_stage_counts is None
+            else torch.repeat_interleave(
+                document_stage_counts.to(
+                    device=values.device,
+                    dtype=torch.int64,
+                ),
+                metadata_rows.document_row_offsets.diff(),
+            )
         )
         exact_rows = (
             torch.full(

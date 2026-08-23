@@ -18,8 +18,10 @@ estimator-prefix consumption.  Commit `6c8f2c02` is the statically reviewed
 integration tranche that also carries a spinner pose program through an opaque packed
 source-row operand.  These paths have not been executed.  The tranche does not select
 or synthesize a chirp/gauged-lifting sparse source, recover token programs for
-synthesis, or remove spinner's raster-stack blocker.  Chirp consequently
-remains mechanics-only, including the adverse and degenerate results below.
+synthesis, or establish an end-to-end gauge basis.  A subsequent statically
+reviewed source change removes spinner's same-shape raster batch, but does not
+alter those gauge/chirp blockers.  Chirp consequently remains
+mechanics-only, including the adverse and degenerate results below.
 
 Construction: 2-D chirplet gauged lifting = (exact pose gauge:
 Paeth three-shear + signed-permutation quarter turn, hoisted to

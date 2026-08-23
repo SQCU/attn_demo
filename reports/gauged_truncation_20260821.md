@@ -13,10 +13,11 @@ packed source-owned metadata-row operand.  Spinner publishes one device
 resident, exact-residual pose row per document; the same 1/256 pose literals
 drive spinner rendering and enter learned ragged RVQ metadata framing.  The
 ordered header prefix is implemented but has not been executed.
-This remains partial integration: spinner still constructs a same-shape raster
-batch with `frames=[]; torch.stack(frames)`, and no decoded token program is
-recovered for gauged synthesis.  The receipt-level gauge metadata below is
-therefore mechanics evidence, not proof of end-to-end token transport.
+The current statically reviewed follow-up emits flat candidate rows without a
+same-shape document raster batch, but no decoded token program is recovered
+for gauged synthesis.  The
+receipt-level gauge metadata below is therefore mechanics evidence, not proof
+of end-to-end token transport.
 
 ## Registered predictions (committed BEFORE any run, 2026-08-21)
 

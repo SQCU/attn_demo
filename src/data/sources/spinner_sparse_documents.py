@@ -269,7 +269,29 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
     count = staged.document_count
     width = 3 * channels * cpb
 
-    frames = []
+    scale_starts = []
+    scale_bricks = []
+    total = 0
+    for scale in range(levels + 1):
+        exponent = levels if scale <= 1 else levels - scale + 1
+        grid = size >> exponent
+        bricks = -(-(grid * grid) // cpb)
+        scale_starts.append(total)
+        scale_bricks.append(bricks)
+        rows = count * bricks
+        start = total
+        total += rows
+        workspace.candidate_document_ids[start:total].copy_(
+            torch.arange(count, dtype=torch.int64, device=device).repeat_interleave(
+                bricks
+            )
+        )
+        workspace.candidate_scale_ids[start:total].fill_(scale)
+        workspace.candidate_ordinals[start:total].copy_(
+            torch.arange(bricks, dtype=torch.int64, device=device).repeat(count)
+        )
+    workspace.candidate_values[:total].zero_()
+
     for document in range(count):
         frame = _render_frame(
             size,
@@ -277,119 +299,72 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
             public_metadata_values[document],
             device,
         )
-        frames.append(frame)
-    raster = torch.stack(frames, dim=0)  # [D, H, W, C] float32
+        plane = frame.permute(2, 0, 1)
+        for exponent in range(1, levels + 1):
+            span = 1 << exponent
+            grid = size >> exponent
+            scale = levels - exponent + 1
+            quads = plane.view(channels, grid, 2, grid, 2)
+            child_sums = torch.stack(
+                (
+                    quads[:, :, 0, :, 0],
+                    quads[:, :, 0, :, 1],
+                    quads[:, :, 1, :, 0],
+                    quads[:, :, 1, :, 1],
+                ),
+                dim=1,
+            ).permute(2, 3, 1, 0).reshape(grid * grid, 4, channels)
+            cells = grid * grid
+            approximation = torch.empty(
+                cells, channels, dtype=torch.float32, device=device
+            )
+            details = torch.empty(
+                cells, 3, channels, dtype=torch.float32, device=device
+            )
+            haar_coefficients_from_child_moments(
+                child_sums.to(torch.float32),
+                torch.full(
+                    (cells,), span, dtype=torch.float32, device=device
+                ),
+                approximation,
+                details,
+            )
+            bricks = scale_bricks[scale]
+            brick_rows = details.view(cells, 3, channels)[
+                source.morton_order(grid)
+            ].view(bricks, cpb, 3, channels)
+            brick_rows = (
+                brick_rows
+                if source.scalar_order == "cell_major_component_minor"
+                else brick_rows.permute(0, 2, 3, 1)
+            ).reshape(bricks, width)
+            start = scale_starts[scale] + document * bricks
+            workspace.candidate_values[start : start + bricks].copy_(brick_rows)
+            plane = plane.view(
+                channels,
+                grid,
+                2,
+                grid,
+                2,
+            ).sum(dim=(2, 4))
 
-    # Exact child-sum pyramid: sums[e] holds cell sums at span 2**e.
-    sums = [raster.permute(0, 3, 1, 2)]  # [D, C, H, W] span-1 sums
-    for _ in range(levels):
-        previous = sums[-1]
-        pooled = previous.view(
-            previous.shape[0],
-            previous.shape[1],
-            previous.shape[2] // 2,
-            2,
-            previous.shape[3] // 2,
-            2,
-        ).sum(dim=(3, 5))
-        sums.append(pooled)
-
-    rows_values = []
-    rows_documents = []
-    rows_scales = []
-    rows_ordinals = []
-    documents = torch.arange(count, dtype=torch.int64, device=device)
-
-    # Scale 0: approximation at the coarsest span.
-    coarse_grid = size >> levels
-    span = 1 << levels
-    coarse = sums[levels] / span  # orthonormal approximation [D, C, g, g]
-    order = source.morton_order(coarse_grid)
-    coarse_cells = coarse.reshape(count, channels, coarse_grid * coarse_grid)
-    coarse_cells = coarse_cells[:, :, order]  # morton cell order
-    bricks0 = -(-(coarse_grid * coarse_grid) // cpb)
-    coarse_rows = coarse_cells.reshape(count, channels, bricks0, cpb)
-    coarse_rows = (
-        coarse_rows.permute(0, 2, 3, 1)
-        if source.scalar_order == "cell_major_component_minor"
-        else coarse_rows.permute(0, 2, 1, 3)
-    ).reshape(count * bricks0, channels * cpb)
-    padded = torch.zeros(
-        count * bricks0, width, dtype=torch.float32, device=device
-    )
-    padded[:, : channels * cpb] = coarse_rows
-    rows_values.append(padded)
-    rows_documents.append(documents.repeat_interleave(bricks0))
-    rows_scales.append(
-        torch.zeros(count * bricks0, dtype=torch.int64, device=device)
-    )
-    rows_ordinals.append(
-        torch.arange(bricks0, dtype=torch.int64, device=device).repeat(count)
-    )
-
-    # Detail scales 1..levels.
-    for scale in range(1, levels + 1):
-        exponent = levels - scale + 1
-        span = 1 << exponent
-        grid = size >> exponent
-        finer = sums[exponent - 1]  # [D, C, 2g, 2g] child sums
-        quads = finer.view(count, channels, grid, 2, grid, 2)
-        ul = quads[:, :, :, 0, :, 0]
-        ur = quads[:, :, :, 0, :, 1]
-        ll = quads[:, :, :, 1, :, 0]
-        lr = quads[:, :, :, 1, :, 1]
-        child_sums = torch.stack((ul, ur, ll, lr), dim=2)  # [D, C, 4, g, g]
-        child_sums = child_sums.permute(0, 3, 4, 2, 1).reshape(
-            count * grid * grid, 4, channels
+        coarse_grid = size >> levels
+        coarse_cells = plane.reshape(
+            channels, coarse_grid * coarse_grid
+        )[:, source.morton_order(coarse_grid)] / (1 << levels)
+        coarse_rows = coarse_cells.reshape(
+            channels, scale_bricks[0], cpb
         )
-        spans = torch.full(
-            (count * grid * grid,), span, dtype=torch.float32, device=device
-        )
-        approximation = torch.empty(
-            count * grid * grid, channels, dtype=torch.float32, device=device
-        )
-        details = torch.empty(
-            count * grid * grid, 3, channels, dtype=torch.float32, device=device
-        )
-        haar_coefficients_from_child_moments(
-            child_sums.to(torch.float32),
-            spans,
-            approximation,
-            details,
-        )
-        order = source.morton_order(grid)
-        node_details = details.view(count, grid * grid, 3, channels)
-        node_details = node_details[:, order]
-        bricks = -(-(grid * grid) // cpb)
-        brick_rows = node_details.view(count, bricks, cpb, 3, channels)
-        brick_rows = (
-            brick_rows.permute(0, 1, 2, 3, 4)
+        coarse_rows = (
+            coarse_rows.permute(1, 2, 0)
             if source.scalar_order == "cell_major_component_minor"
-            else brick_rows.permute(0, 1, 3, 4, 2)
-        ).reshape(count * bricks, width)
-        rows_values.append(brick_rows)
-        rows_documents.append(documents.repeat_interleave(bricks))
-        rows_scales.append(
-            torch.full(
-                (count * bricks,), scale, dtype=torch.int64, device=device
-            )
-        )
-        rows_ordinals.append(
-            torch.arange(bricks, dtype=torch.int64, device=device).repeat(
-                count
-            )
-        )
+            else coarse_rows.permute(1, 0, 2)
+        ).reshape(scale_bricks[0], channels * cpb)
+        coarse_start = scale_starts[0] + document * scale_bricks[0]
+        workspace.candidate_values[
+            coarse_start : coarse_start + scale_bricks[0], : channels * cpb
+        ].copy_(coarse_rows)
 
-    values = torch.cat(rows_values, dim=0)
-    document_ids = torch.cat(rows_documents, dim=0)
-    scale_ids = torch.cat(rows_scales, dim=0)
-    ordinals = torch.cat(rows_ordinals, dim=0)
-    total = values.shape[0]
-
-    workspace.candidate_values[:total].copy_(values)
-    workspace.candidate_document_ids[:total].copy_(document_ids)
-    workspace.candidate_scale_ids[:total].copy_(scale_ids)
-    workspace.candidate_ordinals[:total].copy_(ordinals)
     workspace.candidate_count.fill_(total)
 
     sparse_parseval_rms(
