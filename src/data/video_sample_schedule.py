@@ -16,6 +16,10 @@ class AvcSampleScheduleRelation(NamedTuple):
     ordered_task_rows: torch.Tensor
     task_count: torch.Tensor
     task_head: torch.Tensor
+    task_sequence: torch.Tensor
+    task_tail: torch.Tensor
+    task_outstanding: torch.Tensor
+    task_complete: torch.Tensor
     workspace: torch.Tensor
 
 
@@ -41,6 +45,10 @@ def allocate_avc_sample_schedule_relation(
         ordered_task_rows=torch.empty_like(unsorted_task_keys),
         task_count=torch.empty((), dtype=torch.int64, device=device),
         task_head=torch.empty((), dtype=torch.int64, device=device),
+        task_sequence=torch.empty_like(unsorted_task_keys),
+        task_tail=torch.empty((), dtype=torch.int64, device=device),
+        task_outstanding=torch.empty((), dtype=torch.int64, device=device),
+        task_complete=torch.empty((), dtype=torch.uint8, device=device),
         workspace=torch.empty(
             workspace_bytes, dtype=torch.uint8, device=device
         ),
