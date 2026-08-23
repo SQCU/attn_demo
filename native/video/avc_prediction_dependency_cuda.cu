@@ -266,7 +266,9 @@ void close_avc_prediction_dependencies_cuda_out(
       transition_rows.numel(),transition_complete.data_ptr<std::uint8_t>(),
       status.data_ptr<std::int32_t>()};
   launch_device_transition_program(
-      program,transitions,unique_count.data_ptr<std::int64_t>(),
+      program,transitions,
+      DeviceTransitionInitialCount{
+          unique_count.data_ptr<std::int64_t>(),0,1},
       static_cast<int>(worker_blocks),stream);
 }
 
