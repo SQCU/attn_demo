@@ -51,3 +51,6 @@
 11451	11572	1787462980768041692	attn_demo_video_decode_cuda.so	95da871bf504925e
 8	11070	1787463168007597721	avc_sample_reconstruction_cuda.cuda.o	ce12d0e7fcfd1ebf
 11070	11192	1787463179068807795	attn_demo_video_decode_cuda.so	95da871bf504925e
+9	10982	1787463772827084371	avc_sample_dependency_graph_cuda.cuda.o	d2c202d228fa654
+9	11265	1787463772828010827	avc_sample_reconstruction_cuda.cuda.o	ce12d0e7fcfd1ebf
+11265	11387	1787463784083298147	attn_demo_video_decode_cuda.so	8aad1a46b34f64ce
