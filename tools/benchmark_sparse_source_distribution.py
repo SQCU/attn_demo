@@ -70,9 +70,9 @@ def _measure_span(
     source_statistics = module.source_statistics(
         final_coefficients,
         (
-            final_coefficients.document_row_offsets[1:]
-            - final_coefficients.document_row_offsets[:-1]
-        ),
+            final_coefficients.scale_document_offsets[:, 1:]
+            - final_coefficients.scale_document_offsets[:, :-1]
+        ).sum(dim=0),
     )
     receipt = {
         "label": span.label,
