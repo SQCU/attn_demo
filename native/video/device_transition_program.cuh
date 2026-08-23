@@ -84,7 +84,7 @@ __device__ inline bool device_transition_dequeue(
 
 __device__ inline void device_transition_retire(
     DeviceTransitionQueue queue) {
-  if (atomicSub(queue.outstanding, 1ull) == 1ull) {
+  if (atomicAdd(queue.outstanding, ~0ull) == 1ull) {
     *queue.complete = 1;
   }
 }

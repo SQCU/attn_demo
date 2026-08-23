@@ -156,10 +156,10 @@ struct AvcReconstructionTransitionProgram {
           transforms,transform_capacity,unique);
     }
     __syncthreads();
-    if (threadIdx.x == 0 && atomicSub(
+    if (threadIdx.x == 0 && atomicAdd(
             reinterpret_cast<unsigned long long*>(
                 pending_rows + work_demand),
-            1ull) == 1ull) {
+            ~0ull) == 1ull) {
       ++waves[work_demand];
       device_transition_enqueue(
           queue,avc_reconstruction_control_token(work_demand));
