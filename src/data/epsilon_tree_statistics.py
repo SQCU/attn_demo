@@ -65,9 +65,9 @@ def reconstructed_epsilon_successor_targets(
 ) -> EpsilonSuccessorTargets:
     """Measure the reconstruction with the authoritative target row framing."""
 
-    scale_validity = cast(
+    scale_valid_counts = cast(
         tuple[torch.Tensor, ...],
-        training_context["scale_validity"],
+        training_context["scale_valid_counts"],
     )
     scale_document_offsets = cast(
         tuple[torch.Tensor, ...],
@@ -93,9 +93,9 @@ def reconstructed_epsilon_successor_targets(
         device=device,
     )
     scalar_counts = torch.zeros_like(square_sums)
-    for values, validity, offsets in zip(
+    for values, valid_counts, offsets in zip(
         predictions,
-        scale_validity,
+        scale_valid_counts,
         scale_document_offsets,
         strict=True,
     ):
@@ -109,7 +109,10 @@ def reconstructed_epsilon_successor_targets(
             row_counts,
             output_size=values.shape[0],
         )
-        valid = validity.to(torch.float32)
+        valid = (
+            torch.arange(values.shape[-1], device=device)[None, :]
+            < valid_counts[:, None]
+        ).to(torch.float32)
         square_sums.index_add_(
             0,
             document_ids,
@@ -141,16 +144,20 @@ def reconstructed_epsilon_successor_targets(
     )
     rate_ids = torch.zeros(total_rows, dtype=torch.int64, device=device)
     weights = torch.tensor((1, 2, 4, 8), dtype=torch.int64, device=device)
-    for rate, (values, valid, offsets, sequence_indices, cells) in enumerate(
+    for rate, (values, valid_counts, offsets, sequence_indices, cells) in enumerate(
         zip(
             predictions,
-            scale_validity,
+            scale_valid_counts,
             scale_document_offsets,
             scale_sequence_indices,
             cells_per_patch,
             strict=True,
         )
     ):
+        valid = (
+            torch.arange(values.shape[-1], device=device)[None, :]
+            < valid_counts[:, None]
+        )
         groups = values.shape[-1] // cells
         child_magnitude = (
             values.float()

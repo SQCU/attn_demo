@@ -4,16 +4,26 @@ User-directed redesign of data processing and embed/unembed, 2026-08-21.
 
 ## Scope correction (2026-08-22)
 
+### [ / ] 2026-08-22 channel-lane supersession
+
+Fixed-C matrix banks are deleted.  Exact RVQ geometry supplies per-document C
+to shared B/3B channel-lane projection banks; a learned recurrent channel
+embedding/unembedding ablation contracts those lanes back to one attention
+token per physical brick.  Physical channel capacity remains high-water
+storage only.  Component-major/model scalar-order
+is deleted; `cell_major_component_minor` is an archive-only refusal/rebuild
+identity tag, never a model or public-data option.  This implementation is
+uncommitted, unexecuted, and not fully reviewed.  The learned recurrence is a
+named `[ / ]` ablation, not a baseline admission; mixed-C/public-route seams
+may still remain.
+
 The fixed-count B=5/B=10 brick proposal is outside the current integration
 order and is not implemented.  Open-depth storage instead keeps one constant
 model-owned physical width and one retained physical brick row per content
 token at every scale.  The scalar ABI is explicit: approximation columns are
 `cell*C + channel`; detail columns are
-`cell*(3*C) + orientation*C + channel` for the cell-major candidate.
-`component_major_cell_minor` remains the approved planar reference and
-`cell_major_component_minor` remains a candidate pending its separate
-admission campaign.  No result in this document establishes that campaign or
-changes the baseline.
+`cell*(3*C) + orientation*C + channel`. This is the sole cell-major physical
+law; component-major storage is not a supported reference or artifact format.
 
 The later metadata-header commits (`5758964f`, `6361ece3`, `7ed2a94f`) do not
 change that scope: they add ragged metadata-prefix dropout, a source-owned
@@ -27,13 +37,13 @@ assumptions; it must not be read as a current layout contract.
 
 ## Diagnosis of the current layout
 
-cells_per_brick = 16 fixed at all scales; bricks are C channel-planar
-sub-pictures concatenated (48 floats at C=3) into hidden 512. Token
+cells_per_brick = 16 fixed at all scales; bricks retain each cell's complete
+channel vector (48 floats at C=3) before their projection. Token
 cost grows 4x per scale (measured dragon ladder ~16/16/42/136 per
 doc): a k=128 budget cannot cover scale 3; selectivity per marginal
 token is constant while information density grows with depth. The
-planar layout additionally fights cross-channel correlation,
-block-scaled numerics, and the 2:4 projection constraint.
+cell-major layout preserves complete partial cells for cross-channel
+correlation, block-scaled numerics, and the 2:4 projection constraint.
 
 ## The bricks-per-scale = B law
 
@@ -63,22 +73,17 @@ C is absorbed by matrix width. REJECTED: the earlier phi/sum-pool
 permutation-invariant over cells and therefore deletes intra-brick
 spatial arrangement (the amax mistake in embedding form).
 
-Planar-wart scope, corrected: a dense projection of a **full** row is
-permutation-equivalent: permuting the scalar columns and applying the inverse
-permutation to its weights preserves the function.  That equivalence does not
-hold for a counted partial row whose ABI selects the `column < valid_count`
-prefix, nor for structured paths — 2:4 sparsity tiles, blockwise fp4/fp8
-scales, or factorized banks.  In those cases scalar order determines which
-values are live or share a structure.  Cell-major is consequently an explicit
-candidate for partial valid-prefix and structured projections; planar remains
-the reference until the admission campaign is complete.  This is a layout
-contract correction, not an archive reinterpretation.
+Partial-row scope: the counted ABI selects the `column < valid_count` prefix.
+Cell-major makes that prefix end only between complete cells, including in
+structured paths — 2:4 sparsity tiles, blockwise fp4/fp8 scales, and
+factorized banks. This is a layout contract correction, not an archive
+reinterpretation.
 
 ## Campaign (queued after the in-flight purge/sweep agent reports)
 
 1. Per-scale brick law in serialization + pool-12 probe archive
    rebuild (B = 10; also try B = 5).
-2. Cell-atomic phi/psi projections replacing the planar brick
+2. Cell-atomic phi/psi projections for the mandatory cell-major brick
    projection.
 3. nanogpt-speedrun the counter-example: probe sweep on the new layout
    vs the old under the post-run-review gate; the demonstration

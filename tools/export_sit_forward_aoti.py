@@ -451,6 +451,10 @@ def main() -> None:
     model = build_codec(model_values, (48, 144), device=device, dtype=dtype).to(device).eval()
     if arguments.checkpoint is not None:
         envelope = torch.load(arguments.checkpoint, map_location="cpu", weights_only=False)
+        if envelope["format"] != "sit_sparse_multilod_training_v8_channel_lanes":
+            raise ValueError(
+                "checkpoint predates mandatory runtime channel lanes"
+            )
         model.load_state_dict(envelope["model_state"], strict=True)
     data_module = open_sparse_multilod_autoencoding_data_module(
         model_configuration=model_values, data_configuration=configuration["data"], device=device
@@ -475,6 +479,10 @@ def main() -> None:
                 data_module.metadata_token_capacity_per_document(
                     model.encoder.maximum_single_row_metadata_token_count
                 )
+            ),
+            channel_lane_capacity=model.channel_lane_capacity_for_reference(
+                coefficients.values,
+                row_capacity,
             ),
         )
         for name in ("eager", "aot")

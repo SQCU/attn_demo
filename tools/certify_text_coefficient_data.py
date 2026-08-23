@@ -175,7 +175,6 @@ def certify(configuration_path: Path) -> Path:
         encoder_tensors, training_context = data_module.prepare(
             (int(sample_key),)
         )
-        scale_values, _, _, _, _ = encoder_tensors
         target = cast(CoefficientBatch, training_context["target"])
         geometry = cast(
             SpectralDecoderGeometry,
@@ -183,7 +182,10 @@ def certify(configuration_path: Path) -> Path:
         )
         source_text = normalized_text(str(target.source_parameters[0].text))
         source_tokens = tokenizer.encode(source_text)
-        counts = tuple(int(scale.shape[0]) for scale in scale_values)
+        counts = tuple(
+            int(value)
+            for value in encoder_tensors.scale_offsets.diff().tolist()
+        )
         boundaries = tuple(np.cumsum(counts).tolist())
         total = boundaries[-1]
         requested = tuple(

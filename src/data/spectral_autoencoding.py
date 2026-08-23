@@ -33,6 +33,8 @@ from .model_tensor_packets import (
 )
 from .spectral_patches import (
     SpectralDecoderGeometry,
+    coefficient_layout_geometry,
+    coefficient_scale_shapes,
     prepare_spectral_patches,
     spectral_patch_grids,
 )
@@ -68,7 +70,7 @@ PreparedSpectralDecoderExecution = tuple[
     SpectralTrainingContext,
 ]
 SPECTRAL_FIELD_DOCUMENT_FORMAT = 1
-SPECTRAL_FIELD_SCHEMA_VERSION = 2
+SPECTRAL_FIELD_SCHEMA_VERSION = 3
 SPECTRAL_CARTESIAN_DOMAIN = 1
 SPECTRAL_COEFFICIENT_CHANNEL_GROUP = 1
 SPECTRAL_FLOAT_SCALAR_FORMAT = 1
@@ -143,7 +145,6 @@ def field_document_descriptor_from_coefficient_layout(
                 parameters=(
                     *_literal_text_coordinates(serialization.transform),
                     *_literal_text_coordinates(serialization.ordering),
-                    *_literal_text_coordinates(serialization.scalar_order),
                     *_literal_text_coordinates(patchification),
                 ),
             ),
@@ -362,24 +363,27 @@ def scale_fsq_likelihood_losses(
         tuple[torch.Tensor, ...],
         training_context["scale_document_offsets"],
     )
-    scale_validity = cast(
+    scale_valid_counts = cast(
         tuple[torch.Tensor, ...],
-        training_context["scale_validity"],
+        training_context["scale_valid_counts"],
     )
     documents = document_offsets.shape[0] - 1
     scale_losses = []
     position_losses = []
-    for prediction, expected, offsets, validity, companding_scale in zip(
+    for prediction, expected, offsets, valid_counts, companding_scale in zip(
         predictions,
         target_scale_values,
         scale_document_offsets,
-        scale_validity,
+        scale_valid_counts,
         companding_scales,
     ):
         row_loss = _factorized_fsq_excess_nll(
             prediction.to(dtype=accumulation_dtype),
             expected.to(dtype=accumulation_dtype),
-            validity,
+            torch.arange(
+                prediction.shape[-1],
+                device=prediction.device,
+            )[None, :] < valid_counts[:, None],
             levels=levels,
             temperature=temperature,
             companding_scale=(
@@ -453,9 +457,19 @@ def _companding_scales(
                 tuple[torch.Tensor, ...],
                 training_context["target_scale_values"],
             ),
-            scale_validity=cast(
-                tuple[torch.Tensor, ...],
-                training_context["scale_validity"],
+            scale_validity=tuple(
+                torch.arange(values.shape[-1], device=values.device)[None, :]
+                < counts[:, None]
+                for values, counts in zip(
+                    cast(
+                        tuple[torch.Tensor, ...],
+                        training_context["target_scale_values"],
+                    ),
+                    cast(
+                        tuple[torch.Tensor, ...],
+                        training_context["scale_valid_counts"],
+                    ),
+                )
             ),
             scale_document_offsets=scale_document_offsets,
             levels=levels,
@@ -556,14 +570,7 @@ def _spectral_layout_from_field_descriptor(
         serialization.parameters,
         position,
     )
-    if descriptor.schema_version == 1:
-        scalar_order = "component_major_cell_minor"
-    elif descriptor.schema_version == SPECTRAL_FIELD_SCHEMA_VERSION:
-        scalar_order, position = _take_literal_text(
-            serialization.parameters,
-            position,
-        )
-    else:
+    if descriptor.schema_version != SPECTRAL_FIELD_SCHEMA_VERSION:
         raise ValueError(
             "unsupported spectral field metadata schema "
             f"{descriptor.schema_version}"
@@ -579,7 +586,6 @@ def _spectral_layout_from_field_descriptor(
         levels=serialization.hierarchy_depth,
         cells_per_brick=serialization.block_shape[0],
         transform=transform,
-        scalar_order=scalar_order,
     )
     return (
         layout,
@@ -655,6 +661,90 @@ def spectral_decoder_geometry_from_metadata_rows(
             descriptors,
         )
     )
+    scale_document_offsets = tuple(
+        torch.tensor(offsets, dtype=torch.int64, device=device)
+        for offsets in scale_offsets_values
+    )
+    scale_valid_counts = []
+    scale_document_ids = []
+    scale_ids = []
+    scale_storage_widths = []
+    for scale, offsets in enumerate(scale_document_offsets):
+        counts = []
+        document_ids = torch.repeat_interleave(
+            torch.arange(
+                len(layouts),
+                dtype=torch.int64,
+                device=device,
+            ),
+            offsets.diff().to(torch.int64),
+        )
+        for document, layout in enumerate(layouts):
+            rows = int(offsets[document + 1] - offsets[document])
+            orientations = 1 if scale == 0 else 3
+            active_scale = min(scale, layout.levels)
+            shape = coefficient_scale_shapes(layout)[active_scale]
+            cells = (
+                cells_per_patch[scale]
+                if patchification == "morton_chunks"
+                else (
+                    shape[0]
+                    // per_document_grids[document][active_scale][0]
+                    * (
+                        shape[1]
+                        // per_document_grids[document][active_scale][1]
+                    )
+                )
+            )
+            live_cells = shape[0] * shape[1]
+            starts = torch.arange(rows, dtype=torch.int32, device=device) * cells
+            counts.append(
+                (live_cells - starts).clamp(min=0, max=cells)
+                * orientations
+                * layout.channels
+            )
+        scale_storage_widths.append(
+            max(
+                (
+                    cells_per_patch[scale]
+                    if patchification == "morton_chunks"
+                    else (
+                        coefficient_scale_shapes(layout)[min(scale, layout.levels)][0]
+                        // per_document_grids[document][min(scale, layout.levels)][0]
+                        * (
+                            coefficient_scale_shapes(layout)[min(scale, layout.levels)][1]
+                            // per_document_grids[document][min(scale, layout.levels)][1]
+                        )
+                    )
+                )
+                * (1 if scale == 0 else 3)
+                * layout.channels
+                for document, layout in enumerate(layouts)
+            )
+        )
+        scale_valid_counts.append(torch.cat(tuple(counts)))
+        scale_document_ids.append(document_ids)
+        scale_ids.append(torch.full_like(document_ids, scale))
+    source_to_sequence = torch.cat(
+        tuple(
+            torch.tensor(indices, dtype=torch.int64, device=device)
+            for indices in scale_sequence_indices_values
+        )
+    )
+    scale_offsets = torch.tensor(
+        [
+            0,
+            *(
+                sum(
+                    int(offsets[-1])
+                    for offsets in scale_document_offsets[: scale + 1]
+                )
+                for scale in range(scale_count)
+            ),
+        ],
+        dtype=torch.int64,
+        device=device,
+    )
     return SpectralDecoderGeometry(
         document_offsets=document_offsets,
         positions=torch.cat(
@@ -677,10 +767,19 @@ def spectral_decoder_geometry_from_metadata_rows(
         ),
         layouts=layouts,
         tokens_per_scale=tokens_per_scale,
-        scale_document_offsets=tuple(
-            torch.tensor(offsets, dtype=torch.int64, device=device)
-            for offsets in scale_offsets_values
+        scale_document_offsets=scale_document_offsets,
+        scale_valid_counts=tuple(scale_valid_counts),
+        scale_document_ids=tuple(scale_document_ids),
+        scale_ids=tuple(scale_ids),
+        coefficient_layout_geometry=coefficient_layout_geometry(
+            layouts,
+            device=device,
         ),
+        source_to_sequence=source_to_sequence,
+        scale_offsets=scale_offsets,
+        logical_row_count=scale_offsets[-1],
+        scale_storage_widths=tuple(scale_storage_widths),
+        physical_row_width=max(scale_storage_widths),
         cells_per_patch=cells_per_patch,
         patchification=patchification,
     )
@@ -712,11 +811,22 @@ def prepare_spectral_decoder_execution(
         metadata,
     )
     return (
-        (
-            prepared.attention.document_offsets,
-            prepared.attention.positions,
-            prepared.content_state_indices,
-            decoder_geometry.scale_sequence_indices,
+        DecoderExecutionTensorPacket(
+            document_offsets=prepared.attention.document_offsets,
+            positions=prepared.attention.positions,
+            content_state_indices=prepared.content_state_indices,
+            scale_sequence_indices=decoder_geometry.scale_sequence_indices,
+            valid_counts=torch.cat(decoder_geometry.scale_valid_counts),
+            document_ids=torch.cat(decoder_geometry.scale_document_ids),
+            scale_ids=torch.cat(decoder_geometry.scale_ids),
+            coefficient_layout_geometry=(
+                decoder_geometry.coefficient_layout_geometry
+            ),
+            source_to_sequence=decoder_geometry.source_to_sequence,
+            scale_offsets=decoder_geometry.scale_offsets,
+            logical_row_count=decoder_geometry.logical_row_count,
+            scale_storage_widths=decoder_geometry.scale_storage_widths,
+            physical_row_width=decoder_geometry.physical_row_width,
         ),
         {
             "metadata_rows": metadata_rows,
@@ -755,6 +865,15 @@ def _prepare_spectral_autoencoding(
         values.to(dtype=model_dtype) for values in patches.scale_values
     )
     framing = patches.framing
+    model_values = torch.cat(
+        tuple(
+            torch.nn.functional.pad(
+                values,
+                (0, framing.physical_row_width - values.shape[-1]),
+            )
+            for values in model_scale_values
+        )
+    )
     field_descriptors = tuple(
         field_document_descriptor_from_coefficient_layout(
             layout,
@@ -793,12 +912,20 @@ def _prepare_spectral_autoencoding(
         )
     )
     return (
-        (
-            model_scale_values,
-            framing.document_offsets,
-            framing.scale_sequence_indices,
-            metadata_rvq_rows.values,
-            metadata_rvq_rows.document_row_offsets,
+        EncoderTensorPacket(
+            values=model_values,
+            valid_counts=torch.cat(framing.scale_valid_counts),
+            document_ids=torch.cat(framing.scale_document_ids),
+            scale_ids=torch.cat(framing.scale_ids),
+            coefficient_layout_geometry=framing.coefficient_layout_geometry,
+            source_to_sequence=framing.source_to_sequence,
+            scale_offsets=framing.scale_offsets,
+            logical_row_count=framing.logical_row_count,
+            content_document_offsets=framing.document_offsets,
+            metadata_rvq_values=metadata_rvq_rows.values,
+            metadata_rvq_document_row_offsets=(
+                metadata_rvq_rows.document_row_offsets
+            ),
         ),
         {
             "target_scale_values": patches.scale_values,
@@ -806,8 +933,7 @@ def _prepare_spectral_autoencoding(
             "content_positions": framing.positions,
             "scale_document_offsets": framing.scale_document_offsets,
             "scale_sequence_indices": framing.scale_sequence_indices,
-            "scale_valid_coefficients": framing.scale_valid_coefficients,
-            "scale_validity": framing.scale_validity,
+            "scale_valid_counts": framing.scale_valid_counts,
             "target": target,
             "serialization": serialization,
             "field_descriptors": field_descriptors,
@@ -848,21 +974,25 @@ def scale_coefficient_reconstruction_losses(
         tuple[torch.Tensor, ...],
         training_context["scale_document_offsets"],
     )
-    scale_validity = cast(
+    scale_valid_counts = cast(
         tuple[torch.Tensor, ...],
-        training_context["scale_validity"],
+        training_context["scale_valid_counts"],
     )
     documents = document_offsets.shape[0] - 1
     scale_losses = []
-    for prediction, expected, offsets, validity in zip(
+    for prediction, expected, offsets, valid_counts in zip(
         predictions,
         target_scale_values,
         scale_document_offsets,
-        scale_validity,
+        scale_valid_counts,
     ):
         prediction = prediction.to(dtype=accumulation_dtype)
         expected = expected.to(dtype=accumulation_dtype)
-        valid = validity.to(dtype=accumulation_dtype)
+        valid = (
+            torch.arange(prediction.shape[-1], device=prediction.device)[
+                None, :
+            ] < valid_counts[:, None]
+        ).to(dtype=accumulation_dtype)
         row_counts = offsets.diff().to(torch.int64)
         document_ids = torch.repeat_interleave(
             torch.arange(

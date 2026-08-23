@@ -16,12 +16,15 @@ from .coefficients import (
 from .haar import haar_idwt2
 
 
+CELL_MAJOR_COEFFICIENT_ARCHIVE_FORMAT = "cell_major_component_minor"
+
+
 class ImageCoefficientSerialization(NamedTuple):
     """One image basis and physical Morton brick format.
 
-    ``scalar_order`` is part of that format: ``component_major_cell_minor``
-    is the historical planar reference and ``cell_major_component_minor`` is
-    the candidate whose partial-row prefix ends only between complete cells.
+    Every physical row is cell-major: approximation scalars are ordered
+    ``[cell, channel]`` and detail scalars ``[cell, orientation, channel]``.
+    The law is not a selectable model option.
 
     Fixed-depth codecs declare ``levels``.  Open-depth codecs declare
     ``variable_depth`` and have no level value at all; carrying an ignored
@@ -32,7 +35,6 @@ class ImageCoefficientSerialization(NamedTuple):
     levels: int | None
     cells_per_brick: int
     ordering: str
-    scalar_order: str
     variable_depth: bool
 
     @classmethod
@@ -42,19 +44,10 @@ class ImageCoefficientSerialization(NamedTuple):
     ) -> "ImageCoefficientSerialization":
         variable_depth = bool(values["variable_depth"])
         configured_levels = values["levels"]
-        scalar_order = str(values["scalar_order"])
         if variable_depth != (configured_levels is None):
             raise ValueError(
                 "open-depth serialization requires levels=null and fixed-"
                 "depth serialization requires an integer level count"
-            )
-        if scalar_order not in (
-            "component_major_cell_minor",
-            "cell_major_component_minor",
-        ):
-            raise ValueError(
-                "coefficient scalar order must be component-major/cell-minor "
-                "or cell-major/component-minor"
             )
         return cls(
             transform=str(values["transform"]),
@@ -65,7 +58,6 @@ class ImageCoefficientSerialization(NamedTuple):
             ),
             cells_per_brick=int(values["cells_per_brick"]),
             ordering=str(values["ordering"]),
-            scalar_order=scalar_order,
             variable_depth=variable_depth,
         )
 
@@ -148,7 +140,6 @@ def cast_coefficient_serialization(
         if (
             layout.levels == target_levels
             and layout.cells_per_brick == serialization.cells_per_brick
-            and layout.scalar_order == serialization.scalar_order
         ):
             documents.append(source)
             continue
@@ -159,7 +150,6 @@ def cast_coefficient_serialization(
             levels=target_levels,
             cells_per_brick=serialization.cells_per_brick,
             transform=serialization.transform,
-            scalar_order=serialization.scalar_order,
         )
         bands = unpack_subbands(source.bricks, layout)
         target_bands = (
@@ -182,6 +172,7 @@ def cast_coefficient_serialization(
 
 
 __all__ = [
+    "CELL_MAJOR_COEFFICIENT_ARCHIVE_FORMAT",
     "ImageCoefficientSerialization",
     "cast_coefficient_serialization",
 ]

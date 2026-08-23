@@ -16,8 +16,8 @@ class CoefficientLayout(NamedTuple):
     ``height`` and ``width`` describe the sampled continuous field and the
     critically sampled coefficient count. They do not type ``bricks`` as a
     raster: the physical axis is Morton rank in a packed Mallat plane.
-    ``scalar_order`` declares whether each brick is historical component-major
-    storage or the cell-major candidate; it is never inferred from a tensor.
+    Every brick is cell-major: cells are contiguous and each cell retains its
+    complete channel vector.
     """
 
     height: int
@@ -26,7 +26,6 @@ class CoefficientLayout(NamedTuple):
     levels: int
     cells_per_brick: int
     transform: str
-    scalar_order: str
 
     @property
     def coefficient_count(self) -> int:
@@ -81,8 +80,10 @@ class CoefficientGeometry(NamedTuple):
 class CoefficientBatch(NamedTuple):
     """A heterogeneous training pack with no padded document axis.
 
-    ``bricks`` is the concatenation of full or prefix Morton coefficient
-    documents.
+    ``bricks`` is one pack-high-water scalar slab for full or prefix Morton
+    coefficient documents.  Each document occupies only its compact
+    cell-major ``layout.brick_width`` prefix; the remaining columns are
+    storage and never alter document geometry or token count.
     ``document_offsets`` names their half-open spans exactly as ``cu_seqlens``
     does for packed attention.  Resolution and aspect ratio therefore change
     only an individual span's length; they never determine which documents may
@@ -119,7 +120,7 @@ class CoefficientBatch(NamedTuple):
         layout = self.layouts[index]
         stop = start + self.geometry.document_block_counts[index]
         return CoefficientDocument(
-            bricks=self.bricks[start:stop],
+            bricks=self.bricks[start:stop, : layout.brick_width],
             layout=layout,
             source_parameters=self.source_parameters[index],
         )
@@ -217,8 +218,18 @@ def pack_documents(
     device = documents[0].bricks.device
     layouts = tuple(document.layout for document in documents)
     counts = tuple(document.bricks.shape[0] for document in documents)
+    maximum_width = max(layout.brick_width for layout in layouts)
+    total_rows = sum(counts)
+    bricks = documents[0].bricks.new_zeros(total_rows, maximum_width)
+    row_start = 0
+    for document, count, layout in zip(documents, counts, layouts):
+        bricks[
+            row_start : row_start + count,
+            : layout.brick_width,
+        ].copy_(document.bricks[:, : layout.brick_width])
+        row_start += count
     return CoefficientBatch(
-        bricks=torch.cat(tuple(document.bricks for document in documents)),
+        bricks=bricks,
         geometry=coefficient_geometry(
             layouts,
             device=device,
@@ -237,13 +248,24 @@ def pack_bricks(
 ) -> CoefficientBatch:
     """Frame an already packed heterogeneous coefficient sequence."""
 
-    offsets = [0]
+    maximum_width = max(layout.brick_width for layout in layouts)
+    compact_rows = []
+    row_start = 0
     for layout in layouts:
-        offsets.append(offsets[-1] + layout.brick_count)
+        row_stop = row_start + layout.brick_count
+        compact_rows.append(
+            CoefficientDocument(
+                bricks=bricks[row_start:row_stop, : layout.brick_width],
+                layout=layout,
+                source_parameters=source_parameters[len(compact_rows)],
+            )
+        )
+        row_start = row_stop
+    packed = pack_documents(tuple(compact_rows))
     return CoefficientBatch(
-        bricks=bricks,
-        geometry=coefficient_geometry(layouts, device=bricks.device),
-        source_parameters=source_parameters,
+        bricks=packed.bricks[:, :maximum_width],
+        geometry=packed.geometry,
+        source_parameters=packed.source_parameters,
     )
 
 
@@ -340,11 +362,15 @@ def pack_packed_subbands(
         packed_documents.append(
             _pack_morton_tile_scalars(morton_tiles, layout)
         )
-    return (
-        packed_documents[0]
-        if len(packed_documents) == 1
-        else torch.cat(tuple(packed_documents))
-    )
+    maximum_width = max(layout.brick_width for layout in layouts)
+    total_rows = sum(values.shape[0] for values in packed_documents)
+    packed = bands.approx.values.new_zeros(total_rows, maximum_width)
+    row_start = 0
+    for values, layout in zip(packed_documents, layouts):
+        row_stop = row_start + values.shape[0]
+        packed[row_start:row_stop, : layout.brick_width].copy_(values)
+        row_start = row_stop
+    return packed
 
 
 def pack_encoder_morton_prefixes(
@@ -553,58 +579,34 @@ def _pack_morton_tile_scalars(
     cells: torch.Tensor,
     layout: CoefficientLayout,
 ) -> torch.Tensor:
-    """Flatten one `[brick, cell, channel]` tensor by its declared law."""
+    """Flatten one cell-major `[brick, cell, channel]` tensor."""
 
-    if layout.scalar_order == "component_major_cell_minor":
-        return cells.transpose(-2, -1).reshape(
-            -1,
-            layout.brick_width,
-        )
-    if layout.scalar_order == "cell_major_component_minor":
-        return cells.reshape(-1, layout.brick_width)
-    raise ValueError(f"unknown coefficient scalar order {layout.scalar_order!r}")
+    return cells.reshape(-1, layout.brick_width)
 
 
 def _pack_brick_scalars(
     cells: torch.Tensor,
     layout: CoefficientLayout,
 ) -> torch.Tensor:
-    """Flatten packed `[brick, cell, channel]` values by declared order."""
+    """Flatten packed cell-major `[brick, cell, channel]` values."""
 
-    if layout.scalar_order == "component_major_cell_minor":
-        return cells.movedim(-1, -2).reshape(
-            *cells.shape[:-3],
-            layout.brick_count,
-            layout.brick_width,
-        )
-    if layout.scalar_order == "cell_major_component_minor":
-        return cells.reshape(
-            *cells.shape[:-3],
-            layout.brick_count,
-            layout.brick_width,
-        )
-    raise ValueError(f"unknown coefficient scalar order {layout.scalar_order!r}")
+    return cells.reshape(
+        *cells.shape[:-3],
+        layout.brick_count,
+        layout.brick_width,
+    )
 
 
 def _unpack_brick_scalars(
     bricks: torch.Tensor,
     layout: CoefficientLayout,
 ) -> torch.Tensor:
-    """Recover packed `[brick, cell, channel]` values by declared order."""
+    """Recover packed cell-major `[brick, cell, channel]` values."""
 
     lead = bricks.shape[:-2]
-    if layout.scalar_order == "component_major_cell_minor":
-        return bricks.reshape(
-            *lead,
-            layout.brick_count,
-            layout.channels,
-            layout.cells_per_brick,
-        ).movedim(-2, -1)
-    if layout.scalar_order == "cell_major_component_minor":
-        return bricks.reshape(
-            *lead,
-            layout.brick_count,
-            layout.cells_per_brick,
-            layout.channels,
-        )
-    raise ValueError(f"unknown coefficient scalar order {layout.scalar_order!r}")
+    return bricks.reshape(
+        *lead,
+        layout.brick_count,
+        layout.cells_per_brick,
+        layout.channels,
+    )

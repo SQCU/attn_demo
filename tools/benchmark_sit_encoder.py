@@ -47,55 +47,23 @@ def _measure(
         key_start + index for index in range(documents)
     ))
     preparation_seconds = time.perf_counter() - preparation_started
-    scale_values = encoder_tensors[0]
-    patch_dimensions = tuple(
-        int(values.shape[-1]) for values in scale_values
-    )
     model = build_reference_codec(
         model_values,
-        patch_dimensions,
+        (),
         device=device,
         dtype=dtype,
     ).eval()
     compile_started = time.perf_counter()
-    compile_codec_model(model, configuration)
+    compile_codec_model(model.encoder, configuration)
 
     with torch.inference_mode():
-        metadata_started = torch.cuda.Event(enable_timing=True)
-        metadata_finished = torch.cuda.Event(enable_timing=True)
         for _ in range(warmup_iterations):
-            metadata_tokens = model.encoder.tokenize_metadata(encoder_tensors)
-        torch.cuda.synchronize(device)
-        metadata_started.record()
-        for _ in range(measurement_iterations):
-            metadata_tokens = model.encoder.tokenize_metadata(encoder_tensors)
-        metadata_finished.record()
-        metadata_finished.synchronize()
-        metadata_milliseconds = metadata_started.elapsed_time(
-            metadata_finished
-        ) / measurement_iterations
-        metadata_layout = model.encoder.prepare_tokenized_metadata_layout(
-            encoder_tensors,
-            metadata_tokens,
-        )
-        execution_layout = model.encoder.prepare_execution_layout(
-            encoder_tensors,
-            metadata_layout,
-        )
-        model.encoder.forward_with_prepared_execution(
-            encoder_tensors,
-            metadata_tokens,
-            execution_layout,
-        )
+            model.encoder(encoder_tensors)
         torch.cuda.synchronize(device)
         compilation_and_first_call_seconds = time.perf_counter() - compile_started
         graph = torch.cuda.CUDAGraph()
         with torch.cuda.graph(graph):
-            model.encoder.forward_with_prepared_execution(
-                encoder_tensors,
-                metadata_tokens,
-                execution_layout,
-            )
+            model.encoder(encoder_tensors)
         for _ in range(warmup_iterations):
             graph.replay()
         torch.cuda.synchronize(device)
@@ -108,30 +76,34 @@ def _measure(
         finished.synchronize()
     milliseconds = started.elapsed_time(finished) / measurement_iterations
     seconds = milliseconds / 1000.0
-    content_offsets = encoder_tensors[1]
+    content_offsets = encoder_tensors.content_document_offsets
     live_rows = int(content_offsets[-1].item())
     document_rows = tuple(
         int(value) for value in terminal_host_values(content_offsets.diff())
     )
     return {
-        "format": "sit_compiled_encoder_throughput_v1",
+        "format": "sit_compiled_channel_lane_encoder_throughput_v2",
         "configuration": str(configuration_path),
         "commit": None,
         "device": torch.cuda.get_device_name(device),
         "capability": list(torch.cuda.get_device_capability(device)),
         "torch": torch.__version__,
         "documents": documents,
-        "rows_per_scale": [int(values.shape[0]) for values in scale_values],
+        "rows_per_scale": [
+            int(value)
+            for value in terminal_host_values(
+                encoder_tensors.scale_offsets.diff()
+            )
+        ],
         "live_coefficient_rows": live_rows,
         "minimum_document_rows": min(document_rows),
         "maximum_document_rows": max(document_rows),
         "mean_document_rows": sum(document_rows) / len(document_rows),
-        "patch_dimensions": list(patch_dimensions),
+        "patch_dimensions": list(model.config.patch_dimensions),
         "parameter_count": sum(
             parameter.numel() for parameter in model.encoder.parameters()
         ),
         "data_preparation_seconds": preparation_seconds,
-        "literal_metadata_tokenization_milliseconds": metadata_milliseconds,
         "compilation_and_first_call_seconds": (
             compilation_and_first_call_seconds
         ),

@@ -29,7 +29,6 @@
   },
   "model": {
     "dtype": "bfloat16",
-    "coefficient_channels": 3,
     "scale_count": null,
     "coefficient_serialization": {
       "transform": "haar",

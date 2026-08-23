@@ -1,4 +1,4 @@
-"""Construction records for the frozen August 4 fixed-depth SIT oracle."""
+"""Construction records for the fixed-depth channel-lane SIT reference."""
 
 from typing import NamedTuple
 
@@ -13,7 +13,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 
 
 class ReferenceSITTransformerConfig(NamedTuple):
-    """The parameter topology stored by the endorsed fixed-depth checkpoint."""
+    """The fixed-depth reference transformer topology."""
 
     num_layers: int
     num_heads: int
@@ -37,10 +37,11 @@ class ReferenceSITTransformerConfig(NamedTuple):
 
 
 class ReferenceSITConfig(NamedTuple):
-    """The exact autoencoder construction operands embedded in the checkpoint."""
+    """The runtime-channel autoencoder construction operands."""
 
     scale_count: int
     tokens_per_scale: tuple[int, ...]
+    cells_per_patch: tuple[int, ...]
     patch_dimensions: tuple[int, ...]
     hidden_dim: int
     latent_dim: int

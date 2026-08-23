@@ -16,6 +16,9 @@ from codec.sit_continuous_experiment import load_configuration  # noqa: E402
 from src.data.configuration import (  # noqa: E402
     load_data_source_configuration,
 )
+from src.data.image_serialization import (  # noqa: E402
+    CELL_MAJOR_COEFFICIENT_ARCHIVE_FORMAT,
+)
 from src.data.source import open_source  # noqa: E402
 from src.data.spectral_autoencoding import (  # noqa: E402
     serialization_from_model_configuration,
@@ -125,7 +128,7 @@ def main() -> None:
             ),
             transform=np.asarray(serialization.transform),
             ordering=np.asarray(serialization.ordering),
-            scalar_order=np.asarray(serialization.scalar_order),
+            scalar_order=np.asarray(CELL_MAJOR_COEFFICIENT_ARCHIVE_FORMAT),
             cells_per_brick=np.asarray(
                 serialization.cells_per_brick,
                 dtype=np.int32,

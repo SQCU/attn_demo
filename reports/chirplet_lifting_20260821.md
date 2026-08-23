@@ -2,6 +2,17 @@
 
 ## Integration correction and current implementation state (2026-08-22)
 
+### [ / ] 2026-08-22 coefficient ABI supersession
+
+Component-major/model scalar-order and fixed-C projections are deleted in the
+pending sparse ABI.  Its sole cell-major law has archive-only
+`cell_major_component_minor` refusal/rebuild identity; exact RVQ geometry
+provides per-document C to shared B/3B lane projection, learned recurrent
+channel embedding/unembedding, and one attention token per brick. Capacity is
+only high-water storage. This named `[ / ]` ablation is uncommitted, unexecuted,
+and incompletely reviewed, with mixed-C/public-route seams still possible; it
+does not turn chirplet mechanics into learned-token integration.
+
 The registered and scored material below is evidence for chirplet coefficient
 mechanics and named ablations, including its refutations and degenerate
 operating points.  It is not evidence of modeltrue chirp-token integration.

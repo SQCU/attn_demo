@@ -28,14 +28,30 @@ configuration must be committed before execution.  No test may be added and
 pytest may never be invoked.  Evidence comes from the repository's existing
 end-to-end deployment and evaluation paths plus admitted metric spaces.
 
+### [ / ] 2026-08-22 directive supersession
+
+Later 2026-08-22 direction deletes component-major/model scalar-order and
+fixed-C projections rather than comparing or preserving them.  Archive
+`scalar_order` survives only as the literal `cell_major_component_minor` I/O
+identity; missing or other tags refuse/rebuild.  The replacement has one
+cell-major prefix law, exact RVQ geometry-derived per-document C, shared B/3B
+channel-lane projection, learned recurrent channel embedding/unembedding, and
+one attention token per retained brick.  Channel capacity is high-water storage
+only.  The recurrence is a named `[ / ]` ablation, not baseline admission. All
+new implementation claims are `[ / ]`: the worktree is uncommitted, unexecuted,
+and incompletely reviewed, and fixed mixed-C/public-route seams may remain.
+Earlier candidate/reference and fixed-C language below is historical
+unless explicitly superseded by sections 1–3; it is not a live plan.
+
 ## [ X ] 0. Freeze the signed integration order
 
 The order is:
 
-1. repair coefficient scalar order and partial-row semantics;
-2. make serialization identity and artifact compatibility honest;
-3. compare the named cell-major ablation with the planar reference on three
-   distributions under matched wallclock or FLOPs;
+1. delete component-major/model scalar-order selection and make the sole
+   cell-major partial-row law explicit;
+2. make archive format identity and rebuild/refusal behavior honest;
+3. replace fixed-C coefficient projections with dynamic per-document channel
+   lanes without increasing attention-token count;
 4. replace the fixed digit-literal metadata detour with learned ragged RVQ
    token series;
 5. condition estimators on the ordered series rather than a pooled bag;
@@ -50,9 +66,9 @@ brick width remains model-owned and constant across scales, one retained
 physical brick remains one content token, and the four-child law remains
 intact.
 
-## [ / ] 1. Cell-major coefficient scalar order
+## [ / ] 1. Sole cell-major sparse scalar law
 
-The candidate scalar law is:
+The sole scalar law is:
 
 ```text
 approximation row: [brick, cell, channel]
@@ -62,20 +78,17 @@ approximation_column = cell * C + channel
 detail_column = cell * (3 * C) + orientation * C + channel
 ```
 
-The existing reference is component-major/cell-minor.  For a full row and an
-unrestricted dense projection the two are column permutations.  For a partial
-row, the existing counted ABI's `column < valid_count` prefix is semantically
-wrong under the reference order: it admits early component planes and drops
-later components of live cells.  Cell-major makes every live cell's complete
-coefficient vector a contiguous prefix.  It also places correlated components
-together for structured 2:4, factorized, and block-scaled projections.
+Component-major/cell-minor and `model.coefficient_serialization.scalar_order`
+are deleted, not retained as a reference/candidate choice.  A scalar prefix
+under component-major cannot retain a partial cell vector without a forbidden
+support mask; cell-major makes every live cell's complete vector contiguous.
 
 Completion requires all of the following:
 
-- [ / ] model-owned scalar-order configuration in the complete default model
-  configuration, with explicit planar reference and cell-major candidate;
-- [ / ] fixed-depth `CoefficientBatch` pack, unpack, rectangular-patch, and
-  Morton-chunk paths use the declared scalar order;
+- [ / ] no model or public-data scalar-order operand, specialization, or
+  component-major branch remains;
+- [ / ] fixed/open-depth sparse producers, inverse views, and counted metrics
+  use the sole law;
 - [ / ] open-depth analytic, point/text contribution, child-moment, spinner,
   fixed-to-counted, and any other sparse producer use the same law;
 - [ / ] sparse inverse projection and bounded display export consume the same
@@ -90,79 +103,39 @@ Completion requires all of the following:
   analysis.  The bounded transient raster remains source-local and is not a
   dense data-module publication; execution evidence is still required.
 
-Commits `5e223531`, `6c8f2c02`, `6361ece3`, and `7ed2a94f` contain the reviewed
-source, including the final ceiling-partial Morton scatter.  The default
-remains `component_major_cell_minor`; `cell_major_component_minor` is only the
-named candidate.  The implementation has not been exercised on an accelerator,
-so this section cannot be `[ X ]`.
+The current implementation is uncommitted, unexecuted, and only statically
+reviewed; mixed-C/public-route seams may remain.  It therefore stays `[ / ]`.
 
 ## [ / ] 2. Serialization and artifact identity
 
-Scalar order is architecture-defining serialization, not an undocumented
-projection convention.
+Cell-major is the sole in-memory ABI, not a model serialization choice.
 
 Completion requires:
 
-- [ / ] one model-owned scalar-order value in
-  `model.coefficient_serialization`, without Python fallback defaults;
-- [ / ] public field metadata identifies the coefficient scalar law;
-- [ / ] fixed-depth layouts and open-depth sources cannot silently reinterpret
-  planar storage as cell-major storage;
+- [ / ] archives carry the literal `cell_major_component_minor` tag only as
+  artifact identity; it is not exposed through model/layout/public data APIs;
+- [ / ] archive readers refuse missing or other tags, requiring rebuild rather
+  than reinterpretation;
 - [ / ] runtime-generated analytic archives remain reusable because they store
   source artifacts rather than prepacked coefficient rows;
-- [ / ] genuinely prepacked archives expose native order and are rebuilt or
-  refused at the artifact boundary when it disagrees with the model;
-- [ / ] old schema-v1 field metadata is explicitly bound to component-major
-  order; old prepacked archives without order metadata are refused rather than
-  inferred.
+- [ / ] old component-major or untagged prepacked archives rebuild or refuse at
+  the artifact boundary.
 
-The six campaign configurations were recursively composed from committed
-source and each resolved to one exact scalar-order value.  Archive rebuilds,
-checkpoint migration, and an accelerator decode remain unexecuted.
+No archive rebuild/refusal path has been executed on this uncommitted source.
 
-## [ / ] 3. Cell-major end-to-end admission campaign
+## [ / ] 3. Dynamic-C shared lane projection
 
-The current planar order is the explicitly approved reference.  Cell-major is
-a named candidate until three increasingly complex distributions pass user
-acceptance gates.
+Fixed-C projection banks are deleted.  Physical coefficient rows retain a
+high-water channel capacity, but actual C is taken per document from exact RVQ
+geometry.  The shared B/3B input/output projection banks operate on channel
+lanes, use learned recurrent channel embedding/unembedding, and reduce back to
+exactly one content token per retained physical brick before attention. No
+per-channel attention token, capacity mask, or support tensor is admitted.
 
-The matched series are:
-
-1. procedural spinner, including gray and chromatic arms;
-2. analytic dragon;
-3. mixed dragon plus text/multiaspect documents.
-
-The metric space records:
-
-- [ / ] live-scalar coverage after the counted valid-prefix operation;
-- [ / ] per-channel and per-orientation retained energy on partial bricks;
-- [ / ] reconstruction correlation and histogram W1;
-- [ / ] route row rate, coefficient-token rate, and charged metadata rate;
-- [ / ] quality versus wallclock, throughput, and peak device memory;
-- [ / ] matched reference/candidate configuration, sample identities, execution
-  recipe, and evaluation profiles.
-
-Cell-major admission requires complete partial-row coverage and a measured
-quality-versus-wallclock speedup on the structured projection path.  Until all
-three series are accepted, the default reference remains closed.
-
-Commit `6c8f2c02` adds six recursive configurations: planar reference and
-cell-major candidate for spinner gray/iso, analytic dragon, and mixed
-dragon/text.  The candidate in each pair inherits its reference and changes
-only scalar order and artifact destinations.  The committed backend-free
-configuration composer resolved all six arms to 600 seconds with exact parser
-residuals enabled and the matched source retained within each pair.  Typed
-configuration construction and every campaign remain blocked on this host's
-missing Triton package.
-`counted_scalar_metric_space` is wired into both fixed- and open-depth
-checkpoint evaluators and reports expected, retained, and missing scalars plus
-partial-row energy by orientation and channel.  Commit `5758964f` additionally
-wires one `cell_major_admission_receipt`: campaign identity, scalar order,
-evaluation profile, sample keys, charged metadata/route/coefficient rates,
-paths to correlation and histogram-W1 results, wallclock/throughput, and CUDA
-peak-memory fields.  These are receipt fields, not numerical evidence: no
-campaign ran on this Darwin host, which exposes no `nvidia-smi`, and all result
-and user-acceptance boxes stay open.
+The implementation is `[ / ]`: it is uncommitted, unexecuted, and statically
+reviewed only.  The recurrence is a named ablation and not baseline admission;
+fixed mixed-C and public-route allocation/call seams may still remain; no
+performance or quality claim is recorded.
 
 ## [ / ] 4. Learned ragged metadata image header
 
@@ -297,11 +270,9 @@ analysis is still ordinary Haar, decoded metadata does not drive synthesis,
 and no selected sparse source consumes a chirp or gauged-lifting program.
 Commit `7ed2a94f` corrects the spinner's Morton source/destination relation for
 ceiling partial bricks and supplies source-owned metadata capacity to its
-modeltrue evaluator.  Component-major partial rows intentionally retain the
-approved reference's measurable limitation: one contiguous scalar prefix
-cannot preserve strided later component planes.  The cell-major candidate is
-the law that makes the same counted ABI cell-complete; no mask or support ABI
-was added to conceal that distinction.
+modeltrue evaluator.  Component-major is now deleted; its partial-prefix loss
+is retained only as the adverse reason a mask/support ABI was not added.  The
+sole cell-major law makes each valid prefix cell-complete.
 
 ## [ / ] 8. Correct implementation and evidence reports
 
@@ -311,8 +282,8 @@ than the source and scored campaigns support.
 
 Completion requires:
 
-- [ / ] record the cell-major reference/candidate contract and all three
-  admission results;
+- [ / ] record the sole cell-major/dynamic-C contract without inventing an
+  admission comparison;
 - [ X ] mark metadata M3 as failed and describe the 174-token literal carrier,
   seven-field truncation, and zero gauge row;
 - [ / ] correct the estimator-header claim from “token series” to the historical

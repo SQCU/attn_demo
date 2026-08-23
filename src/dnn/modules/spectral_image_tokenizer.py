@@ -110,12 +110,9 @@ class ReferenceContinuousSpectralImageTokenizer(nn.Module):
         conditions: torch.Tensor,
     ) -> EpsilonSuccessorPredictions:
         states = encoded.auxiliary_states
-        (
-            decoder_document_offsets,
-            decoder_positions,
-            decoder_content_indices,
-            _decoder_scale_sequence_indices,
-        ) = decoder_tensors
+        decoder_document_offsets = decoder_tensors.document_offsets
+        decoder_positions = decoder_tensors.positions
+        decoder_content_indices = decoder_tensors.content_state_indices
         observe = (
             torch.Tensor.detach
             if self.config.epsilon_successor.probe_only

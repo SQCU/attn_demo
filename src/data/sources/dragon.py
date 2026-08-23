@@ -218,7 +218,6 @@ def open_source(
                 levels=sampled.levels,
                 cells_per_brick=cells_per_brick,
                 transform=transform,
-                scalar_order=serialization.scalar_order,
             )
     elif geometry_kind == "legacy":
         if levels is None:
@@ -309,7 +308,6 @@ def open_source(
                 levels=document_levels,
                 cells_per_brick=cells_per_brick,
                 transform=transform,
-                scalar_order=serialization.scalar_order,
             )
     else:
         raise ValueError(f"unknown dragon geometry sampling mode {geometry_kind}")

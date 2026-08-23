@@ -21,6 +21,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import dragonviews  # noqa: E402
+from src.data.image_serialization import (  # noqa: E402
+    CELL_MAJOR_COEFFICIENT_ARCHIVE_FORMAT,
+)
 from src.terminal_host import terminal_host_array  # noqa: E402
 from tools.build_tinystories_haar_text_corpus import (  # noqa: E402
     _coefficients,
@@ -294,7 +297,6 @@ def build(configuration_path: Path, device: torch.device) -> Path:
             image,
             levels=int(serialization["levels"]),
             cells_per_brick=int(serialization["cells_per_brick"]),
-            scalar_order=str(serialization["scalar_order"]),
             device=device,
         )
         parameters = {
@@ -353,7 +355,7 @@ def build(configuration_path: Path, device: torch.device) -> Path:
             ),
             transform=np.asarray(serialization["transform"]),
             ordering=np.asarray(serialization["ordering"]),
-            scalar_order=np.asarray(serialization["scalar_order"]),
+            scalar_order=np.asarray(CELL_MAJOR_COEFFICIENT_ARCHIVE_FORMAT),
             cells_per_brick=np.asarray(
                 serialization["cells_per_brick"],
                 dtype=np.int32,

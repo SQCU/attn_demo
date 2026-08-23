@@ -90,14 +90,12 @@ def truncate_completed_scale_prefixes(
         )
 
     scale_values = []
-    scale_validity = []
-    scale_valid_coefficients = []
+    scale_valid_counts = []
     scale_sequence_indices = []
     scale_document_offsets = []
     for scale in range(scale_count):
         value_parts = []
-        validity_parts = []
-        valid_coefficient_parts = []
+        valid_count_parts = []
         sequence_parts = []
         scale_offsets = [0]
         for document, counts in enumerate(counts_by_document):
@@ -110,11 +108,8 @@ def truncate_completed_scale_prefixes(
                 value_parts.append(
                     patches.scale_values[scale][source_start:source_stop]
                 )
-                validity_parts.append(
-                    framing.scale_validity[scale][source_start:source_stop]
-                )
-                valid_coefficient_parts.append(
-                    framing.scale_valid_coefficients[scale][
+                valid_count_parts.append(
+                    framing.scale_valid_counts[scale][
                         source_start:source_stop
                     ]
                 )
@@ -133,15 +128,10 @@ def truncate_completed_scale_prefixes(
             if value_parts
             else patches.scale_values[scale][:0]
         )
-        scale_validity.append(
-            torch.cat(tuple(validity_parts))
-            if validity_parts
-            else framing.scale_validity[scale][:0]
-        )
-        scale_valid_coefficients.append(
-            torch.cat(tuple(valid_coefficient_parts))
-            if valid_coefficient_parts
-            else framing.scale_valid_coefficients[scale][:0]
+        scale_valid_counts.append(
+            torch.cat(tuple(valid_count_parts))
+            if valid_count_parts
+            else framing.scale_valid_counts[scale][:0]
         )
         scale_sequence_indices.append(
             torch.cat(tuple(sequence_parts))
@@ -176,6 +166,18 @@ def truncate_completed_scale_prefixes(
             for document in range(documents)
         )
     )
+    packed_scale_offsets = tuple(scale_document_offsets)
+    source_scale_offsets = torch.tensor(
+        [
+            0,
+            *(
+                sum(values.shape[0] for values in scale_values[: scale + 1])
+                for scale in range(scale_count)
+            ),
+        ],
+        dtype=torch.int64,
+        device=patches.scale_values[0].device,
+    )
     return PackedSpectralPatches(
         scale_values=tuple(scale_values),
         framing=SpectralPatchFraming(
@@ -186,9 +188,38 @@ def truncate_completed_scale_prefixes(
             layouts=framing.layouts,
             source_parameters=framing.source_parameters,
             tokens_per_scale=framing.tokens_per_scale,
-            scale_document_offsets=tuple(scale_document_offsets),
-            scale_valid_coefficients=tuple(scale_valid_coefficients),
-            scale_validity=tuple(scale_validity),
+            scale_document_offsets=packed_scale_offsets,
+            scale_valid_counts=tuple(scale_valid_counts),
+            scale_storage_widths=tuple(
+                values.shape[-1] for values in scale_values
+            ),
+            scale_document_ids=tuple(
+                torch.repeat_interleave(
+                    torch.arange(
+                        documents,
+                        dtype=torch.int64,
+                        device=offsets.device,
+                    ),
+                    offsets.diff().to(torch.int64),
+                )
+                for offsets in packed_scale_offsets
+            ),
+            scale_ids=tuple(
+                torch.full(
+                    (values.shape[0],),
+                    scale,
+                    dtype=torch.int64,
+                    device=values.device,
+                )
+                for scale, values in enumerate(scale_values)
+            ),
+            coefficient_layout_geometry=framing.coefficient_layout_geometry,
+            source_to_sequence=torch.cat(tuple(scale_sequence_indices)),
+            scale_offsets=source_scale_offsets,
+            logical_row_count=source_scale_offsets[-1],
+            physical_row_width=max(
+                values.shape[-1] for values in scale_values
+            ),
             cells_per_patch=framing.cells_per_patch,
             patchification=framing.patchification,
         ),

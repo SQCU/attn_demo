@@ -77,6 +77,7 @@ from .counted_epsilon_ztc_route_workspace import (
 from .counted_coefficient_operands_triton import (
     CountedCoefficientProjectionWorkspace,
     allocate_counted_coefficient_projection_workspace,
+    channel_lane_capacity_from_detail_width,
 )
 from .counted_coefficient_outputs_triton import (
     CountedCoefficientOutputWorkspace,
@@ -320,6 +321,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         document_capacity: int,
         scale_capacity: int,
         metadata_token_capacity_per_document: int,
+        channel_lane_capacity: int,
     ) -> SparseMultiLODExecutionWorkspace:
         """Allocate source, post-A, and post-B capacity buckets for one NFE."""
 
@@ -342,6 +344,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             feature_dtype=self.encoder.coefficient_projection_dtype,
         )
         projection_arguments = dict(
+            channel_lane_capacity=channel_lane_capacity,
             coarse_width=self.config.patch_dimensions[0],
             detail_width=self.config.patch_dimensions[1],
             projected_width=self.config.hidden_dim,
@@ -418,9 +421,11 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             decoder_projection=allocate_counted_coefficient_output_workspace(
                 reference,
                 row_capacity=b_row_capacity,
+                channel_lane_capacity=channel_lane_capacity,
                 hidden_dim=self.config.hidden_dim,
                 coarse_width=self.config.patch_dimensions[0],
                 detail_width=self.config.patch_dimensions[1],
+                output_width=reference.shape[1],
                 dtype=self.encoder.coefficient_projection_dtype,
             ),
             a_rvq=allocate_counted_epsilon_ztc_field_rvq_workspace(
@@ -494,6 +499,21 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             ),
         )
         return workspace
+
+    def channel_lane_capacity_for_reference(
+        self,
+        reference: torch.Tensor,
+        row_capacity: int,
+    ) -> int:
+        """Return high-water runtime channel lanes from physical detail storage."""
+
+        return (
+            channel_lane_capacity_from_detail_width(
+                row_capacity,
+                reference.shape[1],
+                self.config.patch_dimensions[1],
+            )
+        )
 
     def prepare_decode_workspace(
         self,
@@ -1078,6 +1098,8 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             source_to_sequence=execution.source_to_sequence,
             scale_offsets=execution.scale_offsets,
             logical_row_count=layout.content_logical_terminal,
+            document_ids=execution.document_ids,
+            coefficient_layout_geometry=coefficient_layout_geometry,
         )
         if document_scale_output_scales is not None:
             row_documents = execution.document_ids.clamp(
@@ -1213,6 +1235,9 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             valid_counts=tokens.valid_counts,
             document_ids=tokens.document_ids,
             scale_ids=tokens.scale_ids,
+            coefficient_layout_geometry=(
+                ground_truth.coefficient_layout_geometry
+            ),
             document_scale_input_scales=tokens.document_scale_input_scales,
             source_to_sequence=(
                 source_execution.source_to_sequence
@@ -1303,6 +1328,9 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             valid_counts=a_targets.valid_counts,
             document_ids=a_route.execution.document_ids,
             scale_ids=a_route.execution.scale_ids,
+            coefficient_layout_geometry=(
+                ground_truth.coefficient_layout_geometry
+            ),
             document_scale_input_scales=tokens.document_scale_input_scales,
             source_to_sequence=a_route.execution.source_to_sequence,
             scale_offsets=a_route.execution.scale_offsets,
@@ -1607,6 +1635,15 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         """
 
         geometry = encoding.geometry
+        decoded_metadata_rows = self.encoder.metadata_rvq.decode(
+            encoding.metadata_token_ids,
+            encoding.metadata_document_offsets,
+        )
+        geometry_rows = decoded_metadata_rows.values.index_select(
+            0,
+            decoded_metadata_rows.document_row_offsets[:-1].to(torch.int64) + 1,
+        )
+        coefficient_layout_geometry = geometry_rows[:, 1:6].to(torch.int64)
         counted = decode_counted_epsilon_ztc_public_route(
             workspace=workspace.b_route,
             field_decode_workspace=workspace.route_field_decode,
@@ -1645,7 +1682,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             workspace.decoder_projection,
             workspace.decoder_backbone,
             workspace.indices,
-            geometry.values,
+            coefficient_layout_geometry,
             document_scale_output_scales=(
                 encoding.document_scale_input_scales
                 if self.sparse_config.coefficient_output_denormalization

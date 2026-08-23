@@ -94,14 +94,18 @@ def prepare_epsilon_successor_targets(
         dtype=torch.int64,
         device=coefficients.bricks.device,
     )
-    for rate, (values, valid, offsets, sequence_indices, cells) in enumerate(zip(
+    for rate, (values, valid_counts, offsets, sequence_indices, cells) in enumerate(zip(
         patches.scale_values,
-        framing.scale_validity,
+        framing.scale_valid_counts,
         framing.scale_document_offsets,
         framing.scale_sequence_indices,
         framing.cells_per_patch,
         strict=True,
     )):
+        valid = (
+            torch.arange(values.shape[-1], device=values.device)[None, :]
+            < valid_counts[:, None]
+        )
         groups = values.shape[-1] // cells
         child_magnitude = (
             values.float()

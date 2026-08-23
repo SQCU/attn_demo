@@ -24,6 +24,14 @@ from src.data import EncoderTensorPacket
 
 from .config import ReferenceSITConfig
 from .transformer import ApproximationDetailsTransformer
+from src.dnn.modules.counted_coefficient_operands_triton import (
+    allocate_counted_coefficient_projection_workspace,
+    channel_lane_capacity_from_detail_width,
+    prepare_counted_coefficient_channel_lanes,
+    reduce_counted_coefficient_channel_lanes,
+    scatter_counted_projected_rows,
+)
+from src.dnn.modules.learned_channel_sequence import LearnedChannelSequence
 
 
 class ContinuousSITEncoding(NamedTuple):
@@ -71,7 +79,7 @@ class ContinuousSITEncoder(nn.Module):
                     nn.Linear(
                         patch_dimension,
                         config.hidden_dim,
-                        bias=config.projection_bias,
+                        bias=False,
                         **factory,
                     )
                     for patch_dimension in config.patch_dimensions
@@ -117,6 +125,16 @@ class ContinuousSITEncoder(nn.Module):
                 device=device,
                 dtype=dtype,
             )
+        )
+        self.channel_sequence = LearnedChannelSequence(
+            config.hidden_dim,
+            device=device,
+            dtype=dtype,
+        )
+        self.channel_row_bias = (
+            nn.Parameter(torch.zeros(2, config.hidden_dim, **factory))
+            if config.projection_bias
+            else None
         )
         self.backbone = ApproximationDetailsTransformer(
             config.encoder_backbone,
@@ -224,13 +242,21 @@ class ContinuousSITEncoder(nn.Module):
         self,
         encoder_tensors: EncoderTensorPacket,
     ) -> ContinuousSITEncoderForward:
-        (
-            scale_values,
-            content_document_offsets,
-            scale_sequence_indices,
-            metadata_rvq_values,
-            metadata_rvq_document_row_offsets,
-        ) = encoder_tensors
+        values = encoder_tensors.values
+        valid_counts = encoder_tensors.valid_counts
+        document_ids = encoder_tensors.document_ids
+        scale_ids = encoder_tensors.scale_ids
+        coefficient_layout_geometry = (
+            encoder_tensors.coefficient_layout_geometry
+        )
+        source_to_sequence = encoder_tensors.source_to_sequence
+        scale_offsets = encoder_tensors.scale_offsets
+        logical_row_count = encoder_tensors.logical_row_count
+        content_document_offsets = encoder_tensors.content_document_offsets
+        metadata_rvq_values = encoder_tensors.metadata_rvq_values
+        metadata_rvq_document_row_offsets = (
+            encoder_tensors.metadata_rvq_document_row_offsets
+        )
         metadata_rows = PackedIntegerDescriptorRows(
             values=metadata_rvq_values,
             document_row_offsets=metadata_rvq_document_row_offsets,
@@ -246,35 +272,94 @@ class ContinuousSITEncoder(nn.Module):
             metadata_stage_counts,
             torch.ones_like(metadata_stage_counts, dtype=torch.bool),
         )
+        channel_lane_capacity = channel_lane_capacity_from_detail_width(
+            values.shape[0],
+            values.shape[1],
+            self.config.patch_dimensions[1],
+        )
+        workspace = allocate_counted_coefficient_projection_workspace(
+            values,
+            row_capacity=values.shape[0],
+            channel_lane_capacity=channel_lane_capacity,
+            coarse_width=self.config.patch_dimensions[0],
+            detail_width=self.config.patch_dimensions[1],
+            projected_width=self.config.hidden_dim,
+            dtype=values.dtype,
+        )
+        lanes = prepare_counted_coefficient_channel_lanes(
+            workspace,
+            values=values,
+            value_source_positions=None,
+            value_source_present=None,
+            valid_counts=valid_counts,
+            document_ids=document_ids,
+            scale_ids=scale_ids,
+            coefficient_layout_geometry=coefficient_layout_geometry,
+            document_scale_input_scales=torch.ones(
+                coefficient_layout_geometry.shape[0],
+                self.config.scale_count,
+                dtype=values.dtype,
+                device=values.device,
+            ),
+            scale_offsets=scale_offsets,
+            logical_row_count=logical_row_count,
+        )
         projected = (
-            tuple(
-                projection(values)
-                for projection, values in zip(
-                    self.patch_embeddings,
-                    scale_values,
-                )
-            )
+            (self.patch_embeddings[0](lanes.coarse_values), self.patch_embeddings[1](lanes.detail_values))
             if self.factorized_patch_embeddings is None
             and self.independent_patch_embeddings is None
             else (
-                self.factorized_patch_embeddings(scale_values)
+                self.factorized_patch_embeddings(
+                    (lanes.coarse_values, lanes.detail_values)
+                )
                 if self.factorized_patch_embeddings is not None
-                else self.independent_patch_embeddings(scale_values)
+                else self.independent_patch_embeddings.forward_with_terminal_offsets(
+                    (lanes.coarse_values, lanes.detail_values),
+                    (lanes.coarse_terminal, lanes.detail_terminal),
+                )
             )
         )
-        content_states = projected[0].new_zeros(
-            sum(values.shape[0] for values in projected),
-            self.config.hidden_dim,
+        channel_codes = self.channel_sequence(channel_lane_capacity)
+        coarse = self.channel_sequence.interact(
+            projected[0],
+            channel_codes[0].index_select(0, lanes.coarse_ordinals),
         )
-        for values, sequence_indices in zip(
-            projected,
-            scale_sequence_indices,
-        ):
-            content_states = content_states.index_add(
-                0,
-                sequence_indices,
-                values,
-            )
+        detail = self.channel_sequence.interact(
+            projected[1],
+            channel_codes[1].index_select(0, lanes.detail_ordinals),
+        )
+        coarse, detail = reduce_counted_coefficient_channel_lanes(
+            workspace,
+            coarse=coarse,
+            detail=detail,
+            coarse_rows=lanes.coarse_rows,
+            detail_rows=lanes.detail_rows,
+            coarse_terminal=lanes.coarse_terminal,
+            detail_terminal=lanes.detail_terminal,
+            row_channel_counts=lanes.row_channel_counts,
+            coarse_row_terminal=scale_offsets[1],
+        )
+        if self.channel_row_bias is not None:
+            coarse = coarse + self.channel_row_bias[0]
+            detail = detail + self.channel_row_bias[1]
+        content_states = scatter_counted_projected_rows(
+            workspace,
+            coarse,
+            detail,
+            source_to_sequence=source_to_sequence,
+            scale_offsets=scale_offsets,
+            detail_count=lanes.detail_row_terminal,
+            logical_row_count=logical_row_count,
+        )
+        row_indices = torch.arange(values.shape[0], device=values.device)
+        scale_sequence_indices = tuple(
+            source_to_sequence[
+                (row_indices >= scale_offsets[scale])
+                & (row_indices < scale_offsets[scale + 1])
+                & (row_indices < logical_row_count)
+            ]
+            for scale in range(self.config.scale_count)
+        )
         metadata_layout = prepare_packed_literal_prefix_layout(
             metadata_tokens.document_token_offsets,
             content_document_offsets,
@@ -308,10 +393,7 @@ class ContinuousSITEncoder(nn.Module):
             packed.literal_positions,
             (
                 tuple(
-                    packed.continuous_positions.index_select(
-                        0,
-                        sequence_indices,
-                    )
+                    packed.continuous_positions.index_select(0, sequence_indices)
                     for sequence_indices in scale_sequence_indices
                 )
                 if self.config.stop_gradient_across_scale_boundaries

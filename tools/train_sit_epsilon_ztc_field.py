@@ -26,6 +26,9 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     load_configuration,
 )
 from codec.sit_configuration_io import merge_configuration  # noqa: E402
+from codec.sit_reference_oracle import (  # noqa: E402
+    CHECKPOINT_FORMAT as REFERENCE_CHECKPOINT_FORMAT,
+)
 from src.data import (  # noqa: E402
     open_spectral_autoencoding_data_module,
     prepare_epsilon_ztc_field_targets,
@@ -39,6 +42,9 @@ from src.losses import (  # noqa: E402
     epsilon_ztc_field_losses,
     epsilon_ztc_log_epsilon_schedule,
 )
+
+
+PROBE_CHECKPOINT_FORMAT = "sit_continuous_epsilon_ztc_field_probe_v3_channel_lanes"
 
 
 class _EpsilonZTCProbeModel(nn.Module):
@@ -58,10 +64,16 @@ class _EpsilonZTCProbeModel(nn.Module):
 
 
 def _targets(context: dict[str, object], normalization_epsilon: float):
+    scale_values = context["target_scale_values"]
+    scale_valid_counts = context["scale_valid_counts"]
     return prepare_epsilon_ztc_field_targets(
         context["target"],
-        scale_values=context["target_scale_values"],
-        scale_validity=context["scale_validity"],
+        scale_values=scale_values,
+        scale_validity=tuple(
+            torch.arange(values.shape[-1], device=values.device)[None, :]
+            < counts[:, None]
+            for values, counts in zip(scale_values, scale_valid_counts)
+        ),
         scale_document_offsets=context["scale_document_offsets"],
         scale_sequence_indices=context["scale_sequence_indices"],
         cells_per_patch=context["cells_per_patch"],
@@ -236,8 +248,12 @@ def train(
     initial_tensors, initial_context = data_module.prepare(
         tuple(range(first_key, first_key + physical))
     )
-    patch_dimensions = tuple(
-        int(values.shape[-1]) for values in initial_tensors[0]
+    cells_per_patch = tuple(
+        int(value) for value in model_values["cells_per_patch"]
+    )
+    patch_dimensions = (
+        cells_per_patch[0],
+        3 * max(cells_per_patch[1:]),
     )
     model_config = continuous_sit_config_from_mapping(
         model_values,
@@ -273,7 +289,9 @@ def train(
         dtype=dtype,
     )
     if model_config.metadata_rvq_data_supported_initialization:
-        encoder.initialize_metadata_rvq_from_rows_(initial_tensors[3])
+        encoder.initialize_metadata_rvq_from_rows_(
+            initial_tensors.metadata_rvq_values
+        )
     initial_targets = _targets(
         initial_context,
         float(configuration["epsilon_ztc_field"]["normalization_epsilon"]),
@@ -289,6 +307,10 @@ def train(
             map_location="cpu",
             weights_only=False,
         )
+        if envelope["format"] != REFERENCE_CHECKPOINT_FORMAT:
+            raise ValueError(
+                "reference checkpoint predates mandatory runtime channel lanes"
+            )
         encoder_state = {
             name.removeprefix("encoder."): value
             for name, value in envelope["model_state"].items()
@@ -457,7 +479,7 @@ def train(
         stream.write(json.dumps(final_record) + "\n")
     torch.save(
         {
-            "format": "sit_continuous_epsilon_ztc_field_probe_v2_common_ab",
+            "format": PROBE_CHECKPOINT_FORMAT,
             "configuration": configuration,
             "patch_dimensions": patch_dimensions,
             "encoder_state": encoder.state_dict(),
@@ -513,8 +535,12 @@ def evaluate(
     initial_tensors, _initial_context = data_module.prepare(
         tuple(range(first_key, first_key + physical))
     )
-    patch_dimensions = tuple(
-        int(values.shape[-1]) for values in initial_tensors[0]
+    cells_per_patch = tuple(
+        int(value) for value in model_values["cells_per_patch"]
+    )
+    patch_dimensions = (
+        cells_per_patch[0],
+        3 * max(cells_per_patch[1:]),
     )
     model_config = continuous_sit_config_from_mapping(
         model_values,
@@ -559,6 +585,10 @@ def evaluate(
         map_location="cpu",
         weights_only=False,
     )
+    if envelope["format"] != PROBE_CHECKPOINT_FORMAT:
+        raise ValueError(
+            "probe checkpoint predates mandatory runtime channel lanes"
+        )
     encoder.load_state_dict(envelope["encoder_state"], strict=True)
     a_estimator.load_state_dict(envelope["a_field_state"], strict=True)
     b_estimator.load_state_dict(envelope["b_field_state"], strict=True)

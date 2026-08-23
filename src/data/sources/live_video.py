@@ -167,7 +167,6 @@ def open_source(
             levels=levels,
             cells_per_brick=cells_per_brick,
             transform=transform,
-            scalar_order=serialization.scalar_order,
         ),
         device=device,
         dtype=getattr(torch, str(values["dtype"])),

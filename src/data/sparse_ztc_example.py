@@ -252,7 +252,7 @@ def sparse_ztc_chain_image(
         public_metadata_program=empty_source_metadata_program(
             document_count, device=device
         ),
-        channels=channels,
+        channel_capacity=channels,
         cells_per_brick=cells_per_brick,
         scale_count=scale_count,
     )

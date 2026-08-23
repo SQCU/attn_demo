@@ -69,7 +69,7 @@ from src.dnn.modules import (  # noqa: E402
 from src.losses import allocate_sparse_multilod_loss_workspace  # noqa: E402
 
 
-CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v7_ground_truth_policy_gate"
+CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v8_channel_lanes"
 
 
 def train(
@@ -172,6 +172,11 @@ def train(
         )
     )
     if checkpoint is not None:
+        if checkpoint["format"] != CHECKPOINT_FORMAT:
+            raise ValueError(
+                "checkpoint predates mandatory runtime channel lanes; "
+                "fixed-channel projection weights cannot be reinterpreted"
+            )
         model.load_state_dict(checkpoint["model_state"], strict=True)
         state = dict(checkpoint["training_state"])
         state.pop("optimizer_updates", None)
@@ -352,6 +357,7 @@ def train(
         physical,
         configured_scale_capacity,
         metadata_token_capacity_per_document,
+        0,
     )
     curriculum_controller = SparseCurriculumController(
         device=device,
@@ -556,6 +562,10 @@ def train(
         )
         a_row_capacity = rows
         b_row_capacity = rows
+        channel_lane_capacity = model.channel_lane_capacity_for_reference(
+            coefficients.values,
+            rows,
+        )
         required_model_capacity = (
             rows,
             a_row_capacity,
@@ -563,6 +573,7 @@ def train(
             documents,
             max(scales, configured_scale_capacity),
             metadata_token_capacity_per_document,
+            channel_lane_capacity,
         )
         if model_workspace is None or any(
             required > available
@@ -577,6 +588,7 @@ def train(
                 max(documents, model_capacity[3]),
                 max(scales, model_capacity[4]),
                 max(required_model_capacity[5], model_capacity[5]),
+                max(required_model_capacity[6], model_capacity[6]),
             )
             model_workspace = model.allocate_execution_workspace(
                 coefficients.values,
@@ -586,6 +598,7 @@ def train(
                 document_capacity=model_capacity[3],
                 scale_capacity=model_capacity[4],
                 metadata_token_capacity_per_document=model_capacity[5],
+                channel_lane_capacity=model_capacity[6],
             )
             loss_workspace = None
             training_graphs = [None for _workspace in token_workspaces]
@@ -602,7 +615,7 @@ def train(
                 teacher_row_capacity=model_capacity[1],
                 decoder_row_capacity=model_capacity[2],
                 field_row_capacity=model_capacity[1],
-                row_width=max(model.config.patch_dimensions),
+                row_width=coefficients.values.shape[1],
                 document_capacity=model_capacity[3],
                 scale_capacity=model_capacity[4],
                 relative_epsilons=tuple(

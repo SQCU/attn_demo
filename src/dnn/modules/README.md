@@ -11,15 +11,6 @@ its earned coarse-to-fine Morton coefficient order; none of these modules
 invent scale labels, image patches, square layouts, or a hidden second
 serialization. Vector prefixes preserve the caller's order.
 
-The explicitly named logsnrcat pair is an ablation, not an admitted
-baseline feature. `LogSNRCatPatchAutoencoder` ports the upstream fractional
-frequency/amplitude patch code over coefficient-plane patches.
-`LogSNRCatMortonCausalAutoencoder` shares the same parameters and data flow but
-Morton-orders the center codes and applies causal center attention. Its decoder
-returns center states to ordinary plane-patch order for the same 3x3 neighbor
-head and amplitude/frequency synthesis maps, so the comparison changes only
-center serialization and causality.
-
 ## Endorsed runtime vocabulary
 
 Normalization:

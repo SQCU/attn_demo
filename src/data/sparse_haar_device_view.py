@@ -71,23 +71,21 @@ class SparseHaarPrefixView:
         rate_capacity: int,
         document_capacity: int,
         scale_capacity: int,
-        channels: int,
+        channel_capacity: int,
         cells_per_brick: int,
         maximum_edge: int,
-        cell_major: bool,
     ) -> None:
         self.row_capacity = row_capacity
         self.rate_capacity = rate_capacity
         self.document_capacity = document_capacity
         self.scale_capacity = scale_capacity
-        self.channels = channels
+        self.channel_capacity = channel_capacity
         self.cells_per_brick = cells_per_brick
         self.maximum_edge = maximum_edge
-        self.cell_major = cell_major
         output_count = (
             rate_capacity
             * document_capacity
-            * channels
+            * channel_capacity
             * maximum_edge
             * maximum_edge
         )
@@ -143,7 +141,7 @@ class SparseHaarPrefixView:
         output_count = Int64(
             self.rate_capacity
             * self.document_capacity
-            * self.channels
+            * self.channel_capacity
             * self.maximum_edge
             * self.maximum_edge
         )
@@ -156,14 +154,15 @@ class SparseHaarPrefixView:
             cursor = cursor // Int64(self.maximum_edge)
             y = cursor % Int64(self.maximum_edge)
             cursor = cursor // Int64(self.maximum_edge)
-            channel = cursor % Int64(self.channels)
-            cursor = cursor // Int64(self.channels)
+            channel = cursor % Int64(self.channel_capacity)
+            cursor = cursor // Int64(self.channel_capacity)
             document = cursor % Int64(self.document_capacity)
             rate = cursor // Int64(self.document_capacity)
 
             height = Int64(coefficient_layout_geometry[document, 0])
             width = Int64(coefficient_layout_geometry[document, 1])
             levels = Int64(coefficient_layout_geometry[document, 2])
+            channels = Int64(coefficient_layout_geometry[document, 4])
             longest = cutlass.max(height, width)
             display_height = height
             display_width = width
@@ -193,6 +192,7 @@ class SparseHaarPrefixView:
                 and x < display_width
                 and scale < requested
                 and scale < Int64(self.scale_capacity)
+                and channel < channels
             )
             if live:
                 native_y = cutlass.min(
@@ -238,11 +238,7 @@ class SparseHaarPrefixView:
                 if row >= 0:
                     contribution = Float32(0.0)
                     if scale == 0:
-                        column = cell * Int64(self.channels) + channel
-                        if not self.cell_major:
-                            column = (
-                                channel * Int64(self.cells_per_brick) + cell
-                            )
+                        column = cell * channels + channel
                         if column < Int64(valid_counts[row]):
                             contribution = Float32(
                                 coefficient_values[row, column]
@@ -261,15 +257,8 @@ class SparseHaarPrefixView:
                             if local_x >= half
                             else Float32(1.0)
                         )
-                        base = cell * Int64(3 * self.channels) + channel
-                        stride = Int64(self.channels)
-                        if not self.cell_major:
-                            base = (
-                                channel * Int64(self.cells_per_brick) + cell
-                            )
-                            stride = Int64(
-                                self.channels * self.cells_per_brick
-                            )
+                        base = cell * Int64(3) * channels + channel
+                        stride = channels
                         valid = Int64(valid_counts[row])
                         horizontal = Float32(0.0)
                         vertical = Float32(0.0)
@@ -307,10 +296,9 @@ def _compile_sparse_haar_prefix_view(
     rate_capacity: int,
     document_capacity: int,
     scale_capacity: int,
-    channels: int,
+    channel_capacity: int,
     cells_per_brick: int,
     maximum_edge: int,
-    cell_major: bool,
 ):
     rows = fake_tensor(dtype, (row_capacity, row_width))
     valid_counts = fake_tensor(valid_count_dtype, (row_capacity,))
@@ -327,7 +315,7 @@ def _compile_sparse_haar_prefix_view(
         (
             rate_capacity
             * document_capacity
-            * channels
+            * channel_capacity
             * maximum_edge
             * maximum_edge,
         ),
@@ -338,10 +326,9 @@ def _compile_sparse_haar_prefix_view(
             rate_capacity,
             document_capacity,
             scale_capacity,
-            channels,
+            channel_capacity,
             cells_per_brick,
             maximum_edge,
-            cell_major,
         ),
         rows,
         valid_counts,
@@ -373,7 +360,6 @@ def sparse_haar_prefix_device_view_out(
     requested_scale_counts: Tensor,
     output_values: Tensor,
     cells_per_brick: int,
-    cell_major: bool,
 ) -> None:
     output_values.zero_()
     _compile_sparse_haar_prefix_view(
@@ -387,7 +373,6 @@ def sparse_haar_prefix_device_view_out(
         output_values.shape[2],
         cells_per_brick,
         output_values.shape[-1],
-        cell_major,
     )(
         coefficient_values,
         valid_counts,
@@ -406,7 +391,6 @@ def sparse_haar_prefix_device_view(
     requested_scale_counts: torch.Tensor,
     *,
     maximum_edge: int,
-    scalar_order: str,
 ) -> SparseHaarDeviceView:
     """Project one counted carrier to all requested device-resident rates."""
 
@@ -421,10 +405,9 @@ def sparse_haar_prefix_device_view(
             coefficients.coefficient_layout_geometry
         ),
         requested_scale_counts=requested_scale_counts,
-        channels=coefficients.channels,
+        channel_capacity=coefficients.channel_capacity,
         cells_per_brick=coefficients.cells_per_brick,
         maximum_edge=maximum_edge,
-        scalar_order=scalar_order,
     )
 
 
@@ -438,10 +421,9 @@ def sparse_haar_prefix_device_view_from_rows(
     document_scale_counts: torch.Tensor,
     coefficient_layout_geometry: torch.Tensor,
     requested_scale_counts: torch.Tensor,
-    channels: int,
+    channel_capacity: int,
     cells_per_brick: int,
     maximum_edge: int,
-    scalar_order: str,
 ) -> SparseHaarDeviceView:
     """Project counted sparse rows with geometry supplied by the caller."""
 
@@ -450,7 +432,7 @@ def sparse_haar_prefix_device_view_from_rows(
     output = torch.empty(
         rates,
         documents,
-        channels,
+        channel_capacity,
         maximum_edge,
         maximum_edge,
         dtype=torch.float32,
@@ -467,7 +449,6 @@ def sparse_haar_prefix_device_view_from_rows(
         requested_scale_counts,
         output,
         cells_per_brick,
-        scalar_order == "cell_major_component_minor",
     )
     return SparseHaarDeviceView(
         values=output,

@@ -86,8 +86,18 @@ def coefficient_block_patches(
         documents.append(values)
         offsets.append(offsets[-1] + patch_count)
         block_counts.append(block_count)
+    maximum_width = max(values.shape[-1] for values in documents)
+    packed_values = documents[0].new_zeros(
+        sum(values.shape[0] for values in documents),
+        maximum_width,
+    )
+    start = 0
+    for values in documents:
+        stop = start + values.shape[0]
+        packed_values[start:stop, : values.shape[-1]].copy_(values)
+        start = stop
     return PackedMortonBlockPatches(
-        values=torch.cat(tuple(documents)),
+        values=packed_values,
         document_offsets=torch.tensor(
             offsets,
             dtype=torch.int64,
@@ -107,11 +117,13 @@ def block_patches_to_coefficients(
     """Undo only the patch grouping and discard each structural tail pad."""
 
     documents = []
-    brick_width = framing.layouts[0].brick_width
     for document, layout in enumerate(framing.layouts):
         start = int(framing.document_offsets[document].item())
         stop = int(framing.document_offsets[document + 1].item())
-        bricks = values[start:stop].reshape(-1, brick_width)
+        bricks = values[
+            start:stop,
+            : blocks_per_patch * layout.brick_width,
+        ].reshape(-1, layout.brick_width)
         documents.append(
             CoefficientDocument(
                 bricks=bricks[: framing.block_counts[document]],

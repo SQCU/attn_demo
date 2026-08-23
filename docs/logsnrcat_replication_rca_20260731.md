@@ -1,5 +1,12 @@
 # LogSNRCat replication RCA — 2026-07-31
 
+## Runtime retirement — 2026-08-22
+
+The fixed-channel LogSNRCat executable runtime, its training and checkpoint
+evaluation entry points, and their configurations were retired on 2026-08-22.
+This RCA and the comparison tools remain as historical evidence only. Existing
+LogSNRCat checkpoints are not executable in the current repository.
+
 ## Finding
 
 `src/dnn/modules/logsnrcat_ablation.py` is not a faithful replication of

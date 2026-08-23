@@ -2,14 +2,12 @@
   "name": "sit_continuous_model_default",
   "model": {
     "dtype": "bfloat16",
-    "coefficient_channels": 3,
     "scale_count": 4,
     "coefficient_serialization": {
       "transform": "haar",
       "levels": 3,
       "cells_per_brick": 16,
       "ordering": "scale_major_morton_minor",
-      "scalar_order": "component_major_cell_minor",
       "variable_depth": false
     },
     "tokens_per_scale": [64, 128, 256, 1024],

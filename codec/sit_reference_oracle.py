@@ -1,4 +1,4 @@
-"""Frozen fixed-depth SIT implementation used only for parity evidence."""
+"""Fixed-depth correctness reference for the mandatory channel-lane SIT."""
 
 from typing import cast
 
@@ -23,23 +23,23 @@ from src.dnn.reference_sit import (
 )
 
 
-CHECKPOINT_FORMAT = "sit_continuous_training_v2_literal_metadata"
+CHECKPOINT_FORMAT = "sit_continuous_training_v3_channel_lanes"
 
 
 def build_reference_codec(
     model_configuration,
-    patch_dimensions: tuple[int, ...],
+    checkpoint_patch_dimensions: tuple[int, ...],
     *,
     device: torch.device | str,
     dtype: torch.dtype,
 ) -> ReferenceContinuousSpectralImageTokenizer:
-    """Construct the frozen fixed-depth oracle for old/new comparisons."""
+    """Construct the fixed-depth correctness reference for current artifacts."""
 
     bind_model_accelerator_backends(model_configuration, device)
     return ReferenceContinuousSpectralImageTokenizer(
         reference_sit_config_from_mapping(
             model_configuration,
-            patch_dimensions,
+            checkpoint_patch_dimensions,
         ),
         device=device,
         dtype=dtype,

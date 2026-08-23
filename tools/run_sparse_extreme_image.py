@@ -115,6 +115,10 @@ def run(configuration_path: Path) -> dict[str, object]:
                 model.encoder.maximum_single_row_metadata_token_count
             )
         ),
+        channel_lane_capacity=model.channel_lane_capacity_for_reference(
+            coefficients.values,
+            row_capacity,
+        ),
     )
     after_workspace = torch.cuda.memory_allocated(device)
     workspace_tensor_storage_bytes = _unique_tensor_storage_bytes(workspace)

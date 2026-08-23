@@ -112,7 +112,6 @@ def _add_sparse_scale(
     scale: int,
     channels: int,
     cells_per_brick: int,
-    scalar_order: str,
 ) -> None:
     exponent = levels if scale <= 1 else levels - scale + 1
     span = 1 << max(exponent, 0)
@@ -150,11 +149,7 @@ def _add_sparse_scale(
         bottom = min(top + span, height)
         right = min(left + span, width)
         if scale == 0:
-            columns = (
-                cell * channels + np.arange(channels)
-                if scalar_order == "cell_major_component_minor"
-                else np.arange(channels) * cells_per_brick + cell
-            )
+            columns = cell * channels + np.arange(channels)
             coefficient = values[
                 source_row,
                 columns,
@@ -179,23 +174,13 @@ def _add_sparse_scale(
                         cell * (3 * channels)
                         + orientation * channels
                         + np.arange(channels)
-                        if scalar_order == "cell_major_component_minor"
-                        else orientation * channels * cells_per_brick
-                        + np.arange(channels) * cells_per_brick
-                        + cell
                     )
                     < valid_count,
                     values[
                         source_row,
-                        (
-                            cell * (3 * channels)
-                            + orientation * channels
-                            + np.arange(channels)
-                            if scalar_order == "cell_major_component_minor"
-                            else orientation * channels * cells_per_brick
-                            + np.arange(channels) * cells_per_brick
-                            + cell
-                        ),
+                        cell * (3 * channels)
+                        + orientation * channels
+                        + np.arange(channels),
                     ],
                     0.0,
                 )
@@ -234,7 +219,6 @@ def export_sparse_haar_prefix_arrays(
     *,
     complete_scale_counts: Sequence[int],
     maximum_edge: int,
-    scalar_order: str,
 ) -> dict[int, tuple[np.ndarray, ...]]:
     """Synthesize requested complete-scale prefixes at the display boundary.
 
@@ -286,7 +270,6 @@ def export_sparse_haar_prefix_arrays(
                     scale=scale,
                     channels=channels,
                     cells_per_brick=cells_per_brick,
-                    scalar_order=scalar_order,
                 )
             rate = scale + 1
             while next_rate < len(requested) and requested[next_rate] == rate:

@@ -43,7 +43,6 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--side", type=int, required=True)
     parser.add_argument("--repetitions", type=int, default=1)
-    parser.add_argument("--scalar-order", required=True)
     arguments = parser.parse_args()
     side = arguments.side
     values = torch.linspace(
@@ -59,7 +58,6 @@ def main() -> None:
         levels=4,
         cells_per_brick=16,
         transform="cdf97",
-        scalar_order=arguments.scalar_order,
     )
 
     bands = analyze(values, side, side)

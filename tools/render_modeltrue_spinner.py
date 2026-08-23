@@ -29,6 +29,12 @@ from src.data.sparse_haar_device_view import (
 from src.data.sparse_multilod_autoencoding import (
     open_sparse_multilod_autoencoding_data_module,
 )
+from src.dnn.modules.counted_coefficient_operands_triton import (
+    allocate_counted_coefficient_projection_workspace,
+)
+from src.dnn.modules.counted_coefficient_outputs_triton import (
+    allocate_counted_coefficient_output_workspace,
+)
 from codec.sit_configuration_io import load_configuration
 from codec.sit_continuous_experiment import (
     build_codec,
@@ -78,9 +84,6 @@ def main() -> None:
 
     configuration = dict(load_configuration(arguments.configuration))
     model_values = complete_checkpoint_model_configuration(configuration)
-    scalar_order = str(
-        model_values["coefficient_serialization"]["scalar_order"]
-    )
     data_configuration = {
         "configuration": str(
             ROOT / "configs" / "data" / f"spinner_boards_{arguments.board}.json"
@@ -158,7 +161,6 @@ def main() -> None:
                 references,
                 rate_tensor,
                 maximum_edge=256,
-                scalar_order=scalar_order,
             )
             input_frames = input_view.values[0].clamp(0.0, 1.0)
             # E3: document-level channel distinctness, pre-model.
@@ -169,46 +171,62 @@ def main() -> None:
             channel_report.append(distinct)
 
             if arguments.route_mode == "autoembed":
-                # Projection pair only: encoder embedding bank directly
-                # into the decoder patch-output bank. No backbones, no
-                # latent bottleneck, no estimators in the value path —
-                # header/estimator machinery is absent BY TYPE here.
-                live = int(references.logical_row_count)
-                approx_width = references.channels * references.cells_per_brick
-                is_approx = references.scale_ids[:live] == 0
-                approx_rows = is_approx.nonzero(as_tuple=True)[0]
-                detail_rows = (~is_approx).nonzero(as_tuple=True)[0]
-                approx_values = references.values[:live][approx_rows][
-                    :, :approx_width
-                ]
-                detail_values = references.values[:live][detail_rows]
-                embedded = model.encoder.project_scale_values(
-                    (
-                        approx_values.to(dtype),
-                        detail_values.to(dtype),
+                # Projection pair only: counted channel lanes contract each
+                # compact cell-major C-lane row before decoder expansion.
+                # Backbones, latent bottlenecks, and estimators remain absent.
+                source_to_sequence = torch.arange(
+                    row_count, dtype=torch.int64, device=device
+                )
+                lane_capacity = model.channel_lane_capacity_for_reference(
+                    references.values,
+                    row_count,
+                )
+                embedding_workspace = (
+                    allocate_counted_coefficient_projection_workspace(
+                        references.values,
+                        row_capacity=row_count,
+                        channel_lane_capacity=lane_capacity,
+                        coarse_width=model.config.patch_dimensions[0],
+                        detail_width=model.config.patch_dimensions[1],
+                        projected_width=model.config.hidden_dim,
+                        dtype=model.encoder.coefficient_projection_dtype,
                     )
                 )
-                states = torch.cat(embedded, dim=0)
-                boundary = embedded[0].shape[0]
-                type_indices = (
-                    torch.arange(
-                        boundary, dtype=torch.int64, device=device
+                states = model.encoder.project_counted_sparse_rows(
+                    embedding_workspace,
+                    values=references.values,
+                    valid_counts=references.valid_counts,
+                    document_ids=references.document_ids,
+                    scale_ids=references.scale_ids,
+                    coefficient_layout_geometry=(
+                        references.coefficient_layout_geometry
                     ),
-                    torch.arange(
-                        boundary,
-                        states.shape[0],
-                        dtype=torch.int64,
-                        device=device,
+                    document_scale_input_scales=None,
+                    source_to_sequence=source_to_sequence,
+                    scale_offsets=references.scale_offsets,
+                    logical_row_count=references.logical_row_count,
+                )
+                output_workspace = allocate_counted_coefficient_output_workspace(
+                    states,
+                    row_capacity=row_count,
+                    channel_lane_capacity=lane_capacity,
+                    hidden_dim=model.config.hidden_dim,
+                    coarse_width=model.config.patch_dimensions[0],
+                    detail_width=model.config.patch_dimensions[1],
+                    output_width=references.values.shape[1],
+                    dtype=model.decoder.coefficient_projection_dtype,
+                )
+                decoded_values = model.decoder.project_counted_sparse_rows(
+                    output_workspace,
+                    states,
+                    source_to_sequence=source_to_sequence,
+                    scale_offsets=references.scale_offsets,
+                    logical_row_count=references.logical_row_count,
+                    document_ids=references.document_ids,
+                    coefficient_layout_geometry=(
+                        references.coefficient_layout_geometry
                     ),
                 )
-                approx_out, detail_out = model.decoder.project_content_rows(
-                    states, type_indices
-                )
-                decoded_values = torch.zeros_like(references.values)
-                decoded_values[:live][approx_rows, :approx_width] = (
-                    approx_out.float()
-                )
-                decoded_values[:live][detail_rows] = detail_out.float()
                 decode_view = sparse_haar_prefix_device_view_from_rows(
                     values=decoded_values,
                     valid_counts=references.valid_counts,
@@ -222,10 +240,9 @@ def main() -> None:
                         references.coefficient_layout_geometry
                     ),
                     requested_scale_counts=rate_tensor,
-                    channels=references.channels,
+                    channel_capacity=references.channel_capacity,
                     cells_per_brick=references.cells_per_brick,
                     maximum_edge=256,
-                    scalar_order=scalar_order,
                 )
                 decoding = references
             else:
@@ -256,10 +273,9 @@ def main() -> None:
                         references.coefficient_layout_geometry
                     ),
                     requested_scale_counts=rate_tensor,
-                    channels=references.channels,
+                    channel_capacity=references.channel_capacity,
                     cells_per_brick=references.cells_per_brick,
                     maximum_edge=256,
-                    scalar_order=scalar_order,
                 )
             decode_frames = decode_view.values[0].clamp(0.0, 1.0)
             for document in range(document_count):

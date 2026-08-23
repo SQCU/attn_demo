@@ -24,6 +24,15 @@ from src.data import DecoderExecutionTensorPacket
 from .config import ReferenceSITConfig
 from .encoder import ContinuousSITEncoding
 from .transformer import ApproximationDetailsTransformer
+from src.dnn.modules.counted_coefficient_outputs_triton import (
+    allocate_counted_coefficient_output_workspace,
+    prepare_counted_decoder_channel_lanes,
+    scatter_counted_decoder_channel_lanes,
+)
+from src.dnn.modules.learned_channel_sequence import LearnedChannelSequence
+from src.dnn.modules.counted_coefficient_operands_triton import (
+    channel_lane_capacity_from_detail_width,
+)
 
 
 class ContinuousSITDecoding(NamedTuple):
@@ -73,7 +82,7 @@ class ContinuousSITDecoder(nn.Module):
                     nn.Linear(
                         config.hidden_dim,
                         patch_dimension,
-                        bias=config.projection_bias,
+                        bias=False,
                         **factory,
                     )
                     for patch_dimension in config.patch_dimensions
@@ -104,6 +113,21 @@ class ContinuousSITDecoder(nn.Module):
                 device=device,
                 dtype=dtype,
             )
+        )
+        self.channel_sequence = LearnedChannelSequence(
+            config.hidden_dim,
+            device=device,
+            dtype=dtype,
+        )
+        self.channel_output_bias = (
+            nn.ParameterList(
+                tuple(
+                    nn.Parameter(torch.zeros(width, **factory))
+                    for width in config.patch_dimensions
+                )
+            )
+            if config.projection_bias
+            else None
         )
         self.config = config
 
@@ -195,12 +219,10 @@ class ContinuousSITDecoder(nn.Module):
         encoding: ContinuousSITEncoding,
         decoder_tensors: DecoderExecutionTensorPacket,
     ) -> ContinuousSITDecoding:
-        (
-            document_offsets,
-            positions,
-            content_state_indices,
-            scale_sequence_indices,
-        ) = decoder_tensors
+        document_offsets = decoder_tensors.document_offsets
+        positions = decoder_tensors.positions
+        content_state_indices = decoder_tensors.content_state_indices
+        scale_sequence_indices = decoder_tensors.scale_sequence_indices
         content_states = self.latent_embedding(encoding.content_latents)
         packed = self.metadata_embedding(
             PackedLiteralPrefixInput(
@@ -250,29 +272,89 @@ class ContinuousSITDecoder(nn.Module):
             0,
             content_state_indices,
         )
-        scale_values = (
-            tuple(
-                output(
-                    content_hidden.index_select(0, sequence_indices)
-                )
-                for output, sequence_indices in zip(
-                    self.patch_outputs,
-                    scale_sequence_indices,
-                )
-            )
+        channel_lane_capacity = channel_lane_capacity_from_detail_width(
+            decoder_tensors.source_to_sequence.shape[0],
+            decoder_tensors.physical_row_width,
+            self.config.patch_dimensions[1],
+        )
+        workspace = allocate_counted_coefficient_output_workspace(
+            content_hidden,
+            row_capacity=decoder_tensors.source_to_sequence.shape[0],
+            channel_lane_capacity=channel_lane_capacity,
+            hidden_dim=self.config.hidden_dim,
+            coarse_width=self.config.patch_dimensions[0],
+            detail_width=self.config.patch_dimensions[1],
+            output_width=decoder_tensors.physical_row_width,
+            dtype=content_hidden.dtype,
+        )
+        lanes = prepare_counted_decoder_channel_lanes(
+            workspace,
+            hidden=content_hidden,
+            source_to_sequence=decoder_tensors.source_to_sequence,
+            scale_offsets=decoder_tensors.scale_offsets,
+            logical_row_count=decoder_tensors.logical_row_count,
+            document_ids=decoder_tensors.document_ids,
+            coefficient_layout_geometry=(
+                decoder_tensors.coefficient_layout_geometry
+            ),
+        )
+        channel_codes = self.channel_sequence(channel_lane_capacity)
+        lane_hidden = (
+            self.channel_sequence.interact(
+                lanes.coarse_hidden,
+                channel_codes[0].index_select(0, lanes.coarse_ordinals),
+            ),
+            self.channel_sequence.interact(
+                lanes.detail_hidden,
+                channel_codes[1].index_select(0, lanes.detail_ordinals),
+            ),
+        )
+        lane_values = (
+            (self.patch_outputs[0](lane_hidden[0]), self.patch_outputs[1](lane_hidden[1]))
             if self.factorized_patch_outputs is None
             and self.independent_patch_outputs is None
             else (
                 self.factorized_patch_outputs(
-                    content_hidden,
-                    scale_sequence_indices,
+                    torch.cat(lane_hidden),
+                    (
+                        torch.arange(
+                            channel_lane_capacity,
+                            device=content_hidden.device,
+                        ),
+                        torch.arange(
+                            channel_lane_capacity,
+                            2 * channel_lane_capacity,
+                            device=content_hidden.device,
+                        ),
+                    ),
                 )
                 if self.factorized_patch_outputs is not None
-                else self.independent_patch_outputs(
-                    content_hidden,
-                    scale_sequence_indices,
+                else self.independent_patch_outputs.forward_with_terminal_offsets(
+                    lane_hidden,
+                    (lanes.coarse_terminal, lanes.detail_terminal),
                 )
             )
+        )
+        if self.channel_output_bias is not None:
+            lane_values = (
+                lane_values[0] + self.channel_output_bias[0],
+                lane_values[1] + self.channel_output_bias[1],
+            )
+        values = scatter_counted_decoder_channel_lanes(
+            workspace,
+            coarse=lane_values[0],
+            detail=lane_values[1],
+            lanes=lanes,
+        )
+        row_indices = torch.arange(values.shape[0], device=values.device)
+        scale_values = tuple(
+            values[
+                (row_indices >= decoder_tensors.scale_offsets[scale])
+                & (row_indices < decoder_tensors.scale_offsets[scale + 1])
+                & (row_indices < decoder_tensors.logical_row_count),
+                : decoder_tensors.scale_storage_widths[scale],
+            ]
+            for scale in range(self.config.scale_count)
         )
         return ContinuousSITDecoding(
             scale_values=scale_values,
@@ -284,4 +366,3 @@ __all__ = [
     "ContinuousSITDecoder",
     "ContinuousSITDecoding",
 ]
-

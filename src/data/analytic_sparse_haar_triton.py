@@ -36,7 +36,6 @@ class AnalyticSparseHaarTransformOperands(NamedTuple):
     geometry: PackedAnalyticFieldGeometry
     patterns: CompiledImagePatternStream
     expansion: CompiledTreeExpansion
-    scalar_order: str
 
 
 def produce_analytic_sparse_haar_candidates(
@@ -67,7 +66,6 @@ def produce_analytic_sparse_haar_candidates(
     maximum_morton_bit_count = geometry.maximum_morton_bit_count
     maximum_root_row_count = geometry.maximum_root_row_count
     cells_per_brick = geometry.cells_per_brick
-    scalar_order = operands.scalar_order
 
     workspace.status.zero_()
     workspace.required_row_capacity.zero_()
@@ -118,7 +116,6 @@ def produce_analytic_sparse_haar_candidates(
         cells_per_brick=cells_per_brick,
         maximum_root_cells=maximum_root_row_count * cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
-        scalar_order=scalar_order,
     )
     stable_reduce_sparse_keyed_sums(
         workspace.contribution_document_ids,
@@ -206,7 +203,6 @@ def produce_analytic_sparse_haar_candidates(
         scale_capacity=maximum_scale_count,
         cells_per_brick=cells_per_brick,
         maximum_morton_bit_count=maximum_morton_bit_count,
-        scalar_order=scalar_order,
     )
     stable_reduce_sparse_keyed_sums(
         workspace.contribution_document_ids,

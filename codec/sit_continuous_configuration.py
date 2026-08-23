@@ -270,7 +270,7 @@ def continuous_sit_config_from_mapping(
             ),
             strip_backend=str(factorization_values["strip_backend"]),
             basis_backend=str(factorization_values["basis_backend"]),
-            bias=bool(config["projection_bias"]),
+            bias=False,
             seed=int(factorization_values["seed"]),
             rht_seed=int(factorization_values["rht_seed"]),
             strip_regularization_weight=float(
@@ -290,7 +290,7 @@ def continuous_sit_config_from_mapping(
         if independent_values is None
         else IndependentProjectionConfig(
             backend=str(independent_values["backend"]),
-            bias=bool(config["projection_bias"]),
+            bias=False,
             seed=int(independent_values["seed"]),
             rht_seed=int(independent_values["rht_seed"]),
             regularization_weight=float(
@@ -310,7 +310,7 @@ def continuous_sit_config_from_mapping(
                 int(value) for value in tied_values["group_indices"]
             ),
             backend=str(tied_values["backend"]),
-            bias=bool(config["projection_bias"]),
+            bias=False,
             seed=int(tied_values["seed"]),
             rht_seed=int(tied_values["rht_seed"]),
             regularization_weight=float(

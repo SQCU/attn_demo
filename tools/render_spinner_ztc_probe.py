@@ -15,7 +15,8 @@ luma) and scores the field statistic both ways (channel-amax vs
 cell-vector norm) on the same frames.
 
 This is an ANALYTIC probe: no embedding, no model.  Embedding and
-unembedding arms live in tools/spinner_random_transformer_arm.py and
+The former manually assembled RGB embedding/unembedding arm was retired:
+it lacked a source packet and learned metadata authority.
 exercise the repository's real modules only.  The former "autoembed"
 randn machinery was removed per docs/scour-manifest-20260821.md; see
 docs/spinner-autoembed-lie-archaeology-20260821.md.

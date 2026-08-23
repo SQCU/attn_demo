@@ -1,4 +1,4 @@
-"""Map an endorsed checkpoint's embedded operands to its frozen model graph."""
+"""Map model configuration to the fixed-depth channel-lane reference graph."""
 
 from collections.abc import Mapping
 
@@ -75,9 +75,9 @@ def _causal_head_config(
 
 def reference_sit_config_from_mapping(
     config: Mapping[str, object],
-    patch_dimensions: tuple[int, ...],
+    _checkpoint_patch_dimensions: tuple[int, ...],
 ) -> ReferenceSITConfig:
-    """Recover the checkpoint's stored autoencoder parameter topology."""
+    """Recover the reference topology with B/3B channel-lane projections."""
 
     factorization_values = config["projection_factorization"]
     projection_factorization = (
@@ -90,7 +90,7 @@ def reference_sit_config_from_mapping(
             ),
             strip_backend=str(factorization_values["strip_backend"]),
             basis_backend=str(factorization_values["basis_backend"]),
-            bias=bool(config["projection_bias"]),
+            bias=False,
             seed=int(factorization_values["seed"]),
             rht_seed=int(factorization_values["rht_seed"]),
             strip_regularization_weight=float(
@@ -110,7 +110,7 @@ def reference_sit_config_from_mapping(
         if independent_values is None
         else IndependentProjectionConfig(
             backend=str(independent_values["backend"]),
-            bias=bool(config["projection_bias"]),
+            bias=False,
             seed=int(independent_values["seed"]),
             rht_seed=int(independent_values["rht_seed"]),
             regularization_weight=float(
@@ -146,10 +146,15 @@ def reference_sit_config_from_mapping(
             probe_only=bool(epsilon_values["probe_only"]),
         )
     )
+    cells_per_patch = tuple(int(value) for value in config["cells_per_patch"])
     return ReferenceSITConfig(
         scale_count=int(config["scale_count"]),
         tokens_per_scale=_scale_token_counts(config),
-        patch_dimensions=patch_dimensions,
+        cells_per_patch=cells_per_patch,
+        patch_dimensions=(
+            cells_per_patch[0],
+            3 * max(cells_per_patch[1:]),
+        ),
         hidden_dim=int(config["hidden_dim"]),
         latent_dim=int(config["latent_dim"]),
         projection_bias=bool(config["projection_bias"]),

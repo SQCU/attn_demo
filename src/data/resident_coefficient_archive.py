@@ -44,24 +44,37 @@ def publish_resident_coefficient_spans(
 ) -> CoefficientBatch:
     """Issue direct asynchronous copies into one packed ragged allocation."""
 
-    scalar_counts = tuple(span.stop - span.start for span in spans)
-    packed_values = torch.empty(
-        sum(scalar_counts),
+    row_counts = tuple(
+        (span.stop - span.start) // layout.brick_width
+        for span, layout in zip(spans, layouts)
+    )
+    packed_values = torch.zeros(
+        sum(row_counts),
+        max(layout.brick_width for layout in layouts),
         dtype=dtype,
         device=device,
     )
     destination_start = 0
-    for span, scalar_count in zip(spans, scalar_counts):
+    for span, row_count, layout in zip(spans, row_counts, layouts):
+        destination_stop = destination_start + row_count
         packed_values[
-            destination_start : destination_start + scalar_count
+            destination_start:destination_stop,
+            : layout.brick_width,
         ].copy_(
-            parts[span.part].values[span.start : span.stop],
+            parts[span.part].values[span.start : span.stop].view(
+                row_count,
+                layout.brick_width,
+            ),
             non_blocking=device.type == "cuda",
         )
-        destination_start += scalar_count
+        destination_start = destination_stop
     return CoefficientBatch(
-        bricks=packed_values.view(-1, layouts[0].brick_width),
-        geometry=coefficient_geometry(layouts, device=device),
+        bricks=packed_values,
+        geometry=coefficient_geometry(
+            layouts,
+            device=device,
+            document_block_counts=row_counts,
+        ),
         source_parameters=source_parameters,
     )
 

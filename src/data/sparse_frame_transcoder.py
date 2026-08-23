@@ -47,7 +47,6 @@ class RasterSparseHaarSourceOperands(NamedTuple):
     moments: RasterChildMomentWorkspace
     input_scale: float
     channels: int
-    scalar_order: str
 
 
 class MomentSparseHaarTransformOperands(NamedTuple):
@@ -63,7 +62,6 @@ class MomentSparseHaarTransformOperands(NamedTuple):
     work_group_offsets: torch.Tensor
     coefficient_relation: HaarCoefficientMomentRelation
     maximum_scale_count: int
-    scalar_order: str
 
 
 class PackedSparseHaarTransformOperands(NamedTuple):
@@ -80,7 +78,6 @@ class PackedSparseHaarTransformOperands(NamedTuple):
     maximum_scale_count: int
     channels: int
     cells_per_brick: int
-    scalar_order: str
 
 
 def prepare_raster_sparse_haar_source(
@@ -167,7 +164,6 @@ def produce_moment_sparse_haar_candidates(
         output_count=workspace.contribution_count,
         required_capacity=workspace.required_work_capacity,
         status=workspace.status,
-        scalar_order=operands.scalar_order,
     )
     stable_reduce_sparse_keyed_sums(
         workspace.contribution_document_ids,
@@ -234,7 +230,6 @@ def produce_moment_sparse_haar_candidates(
         group_offsets=work_group_offsets,
         output_values=workspace.candidate_values,
         document_capacity=image_sizes.shape[0],
-        scalar_order=operands.scalar_order,
     )
 
 
@@ -254,7 +249,6 @@ def produce_packed_sparse_haar_candidates(
     morton_input = operands.morton_input
     channels = operands.channels
     cells_per_brick = operands.cells_per_brick
-    scalar_order = operands.scalar_order
 
     workspace.status.zero_()
     workspace.required_row_capacity.zero_()
@@ -296,7 +290,6 @@ def produce_packed_sparse_haar_candidates(
         cells_per_brick,
         channels,
         morton_input,
-        scalar_order == "cell_major_component_minor",
     )
     stable_reduce_sparse_keyed_sums(
         workspace.contribution_document_ids,

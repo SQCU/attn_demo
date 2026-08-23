@@ -2,6 +2,20 @@
 
 ## Historical correction and current implementation state (2026-08-22)
 
+### [ / ] 2026-08-22 ABI supersession
+
+Component-major and model-level scalar-order selection are deleted, not active
+reference/candidate arms.  Prepacked archives retain the literal
+`cell_major_component_minor` tag only as an I/O identity: missing or other
+tags refuse/rebuild, never reinterpret.  Fixed-C coefficient projections are
+also deleted.  The pending implementation takes per-document C from exact RVQ
+geometry, applies shared B/3B channel-lane projections with learned recurrent
+channel embedding/unembedding, and reduces to one attention token per brick.
+Physical channel capacity is high-water storage only. This named `[ / ]`
+ablation is uncommitted, unexecuted, and not fully reviewed; fixed
+mixed-C/public-route seams may remain, so it is not evidence for the historical
+registrations below.
+
 The implementation has landed, but it does not satisfy the completed-header
 claim in the frozen registration below.  It is a three-row, **174-token**
 fixed-width base-256 literal carrier with zero active learned-RVQ stages, not

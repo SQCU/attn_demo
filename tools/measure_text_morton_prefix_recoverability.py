@@ -112,28 +112,23 @@ def _scale_boundaries(scale_values: tuple[torch.Tensor, ...]) -> tuple[int, ...]
 
 
 def _row_energy(prepared: PreparedSpectralAutoencoding) -> torch.Tensor:
-    encoder_tensors, training_context = prepared
-    scale_values = encoder_tensors[0]
-    scale_validity = cast(
-        tuple[torch.Tensor, ...],
-        training_context["scale_validity"],
-    )
-    rows = []
-    for values, validity in zip(
-        scale_values,
-        scale_validity,
-    ):
-        rows.append(
-            values.float().square().mul(validity).sum(dim=-1)
-        )
-    return torch.cat(tuple(rows))
+    encoder_tensors, _training_context = prepared
+    values = encoder_tensors.values
+    columns = torch.arange(values.shape[-1], device=values.device)
+    return (
+        values.float().square()
+        * (columns[None, :] < encoder_tensors.valid_counts[:, None])
+    ).sum(dim=-1)
 
 
 def _foveated_values(
     prepared: PreparedSpectralAutoencoding,
     budget: int,
 ) -> tuple[torch.Tensor, ...]:
-    values = prepared[0][0]
+    packet = prepared[0]
+    values = packet.values.split(
+        tuple(int(value) for value in packet.scale_offsets.diff().tolist())
+    )
     total = sum(int(scale.shape[0]) for scale in values)
     live_budget = min(max(int(budget), 0), total)
     energy = _row_energy(prepared)

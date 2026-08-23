@@ -151,10 +151,14 @@ def build_codec(
         bind_projection_accelerator_backend(projection, device)
     serialization = model_configuration["coefficient_serialization"]
     cells_per_brick = int(serialization["cells_per_brick"])
-    channels = int(model_configuration["coefficient_channels"])
+    cells_per_patch = model_configuration["cells_per_patch"]
     patch_dimensions = (
-        channels * cells_per_brick,
-        3 * channels * cells_per_brick,
+        (cells_per_brick, 3 * cells_per_brick)
+        if bool(serialization["variable_depth"])
+        else (
+            int(cells_per_patch[0]),
+            3 * max(int(cells) for cells in cells_per_patch[1:]),
+        )
     )
     sit_config = continuous_sit_config_from_mapping(
         model_configuration,

@@ -6,7 +6,7 @@
     "projection_factorization": null,
     "independent_projection": null,
     "tied_projection": {
-      "group_indices": [0, 1, 1, 1],
+      "group_indices": [0, 1],
       "backend": "torch_bf16",
       "seed": 71341,
       "rht_seed": 71342,

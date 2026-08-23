@@ -8,11 +8,22 @@ import torch
 import triton
 import triton.language as tl
 
+from .counted_coefficient_operands_triton import (
+    counted_coefficient_channel_lane_layout,
+)
+
 
 class CountedCoefficientOutputWorkspace(NamedTuple):
     row_capacity: int
+    channel_lane_capacity: int
     coarse_hidden: torch.Tensor
     detail_hidden: torch.Tensor
+    coarse_lane_rows: torch.Tensor
+    detail_lane_rows: torch.Tensor
+    coarse_lane_ordinals: torch.Tensor
+    detail_lane_ordinals: torch.Tensor
+    coarse_lane_count: torch.Tensor
+    detail_lane_count: torch.Tensor
     detail_count: torch.Tensor
     values: torch.Tensor
     hidden_gradient: torch.Tensor
@@ -24,23 +35,50 @@ def allocate_counted_coefficient_output_workspace(
     reference: torch.Tensor,
     *,
     row_capacity: int,
+    channel_lane_capacity: int,
     hidden_dim: int,
     coarse_width: int,
     detail_width: int,
+    output_width: int,
     dtype: torch.dtype,
 ) -> CountedCoefficientOutputWorkspace:
     return CountedCoefficientOutputWorkspace(
         row_capacity=row_capacity,
+        channel_lane_capacity=channel_lane_capacity,
         coarse_hidden=torch.empty(
-            row_capacity, hidden_dim, dtype=dtype, device=reference.device
+            channel_lane_capacity,
+            hidden_dim,
+            dtype=dtype,
+            device=reference.device,
         ),
         detail_hidden=torch.empty(
-            row_capacity, hidden_dim, dtype=dtype, device=reference.device
+            channel_lane_capacity,
+            hidden_dim,
+            dtype=dtype,
+            device=reference.device,
+        ),
+        coarse_lane_rows=torch.empty(
+            channel_lane_capacity, dtype=torch.int64, device=reference.device
+        ),
+        detail_lane_rows=torch.empty(
+            channel_lane_capacity, dtype=torch.int64, device=reference.device
+        ),
+        coarse_lane_ordinals=torch.empty(
+            channel_lane_capacity, dtype=torch.int64, device=reference.device
+        ),
+        detail_lane_ordinals=torch.empty(
+            channel_lane_capacity, dtype=torch.int64, device=reference.device
+        ),
+        coarse_lane_count=torch.empty(
+            (), dtype=torch.int64, device=reference.device
+        ),
+        detail_lane_count=torch.empty(
+            (), dtype=torch.int64, device=reference.device
         ),
         detail_count=torch.empty((), dtype=torch.int64, device=reference.device),
         values=torch.empty(
             row_capacity,
-            max(coarse_width, detail_width),
+            output_width,
             dtype=dtype,
             device=reference.device,
         ),
@@ -53,6 +91,166 @@ def allocate_counted_coefficient_output_workspace(
         detail_gradient=torch.empty(
             row_capacity, detail_width, dtype=dtype, device=reference.device
         ),
+    )
+
+
+class CountedDecoderChannelLanes(NamedTuple):
+    """Runtime decoder lane carriers grouped by coefficient scale class."""
+
+    coarse_hidden: torch.Tensor
+    detail_hidden: torch.Tensor
+    coarse_rows: torch.Tensor
+    detail_rows: torch.Tensor
+    coarse_ordinals: torch.Tensor
+    detail_ordinals: torch.Tensor
+    coarse_terminal: torch.Tensor
+    detail_terminal: torch.Tensor
+    row_channel_counts: torch.Tensor
+
+
+def prepare_counted_decoder_channel_lanes(
+    workspace: CountedCoefficientOutputWorkspace,
+    *,
+    hidden: torch.Tensor,
+    source_to_sequence: torch.Tensor,
+    scale_offsets: torch.Tensor,
+    logical_row_count: torch.Tensor,
+    document_ids: torch.Tensor,
+    coefficient_layout_geometry: torch.Tensor,
+) -> CountedDecoderChannelLanes:
+    """Expand one routed brick state into its exact runtime channel lanes."""
+
+    rows = torch.arange(
+        workspace.row_capacity, dtype=torch.int64, device=hidden.device
+    )
+    row_live = rows < logical_row_count.to(torch.int64)
+    safe_documents = document_ids.clamp(
+        min=0, max=coefficient_layout_geometry.shape[0] - 1
+    ).to(torch.int64)
+    channel_counts = coefficient_layout_geometry.index_select(
+        0, safe_documents
+    )[:, 4].to(torch.int64)
+    channel_counts = torch.where(
+        row_live, channel_counts, torch.zeros_like(channel_counts)
+    )
+    coarse_selected = rows < scale_offsets[1].to(torch.int64)
+    detail_selected = row_live & ~coarse_selected
+    coarse_rows, coarse_ordinals, coarse_terminal = counted_coefficient_channel_lane_layout(
+        lane_capacity=workspace.channel_lane_capacity,
+        channel_counts=channel_counts,
+        selected_rows=coarse_selected,
+    )
+    detail_rows, detail_ordinals, detail_terminal = counted_coefficient_channel_lane_layout(
+        lane_capacity=workspace.channel_lane_capacity,
+        channel_counts=channel_counts,
+        selected_rows=detail_selected,
+    )
+    workspace.coarse_lane_rows.copy_(coarse_rows)
+    workspace.detail_lane_rows.copy_(detail_rows)
+    workspace.coarse_lane_ordinals.copy_(coarse_ordinals)
+    workspace.detail_lane_ordinals.copy_(detail_ordinals)
+    workspace.coarse_lane_count.copy_(coarse_terminal)
+    workspace.detail_lane_count.copy_(detail_terminal)
+    sequence = source_to_sequence.clamp(min=0, max=hidden.shape[0] - 1)
+    row_hidden = hidden.index_select(0, sequence)
+    coarse_scale = torch.where(
+        torch.arange(workspace.channel_lane_capacity, device=hidden.device)
+        < coarse_terminal,
+        channel_counts.index_select(0, coarse_rows).to(hidden.dtype).sqrt(),
+        torch.zeros((), dtype=hidden.dtype, device=hidden.device),
+    )
+    detail_scale = torch.where(
+        torch.arange(workspace.channel_lane_capacity, device=hidden.device)
+        < detail_terminal,
+        channel_counts.index_select(0, detail_rows).to(hidden.dtype).sqrt(),
+        torch.zeros((), dtype=hidden.dtype, device=hidden.device),
+    )
+    workspace.coarse_hidden.copy_(
+        row_hidden.index_select(0, coarse_rows) * coarse_scale[:, None]
+    )
+    workspace.detail_hidden.copy_(
+        row_hidden.index_select(0, detail_rows) * detail_scale[:, None]
+    )
+    return CountedDecoderChannelLanes(
+        coarse_hidden=workspace.coarse_hidden,
+        detail_hidden=workspace.detail_hidden,
+        coarse_rows=workspace.coarse_lane_rows,
+        detail_rows=workspace.detail_lane_rows,
+        coarse_ordinals=workspace.coarse_lane_ordinals,
+        detail_ordinals=workspace.detail_lane_ordinals,
+        coarse_terminal=workspace.coarse_lane_count,
+        detail_terminal=workspace.detail_lane_count,
+        row_channel_counts=channel_counts,
+    )
+
+
+def _scatter_counted_channel_lane_values(
+    output: torch.Tensor,
+    *,
+    lane_values: torch.Tensor,
+    lane_rows: torch.Tensor,
+    lane_ordinals: torch.Tensor,
+    lane_terminal: torch.Tensor,
+    channel_counts: torch.Tensor,
+    components_per_cell: int,
+) -> torch.Tensor:
+    lane_live = torch.arange(
+        lane_values.shape[0], device=lane_values.device
+    ).lt(lane_terminal)
+    lane_channels = channel_counts.index_select(0, lane_rows).to(torch.int64)
+    scalar = torch.arange(
+        lane_values.shape[1], dtype=torch.int64, device=lane_values.device
+    )
+    cells = torch.div(scalar, components_per_cell, rounding_mode="floor")
+    components = scalar.remainder(components_per_cell)
+    columns = (
+        (cells[None] * components_per_cell + components[None])
+        * lane_channels[:, None]
+        + lane_ordinals[:, None]
+    )
+    scalar_live = (
+        lane_live[:, None]
+        & (lane_ordinals[:, None] < lane_channels[:, None])
+        & (columns < output.shape[1])
+    )
+    flat_indices = (
+        lane_rows[:, None] * output.shape[1] + columns
+    ).clamp(max=output.numel() - 1)
+    output.flatten().scatter_add_(
+        0,
+        flat_indices.reshape(-1),
+        (lane_values * scalar_live.to(lane_values.dtype)).reshape(-1),
+    )
+    return output
+
+
+def scatter_counted_decoder_channel_lanes(
+    workspace: CountedCoefficientOutputWorkspace,
+    *,
+    coarse: torch.Tensor,
+    detail: torch.Tensor,
+    lanes: CountedDecoderChannelLanes,
+) -> torch.Tensor:
+    """Scatter B/3B lane outputs into compact cell-major brick rows."""
+
+    output = torch.zeros_like(workspace.values)
+    _scatter_counted_channel_lane_values(
+        output,
+        lane_values=coarse,
+        lane_rows=lanes.coarse_rows,
+        lane_ordinals=lanes.coarse_ordinals,
+        lane_terminal=lanes.coarse_terminal,
+        channel_counts=lanes.row_channel_counts,
+        components_per_cell=1,
+    )
+    return _scatter_counted_channel_lane_values(
+        output,
+        lane_values=detail,
+        lane_rows=lanes.detail_rows,
+        lane_ordinals=lanes.detail_ordinals,
+        lane_terminal=lanes.detail_terminal,
+        channel_counts=lanes.row_channel_counts,
+        components_per_cell=3,
     )
 
 

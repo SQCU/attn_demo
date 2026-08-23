@@ -29,7 +29,6 @@
     "transform": "haar",
     "levels": 5,
     "cells_per_brick": 16,
-    "ordering": "scale_major_morton_minor",
-    "scalar_order": "component_major_cell_minor"
+    "ordering": "scale_major_morton_minor"
   }
 }

@@ -164,13 +164,11 @@ def evaluate_checkpoint_envelope(
         cast(tuple[torch.Tensor, ...], training_context["target_scale_values"]),
         decoder_geometry,
         cells_per_brick=serialization.cells_per_brick,
-        scalar_order=serialization.scalar_order,
     )
     reconstruction_rows = spectral_morton_chunks_to_counted_haar_rows(
         output.decoding.scale_values,
         decoder_geometry,
         cells_per_brick=serialization.cells_per_brick,
-        scalar_order=serialization.scalar_order,
     )
     metric_side = int(evaluation["device_metric_side"])
     rate_tensor = torch.tensor(rates, dtype=torch.int64, device=device)
@@ -188,10 +186,9 @@ def evaluate_checkpoint_envelope(
         requested_scale_counts=torch.tensor(
             (len(all_rates),), dtype=torch.int64, device=device
         ),
-        channels=target_rows.channels,
+        channel_capacity=target_rows.channel_capacity,
         cells_per_brick=target_rows.cells_per_brick,
         maximum_edge=metric_side,
-        scalar_order=serialization.scalar_order,
     )
     reconstruction_view = sparse_haar_prefix_device_view_from_rows(
         values=reconstruction_rows.values,
@@ -204,10 +201,9 @@ def evaluate_checkpoint_envelope(
             reconstruction_rows.coefficient_layout_geometry
         ),
         requested_scale_counts=rate_tensor,
-        channels=reconstruction_rows.channels,
+        channel_capacity=reconstruction_rows.channel_capacity,
         cells_per_brick=reconstruction_rows.cells_per_brick,
         maximum_edge=metric_side,
-        scalar_order=serialization.scalar_order,
     )
     scale_counts = torch.stack(
         tuple(
@@ -237,9 +233,8 @@ def evaluate_checkpoint_envelope(
         coefficient_layout_geometry=(
             target_rows.coefficient_layout_geometry
         ),
-        channels=target_rows.channels,
+        channel_capacity=target_rows.channel_capacity,
         cells_per_brick=target_rows.cells_per_brick,
-        scalar_order=serialization.scalar_order,
     )
     reconstruction_counted_metric_space = counted_scalar_metric_space(
         values=reconstruction_rows.values,
@@ -250,9 +245,8 @@ def evaluate_checkpoint_envelope(
         coefficient_layout_geometry=(
             reconstruction_rows.coefficient_layout_geometry
         ),
-        channels=reconstruction_rows.channels,
+        channel_capacity=reconstruction_rows.channel_capacity,
         cells_per_brick=reconstruction_rows.cells_per_brick,
-        scalar_order=serialization.scalar_order,
     )
     metric_finished.record()
     evidence_rate_indices = (
@@ -268,7 +262,7 @@ def evaluate_checkpoint_envelope(
         image_shape=(
             1 + 2 * len(evidence_rate_indices),
             evidence_documents,
-            references.layouts[0].channels,
+            max(layout.channels for layout in references.layouts),
             metric_side,
             metric_side,
         ),
@@ -309,7 +303,6 @@ def evaluate_checkpoint_envelope(
         metric_started.elapsed_time(metric_finished) / 1000.0
     )
     counted_scalar_metrics = {
-        "scalar_order": serialization.scalar_order,
         "target": _terminal_counted_row_metric_space(
             target_counted_metric_space
         ),

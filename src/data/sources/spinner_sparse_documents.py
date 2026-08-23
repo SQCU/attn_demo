@@ -192,7 +192,6 @@ class SpinnerBoardSource:
         board: str,
         channels: int,
         cells_per_brick: int,
-        scalar_order: str,
         relative_epsilon: float,
         rejection_family: RejectionFamilyConfiguration,
         dtype: torch.dtype,
@@ -207,7 +206,6 @@ class SpinnerBoardSource:
         self.board = board
         self.channels = channels
         self.cells_per_brick = cells_per_brick
-        self.scalar_order = scalar_order
         self.relative_epsilon = relative_epsilon
         self.rejection_family = rejection_family
         self.dtype = dtype
@@ -276,7 +274,6 @@ def open_source(
         board=board,
         channels=channels,
         cells_per_brick=cells_per_brick,
-        scalar_order=serialization.scalar_order,
         relative_epsilon=float(values["relative_epsilon"]),
         rejection_family=rejection_configuration,
         dtype=getattr(torch, str(values["dtype"])),
@@ -405,12 +402,8 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
         candidate_rows = workspace.candidate_values[
             start : start + count * bricks
         ]
-        detail_cells = (
-            candidate_rows.reshape(count * bricks, cpb, 3, channels)
-            if source.scalar_order == "cell_major_component_minor"
-            else candidate_rows.reshape(
-                count * bricks, 3, channels, cpb
-            ).permute(0, 3, 1, 2)
+        detail_cells = candidate_rows.reshape(
+            count * bricks, cpb, 3, channels
         )
         detail_cells[row_positions, cell_positions] = ordered_details
         plane = child_sums.sum(dim=1)
@@ -436,12 +429,8 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
     candidate_coarse_rows = workspace.candidate_values[
         coarse_start : coarse_start + count * scale_bricks[0], : channels * cpb
     ]
-    coarse_cell_values = (
-        candidate_coarse_rows.reshape(count * scale_bricks[0], cpb, channels)
-        if source.scalar_order == "cell_major_component_minor"
-        else candidate_coarse_rows.reshape(
-            count * scale_bricks[0], channels, cpb
-        ).permute(0, 2, 1)
+    coarse_cell_values = candidate_coarse_rows.reshape(
+        count * scale_bricks[0], cpb, channels
     )
     coarse_cell_values[coarse_rows, coarse_cell_positions] = ordered_coarse
 

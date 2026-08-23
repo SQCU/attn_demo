@@ -138,10 +138,10 @@ def main() -> None:
         operands, split, logical = make_operands(*shape, device, generator)
         reference = operands["values"]
         paired_workspace = allocate_counted_coefficient_projection_workspace(
-            reference, row_capacity=row_capacity, coarse_width=coarse_width, detail_width=detail_width, projected_width=8, dtype=torch.float32
+            reference, row_capacity=row_capacity, channel_lane_capacity=row_capacity, coarse_width=coarse_width, detail_width=detail_width, projected_width=8, dtype=torch.float32
         )
         merged_workspace = allocate_counted_coefficient_projection_workspace(
-            reference, row_capacity=row_capacity, coarse_width=coarse_width, detail_width=detail_width, projected_width=8, dtype=torch.float32
+            reference, row_capacity=row_capacity, channel_lane_capacity=row_capacity, coarse_width=coarse_width, detail_width=detail_width, projected_width=8, dtype=torch.float32
         )
         for workspace in (paired_workspace, merged_workspace):
             workspace.coarse_values.zero_()

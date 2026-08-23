@@ -1,10 +1,9 @@
 {
   "experiment_configuration": "configs/sit_sparse_multilod_dragontext_edm_cout_reference_10min.json",
-  "name": "cell_major_admission_dragon_text_planar_10min",
-  "cell_major_admission_campaign": {
+  "name": "channel_agnostic_admission_dragon_text_10min",
+  "channel_agnostic_admission_campaign": {
     "series": "mixed_dragon_text_multiaspect",
-    "role": "matched_planar_reference",
-    "comparison": "iso_wallclock_600_seconds",
+    "role": "mandatory_channel_agnostic",
     "execution_path": "tools/train_sit_sparse_multilod.py then tools/eval_sit_sparse_multilod_checkpoint.py",
     "sample_identity": {
       "training_source": "configs/data/dragon_text_sparse_multilod_arms_equal.json",
@@ -13,21 +12,13 @@
       "text_sample_keys": [859, 735, 795, 1022, 924, 927, 892, 121]
     }
   },
-  "model": {
-    "coefficient_serialization": {
-      "scalar_order": "component_major_cell_minor"
-    }
-  },
-  "data": {
-    "configuration": "configs/data/dragon_text_sparse_multilod_arms_equal.json"
-  },
   "checkpoint": {
-    "directory": "runs/cell_major_admission_dragon_text_planar_10min"
+    "directory": "runs/channel_agnostic_admission_dragon_text_10min"
   },
   "telemetry": {
-    "path": "runs/cell_major_admission_dragon_text_planar_10min/training.jsonl"
+    "path": "runs/channel_agnostic_admission_dragon_text_10min/training.jsonl"
   },
   "evaluation": {
-    "output_directory": "figures/training_evidence/cell_major_admission_dragon_text_planar_10min"
+    "output_directory": "figures/training_evidence/channel_agnostic_admission_dragon_text_10min"
   }
 }

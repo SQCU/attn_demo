@@ -4,7 +4,7 @@
   "model": {
     "projection_factorization": {
       "rank": 512,
-      "group_indices": [0, 1, 1, 1, 1, 1],
+      "group_indices": [0, 1],
       "strip_backend": "quack_bf16",
       "basis_backend": "quack_bf16",
       "seed": 71341,

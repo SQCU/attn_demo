@@ -18,7 +18,7 @@ def allocate_retained_sparse_haar_coefficients(
     source_parameter_byte_capacity: int,
     source_metadata_row_capacity: int,
     source_metadata_payload_width: int,
-    channels: int,
+    channel_capacity: int,
     cells_per_brick: int,
     rejection_minimum_threshold_scale: int,
     rejection_budget_minimum_scale: int,
@@ -144,7 +144,7 @@ def allocate_retained_sparse_haar_coefficients(
                 device=device,
             ),
         ),
-        channels=channels,
+        channel_capacity=channel_capacity,
         cells_per_brick=cells_per_brick,
         scale_count=scale_capacity,
     )

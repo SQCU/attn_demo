@@ -37,6 +37,28 @@ The reference architecture admits inductive bias only at these boundaries:
 - VQ-code mechanics already evidenced by the stable runs that quickly learned
   plausible, blurry, weak reconstructions.
 
+> “instead of treating this like a choice ablate it from the architecture
+> entirely and stop supporting fixed channel count architectures at all. i do
+> not want the 'option' to bloat a context dim by a constant multiple in any
+> SELF ATTENTION USING ARCHITECTURE WHERE THE COST OF MULTIPLYING CONTEXT IS
+> STRICTLY QUADRATIC”
+>
+> — User, 2026-08-22
+
+Coefficient channels are runtime document geometry, never a model dimension or
+serialization option.  The only coefficient scalar order is cell-major with
+component-minor scalars; there is no component-major compatibility mode.  One
+physical Morton brick remains one attention content token regardless of its
+channel count.  Encoder and decoder projections act through shared learned
+per-channel lanes and a learned recurrent channel embedding/unembedding
+ablation, so parameter shapes and attention context do not contain a fixed
+channel count.  The recurrence has no ordinal feature, max-C table, or
+C-shaped parameter and remains `[ / ]` rather than baseline admission.
+Channel count may be recovered from the exact learned metadata program to
+delimit these local lanes, but it may not be injected as a numeric feature or
+expanded into content tokens.  Component-major archives must be refused and
+rebuilt rather than reinterpreted.
+
 Every other architectural feature is a named ablation, never an implicit
 baseline change. It must be compared with an explicitly user-approved
 reference under matched iso-FLOP or iso-wallclock conditions and must
@@ -102,8 +124,11 @@ Sparse multi-LOD logical geometry uses int64 tensor operands and O(D*S)
 document/scale offsets. Row storage is only `(document, scale, scale-local
 physical Morton-brick ordinal, coefficient brick, valid scalar count,
 significant-row flag, successor mask)` for visited ancestor-closed rows. The
-physical brick width comes from the model-owned
-serialization and is constant across scales, preserving the four-child law.
+physical brick storage width is a runtime high-water capacity; each row's valid
+scalar count and document geometry delimit complete cell-major channel vectors.
+The cells-per-brick width comes from the model-owned serialization and is
+constant across scales, preserving the four-child law without fixing a channel
+count in the architecture.
 One retained physical brick row is one content token. The data module may not
 coalesce unrelated occupied bricks into wider embedding rows: that makes token
 count depend on accidental packing and destroys the direct correspondence

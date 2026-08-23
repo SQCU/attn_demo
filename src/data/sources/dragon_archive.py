@@ -9,7 +9,10 @@ import numpy as np
 import torch
 
 from src.data.coefficients import CoefficientBatch, CoefficientLayout
-from src.data.image_serialization import ImageCoefficientSerialization
+from src.data.image_serialization import (
+    CELL_MAJOR_COEFFICIENT_ARCHIVE_FORMAT,
+    ImageCoefficientSerialization,
+)
 from src.data.resident_coefficient_archive import (
     ResidentCoefficientPart,
     ResidentCoefficientSpan,
@@ -29,7 +32,6 @@ class _DragonArchiveRecord(NamedTuple):
     cells_per_brick: int
     transform: str
     ordering: str
-    scalar_order: str
     coefficient_start: int
     coefficient_stop: int
     source_parameters: torch.Tensor
@@ -62,30 +64,28 @@ def open_source(
         with np.load(path, allow_pickle=False) as archive:
             if "scalar_order" not in archive.files:
                 raise ValueError(
-                    f"coefficient archive {path} has no scalar-order "
-                    "identity and must be rebuilt"
+                    f"coefficient archive {path} has no cell-major format "
+                    "tag and must be rebuilt"
                 )
             transform = str(archive["transform"].item())
             ordering = str(archive["ordering"].item())
-            scalar_order = str(archive["scalar_order"].item())
+            archive_format = str(archive["scalar_order"].item())
             cells_per_brick = int(archive["cells_per_brick"].item())
             if (
-                serialization is not None
-                and (
-                    transform != serialization.transform
-                    or ordering != serialization.ordering
-                    or scalar_order != serialization.scalar_order
-                    or cells_per_brick != serialization.cells_per_brick
+                archive_format != CELL_MAJOR_COEFFICIENT_ARCHIVE_FORMAT
+                or (
+                    serialization is not None
+                    and (
+                        transform != serialization.transform
+                        or ordering != serialization.ordering
+                        or cells_per_brick != serialization.cells_per_brick
+                    )
                 )
             ):
                 raise ValueError(
-                    f"coefficient archive {path} is {transform}/{ordering}/"
-                    f"{scalar_order} "
-                    f"with {cells_per_brick} cells per brick, while the "
-                    "configured model declares "
-                    f"{serialization.transform}/{serialization.ordering}/"
-                    f"{serialization.scalar_order} "
-                    f"with {serialization.cells_per_brick} cells per brick"
+                    f"coefficient archive {path} is not the required "
+                    f"{CELL_MAJOR_COEFFICIENT_ARCHIVE_FORMAT} physical format and "
+                    "must be rebuilt for the configured model"
                 )
             offsets = archive["coefficient_offset"]
             shapes = archive["pshape"]
@@ -115,7 +115,6 @@ def open_source(
                         cells_per_brick=cells_per_brick,
                         transform=transform,
                         ordering=ordering,
-                        scalar_order=scalar_order,
                         coefficient_start=int(offsets[row]),
                         coefficient_stop=int(offsets[row + 1]),
                         source_parameters=source_parameters[row].clone(),
@@ -151,7 +150,6 @@ def prepare(
             levels=record.levels,
             cells_per_brick=record.cells_per_brick,
             transform=record.transform,
-            scalar_order=record.scalar_order,
         )
         for record in records
     )

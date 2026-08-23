@@ -58,7 +58,7 @@ from src.terminal_host import terminal_host_scalar, terminal_host_values
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v7_ground_truth_policy_gate"
+CHECKPOINT_FORMAT = "sit_sparse_multilod_training_v8_channel_lanes"
 REPORT_FORMAT = "sit_sparse_multilod_device_statistical_evaluation_v2"
 
 
@@ -370,7 +370,6 @@ def evaluate_checkpoint_envelope(
     serialization = cast(
         Mapping[str, object], model_values["coefficient_serialization"]
     )
-    scalar_order = str(serialization["scalar_order"])
     if _shared_runtime:
         device = cast(torch.device, _shared_runtime["device"])
         sample_keys = cast(tuple[int, ...], _shared_runtime["sample_keys"])
@@ -532,7 +531,6 @@ def evaluate_checkpoint_envelope(
         references,
         torch.tensor((scale_count,), dtype=torch.int64, device=device),
         maximum_edge=metric_side,
-        scalar_order=scalar_order,
     )
     reconstruction_view = sparse_haar_prefix_device_view_from_rows(
         values=decoding.values,
@@ -545,10 +543,9 @@ def evaluate_checkpoint_envelope(
             references.coefficient_layout_geometry
         ),
         requested_scale_counts=rate_tensor,
-        channels=references.channels,
+        channel_capacity=references.channel_capacity,
         cells_per_brick=references.cells_per_brick,
         maximum_edge=metric_side,
-        scalar_order=scalar_order,
     )
     decoded_scale_counts = (
         decoding.scale_document_offsets.diff(dim=1)
@@ -585,7 +582,7 @@ def evaluate_checkpoint_envelope(
         image_shape=(
             1 + 2 * len(evidence_rate_indices),
             evidence_documents,
-            references.channels,
+            references.channel_capacity,
             metric_side,
             metric_side,
         ),
@@ -712,7 +709,6 @@ def evaluate_checkpoint_envelope(
     target_total = int(terminal_host_scalar(references.logical_row_count))
     decoded_total = int(terminal_host_scalar(decoding.logical_row_count))
     counted_scalar_metrics = {
-        "scalar_order": scalar_order,
         "target": _terminal_counted_scalar_metric_space(
             counted_scalar_metric_space(
                 values=references.values[:target_total],
@@ -723,9 +719,8 @@ def evaluate_checkpoint_envelope(
                 coefficient_layout_geometry=(
                     references.coefficient_layout_geometry
                 ),
-                channels=references.channels,
+                channel_capacity=references.channel_capacity,
                 cells_per_brick=references.cells_per_brick,
-                scalar_order=scalar_order,
             )
         ),
         "reconstruction": _terminal_counted_scalar_metric_space(
@@ -738,9 +733,8 @@ def evaluate_checkpoint_envelope(
                 coefficient_layout_geometry=(
                     references.coefficient_layout_geometry
                 ),
-                channels=references.channels,
+                channel_capacity=references.channel_capacity,
                 cells_per_brick=references.cells_per_brick,
-                scalar_order=scalar_order,
             )
         ),
     }
@@ -827,9 +821,8 @@ def evaluate_checkpoint_envelope(
         "campaign_identity": {
             "configuration_name": str(configuration["name"]),
             "registration": configuration.get(
-                "cell_major_admission_campaign"
+                "channel_agnostic_admission_campaign"
             ),
-            "scalar_order": scalar_order,
             "evaluation_profile": evaluation_profile,
         },
         "charged_token_rates": {
@@ -909,7 +902,7 @@ def evaluate_checkpoint_envelope(
                 document_count / device_evaluation_seconds
             ),
         },
-        "cell_major_admission_receipt": admission_receipt,
+        "channel_agnostic_admission_receipt": admission_receipt,
         "evaluation_shape": terminal["evaluation_shape"],
         "evaluation_shapes": terminal["native_shapes"],
         "source_native_shapes": [

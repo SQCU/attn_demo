@@ -26,12 +26,13 @@ from src.data.coefficients import (  # noqa: E402
     CoefficientLayout,
     pack_packed_subbands,
 )
+from src.data.image_serialization import (  # noqa: E402
+    CELL_MAJOR_COEFFICIENT_ARCHIVE_FORMAT,
+)
 from src.data.haar import analyze_single_scanlines  # noqa: E402
 
 
 STORY_SEPARATOR = "<|endoftext|>"
-
-
 def _sanitize(text: str) -> str:
     text = (
         text.replace("\u201c", '"')
@@ -161,7 +162,6 @@ def _coefficients(
     *,
     levels: int,
     cells_per_brick: int,
-    scalar_order: str,
     device: torch.device,
 ) -> tuple[np.ndarray, tuple[int, int, int, int]]:
     height, width, channels = (int(value) for value in image.shape)
@@ -184,7 +184,6 @@ def _coefficients(
         levels=levels,
         cells_per_brick=cells_per_brick,
         transform="haar",
-        scalar_order=scalar_order,
     )
     values = terminal_host_array(
         pack_packed_subbands(bands, (layout,)).flatten(),
@@ -241,7 +240,6 @@ def build(configuration_path: Path, device: torch.device) -> Path:
             image,
             levels=int(serialization["levels"]),
             cells_per_brick=int(serialization["cells_per_brick"]),
-            scalar_order=str(serialization["scalar_order"]),
             device=device,
         )
         records.append(
@@ -283,7 +281,7 @@ def build(configuration_path: Path, device: torch.device) -> Path:
             ),
             transform=np.asarray(serialization["transform"]),
             ordering=np.asarray(serialization["ordering"]),
-            scalar_order=np.asarray(serialization["scalar_order"]),
+            scalar_order=np.asarray(CELL_MAJOR_COEFFICIENT_ARCHIVE_FORMAT),
             cells_per_brick=np.asarray(
                 serialization["cells_per_brick"],
                 dtype=np.int32,

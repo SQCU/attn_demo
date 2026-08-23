@@ -27,35 +27,38 @@ class CountedSpectralHaarRows(NamedTuple):
     scale_document_offsets: torch.Tensor
     document_scale_counts: torch.Tensor
     coefficient_layout_geometry: torch.Tensor
-    channels: int
+    channel_capacity: int
     cells_per_brick: int
-    scalar_order: str
 
 
 def _brick_scale_values(
     values: torch.Tensor,
     *,
     orientations: int,
-    channels: int,
+    row_channels: torch.Tensor,
+    channel_capacity: int,
     cells_per_patch: int,
     cells_per_brick: int,
-    scalar_order: str,
 ) -> tuple[torch.Tensor, int]:
     groups = (cells_per_patch + cells_per_brick - 1) // cells_per_brick
     padded_cells = groups * cells_per_brick
-    if scalar_order == "cell_major_component_minor":
-        planes = values.reshape(
-            values.shape[0], cells_per_patch, orientations, channels
-        ).permute(0, 2, 3, 1)
-    elif scalar_order == "component_major_cell_minor":
-        planes = values.reshape(
-            values.shape[0], orientations, channels, cells_per_patch
-        )
-    else:
-        raise ValueError(
-            "scalar_order must be component_major_cell_minor or "
-            "cell_major_component_minor"
-        )
+    cells = torch.arange(cells_per_patch, device=values.device)
+    components = torch.arange(orientations, device=values.device)
+    channels = torch.arange(channel_capacity, device=values.device)
+    columns = (
+        (cells[None, :, None, None] * orientations + components[None, None, :, None])
+        * row_channels[:, None, None, None]
+        + channels[None, None, None, :]
+    )
+    live = channels[None, None, None, :] < row_channels[:, None, None, None]
+    planes = torch.where(
+        live,
+        values[
+            torch.arange(values.shape[0], device=values.device)[:, None, None, None],
+            columns.clamp(max=values.shape[1] - 1),
+        ],
+        0.0,
+    ).permute(0, 2, 3, 1)
     if padded_cells != cells_per_patch:
         planes = torch.nn.functional.pad(
             planes, (0, padded_cells - cells_per_patch)
@@ -63,19 +66,15 @@ def _brick_scale_values(
     grouped = planes.reshape(
         values.shape[0],
         orientations,
-        channels,
+        channel_capacity,
         groups,
         cells_per_brick,
     )
-    rows = (
-        grouped.permute(0, 3, 4, 1, 2)
-        if scalar_order == "cell_major_component_minor"
-        else grouped.permute(0, 3, 1, 2, 4)
-    ).reshape(
+    rows = grouped.permute(0, 3, 4, 1, 2).reshape(
         values.shape[0] * groups,
-        orientations * channels * cells_per_brick,
+        orientations * channel_capacity * cells_per_brick,
     )
-    physical_width = 3 * channels * cells_per_brick
+    physical_width = 3 * channel_capacity * cells_per_brick
     if rows.shape[1] != physical_width:
         rows = torch.nn.functional.pad(
             rows, (0, physical_width - rows.shape[1])
@@ -156,9 +155,8 @@ def counted_scalar_metric_space(
     ordinals: torch.Tensor,
     valid_counts: torch.Tensor,
     coefficient_layout_geometry: torch.Tensor,
-    channels: int,
+    channel_capacity: int,
     cells_per_brick: int,
-    scalar_order: str,
 ) -> dict[str, torch.Tensor]:
     """Measure counted-prefix coverage and partial-brick retained energy.
 
@@ -186,12 +184,14 @@ def counted_scalar_metric_space(
         1,
         3,
     )
+    row_geometry = coefficient_layout_geometry.index_select(0, document_ids)
+    row_channels = row_geometry[:, 4]
     full_counts = (
-        components * channels * cells_per_brick
+        components * row_channels * cells_per_brick
     ).to(expected_counts.dtype)
     live_cells = torch.div(
         expected_counts,
-        components * channels,
+        components * row_channels,
         rounding_mode="floor",
     )
     columns = torch.arange(
@@ -199,39 +199,18 @@ def counted_scalar_metric_space(
         dtype=torch.int64,
         device=device,
     )
-    if scalar_order == "cell_major_component_minor":
-        scalar_channels = columns.remainder(channels)
-        scalar_orientations = torch.div(
-            columns,
-            channels,
-            rounding_mode="floor",
-        ).remainder(components[:, None])
-        scalar_cells = torch.div(
-            columns,
-            components[:, None] * channels,
-            rounding_mode="floor",
-        )
-        physical_components = columns[None, :].lt(
-            full_counts[:, None]
-        )
-    elif scalar_order == "component_major_cell_minor":
-        scalar_channels = torch.div(
-            columns,
-            cells_per_brick,
-            rounding_mode="floor",
-        ).remainder(channels)
-        scalar_orientations = torch.div(
-            columns,
-            channels * cells_per_brick,
-            rounding_mode="floor",
-        ).expand(values.shape[0], -1)
-        scalar_cells = columns.remainder(cells_per_brick)
-        physical_components = scalar_orientations.lt(components[:, None])
-    else:
-        raise ValueError(
-            "scalar_order must be component_major_cell_minor or "
-            "cell_major_component_minor"
-        )
+    scalar_channels = columns[None, :].remainder(row_channels[:, None])
+    scalar_orientations = torch.div(
+        columns[None, :],
+        row_channels[:, None],
+        rounding_mode="floor",
+    ).remainder(components[:, None])
+    scalar_cells = torch.div(
+        columns[None, :],
+        components[:, None] * row_channels[:, None],
+        rounding_mode="floor",
+    )
+    physical_components = columns[None, :].lt(full_counts[:, None])
     geometry_valid = (
         live_rows[:, None]
         & physical_components
@@ -243,11 +222,11 @@ def counted_scalar_metric_space(
     retained = geometry_valid & prefix_valid
     missing = geometry_valid & ~prefix_valid
     partial_rows = live_rows & expected_counts.lt(full_counts)
-    slots = scalar_orientations * channels + scalar_channels
+    slots = scalar_orientations * channel_capacity + scalar_channels
 
     def summarize(mask: torch.Tensor) -> torch.Tensor:
         counts = torch.zeros(
-            3 * channels,
+            3 * channel_capacity,
             dtype=torch.int64,
             device=device,
         )
@@ -255,10 +234,10 @@ def counted_scalar_metric_space(
             0,
             slots.reshape(-1),
             mask.to(torch.int64).reshape(-1),
-        ).reshape(3, channels)
+        ).reshape(3, channel_capacity)
 
     partial_energy = torch.zeros(
-        3 * channels,
+        3 * channel_capacity,
         dtype=torch.float32,
         device=device,
     ).index_add_(
@@ -268,7 +247,7 @@ def counted_scalar_metric_space(
             values.float().square()
             * (retained & partial_rows[:, None])
         ).reshape(-1),
-    ).reshape(3, channels)
+    ).reshape(3, channel_capacity)
     expected_by_orientation_channel = summarize(geometry_valid)
     retained_by_orientation_channel = summarize(retained)
     missing_by_orientation_channel = summarize(missing)
@@ -298,11 +277,10 @@ def spectral_morton_chunks_to_counted_haar_rows(
     framing: SpectralPatchFraming | SpectralDecoderGeometry,
     *,
     cells_per_brick: int,
-    scalar_order: str,
 ) -> CountedSpectralHaarRows:
     """Reblock existing device Morton patches without synthesizing an image."""
 
-    channels = framing.layouts[0].channels
+    channel_capacity = max(layout.channels for layout in framing.layouts)
     row_values = []
     row_offsets = []
     row_documents = []
@@ -317,13 +295,18 @@ def spectral_morton_chunks_to_counted_haar_rows(
             strict=True,
         )
     ):
+        patch_documents = torch.arange(
+            len(framing.layouts), dtype=torch.int64, device=values.device
+        ).repeat_interleave(offsets.to(torch.int64).diff())
         rows, groups = _brick_scale_values(
             values,
             orientations=1 if scale == 0 else 3,
-            channels=channels,
+            row_channels=framing.coefficient_layout_geometry[
+                patch_documents, 4
+            ].to(torch.int64),
+            channel_capacity=channel_capacity,
             cells_per_patch=int(cells_per_patch),
             cells_per_brick=cells_per_brick,
-            scalar_order=scalar_order,
         )
         offsets_rows, documents, scales, ordinals = _scale_row_coordinates(
             offsets,
@@ -379,9 +362,8 @@ def spectral_morton_chunks_to_counted_haar_rows(
             device=values.device,
         ),
         coefficient_layout_geometry=geometry,
-        channels=channels,
+        channel_capacity=channel_capacity,
         cells_per_brick=cells_per_brick,
-        scalar_order=scalar_order,
     )
 
 

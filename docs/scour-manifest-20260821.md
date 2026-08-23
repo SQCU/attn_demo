@@ -21,7 +21,8 @@ target must exist first).
   honest analytic parts REMAIN: board rendering, local Haar analysis
   for GT, the exact ZTC statistic, truncation videos — those were
   never the lie.
-- tools/spinner_random_transformer_arm.py randn embed/unembed mode
+- tools/spinner_random_transformer_arm.py manual RGB embed/unembed mode
+  (retired with the source-less real-AE probe)
   (keep only the real-module mode that supersedes it) and its local
   packing duplicates.
 - tools/spinner_sandwich_spectrum.py and toy-bank aggregation in

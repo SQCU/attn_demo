@@ -31,14 +31,12 @@ class PublishChildMomentHaarBricks:
         row_capacity: int,
         cells_per_brick: int,
         channels: int,
-        cell_major: bool,
     ) -> None:
         self.work_capacity = work_capacity
         self.document_capacity = document_capacity
         self.row_capacity = row_capacity
         self.cells_per_brick = cells_per_brick
         self.channels = channels
-        self.cell_major = cell_major
 
     @cute.jit
     def __call__(
@@ -145,9 +143,6 @@ class PublishChildMomentHaarBricks:
             if scale == 0:
                 cell = thread // Int32(self.channels)
                 channel = thread - cell * Int32(self.channels)
-                if not self.cell_major:
-                    channel = thread // Int32(self.cells_per_brick)
-                    cell = thread - channel * Int32(self.cells_per_brick)
                 value = haar_coefficient_from_child_moments(
                     child_sums,
                     normalization_spans,
@@ -163,14 +158,6 @@ class PublishChildMomentHaarBricks:
                 residual = thread - cell * component_span
                 orientation = residual // Int32(self.channels)
                 channel = residual - orientation * Int32(self.channels)
-                if not self.cell_major:
-                    orientation_span = Int32(
-                        self.channels * self.cells_per_brick
-                    )
-                    orientation = thread // orientation_span
-                    residual = thread - orientation * orientation_span
-                    channel = residual // Int32(self.cells_per_brick)
-                    cell = residual - channel * Int32(self.cells_per_brick)
                 value = haar_coefficient_from_child_moments(
                     child_sums,
                     normalization_spans,
@@ -253,9 +240,6 @@ class PublishChildMomentHaarBricks:
             if thread < approximation_component_count:
                 cell = thread // Int32(self.channels)
                 channel = thread - cell * Int32(self.channels)
-                if not self.cell_major:
-                    channel = thread // Int32(self.cells_per_brick)
-                    cell = thread - channel * Int32(self.cells_per_brick)
                 approximation = haar_coefficient_from_child_moments(
                     child_sums,
                     normalization_spans,
@@ -309,14 +293,12 @@ class GatherChildMomentHaarBricks:
         document_capacity: int,
         cells_per_brick: int,
         channels: int,
-        cell_major: bool,
     ) -> None:
         self.row_capacity = row_capacity
         self.work_capacity = work_capacity
         self.document_capacity = document_capacity
         self.cells_per_brick = cells_per_brick
         self.channels = channels
-        self.cell_major = cell_major
 
     @cute.jit
     def __call__(
@@ -391,9 +373,6 @@ class GatherChildMomentHaarBricks:
             if scale == 0:
                 cell = thread // Int32(self.channels)
                 channel = thread - cell * Int32(self.channels)
-                if not self.cell_major:
-                    channel = thread // Int32(self.cells_per_brick)
-                    cell = thread - channel * Int32(self.cells_per_brick)
                 value = haar_coefficient_from_child_moments(
                     child_sums,
                     normalization_spans,
@@ -409,14 +388,6 @@ class GatherChildMomentHaarBricks:
                 residual = thread - cell * component_span
                 orientation = residual // Int32(self.channels)
                 channel = residual - orientation * Int32(self.channels)
-                if not self.cell_major:
-                    orientation_span = Int32(
-                        self.channels * self.cells_per_brick
-                    )
-                    orientation = thread // orientation_span
-                    residual = thread - orientation * orientation_span
-                    channel = residual // Int32(self.cells_per_brick)
-                    cell = residual - channel * Int32(self.cells_per_brick)
                 value = haar_coefficient_from_child_moments(
                     child_sums,
                     normalization_spans,
@@ -437,7 +408,6 @@ def _compile_child_moment_publish(
     row_capacity: int,
     cells_per_brick: int,
     channels: int,
-    cell_major: bool,
 ):
     sizes = fake_tensor(Int64, (document_capacity, 2))
     levels = fake_tensor(Int64, (document_capacity,))
@@ -460,7 +430,6 @@ def _compile_child_moment_publish(
             row_capacity,
             cells_per_brick,
             channels,
-            cell_major,
         ),
         sizes,
         levels,
@@ -507,7 +476,6 @@ def _compile_child_moment_gather(
     group_count: int,
     cells_per_brick: int,
     channels: int,
-    cell_major: bool,
 ):
     rows_i64 = fake_tensor(Int64, (row_capacity,))
     scalar_i64 = fake_tensor(Int64, (1,))
@@ -526,7 +494,6 @@ def _compile_child_moment_gather(
             document_capacity,
             cells_per_brick,
             channels,
-            cell_major,
         ),
         rows_i64,
         rows_i64,
@@ -574,7 +541,6 @@ def _publish_moment_haar_bricks_out(
     status: Tensor,
     cells_per_brick: int,
     channels: int,
-    cell_major: bool,
 ) -> None:
     required_capacity.zero_()
     output_count.zero_()
@@ -585,7 +551,6 @@ def _publish_moment_haar_bricks_out(
         output_values.shape[0],
         cells_per_brick,
         channels,
-        cell_major,
     )(
         image_sizes,
         levels,
@@ -630,7 +595,6 @@ def publish_moment_haar_bricks_out(
     output_count: Tensor,
     required_capacity: Tensor,
     status: Tensor,
-    scalar_order: str,
 ) -> None:
     _publish_moment_haar_bricks_out(
         image_sizes,
@@ -652,7 +616,6 @@ def publish_moment_haar_bricks_out(
         status,
         coefficient_relation.cells_per_brick,
         coefficient_relation.channels,
-        scalar_order == "cell_major_component_minor",
     )
 
 
@@ -673,7 +636,6 @@ def _gather_moment_haar_bricks_out(
     document_capacity: int,
     cells_per_brick: int,
     channels: int,
-    cell_major: bool,
 ) -> None:
     output_values.zero_()
     _compile_child_moment_gather(
@@ -684,7 +646,6 @@ def _gather_moment_haar_bricks_out(
         group_offsets.shape[0] - 1,
         cells_per_brick,
         channels,
-        cell_major,
     )(
         scale_ids,
         document_ids,
@@ -707,7 +668,6 @@ def gather_moment_haar_bricks_out(
     group_offsets: Tensor,
     output_values: Tensor,
     document_capacity: int,
-    scalar_order: str,
 ) -> None:
     """Gather through the same lazy relation without materializing coefficients."""
 
@@ -723,7 +683,6 @@ def gather_moment_haar_bricks_out(
         document_capacity,
         coefficient_relation.cells_per_brick,
         coefficient_relation.channels,
-        scalar_order == "cell_major_component_minor",
     )
 
 

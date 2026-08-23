@@ -110,7 +110,7 @@ class PackedSparseHaarCoefficients(NamedTuple):
     source_parameter_bytes: torch.Tensor
     source_parameter_offsets: torch.Tensor
     public_metadata_program: PackedSourceMetadataProgram
-    channels: int
+    channel_capacity: int
     cells_per_brick: int
     scale_count: int
 
@@ -451,7 +451,9 @@ def bind_sparse_haar_producer_arena(
         source_parameter_bytes=geometry.source_parameter_bytes,
         source_parameter_offsets=geometry.source_parameter_offsets,
         public_metadata_program=geometry.public_metadata_program,
-        channels=geometry.channels,
+        channel_capacity=workspace.values.shape[1] // (
+            3 * geometry.cells_per_brick
+        ),
         cells_per_brick=geometry.cells_per_brick,
         scale_count=scales,
     )

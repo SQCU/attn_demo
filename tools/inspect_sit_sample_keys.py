@@ -59,10 +59,12 @@ def inspect(
         model_dtype=torch.float32,
     )
     encoder_tensors, training_context = data_module.prepare(sample_keys)
-    scale_values, _, _, _, _ = encoder_tensors
     model_config = continuous_sit_config_from_mapping(
         configuration["model"],
-        tuple(int(values.shape[-1]) for values in scale_values),
+        (
+            encoder_tensors.values.shape[-1],
+            encoder_tensors.values.shape[-1],
+        ),
     )
     coefficients = cast(CoefficientBatch, training_context["target"])
     scale_document_offsets = cast(

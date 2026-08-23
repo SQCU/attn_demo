@@ -30,6 +30,7 @@ from codec.sit_continuous_experiment import (  # noqa: E402
     load_configuration,
 )
 from codec.sit_reference_oracle import (  # noqa: E402
+    CHECKPOINT_FORMAT,
     build_reference_codec,
     reconstruct_task,
 )
@@ -200,6 +201,10 @@ def evaluate(
             weights_only=False,
         )
     )
+    if envelope is not None and envelope["format"] != CHECKPOINT_FORMAT:
+        raise ValueError(
+            "checkpoint predates mandatory runtime channel lanes"
+        )
     configuration = (
         load_configuration(configuration_path.expanduser().resolve())
         if envelope is None
@@ -252,7 +257,10 @@ def evaluate(
     )
     first_encoder_tensors, _ = data_module.prepare(sample_keys[:1])
     patch_dimensions = (
-        tuple(values.shape[-1] for values in first_encoder_tensors[0])
+        (
+            first_encoder_tensors.values.shape[-1],
+            first_encoder_tensors.values.shape[-1],
+        )
         if envelope is None
         else tuple(int(value) for value in envelope["patch_dimensions"])
     )

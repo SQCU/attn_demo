@@ -254,7 +254,6 @@ def _sample_representative_route(
     serialization = cast(
         Mapping[str, object], model["coefficient_serialization"]
     )
-    scalar_order = str(serialization["scalar_order"])
     sample_keys = tuple(6_000_000 + index for index in range(document_count))
     staged = data_module.acquire_coefficient_program(document_count)
     staged.sample_ids.copy_(torch.tensor(sample_keys, dtype=torch.int64))
@@ -350,7 +349,6 @@ def _sample_representative_route(
         coefficients,
         requested_scales,
         maximum_edge=metric_side,
-        scalar_order=scalar_order,
     )
     truncations = sparse_haar_prefix_device_view_from_rows(
         values=truncated_values,
@@ -363,10 +361,9 @@ def _sample_representative_route(
             coefficients.coefficient_layout_geometry
         ),
         requested_scale_counts=requested_scales,
-        channels=coefficients.channels,
+        channel_capacity=coefficients.channel_capacity,
         cells_per_brick=coefficients.cells_per_brick,
         maximum_edge=metric_side,
-        scalar_order=scalar_order,
     )
     evaluation = resolve_evaluation_configuration(
         cast(Mapping[str, object], configuration["evaluation"]),
@@ -392,7 +389,7 @@ def _sample_representative_route(
         image_shape=(
             3,
             evidence_documents,
-            coefficients.channels,
+            coefficients.channel_capacity,
             metric_side,
             metric_side,
         ),

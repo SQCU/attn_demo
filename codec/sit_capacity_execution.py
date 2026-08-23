@@ -44,6 +44,10 @@ def execute_sit_with_capacity_growth(
                 metadata_token_capacity_per_document=(
                     metadata_token_capacity_per_document
                 ),
+                channel_lane_capacity=model.channel_lane_capacity_for_reference(
+                    reference,
+                    row_capacity,
+                ),
             )
         forward: SparseMultiLODForward = model(
             prepared,
@@ -101,6 +105,10 @@ def decode_sit_with_capacity_growth(
             scale_capacity=scale_capacity,
             metadata_token_capacity_per_document=(
                 metadata_token_capacity_per_document
+            ),
+            channel_lane_capacity=model.channel_lane_capacity_for_reference(
+                reference,
+                row_capacity,
             ),
         )
         model.prepare_decode_workspace(workspace)

@@ -168,8 +168,7 @@ def _ragged_support_preserving_statistics(
     predicted: tuple[torch.Tensor, ...],
     expected: tuple[torch.Tensor, ...],
     scale_document_offsets: Sequence[torch.Tensor],
-    scale_validity: Sequence[torch.Tensor],
-    scale_valid_coefficients: Sequence[torch.Tensor],
+    scale_valid_counts: Sequence[torch.Tensor],
     *,
     charbonnier_epsilon: float,
     relative_epsilons: tuple[float, ...],
@@ -186,10 +185,10 @@ def _ragged_support_preserving_statistics(
         documents, dtype=torch.float32
     )
     document_ids = []
-    for target, offsets, validity in zip(
+    for target, offsets, valid_counts in zip(
         expected,
         scale_document_offsets,
-        scale_validity,
+        scale_valid_counts,
         strict=True,
     ):
         ids = _document_ids(
@@ -197,7 +196,10 @@ def _ragged_support_preserving_statistics(
             rows=target.shape[0],
             device=target.device,
         )
-        valid = validity.to(dtype=target.dtype)
+        valid = (
+            torch.arange(target.shape[-1], device=target.device)[None, :]
+            < valid_counts[:, None]
+        ).to(dtype=target.dtype)
         document_ids.append(ids)
         document_square_sum.index_add_(
             0,
@@ -218,15 +220,19 @@ def _ragged_support_preserving_statistics(
     scale_statistics = []
     scale_scalar_counts = []
     scale_epsilon_support = []
-    for prediction, target, ids, validity, valid_coefficients in zip(
+    for prediction, target, ids, valid_counts in zip(
         predicted,
         expected,
         document_ids,
-        scale_validity,
-        scale_valid_coefficients,
+        scale_valid_counts,
         strict=True,
     ):
-        valid = validity.to(dtype=prediction.dtype)
+        valid = (
+            torch.arange(
+                prediction.shape[-1],
+                device=prediction.device,
+            )[None, :] < valid_counts[:, None]
+        ).to(dtype=prediction.dtype)
         difference = prediction - target
         row_statistics = torch.stack(
             (
@@ -256,7 +262,7 @@ def _ragged_support_preserving_statistics(
             prediction.new_zeros(documents).index_add(
                 0,
                 ids,
-                valid_coefficients.to(dtype=prediction.dtype),
+                valid_counts.to(dtype=prediction.dtype),
             )
         )
         epsilon = (
@@ -380,8 +386,7 @@ def support_preserving_prefix_losses(
         predicted,
         expected,
         training_context["scale_document_offsets"],
-        training_context["scale_validity"],
-        training_context["scale_valid_coefficients"],
+        training_context["scale_valid_counts"],
         charbonnier_epsilon=float(configuration["charbonnier_epsilon"]),
         relative_epsilons=tuple(
             float(value) for value in configuration["relative_epsilons"]

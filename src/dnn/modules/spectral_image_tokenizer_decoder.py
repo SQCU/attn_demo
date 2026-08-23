@@ -33,9 +33,14 @@ from .spectral_image_tokenizer_transformer import (
 from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
 from .counted_coefficient_outputs_triton import (
     CountedCoefficientOutputWorkspace,
-    prepare_counted_decoder_hidden_operands,
-    publish_counted_decoder_values,
+    allocate_counted_coefficient_output_workspace,
+    prepare_counted_decoder_channel_lanes,
+    scatter_counted_decoder_channel_lanes,
 )
+from .counted_coefficient_operands_triton import (
+    channel_lane_capacity_from_detail_width,
+)
+from .learned_channel_sequence import LearnedChannelSequence
 
 
 class ContinuousSITDecoding(NamedTuple):
@@ -89,7 +94,7 @@ class ContinuousSITDecoder(nn.Module):
                     nn.Linear(
                         config.hidden_dim,
                         patch_dimension,
-                        bias=config.projection_bias,
+                        bias=False,
                         **factory,
                     )
                     for patch_dimension in config.patch_dimensions
@@ -133,6 +138,21 @@ class ContinuousSITDecoder(nn.Module):
                 dtype=dtype,
             )
         )
+        self.channel_sequence = LearnedChannelSequence(
+            config.hidden_dim,
+            device=device,
+            dtype=dtype,
+        )
+        self.channel_output_bias = (
+            nn.ParameterList(
+                tuple(
+                    nn.Parameter(torch.zeros(width, **factory))
+                    for width in config.patch_dimensions
+                )
+            )
+            if config.projection_bias
+            else None
+        )
         self.config = config
 
     def allocate_dense_execution_workspace_(
@@ -145,17 +165,17 @@ class ContinuousSITDecoder(nn.Module):
             device=device,
         )
 
+    @property
+    def coefficient_projection_dtype(self) -> torch.dtype:
+        """Return the configured coefficient projection operand dtype."""
+
+        return self.metadata_embedding.embedding.weight.dtype
+
     def forward(
         self,
         encoding: ContinuousSITEncoding,
         decoder_tensors: DecoderExecutionTensorPacket,
     ) -> ContinuousSITDecoding:
-        (
-            _document_offsets,
-            _positions,
-            _content_state_indices,
-            scale_sequence_indices,
-        ) = decoder_tensors
         content_states = self.latent_embedding(encoding.content_latents)
         packed = self.metadata_embedding(
             PackedLiteralPrefixInput(
@@ -171,13 +191,13 @@ class ContinuousSITDecoder(nn.Module):
         )
         return self.forward_packed_content(
             packed,
-            scale_sequence_indices,
+            decoder_tensors,
         )
 
     def forward_packed_content(
         self,
         packed: PackedLiteralPrefixEmbeddingResult,
-        scale_sequence_indices: tuple[torch.Tensor, ...],
+        decoder_tensors: DecoderExecutionTensorPacket,
     ) -> ContinuousSITDecoding:
         """Run the accepted decoder from an explicit in-channel prefix."""
 
@@ -199,14 +219,55 @@ class ContinuousSITDecoder(nn.Module):
             packed.document_offsets[-1].to(torch.int32),
             self.dense_backbone_workspace,
         )
-        scale_values = self.project_content_rows(
+        values = self.project_fixed_packet_rows(
             hidden.index_select(0, content_state_indices),
-            scale_sequence_indices,
+            decoder_tensors,
         )
         return ContinuousSITDecoding(
-            scale_values=scale_values,
+            scale_values=tuple(
+                values[
+                    decoder_tensors.scale_offsets[scale] : decoder_tensors.scale_offsets[
+                        scale + 1
+                    ],
+                    : decoder_tensors.scale_storage_widths[scale],
+                ]
+                for scale in range(len(decoder_tensors.scale_sequence_indices))
+            ),
             states=hidden,
             block_mask=block_mask,
+        )
+
+    def project_fixed_packet_rows(
+        self,
+        content_hidden: torch.Tensor,
+        decoder_tensors: DecoderExecutionTensorPacket,
+    ) -> torch.Tensor:
+        """Recover compact cell-major rows from the learned metadata layout."""
+
+        workspace = allocate_counted_coefficient_output_workspace(
+            content_hidden,
+            row_capacity=content_hidden.shape[0],
+            channel_lane_capacity=channel_lane_capacity_from_detail_width(
+                content_hidden.shape[0],
+                decoder_tensors.physical_row_width,
+                self.config.patch_dimensions[1],
+            ),
+            hidden_dim=self.config.hidden_dim,
+            coarse_width=self.config.patch_dimensions[0],
+            detail_width=self.config.patch_dimensions[1],
+            output_width=decoder_tensors.physical_row_width,
+            dtype=self.coefficient_projection_dtype,
+        )
+        return self.project_counted_sparse_rows(
+            workspace,
+            content_hidden,
+            source_to_sequence=decoder_tensors.source_to_sequence,
+            scale_offsets=decoder_tensors.scale_offsets,
+            logical_row_count=decoder_tensors.logical_row_count,
+            document_ids=decoder_tensors.document_ids,
+            coefficient_layout_geometry=(
+                decoder_tensors.coefficient_layout_geometry
+            ),
         )
 
     def project_content_rows(
@@ -262,31 +323,73 @@ class ContinuousSITDecoder(nn.Module):
         source_to_sequence: torch.Tensor,
         scale_offsets: torch.Tensor,
         logical_row_count: torch.Tensor,
+        document_ids: torch.Tensor,
+        coefficient_layout_geometry: torch.Tensor,
     ) -> torch.Tensor:
-        """Project only live coarse/detail rows and retain route row order."""
+        """Expand brick states over runtime channels and scatter compact rows."""
 
-        operands, terminals = prepare_counted_decoder_hidden_operands(
+        lanes = prepare_counted_decoder_channel_lanes(
             workspace,
             hidden=hidden,
             source_to_sequence=source_to_sequence,
             scale_offsets=scale_offsets,
             logical_row_count=logical_row_count,
+            document_ids=document_ids,
+            coefficient_layout_geometry=coefficient_layout_geometry,
         )
-        if self.independent_patch_outputs is None:
-            raise RuntimeError(
-                "counted sparse decoding requires the configured independent "
-                "output projection bank"
+        channel_codes = self.channel_sequence(workspace.channel_lane_capacity)
+        lane_hidden = (
+            self.channel_sequence.interact(
+                lanes.coarse_hidden,
+                channel_codes[0].index_select(0, lanes.coarse_ordinals),
+            ),
+            self.channel_sequence.interact(
+                lanes.detail_hidden,
+                channel_codes[1].index_select(0, lanes.detail_ordinals),
+            ),
+        )
+        if self.independent_patch_outputs is not None:
+            coarse, detail = self.independent_patch_outputs.forward_with_terminal_offsets(
+                lane_hidden,
+                (lanes.coarse_terminal, lanes.detail_terminal),
             )
-        coarse, detail = self.independent_patch_outputs.forward_with_terminal_offsets(
-            operands,
-            terminals,
-        )
-        return publish_counted_decoder_values(
-            coarse,
-            detail,
-            scale_offsets=scale_offsets,
-            logical_row_count=logical_row_count,
-            workspace=workspace,
+        elif self.patch_outputs is not None:
+            coarse, detail = tuple(
+                projection(values)
+                for projection, values in zip(
+                    self.patch_outputs,
+                    lane_hidden,
+                    strict=True,
+                )
+            )
+        else:
+            output_bank = (
+                self.factorized_patch_outputs
+                if self.factorized_patch_outputs is not None
+                else self.tied_patch_outputs
+            )
+            coarse, detail = output_bank(
+                torch.cat(lane_hidden, dim=0),
+                (
+                    torch.arange(
+                        workspace.channel_lane_capacity,
+                        device=hidden.device,
+                    ),
+                    torch.arange(
+                        workspace.channel_lane_capacity,
+                        device=hidden.device,
+                    )
+                    + workspace.channel_lane_capacity,
+                ),
+            )
+        if self.channel_output_bias is not None:
+            coarse = coarse + self.channel_output_bias[0]
+            detail = detail + self.channel_output_bias[1]
+        return scatter_counted_decoder_channel_lanes(
+            workspace,
+            coarse=coarse,
+            detail=detail,
+            lanes=lanes,
         )
 
 

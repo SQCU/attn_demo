@@ -42,7 +42,6 @@ class AvcSparseCoefficientPublicationOperands(NamedTuple):
     work_group_ids: torch.Tensor
     work_local_units: torch.Tensor
     work_group_offsets: torch.Tensor
-    scalar_order: str
 
 
 class AvcSparseCoefficientPublicationContinuation(NamedTuple):
@@ -76,7 +75,6 @@ def publish_avc_sparse_coefficients(
         work_group_offsets=operands.work_group_offsets,
         coefficient_relation=moments,
         maximum_scale_count=geometry.maximum_scale_count,
-        scalar_order=operands.scalar_order,
     )
     coefficients, haar_continuation = stream_sparse_haar_ground_truth_ztc(
         SparseHaarZTCInputStream(

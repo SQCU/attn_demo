@@ -32,9 +32,13 @@ from .spectral_image_tokenizer_config import ContinuousSITConfig
 from .spectral_image_tokenizer_transformer import PackedCausalTransformer
 from .counted_coefficient_operands_triton import (
     CountedCoefficientProjectionWorkspace,
-    prepare_counted_coefficient_projection_operands,
+    allocate_counted_coefficient_projection_workspace,
+    channel_lane_capacity_from_detail_width,
+    prepare_counted_coefficient_channel_lanes,
+    reduce_counted_coefficient_channel_lanes,
     scatter_counted_projected_rows,
 )
+from .learned_channel_sequence import LearnedChannelSequence
 from .sparse_packed_attention import build_sparse_packed_local_causal_block_mask
 
 
@@ -92,7 +96,7 @@ class ContinuousSITEncoder(nn.Module):
                     nn.Linear(
                         patch_dimension,
                         config.hidden_dim,
-                        bias=config.projection_bias,
+                        bias=False,
                         **factory,
                     )
                     for patch_dimension in config.patch_dimensions
@@ -149,6 +153,16 @@ class ContinuousSITEncoder(nn.Module):
                 dtype=dtype,
             )
         )
+        self.channel_sequence = LearnedChannelSequence(
+            config.hidden_dim,
+            device=device,
+            dtype=dtype,
+        )
+        self.channel_row_bias = (
+            nn.Parameter(torch.zeros(2, config.hidden_dim, **factory))
+            if config.projection_bias
+            else None
+        )
         self.backbone = PackedCausalTransformer(
             config.encoder_backbone,
             device=device,
@@ -198,13 +212,10 @@ class ContinuousSITEncoder(nn.Module):
     ) -> PackedIntegerMetadataTokens:
         """Encode the short literal frame outside repeated trunk execution."""
 
-        (
-            _scale_values,
-            _content_document_offsets,
-            _scale_sequence_indices,
-            metadata_rvq_values,
-            metadata_rvq_document_row_offsets,
-        ) = encoder_tensors
+        metadata_rvq_values = encoder_tensors.metadata_rvq_values
+        metadata_rvq_document_row_offsets = (
+            encoder_tensors.metadata_rvq_document_row_offsets
+        )
         metadata_rows = PackedIntegerDescriptorRows(
             values=metadata_rvq_values,
             document_row_offsets=metadata_rvq_document_row_offsets,
@@ -308,7 +319,7 @@ class ContinuousSITEncoder(nn.Module):
 
         return prepare_packed_literal_prefix_layout(
             metadata_tokens.document_token_offsets,
-            encoder_tensors[1],
+            encoder_tensors.content_document_offsets,
         )
 
     def forward_with_prepared_metadata(
@@ -336,13 +347,13 @@ class ContinuousSITEncoder(nn.Module):
         """Prepare all packet-dependent packing and causal geometry once."""
 
         return self.prepare_content_execution_layout(
-            encoder_tensors[2],
+            encoder_tensors.source_to_sequence,
             metadata_layout,
         )
 
     def prepare_content_execution_layout(
         self,
-        scale_sequence_indices: tuple[torch.Tensor, ...],
+        projected_positions: torch.Tensor,
         metadata_layout: PackedLiteralPrefixLayout,
     ) -> ContinuousSITEncoderExecutionLayout:
         """Prepare causal geometry for an already selected content stream."""
@@ -359,7 +370,7 @@ class ContinuousSITEncoder(nn.Module):
         )
         return ContinuousSITEncoderExecutionLayout(
             metadata=metadata_layout,
-            projected_positions=torch.cat(scale_sequence_indices, dim=0),
+            projected_positions=projected_positions,
             backbone=backbone,
         )
 
@@ -445,15 +456,16 @@ class ContinuousSITEncoder(nn.Module):
         valid_counts: torch.Tensor,
         document_ids: torch.Tensor,
         scale_ids: torch.Tensor,
-        document_scale_input_scales: torch.Tensor,
+        coefficient_layout_geometry: torch.Tensor,
+        document_scale_input_scales: torch.Tensor | None,
         source_to_sequence: torch.Tensor,
         scale_offsets: torch.Tensor,
         logical_row_count: torch.Tensor,
         source_index_base: int = 0,
     ) -> torch.Tensor:
-        """Project the two contiguous scale classes under device terminals."""
+        """Project runtime channel lanes and reduce them to brick tokens."""
 
-        operands, terminals = prepare_counted_coefficient_projection_operands(
+        lanes = prepare_counted_coefficient_channel_lanes(
             workspace,
             values=values,
             value_source_positions=value_source_positions,
@@ -461,25 +473,102 @@ class ContinuousSITEncoder(nn.Module):
             valid_counts=valid_counts,
             document_ids=document_ids,
             scale_ids=scale_ids,
+            coefficient_layout_geometry=coefficient_layout_geometry,
             document_scale_input_scales=document_scale_input_scales,
             scale_offsets=scale_offsets,
             logical_row_count=logical_row_count,
         )
-        coarse, detail = (
-            self.independent_patch_embeddings.forward_with_terminal_offsets(
-                operands,
-                terminals,
+        lane_values = (lanes.coarse_values, lanes.detail_values)
+        lane_terminals = (lanes.coarse_terminal, lanes.detail_terminal)
+        if self.independent_patch_embeddings is not None:
+            coarse, detail = (
+                self.independent_patch_embeddings.forward_with_terminal_offsets(
+                    lane_values,
+                    lane_terminals,
+                )
             )
+        elif self.factorized_patch_embeddings is not None:
+            coarse, detail = self.factorized_patch_embeddings(lane_values)
+        elif self.tied_patch_embeddings is not None:
+            coarse, detail = self.tied_patch_embeddings(lane_values)
+        else:
+            coarse, detail = tuple(
+                projection(values)
+                for projection, values in zip(
+                    self.patch_embeddings,
+                    lane_values,
+                    strict=True,
+                )
+            )
+        channel_codes = self.channel_sequence(workspace.channel_lane_capacity)
+        coarse = self.channel_sequence.interact(
+            coarse,
+            channel_codes[0].index_select(0, lanes.coarse_ordinals),
         )
+        detail = self.channel_sequence.interact(
+            detail,
+            channel_codes[1].index_select(0, lanes.detail_ordinals),
+        )
+        coarse, detail = reduce_counted_coefficient_channel_lanes(
+            workspace,
+            coarse=coarse,
+            detail=detail,
+            coarse_rows=lanes.coarse_rows,
+            detail_rows=lanes.detail_rows,
+            coarse_terminal=lanes.coarse_terminal,
+            detail_terminal=lanes.detail_terminal,
+            row_channel_counts=lanes.row_channel_counts,
+            coarse_row_terminal=scale_offsets[1],
+        )
+        if self.channel_row_bias is not None:
+            coarse = coarse + self.channel_row_bias[0]
+            detail = detail + self.channel_row_bias[1]
         return scatter_counted_projected_rows(
             workspace,
             coarse,
             detail,
             source_to_sequence=source_to_sequence,
             scale_offsets=scale_offsets,
-            detail_count=workspace.detail_count,
+            detail_count=lanes.detail_row_terminal,
             logical_row_count=logical_row_count,
             source_index_base=source_index_base,
+        )
+
+    def project_fixed_packet_rows(
+        self,
+        encoder_tensors: EncoderTensorPacket,
+    ) -> torch.Tensor:
+        """Project one fixed-depth packed row table through runtime lanes."""
+
+        values = encoder_tensors.values
+        workspace = allocate_counted_coefficient_projection_workspace(
+            values,
+            row_capacity=values.shape[0],
+            channel_lane_capacity=channel_lane_capacity_from_detail_width(
+                values.shape[0],
+                values.shape[1],
+                self.config.patch_dimensions[1],
+            ),
+            coarse_width=self.config.patch_dimensions[0],
+            detail_width=self.config.patch_dimensions[1],
+            projected_width=self.config.hidden_dim,
+            dtype=self.coefficient_projection_dtype,
+        )
+        return self.project_counted_sparse_rows(
+            workspace,
+            values=values,
+            value_source_positions=None,
+            value_source_present=None,
+            valid_counts=encoder_tensors.valid_counts,
+            document_ids=encoder_tensors.document_ids,
+            scale_ids=encoder_tensors.scale_ids,
+            coefficient_layout_geometry=(
+                encoder_tensors.coefficient_layout_geometry
+            ),
+            document_scale_input_scales=None,
+            source_to_sequence=encoder_tensors.source_to_sequence,
+            scale_offsets=encoder_tensors.scale_offsets,
+            logical_row_count=encoder_tensors.logical_row_count,
         )
 
     def forward_projected_content(
@@ -500,7 +589,7 @@ class ContinuousSITEncoder(nn.Module):
             content_document_offsets,
             metadata_tokens,
             self.prepare_content_execution_layout(
-                scale_sequence_indices,
+                torch.cat(scale_sequence_indices, dim=0),
                 metadata_layout,
             ),
         )
@@ -576,19 +665,9 @@ class ContinuousSITEncoder(nn.Module):
     ) -> ContinuousSITEncoderForward:
         """Run learned coefficient operations against prepared packet geometry."""
 
-        (
-            scale_values,
-            content_document_offsets,
-            scale_sequence_indices,
-            _metadata_rvq_values,
-            _metadata_rvq_document_row_offsets,
-        ) = encoder_tensors
         return self.forward_projected_content_prepared(
-            self.project_content_rows(
-                scale_values,
-                scale_sequence_indices,
-            ),
-            content_document_offsets,
+            self.project_fixed_packet_rows(encoder_tensors),
+            encoder_tensors.content_document_offsets,
             metadata_tokens,
             execution_layout,
         )
