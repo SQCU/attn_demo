@@ -184,7 +184,7 @@ def stage_batch(
 ) -> None:
     staged.maximum_scale_count = maximum_scale_count
     if source.plan is None:
-        plan_sample_ids(source, staged.sample_ids[None])
+        plan_sample_ids(source, staged.sample_ids[None], maximum_scale_count)
     presentation = slice(
         staged.presentation_begin,
         staged.presentation_begin + staged.document_count,
