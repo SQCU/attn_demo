@@ -348,6 +348,7 @@ def publish_avc_sparse_coefficients_from_samples_out(
         output.rejection,
         output.rejection_arena,
     )
+    coefficients.status.bitwise_or_(sample_program.samples.status)
     return AvcSparseDecodeResult(
         coefficients=coefficients,
         continuation=continuation,
