@@ -1,6 +1,5 @@
 #include "avc_macroblock_deblocking_cuda.cuh"
 #include "avc_macroblock_prediction_cuda.cuh"
-#include "avc_macroblock_residual_cuda.cuh"
 #include "avc_program_cuda.cuh"
 #include "avc_sparse_sample_storage_cuda.cuh"
 
@@ -25,8 +24,6 @@ struct AvcReconstructionShared {
   AvcIntraReferenceSamples reference;
   AvcPreparedInterPrediction inter;
   std::uint8_t inter_windows[2 * kAvcInterReferenceWindowSamples];
-  std::int32_t residual[kAvcResidualSamples];
-  std::int16_t residual_i16[kAvcResidualSamples];
 };
 
 __device__ inline void avc_reconstruction_demand_barrier(
@@ -47,11 +44,7 @@ __device__ inline void avc_reconstruct_sample_wave(
     AvcSamplePredictionMetadata metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
-    const AvcTransformProgramRow* transforms,
-    std::int64_t transform_capacity,
-    const std::uint8_t* coefficient_positions,
-    const std::int32_t* coefficient_values,
-    std::int64_t coefficient_capacity,
+    const std::int16_t* residuals,
     AvcReconstructionShared* shared) {
   const int warp = threadIdx.x >> 5;
   for (std::int64_t item = begin + replica;
@@ -65,26 +58,10 @@ __device__ inline void avc_reconstruct_sample_wave(
     const std::int64_t key = storage.unique_keys[unique];
     const std::int64_t packet = key >> 32;
     const int address = static_cast<int>(key & 0xffffffffll);
-    const std::int64_t topology_row =
-        packet * storage.macroblocks_per_packet + address;
-    AvcMacroblockTopologyRow macroblock{};
-    if (topology_row >= 0 && topology_row < storage.topology_capacity) {
-      macroblock = storage.topology[topology_row];
-    }
-    avc_assemble_macroblock_residual(
-        macroblock,transforms,transform_capacity,coefficient_positions,
-        coefficient_values,coefficient_capacity,shared->residual);
-    for (int sample = threadIdx.x;
-         sample < kAvcResidualSamples;
-         sample += blockDim.x) {
-      const int value = shared->residual[sample];
-      shared->residual_i16[sample] = static_cast<std::int16_t>(
-          value < -255 ? -255 : value > 255 ? 255 : value);
-    }
-    __syncthreads();
     avc_reconstruct_macroblock_samples_at(
         storage,metadata,predictions,prediction_capacity,
-        shared->residual_i16,packet,address,unique,
+        residuals + unique * kAvcMacroblockSampleCount,
+        packet,address,unique,
         &shared->reference,&shared->inter,shared->inter_windows,
         warp,kAvcReconstructionWarps);
     __syncthreads();
@@ -131,9 +108,7 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
     std::int64_t prediction_capacity,
     const AvcTransformProgramRow* transforms,
     std::int64_t transform_capacity,
-    const std::uint8_t* coefficient_positions,
-    const std::int32_t* coefficient_values,
-    std::int64_t coefficient_capacity,
+    const std::int16_t* residuals,
     std::int32_t* demand_status,
     int blocks_per_demand) {
   __shared__ AvcReconstructionShared shared;
@@ -159,8 +134,7 @@ __global__ void reconstruct_avc_sparse_samples_kernel(
       avc_reconstruct_sample_wave(
           replica,blocks_per_demand,begin,terminal,wave_rows,
           demand_storage,metadata,predictions,prediction_capacity,
-          transforms,transform_capacity,coefficient_positions,
-          coefficient_values,coefficient_capacity,&shared);
+          residuals,&shared);
       avc_reconstruction_demand_barrier(
           blocks_per_demand);
     }
@@ -194,8 +168,6 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& topology,
     const at::Tensor& predictions,
     const at::Tensor& transforms,
-    const at::Tensor& coefficient_positions,
-    const at::Tensor& coefficient_values,
     const at::Tensor& slices,
     const at::Tensor& pictures,
     const at::Tensor& prediction_weights,
@@ -205,6 +177,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& slice_reference_ids,
     const at::Tensor& frame_poc,
     const at::Tensor& frame_long_term,
+    const at::Tensor& residuals,
     const at::Tensor& sample_values,
     const at::Tensor& sample_states,
     const at::Tensor& demand_status,
@@ -249,11 +222,8 @@ void reconstruct_avc_sparse_samples_cuda_out(
           sample_values.size(1) == kAvcMacroblockSampleCount &&
           sample_states.is_cuda() && sample_states.scalar_type() == at::kByte &&
           sample_states.numel() == unique_keys.numel() &&
-          coefficient_positions.is_cuda() &&
-          coefficient_positions.scalar_type() == at::kByte &&
-          coefficient_values.is_cuda() &&
-          coefficient_values.scalar_type() == at::kInt &&
-          coefficient_values.numel() == coefficient_positions.numel(),
+          residuals.is_cuda() && residuals.scalar_type() == at::kShort &&
+          residuals.sizes() == sample_values.sizes(),
       "AVC sparse reconstruction values must share one counted capacity");
   TORCH_CHECK(
       demand_status.is_cuda() && demand_status.scalar_type() == at::kInt &&
@@ -306,10 +276,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
   auto* transform_rows = reinterpret_cast<const AvcTransformProgramRow*>(
       transforms.data_ptr<std::uint8_t>());
   std::int64_t transform_capacity = transforms.size(0);
-  auto* coefficient_position_rows =
-      coefficient_positions.data_ptr<std::uint8_t>();
-  auto* coefficient_value_rows = coefficient_values.data_ptr<std::int32_t>();
-  std::int64_t coefficient_capacity = coefficient_values.numel();
+  auto* residual_rows = residuals.data_ptr<std::int16_t>();
   auto* demand_status_rows = demand_status.data_ptr<std::int32_t>();
   const std::int64_t useful_blocks_per_demand = maximum_wave_population;
   int blocks_per_demand = static_cast<int>(useful_blocks_per_demand);
@@ -327,8 +294,7 @@ void reconstruct_avc_sparse_samples_cuda_out(
       &demand_offsets_pointer,&demand_count,&wave_offsets_pointer,
       &wave_rows_pointer,&wave_count,&storage,&metadata,
       &prediction_rows,&prediction_capacity,
-      &transform_rows,&transform_capacity,&coefficient_position_rows,
-      &coefficient_value_rows,&coefficient_capacity,&demand_status_rows,
+      &transform_rows,&transform_capacity,&residual_rows,&demand_status_rows,
       &blocks_per_demand};
   if (blocks_per_demand == 1) {
     C10_CUDA_CHECK(cudaLaunchKernel(
@@ -412,12 +378,11 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor hash_keys, Tensor hash_rows, Tensor wave_offsets, "
       "Tensor wave_rows, int wave_count, int macroblocks_per_packet, "
       "Tensor image_sizes, Tensor topology, Tensor predictions, "
-      "Tensor transforms, Tensor coefficient_positions, "
-      "Tensor coefficient_values, Tensor slices, Tensor pictures, "
+      "Tensor transforms, Tensor slices, Tensor pictures, "
       "Tensor prediction_weights, Tensor prediction_weight_page_lengths, "
       "Tensor prediction_weight_page_next, Tensor metadata_nal_page_heads, "
       "Tensor slice_reference_ids, Tensor frame_poc, Tensor frame_long_term, "
-      "Tensor(a!) sample_values, Tensor(b!) sample_states, "
+      "Tensor residuals, Tensor(a!) sample_values, Tensor(b!) sample_states, "
       "Tensor(c!) demand_status, int resident_worker_blocks, "
       "int maximum_cluster_blocks, int maximum_wave_population) -> ()");
 }

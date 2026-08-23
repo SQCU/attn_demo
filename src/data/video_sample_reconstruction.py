@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 import torch
 
+from .video_macroblock_residual import AvcMacroblockResidualRelation
 from .video_moment_query import AvcMomentQueryWorkspace
 from .video_reference_program import AvcReferenceProgramRelation
 from .video_sample_schedule import AvcSampleScheduleRelation
@@ -55,6 +56,7 @@ def reconstruct_avc_macroblock_samples_out(
     queries: AvcMomentQueryWorkspace,
     schedule: AvcSampleScheduleRelation,
     references: AvcReferenceProgramRelation,
+    residuals: AvcMacroblockResidualRelation,
     image_sizes: torch.Tensor,
     pictures: torch.Tensor,
     output: AvcMacroblockSampleRelation,
@@ -79,8 +81,6 @@ def reconstruct_avc_macroblock_samples_out(
         decoded.topology.macroblocks,
         decoded.blocks.predictions,
         decoded.blocks.transforms,
-        decoded.blocks.coefficient_positions,
-        decoded.blocks.coefficient_values,
         decoded.slices.values,
         pictures,
         metadata.prediction_weights,
@@ -90,6 +90,7 @@ def reconstruct_avc_macroblock_samples_out(
         references.slice_reference_ids,
         references.frame_poc,
         references.frame_long_term,
+        residuals.values,
         output.values,
         output.states,
         output.demand_status[:demand_count],

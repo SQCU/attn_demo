@@ -24,6 +24,11 @@ from .video_moment_query import (
     AvcMomentQueryWorkspace,
     resolve_avc_moment_queries_out,
 )
+from .video_macroblock_residual import (
+    AvcMacroblockResidualRelation,
+    allocate_avc_macroblock_residual_relation,
+    assemble_avc_macroblock_residuals_out,
+)
 from .video_prediction_dependency import (
     AvcPredictionDependencyState,
     allocate_avc_prediction_dependency_state,
@@ -63,6 +68,7 @@ class AvcSparseSampleWorkspace(NamedTuple):
 
     dependencies: AvcPredictionDependencyState
     schedule: AvcSampleScheduleRelation
+    residuals: AvcMacroblockResidualRelation
     samples: AvcMacroblockSampleRelation
 
 
@@ -129,6 +135,7 @@ def allocate_avc_sparse_sample_workspace(
             maximum_macroblock_height=maximum_macroblock_height,
             maximum_macroblock_width=maximum_macroblock_width,
         ),
+        residuals=allocate_avc_macroblock_residual_relation(queries),
         samples=allocate_avc_macroblock_sample_relation(
             queries, demand_capacity=demand_capacity
         ),
@@ -296,11 +303,15 @@ def reconstruct_avc_sparse_sample_program_out(
         packet_image_sizes,
         workspace.schedule,
     )
+    residuals = assemble_avc_macroblock_residuals_out(
+        program, workspace.residuals
+    )
     samples = reconstruct_avc_macroblock_samples_out(
         program,
         queries,
         workspace.schedule,
         references,
+        residuals,
         packet_image_sizes,
         picture_parameter_sets,
         workspace.samples,
