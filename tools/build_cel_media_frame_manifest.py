@@ -1,67 +1,37 @@
 #!/usr/bin/env python3
-"""Author a video population manifest without decoding or caching frames."""
+"""Author a direct-AVC population with the production container parser."""
 
 from argparse import ArgumentParser
-from fractions import Fraction
-import hashlib
 import json
 from pathlib import Path
 import re
-import subprocess
+import sys
 
 
-MEDIA_SUFFIXES = frozenset((".mkv", ".mp4", ".mov", ".webm"))
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from src.data.video_bitstream_aot import (
+    AVC_CODEC,
+    index_matroska_video,
+    load_video_bitstream_artifact,
+)
 
 
-def _probe(path: Path) -> dict[str, object]:
-    return json.loads(
-        subprocess.run(
-            (
-                "ffprobe",
-                "-v",
-                "error",
-                "-select_streams",
-                "v:0",
-                "-show_entries",
-                "format=duration:stream=width,height,nb_frames,avg_frame_rate",
-                "-of",
-                "json",
-                str(path),
-            ),
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout
-    )
-
-
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        while values := stream.read(8 * 1024 * 1024):
-            digest.update(values)
-    return digest.hexdigest()
+MEDIA_SUFFIXES = frozenset((".mkv",))
 
 
 def _record(path: Path, root: Path, artifact_id: int) -> dict[str, object]:
-    probe = _probe(path)
-    stream = probe["streams"][0]
-    duration = float(probe["format"]["duration"])
-    rate = float(Fraction(str(stream["avg_frame_rate"])))
-    declared = str(stream.get("nb_frames", "N/A"))
-    frame_count = (
-        int(declared) if declared not in ("", "N/A") else max(1, int(duration * rate))
-    )
+    index = index_matroska_video(path)
+    if index.codec != AVC_CODEC:
+        raise ValueError(f"direct video source admits AVC: {path}")
     return {
         "path": str(path.relative_to(root)),
         "artifact_id": artifact_id,
-        "sha256": _sha256(path),
         "bytes": path.stat().st_size,
-        "duration_seconds": duration,
-        "frame_count": frame_count,
-        "average_fps": rate,
-        "width": int(stream["width"]),
-        "height": int(stream["height"]),
+        "frame_count": int(index.packet_sizes.numel()),
+        "width": index.width,
+        "height": index.height,
     }
 
 
@@ -72,6 +42,7 @@ def main() -> None:
     parser.add_argument("--include-pattern", default=".*")
     parser.add_argument("--output", type=Path, required=True)
     values = parser.parse_args()
+    load_video_bitstream_artifact()
     include = re.compile(values.include_pattern)
     media = tuple(
         path
