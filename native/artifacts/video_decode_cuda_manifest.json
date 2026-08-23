@@ -6,7 +6,7 @@
     },
     "linux-x86_64-torch2.13.0-cu13.0-sm90-cxx11abi1": {
       "path": "video-decode-linux-x86_64-torch2.13.0-cu13.0-sm90-cxx11abi1.so",
-      "sha256": "bb701a5a2a123cdbdcdd7ed022d9df86c329bc3cf82d29b6dc382501d05ef317"
+      "sha256": "c622b4c4774e8f27c1994eadccba73cbbc90f761f37b5bb8603b6b6bd1dc329c"
     }
   },
   "format": "video_decode_cuda_aot_v1"
