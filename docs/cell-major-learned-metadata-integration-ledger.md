@@ -50,7 +50,7 @@ brick width remains model-owned and constant across scales, one retained
 physical brick remains one content token, and the four-child law remains
 intact.
 
-## [ ] 1. Cell-major coefficient scalar order
+## [ / ] 1. Cell-major coefficient scalar order
 
 The candidate scalar law is:
 
@@ -72,38 +72,52 @@ together for structured 2:4, factorized, and block-scaled projections.
 
 Completion requires all of the following:
 
-- [ ] model-owned scalar-order configuration in the complete default model
+- [ / ] model-owned scalar-order configuration in the complete default model
   configuration, with explicit planar reference and cell-major candidate;
-- [ ] fixed-depth `CoefficientBatch` pack, unpack, rectangular-patch, and
+- [ / ] fixed-depth `CoefficientBatch` pack, unpack, rectangular-patch, and
   Morton-chunk paths use the declared scalar order;
-- [ ] open-depth analytic, point/text contribution, child-moment, spinner,
+- [ / ] open-depth analytic, point/text contribution, child-moment, spinner,
   fixed-to-counted, and any other sparse producer use the same law;
-- [ ] sparse inverse projection and bounded display export consume the same
+- [ / ] sparse inverse projection and bounded display export consume the same
   law;
-- [ ] `valid_counts` metrics demonstrate complete live-component coverage for
+- [ / ] `valid_counts` metrics are wired to demonstrate complete
+  live-component coverage for
   partial approximation and detail rows;
-- [ ] no same-shape document stacking, wider coalesced content rows, per-scale
-  Python object graph, or capacity mask is introduced.
+- [ / ] no wider coalesced content rows, per-scale Python coefficient object
+  graph, or capacity mask was introduced.  Spinner's pre-existing
+  `frames=[]; torch.stack(frames)` raster analysis remains an explicit blocker
+  under Section 7 rather than being misreported as repaired here.
 
-## [ ] 2. Serialization and artifact identity
+Commits `5e223531` and `6c8f2c02` contain the reviewed source.  The default
+remains `component_major_cell_minor`; `cell_major_component_minor` is only the
+named candidate.  The implementation has not been exercised on an accelerator,
+so this section cannot be `[ X ]`.
+
+## [ / ] 2. Serialization and artifact identity
 
 Scalar order is architecture-defining serialization, not an undocumented
 projection convention.
 
 Completion requires:
 
-- [ ] one model-owned scalar-order value in
+- [ / ] one model-owned scalar-order value in
   `model.coefficient_serialization`, without Python fallback defaults;
-- [ ] public field metadata identifies the coefficient scalar law;
-- [ ] fixed-depth layouts and open-depth sources cannot silently reinterpret
+- [ / ] public field metadata identifies the coefficient scalar law;
+- [ / ] fixed-depth layouts and open-depth sources cannot silently reinterpret
   planar storage as cell-major storage;
-- [ ] runtime-generated analytic archives remain reusable because they store
+- [ / ] runtime-generated analytic archives remain reusable because they store
   source artifacts rather than prepacked coefficient rows;
-- [ ] genuinely prepacked archives expose native order and are rebuilt or
+- [ / ] genuinely prepacked archives expose native order and are rebuilt or
   refused at the artifact boundary when it disagrees with the model;
-- [ ] old checkpoints remain explicitly bound to their original order.
+- [ / ] old schema-v1 field metadata is explicitly bound to component-major
+  order; old prepacked archives without order metadata are refused rather than
+  inferred.
 
-## [ ] 3. Cell-major end-to-end admission campaign
+The six campaign configurations were recursively composed from committed
+source and each resolved to one exact scalar-order value.  Archive rebuilds,
+checkpoint migration, and an accelerator decode remain unexecuted.
+
+## [ / ] 3. Cell-major end-to-end admission campaign
 
 The current planar order is the explicitly approved reference.  Cell-major is
 a named candidate until three increasingly complex distributions pass user
@@ -117,17 +131,28 @@ The matched series are:
 
 The metric space records:
 
-- [ ] live-scalar coverage after the counted valid-prefix operation;
-- [ ] per-channel and per-orientation retained energy on partial bricks;
+- [ / ] live-scalar coverage after the counted valid-prefix operation;
+- [ / ] per-channel and per-orientation retained energy on partial bricks;
 - [ ] reconstruction correlation and histogram W1;
 - [ ] route row rate, coefficient-token rate, and charged metadata rate;
 - [ ] quality versus wallclock, throughput, and peak device memory;
-- [ ] matched reference/candidate configuration, sample identities, execution
+- [ X ] matched reference/candidate configuration, sample identities, execution
   recipe, and evaluation profiles.
 
 Cell-major admission requires complete partial-row coverage and a measured
 quality-versus-wallclock speedup on the structured projection path.  Until all
 three series are accepted, the default reference remains closed.
+
+Commit `6c8f2c02` adds six recursive configurations: planar reference and
+cell-major candidate for spinner gray/iso, analytic dragon, and mixed
+dragon/text.  The candidate in each pair inherits its reference and changes
+only scalar order and artifact destinations.  Committed configuration loading
+confirmed 600 seconds, exact parser residuals, source identity, profile
+inheritance, and distinct destinations for every arm.  `counted_scalar_metric_space`
+is wired into both fixed- and open-depth checkpoint evaluators and reports
+expected, retained, and missing scalars plus partial-row energy by orientation
+and channel.  No campaign ran on this Darwin host, which exposes no
+`nvidia-smi`; all result and user-acceptance boxes stay open.
 
 ## [ / ] 4. Learned ragged metadata image header
 
@@ -145,18 +170,26 @@ prefix; arbitrary body-coordinate distortion is not used.
 
 Completion requires:
 
-- [ ] delete the special fixed eight-byte-per-field header vocabulary and its
+- [ / ] delete the special fixed eight-byte-per-field header vocabulary and its
   encoder/decoder helpers in a committed supersession;
-- [ ] tokenize normalization, geometry/order, recipe, and optional source
+- [ / ] tokenize normalization, geometry/order, recipe, and optional source
   extension rows with active learned RVQ stages;
-- [ ] retain exact residuals for parser-critical rows without demoting the
+- [ / ] retain exact residuals for parser-critical rows without demoting the
   learned stages to zero;
-- [ ] use ragged row/document offsets and one device logical token terminal;
+- [ / ] use ragged row/document offsets and one device logical token terminal;
 - [ ] treat arena capacity as storage only, with grow-and-replay at the outer
   boundary rather than semantically padded header documents;
-- [ ] charge every emitted metadata token in evaluation;
+- [ / ] charge every emitted metadata token in evaluation;
 - [ ] measure exact parser recovery plus semantic recovery and downstream
   quality across active RVQ stage counts and prefix dropout.
+
+Commit `5e223531` removes the base-256 carrier and emits every framed row
+through the configured learned RVQ stages, followed by exact residuals where
+requested.  Commit `6c8f2c02` adds the opaque source-row extension.  The
+current allocation reserves four rows per document (normalization, geometry,
+recipe, and one optional source row); more source rows have no outer
+grow-and-replay status yet.  Metadata stage-prefix dropout and semantic/parser
+recovery have not been exercised, so this remains partial.
 
 ## [ / ] 5. Ordered header conditioning for the estimators
 
@@ -167,13 +200,17 @@ distinction between geometry, recipe, and gauge program rows.
 
 Completion requires:
 
-- [ ] pass the complete ragged metadata token series and its document offsets
+- [ / ] pass the complete ragged metadata token series and its document offsets
   into each estimator prefix;
-- [ ] preserve causal header-before-field ordering without copying a header
+- [ / ] preserve causal header-before-field ordering without copying a header
   into every content row;
-- [ ] remove `_metadata_header_states` mean pooling;
-- [ ] expose full-series header states in execution receipts;
+- [ / ] remove `_metadata_header_states` mean pooling;
+- [ / ] expose full-series header states in execution receipts;
 - [ ] demonstrate estimator behavior across learned-stage prefix dropout.
+
+The full series and live ragged terminal are present in commit `5e223531`.
+Unused arena slots are excluded from document terminals and observation
+charging.  No estimator-quality or prefix-dropout campaign has executed.
 
 ## [ / ] 6. Remove handwritten address payloads
 
@@ -184,17 +221,28 @@ address feature.  Therefore the claimed global positional purge is incomplete.
 
 Completion requires:
 
-- [ ] remove the counted and non-counted byte/radix position embedding paths
+- [ / ] remove the counted and non-counted byte/radix position embedding paths
   from the field RVQ/estimator;
-- [ ] keep scale and Morton ordinal only as exact execution operands for
+- [ / ] keep scale and Morton ordinal only as exact execution operands for
   canonical ordering, routing, joins, ordinary Q/K position operators, and
   scatter/gather;
-- [ ] use metadata RVQ tokens to explain serialization, aspect ratio, ordering
+- [ / ] use metadata RVQ tokens to explain serialization, aspect ratio, ordering
   law, and any document gauge in context;
-- [ ] do not replace the byte path with bit vectors, additive coordinate
+- [ / ] do not replace the byte path with bit vectors, additive coordinate
   projections, elementwise content distortions, or per-position tables;
-- [ ] audit encoder, decoder, A estimator, B estimator, public decoder, and
+- [ / ] audit encoder, decoder, A estimator, B estimator, public decoder, and
   evaluation paths rather than stopping at the coefficient encoder.
+
+Commit `6c8f2c02` deletes both handwritten byte/radix embedding modules.  One
+learned RVQ query is split into scale and Morton halves, transformed only by
+the contextualizer's configured standard RoPE phases, and contracted with
+learned code atoms.  Scale and ordinal remain route/layout operands and the
+field query's ordinary positional geometry; they are not added to content as
+numeric payloads.  Static source-shape for this tranche moved from 6 files,
+92 definitions, 88 normalized behaviors, and 83 call edges to 4/80/78/82,
+with no selected finding.  The generated historical lowering receipt is stale,
+old checkpoints require migration or retraining for the new learned query,
+and no end-to-end recovery result exists.
 
 ## [ / ] 7. Source-owned gauge and chirp programs
 
@@ -207,21 +255,32 @@ cannot serve as admission evidence.
 
 Completion requires:
 
-- [ ] selected dataset modules publish opaque, packed, device-resident public
+- [ / ] selected dataset modules publish opaque, packed, device-resident public
   metadata rows without adding named source axes to shared data/model/trainer
   interfaces;
-- [ ] spinner pose is derived in batched device tensors rather than a Python
+- [ / ] spinner pose is derived in batched device tensors rather than a Python
   per-document list;
 - [ ] gauge/chirp operands used by coefficient analysis are the same public
   program represented by learned metadata tokens and recovered for synthesis;
-- [ ] no pose, rate, aspect, Morton bit, or gauge vector is added elementwise
+- [ / ] no pose, rate, aspect, Morton bit, or gauge vector is added elementwise
   to content embeddings;
 - [ ] identity, gauged lifting, and chirp/cascade families remain explicit
   named ablations under matched rate and wallclock;
-- [ ] the v1 refutations and v2 partial confirmations remain visible rather
+- [ X ] the v1 refutations and v2 partial confirmations remain visible rather
   than being rewritten as universal wins;
-- [ ] source preparation exposes only sparse coefficient documents plus the
+- [ / ] source preparation exposes only sparse coefficient documents plus the
   compact public metadata program across the shared boundary.
+
+Commit `6c8f2c02` introduces `PackedSourceMetadataProgram`.  Non-spinner
+sources publish zero rows; spinner publishes one exact-residual tag-4100 row
+per document with int64 theta/shear literals at 1/256 precision.  Those same
+literals, not a second Python pose authority, drive rendering.  This does not
+complete the section: spinner still stacks same-shape transient raster frames,
+its analysis is ordinary Haar, decoded metadata does not drive synthesis, and
+no selected sparse source consumes a chirp or gauged-lifting program.  The
+source-program source-shape scan has no valid before-snapshot; its current
+absolute result is 7 files, 108 definitions, 89 normalized behaviors, and 66
+call edges, so historical direction is explicitly unknown.
 
 ## [ / ] 8. Correct implementation and evidence reports
 
@@ -231,19 +290,29 @@ than the source and scored campaigns support.
 
 Completion requires:
 
-- [ ] record the cell-major reference/candidate contract and all three
+- [ / ] record the cell-major reference/candidate contract and all three
   admission results;
-- [ ] mark metadata M3 as failed and describe the 174-token literal carrier,
+- [ X ] mark metadata M3 as failed and describe the 174-token literal carrier,
   seven-field truncation, and zero gauge row;
-- [ ] correct the estimator-header claim from “token series” to the historical
+- [ / ] correct the estimator-header claim from “token series” to the historical
   bag mean, then record its actual replacement when completed;
-- [ ] correct the positional audit to include the field byte/radix embedding;
-- [ ] distinguish gauge/chirp mechanism demonstrations from modeltrue token
+- [ X ] correct the positional audit to include the historical field byte/radix
+  embedding and the unexecuted learned-RoPE replacement;
+- [ X ] distinguish gauge/chirp mechanism demonstrations from modeltrue token
   integration;
-- [ ] preserve every refuted or degenerate registered prediction in the
+- [ X ] preserve every refuted or degenerate registered prediction in the
   report rather than deleting adverse evidence;
 - [ ] attach commit IDs, execution recipes, artifact locations, metric rows,
   and user acceptance verdicts to every `[ X ]` campaign item.
+
+Commits `5e223531` and `6c8f2c02` correct
+`reports/metadata_img_header_20260822.md`,
+`docs/dual-metadata-header-design.md`,
+`reports/gauged_truncation_20260821.md`,
+`reports/chirplet_lifting_20260821.md`, and
+`docs/bricks-per-scale-design.md`.  They retain the failed and degenerate
+results and distinguish current source state from execution evidence.  The
+three admission-result receipts and user verdicts do not exist yet.
 
 ## Execution and review ledger
 
@@ -265,3 +334,32 @@ Parallel workers may prepare independent source tranches, configuration and
 metric work, or report corrections.  They may not execute uncommitted source,
 add tests, invoke pytest, introduce dataclasses, change the baseline without
 the admission gate, or bypass source-owned sampling and packed ragged ABIs.
+
+### 2026-08-22 committed review receipt
+
+- `b5259b45` froze this signed order before implementation.
+- `5e223531` committed cell-major fixed/open-depth mechanics and the learned,
+  ragged, ordered metadata carrier before any execution.
+- `6c8f2c02` committed the matched campaign configurations and metric,
+  source-owned metadata program, handwritten-address removal, report
+  corrections, and integration-review fixes before execution.
+- The unauthorized-test scan was empty before both implementation commits;
+  no test was added and pytest was not invoked.
+- Recursive loading of all six committed campaign configurations succeeded.
+  Every arm resolved to 600 seconds and `emit_exact_residual=true`; each pair
+  resolved to the same source/profile inheritance with only the named scalar
+  order and artifact destinations differing.
+- Typed model-configuration construction could not start because this local
+  `.venv` has no `triton` module.  This is an environment blocker, not a passed
+  model-construction result.
+- The selected cell-major source-shape comparison is
+  6,233 lines/162 definitions/151 normalized behaviors/96 call edges before,
+  versus 6,743/171/159/105 after.  The tool reports
+  `MEANDERING_QUA_MEANDERING`, a 143-line counted metric relation, and literal
+  dispatch growth.  The growth buys the two explicit scalar laws across
+  heterogeneous backends plus the pre-authorized metric space; it remains
+  visible debt rather than being rewritten merely to improve the score.
+- This host is Darwin and exposes no `nvidia-smi`.  The three matched
+  accelerator series, parser/semantic recovery sweep, structured-projection
+  speedup, generated lowering receipt, checkpoint migration, and user
+  acceptance gates remain outstanding.

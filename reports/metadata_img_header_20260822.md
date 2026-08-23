@@ -21,13 +21,13 @@ against any claim that M3 established a transported gauge program.
 
 Commit `5e223531` replaces that carrier with learned ragged RVQ metadata rows
 and passes the complete ordered metadata token series into the A/B estimator
-prefix.  The current statically reviewed integration tranche extends it with
+prefix.  Commit `6c8f2c02` is the statically reviewed tranche that extends it with
 a spinner pose row carried as packed device literals,
 but is still blocked from an integration claim by the spinner raster
 `frames=[]; torch.stack(frames)` path and by the absence of recovered-program
 synthesis.  Chirp remains coefficient-mechanics work only.
 
-The same tranche deletes the handwritten base-256/radix address embeddings
+Commit `6c8f2c02` also deletes the handwritten base-256/radix address embeddings
 and uses one learned RVQ query with standard scale/Morton RoPE phases in the
 learned atom contraction.  It has been statically reviewed but not executed;
 no final positional admission claim follows from that source state.  The

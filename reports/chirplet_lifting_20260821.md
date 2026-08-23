@@ -14,8 +14,8 @@ as limits on the mechanism rather than promoting the inventory demonstrations
 to integration evidence.
 
 Commit `5e223531` implements learned ragged RVQ header framing and ordered
-estimator-prefix consumption.  The current statically reviewed integration
-tranche also carries a spinner pose program through an opaque packed
+estimator-prefix consumption.  Commit `6c8f2c02` is the statically reviewed
+integration tranche that also carries a spinner pose program through an opaque packed
 source-row operand.  These paths have not been executed.  The tranche does not select
 or synthesize a chirp/gauged-lifting sparse source, recover token programs for
 synthesis, or remove spinner's raster-stack blocker.  Chirp consequently

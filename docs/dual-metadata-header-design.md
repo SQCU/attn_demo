@@ -12,8 +12,8 @@ failed 360-second M3 campaign are historical adverse evidence and remain in
 the record.
 
 Commit `5e223531` implements learned ragged RVQ metadata rows and passes their
-complete ordered token series to the A/B estimator prefix.  The current
-statically reviewed integration tranche admits an opaque packed source-row
+complete ordered token series to the A/B estimator prefix.  Commit `6c8f2c02`
+is the statically reviewed integration tranche that admits an opaque packed source-row
 operand: spinner contributes
 an exact-residual pose row, while sources without an opted-in program publish
 zero rows.  It remains incomplete as an end-to-end gauge claim because spinner
@@ -21,7 +21,7 @@ still makes a same-shape raster stack and no token program is recovered for
 synthesis.  Chirp and gauged-lifting remain named coefficient-mechanics
 ablations, not learned-token integration.
 
-The same tranche deletes the handwritten byte/radix `EmbeddingBag` address
+Commit `6c8f2c02` also deletes the handwritten byte/radix `EmbeddingBag` address
 path.  Its replacement rotates one learned RVQ program query with the
 configured standard RoPE over separate scale and Morton phases before the
 learned atom contraction.  That source change is statically reviewed but has

@@ -8,8 +8,8 @@ integration.  The historical committed path supplied no `gauge_pose` to
 `prepare_ground_truth_batch`, so its public gauge row was zero; that fact and
 P-G1's refutation remain controlling adverse evidence.
 
-After commit `5e223531`, the current statically reviewed integration tranche
-adds a generic, packed source-owned metadata-row operand.  Spinner publishes one device
+After commit `5e223531`, commit `6c8f2c02` adds the statically reviewed generic,
+packed source-owned metadata-row operand.  Spinner publishes one device
 resident, exact-residual pose row per document; the same 1/256 pose literals
 drive spinner rendering and enter learned ragged RVQ metadata framing.  The
 ordered header prefix is implemented but has not been executed.
