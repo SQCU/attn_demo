@@ -42,8 +42,6 @@ class AvcSerialProgramSlot(NamedTuple):
     device_packet_bytes: torch.Tensor
     device_packet_offsets: torch.Tensor
     device_demand_access_unit_offsets: torch.Tensor
-    host_lowering_counts: torch.Tensor
-    host_lowering_status: torch.Tensor
     workspace: AvcSerialDecodeWorkspace
     producer_stream: torch.cuda.Stream
     ready: torch.cuda.Event
@@ -66,12 +64,6 @@ class StagedAvcSerialProgram(NamedTuple):
     packet_count: int
     demand_count: int
     byte_count: int
-
-
-class AvcSerialLoweringReceipt(NamedTuple):
-    required: AvcSerialSlotCompiledProperties
-    metadata_status: int
-    entropy_status: int
 
 
 def avc_serial_slot_properties_contain(
@@ -100,12 +92,6 @@ def union_avc_serial_slot_properties(
     )
 
 
-def _logical_program_capacity(page_count: int, entropy_lanes: int) -> int:
-    """Invert the allocator's per-lane terminal-page allowance."""
-
-    return max(1, page_count * 64 - entropy_lanes * 63)
-
-
 def _allocate_program_slot(
     reference: torch.Tensor,
     *,
@@ -132,8 +118,6 @@ def _allocate_program_slot(
     device_demand_access_unit_offsets = torch.empty(
         properties.packet_capacity + 1, dtype=torch.int64, device=device
     )
-    host_lowering_counts = torch.empty(9, dtype=torch.int64, pin_memory=True)
-    host_lowering_status = torch.empty(2, dtype=torch.int32, pin_memory=True)
     producer_stream = torch.cuda.Stream(device=device)
     ready = torch.cuda.Event(blocking=False)
     reusable = torch.cuda.Event(blocking=False)
@@ -159,8 +143,6 @@ def _allocate_program_slot(
         device_packet_bytes=device_packet_bytes,
         device_packet_offsets=device_packet_offsets,
         device_demand_access_unit_offsets=device_demand_access_unit_offsets,
-        host_lowering_counts=host_lowering_counts,
-        host_lowering_status=host_lowering_status,
         workspace=workspace,
         producer_stream=producer_stream,
         ready=ready,
@@ -267,26 +249,6 @@ def stage_avc_serial_program(
             demand_access_unit_offsets=device_demand_offsets,
             decoded=lowered,
         )
-        slot.host_lowering_counts.narrow(0, 0, 1).copy_(
-            lowered.nal.logical_count.reshape(1), non_blocking=True
-        )
-        slot.host_lowering_counts.narrow(0, 1, 1).copy_(
-            slot.workspace.entropy.slice_count.reshape(1), non_blocking=True
-        )
-        slot.host_lowering_counts.narrow(0, 2, 3).copy_(
-            lowered.prediction_metadata.page_counts, non_blocking=True
-        )
-        slot.host_lowering_counts.narrow(0, 5, 4).copy_(
-            lowered.blocks.page_counts, non_blocking=True
-        )
-        slot.host_lowering_status.narrow(0, 0, 1).copy_(
-            lowered.prediction_metadata.overflow_status.reshape(1),
-            non_blocking=True,
-        )
-        slot.host_lowering_status.narrow(0, 1, 1).copy_(
-            slot.workspace.entropy.overflow_status.reshape(1),
-            non_blocking=True,
-        )
         slot.ready.record(slot.producer_stream)
     return StagedAvcSerialProgram(
         program=program,
@@ -295,61 +257,6 @@ def stage_avc_serial_program(
         packet_count=packet_count,
         demand_count=demand_count,
         byte_count=byte_count,
-    )
-
-
-def avc_serial_lowering_receipt(
-    ring: AvcSerialProgramRing,
-    staged: StagedAvcSerialProgram,
-) -> AvcSerialLoweringReceipt:
-    """Resolve exact grow-only storage demand at the outer slot boundary."""
-
-    slot = ring.slots[staged.slot_ordinal % len(ring.slots)]
-    slot.ready.synchronize()
-    counts = slot.host_lowering_counts
-    statuses = slot.host_lowering_status
-    nal_count = int(counts[0])
-    slice_count = int(counts[1])
-    metadata_pages = max(int(counts[2]), int(counts[3]), int(counts[4]))
-    macroblock_pages = int(counts[5])
-    prediction_pages = int(counts[6])
-    transform_pages = int(counts[7])
-    coefficient_pages = int(counts[8])
-    metadata_status = int(statuses[0])
-    entropy_status = int(statuses[1])
-    entropy_lanes = max(
-        slot.properties.entropy_lane_capacity,
-        slice_count,
-        (metadata_pages + 3) // 4,
-    )
-
-    measured = AvcSerialSlotCompiledProperties(
-        packet_byte_capacity=slot.properties.packet_byte_capacity,
-        packet_capacity=slot.properties.packet_capacity,
-        nal_capacity=max(slot.properties.nal_capacity, nal_count),
-        entropy_lane_capacity=entropy_lanes,
-        macroblock_capacity=_logical_program_capacity(
-            macroblock_pages, entropy_lanes
-        ),
-        prediction_capacity=_logical_program_capacity(
-            prediction_pages, entropy_lanes
-        ),
-        transform_capacity=_logical_program_capacity(
-            transform_pages, entropy_lanes
-        ),
-        coefficient_capacity=_logical_program_capacity(
-            coefficient_pages, entropy_lanes
-        ),
-        topology_macroblock_capacity=(
-            slot.properties.topology_macroblock_capacity
-        ),
-    )
-    return AvcSerialLoweringReceipt(
-        required=union_avc_serial_slot_properties(
-            slot.properties, measured
-        ),
-        metadata_status=metadata_status,
-        entropy_status=entropy_status,
     )
 
 
@@ -401,13 +308,11 @@ def release_avc_serial_program(
 __all__ = [
     "AvcSerialProgramRing",
     "AvcSerialProgramSlot",
-    "AvcSerialLoweringReceipt",
     "AvcSerialSlotCompiledProperties",
     "AvcScheduledVideoProgram",
     "StagedAvcSerialProgram",
     "allocate_avc_serial_program_ring",
     "avc_serial_slot_properties_contain",
-    "avc_serial_lowering_receipt",
     "await_avc_serial_program",
     "host_packet_slot",
     "release_avc_serial_program",
