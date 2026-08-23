@@ -97,6 +97,130 @@ __global__ void initialize_avc_moment_query_kernel(
   }
 }
 
+__global__ void initialize_avc_sample_demand_kernel(
+    std::int64_t* unique_keys,
+    std::int64_t* unique_program_rows,
+    std::int32_t* unique_sample_requirements,
+    std::int32_t* processed_sample_requirements,
+    std::int64_t unique_capacity,
+    std::int64_t* hash_keys,
+    std::int64_t* hash_rows,
+    std::int64_t hash_capacity,
+    std::int64_t* unique_count,
+    std::int32_t* status) {
+  const std::int64_t row =
+      static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (row == 0) {
+    *unique_count = 0;
+    *status = 0;
+  }
+  if (row < unique_capacity) {
+    unique_keys[row] = kAvcSparseDemandEmptyKey;
+    unique_program_rows[row] = -1;
+    unique_sample_requirements[row] = 0;
+    processed_sample_requirements[row] = 0;
+  }
+  if (row < hash_capacity) {
+    hash_keys[row] = kAvcSparseDemandEmptyKey;
+    hash_rows[row] = -1;
+  }
+}
+
+__global__ void compile_avc_sample_demand_kernel(
+    const std::int64_t* image_sizes,
+    const std::int64_t* levels,
+    const std::int64_t* document_packet_ids,
+    const std::int64_t* active_document_count,
+    const std::int64_t* active_scale_count,
+    const std::int64_t* work_group_ids,
+    const std::int64_t* work_local_units,
+    std::int64_t work_capacity,
+    std::int64_t document_capacity,
+    int cells_per_brick,
+    std::int64_t* unique_keys,
+    std::int64_t* unique_program_rows,
+    std::int32_t* unique_sample_requirements,
+    std::int64_t unique_capacity,
+    std::int64_t* unique_count,
+    std::int64_t* hash_keys,
+    std::int64_t* hash_rows,
+    std::int64_t hash_capacity,
+    const std::uint8_t* publish_topology,
+    std::int64_t topology_macroblocks_per_packet,
+    std::int32_t* status) {
+  const std::int64_t query =
+      (static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x) >> 5;
+  const int lane = threadIdx.x & 31;
+  const int queries_per_work = cells_per_brick * 4;
+  const std::int64_t query_capacity = work_capacity * queries_per_work;
+  if (query >= query_capacity) return;
+  const std::int64_t work = query / queries_per_work;
+  const int within = static_cast<int>(query - work * queries_per_work);
+  const int cell = within >> 2;
+  const int quadrant = within & 3;
+  const std::int64_t group = work_group_ids[work];
+  const std::int64_t scale = group / document_capacity;
+  const std::int64_t document = group - scale * document_capacity;
+  bool live = document >= 0 && document < *active_document_count &&
+      scale >= 1 && scale < *active_scale_count && scale <= levels[document];
+  std::int64_t row0 = 0;
+  std::int64_t column0 = 0;
+  std::int64_t row1 = 0;
+  std::int64_t column1 = 0;
+  if (live) {
+    const std::int64_t level = levels[document];
+    const std::int64_t height = image_sizes[document * 2];
+    const std::int64_t width = image_sizes[document * 2 + 1];
+    const std::int64_t exponent = scale <= 1 ? level : level - scale + 1;
+    const std::int64_t span =
+        std::int64_t{1} << (exponent > 0 ? exponent : 0);
+    const std::int64_t plane_height = (height + span - 1) / span;
+    const std::int64_t plane_width = (width + span - 1) / span;
+    const std::int64_t local_cell =
+        work_local_units[work] * cells_per_brick + cell;
+    live = local_cell < plane_height * plane_width;
+    if (live) {
+      std::int64_t coefficient_row;
+      std::int64_t coefficient_column;
+      inverse_compact_rectangular_morton(
+          local_cell,plane_height,plane_width,
+          &coefficient_row,&coefficient_column);
+      const std::int64_t half = span >> 1;
+      row0 = coefficient_row * span + (quadrant >> 1) * half;
+      column0 = coefficient_column * span + (quadrant & 1) * half;
+      row1 = min(row0 + half,height);
+      column1 = min(column0 + half,width);
+      live = row0 < row1 && column0 < column1;
+    }
+  }
+  if (!live) return;
+  const std::int64_t image_width = image_sizes[document * 2 + 1];
+  const std::int64_t macroblock_width = (image_width + 15) >> 4;
+  const std::int64_t row_begin = row0 >> 4;
+  const std::int64_t row_terminal = (row1 + 15) >> 4;
+  const std::int64_t column_begin = column0 >> 4;
+  const std::int64_t column_terminal = (column1 + 15) >> 4;
+  const std::int64_t column_count = column_terminal - column_begin;
+  const std::int64_t count = (row_terminal - row_begin) * column_count;
+  const std::int64_t packet = document_packet_ids[document];
+  for (std::int64_t local = lane; local < count; local += 32) {
+    const std::int64_t row = row_begin + local / column_count;
+    const std::int64_t column = column_begin + local % column_count;
+    const std::int64_t address = row * macroblock_width + column;
+    const std::int64_t key = (packet << 32) | (address & 0xffffffffll);
+    const std::int64_t unique = avc_sparse_demand_insert(
+        key,hash_keys,hash_rows,hash_capacity,unique_keys,nullptr,unique_count,
+        unique_capacity,nullptr,status);
+    if (unique >= 0) {
+      atomicOr(unique_sample_requirements + unique,3);
+      if (*publish_topology != 0) {
+        unique_program_rows[unique] =
+            packet * topology_macroblocks_per_packet + address;
+      }
+    }
+  }
+}
+
 __global__ void compile_avc_moment_queries_kernel(
     const std::int64_t* image_sizes,
     const std::int64_t* levels,
@@ -438,6 +562,63 @@ void compile_avc_moment_demand_cuda_out(
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
+void compile_avc_sample_demand_cuda_out(
+    const at::Tensor& image_sizes,
+    const at::Tensor& levels,
+    const at::Tensor& document_packet_ids,
+    const at::Tensor& active_document_count,
+    const at::Tensor& active_scale_count,
+    const at::Tensor& work_group_ids,
+    const at::Tensor& work_local_units,
+    std::int64_t document_capacity,
+    std::int64_t cells_per_brick,
+    const at::Tensor& unique_keys,
+    const at::Tensor& unique_program_rows,
+    const at::Tensor& unique_sample_requirements,
+    const at::Tensor& processed_sample_requirements,
+    const at::Tensor& unique_count,
+    const at::Tensor& hash_keys,
+    const at::Tensor& hash_rows,
+    const at::Tensor& publish_topology,
+    std::int64_t topology_macroblocks_per_packet,
+    const at::Tensor& status) {
+  const auto guard = c10::cuda::CUDAGuard(image_sizes.device());
+  const auto stream = c10::cuda::getCurrentCUDAStream();
+  const std::int64_t initialize_capacity =
+      std::max(unique_keys.numel(),hash_keys.numel());
+  initialize_avc_sample_demand_kernel<<<
+      static_cast<unsigned>((initialize_capacity + 255) / 256),256,0,stream>>>(
+      unique_keys.data_ptr<std::int64_t>(),
+      unique_program_rows.data_ptr<std::int64_t>(),
+      unique_sample_requirements.data_ptr<std::int32_t>(),
+      processed_sample_requirements.data_ptr<std::int32_t>(),
+      unique_keys.numel(),hash_keys.data_ptr<std::int64_t>(),
+      hash_rows.data_ptr<std::int64_t>(),hash_keys.numel(),
+      unique_count.data_ptr<std::int64_t>(),status.data_ptr<std::int32_t>());
+  constexpr int kDemandThreads = 128;
+  constexpr int kDemandWarps = kDemandThreads / 32;
+  const std::int64_t query_capacity =
+      work_group_ids.numel() * cells_per_brick * 4;
+  compile_avc_sample_demand_kernel<<<
+      static_cast<unsigned>((query_capacity + kDemandWarps - 1) /
+          kDemandWarps),kDemandThreads,0,stream>>>(
+      image_sizes.data_ptr<std::int64_t>(),levels.data_ptr<std::int64_t>(),
+      document_packet_ids.data_ptr<std::int64_t>(),
+      active_document_count.data_ptr<std::int64_t>(),
+      active_scale_count.data_ptr<std::int64_t>(),
+      work_group_ids.data_ptr<std::int64_t>(),
+      work_local_units.data_ptr<std::int64_t>(),work_group_ids.numel(),
+      document_capacity,static_cast<int>(cells_per_brick),
+      unique_keys.data_ptr<std::int64_t>(),
+      unique_program_rows.data_ptr<std::int64_t>(),
+      unique_sample_requirements.data_ptr<std::int32_t>(),unique_keys.numel(),
+      unique_count.data_ptr<std::int64_t>(),hash_keys.data_ptr<std::int64_t>(),
+      hash_rows.data_ptr<std::int64_t>(),hash_keys.numel(),
+      publish_topology.data_ptr<std::uint8_t>(),
+      topology_macroblocks_per_packet,status.data_ptr<std::int32_t>());
+  C10_CUDA_KERNEL_LAUNCH_CHECK();
+}
+
 std::int64_t avc_moment_query_scan_workspace_bytes_cuda(
     const at::Tensor& contribution_lengths) {
   TORCH_CHECK(
@@ -493,6 +674,16 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "Tensor(r!) hash_keys, Tensor(s!) hash_rows, Tensor publish_topology, "
       "int topology_macroblocks_per_packet, Tensor(t!) status) -> ()");
   library.def(
+      "compile_avc_sample_demand_out(Tensor image_sizes, Tensor levels, "
+      "Tensor document_packet_ids, Tensor active_document_count, "
+      "Tensor active_scale_count, Tensor work_group_ids, "
+      "Tensor work_local_units, int document_capacity, int cells_per_brick, "
+      "Tensor(a!) unique_keys, Tensor(b!) unique_program_rows, "
+      "Tensor(c!) unique_sample_requirements, "
+      "Tensor(d!) processed_sample_requirements, Tensor(e!) unique_count, "
+      "Tensor(f!) hash_keys, Tensor(g!) hash_rows, Tensor publish_topology, "
+      "int topology_macroblocks_per_packet, Tensor(h!) status) -> ()");
+  library.def(
       "resolve_avc_moment_queries_out(Tensor unique_count, "
       "Tensor unique_program_rows, Tensor(a!) status) -> ()");
 }
@@ -504,6 +695,9 @@ TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {
   library.impl(
       "compile_avc_moment_demand_out",
       &attn_demo::video::compile_avc_moment_demand_cuda_out);
+  library.impl(
+      "compile_avc_sample_demand_out",
+      &attn_demo::video::compile_avc_sample_demand_cuda_out);
   library.impl(
       "resolve_avc_moment_queries_out",
       &attn_demo::video::resolve_avc_moment_queries_cuda_out);

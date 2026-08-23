@@ -9,18 +9,16 @@ from types import SimpleNamespace
 import torch
 
 from src.data.image_serialization import ImageCoefficientSerialization
-from src.data.video_decode_compiler import select_video_publication_batch
 from src.data.video_manifest import load_video_population
 from src.data.video_packet_transport import close_video_packet_descriptors
 from src.data.video_sparse_corpus import open_direct_video_corpus
 from src.data.video_sparse_horizon import release_video_sparse_horizon
 from src.data.video_sparse_publication_issue import (
     prepare_video_sparse_publication,
-    video_sparse_publication_demand_spans,
     video_sparse_publication_signature,
 )
 from src.data.video_sparse_source_execution import (
-    issue_video_sparse_superwindow,
+    issue_sample_superwindow,
     plan_sample_ids,
 )
 from src.data.ztc_rejection import RejectionFamilyConfiguration
@@ -68,18 +66,6 @@ def _empty_slot(source: VideoSparseDocumentSource) -> SimpleNamespace:
         sample_ids=torch.empty(
             documents, dtype=torch.int64, pin_memory=True
         ),
-        document_packet_ids=torch.empty(
-            documents, dtype=torch.int64, pin_memory=True
-        ),
-        sampled_packet_ids=torch.empty(
-            documents, dtype=torch.int64, pin_memory=True
-        ),
-        demand_begins=torch.empty(
-            documents, dtype=torch.int64, pin_memory=True
-        ),
-        demand_terminals=torch.empty(
-            documents, dtype=torch.int64, pin_memory=True
-        ),
         reuse_event=torch.cuda.Event(blocking=False),
         acquired=False,
     )
@@ -112,7 +98,7 @@ def open_source(
         serialization=serialization,
         plan=None,
         resident_horizon=None,
-        superwindows=(None, None),
+        sample_superwindows=(None, None),
         publication_slots=(None, None),
         publication_signatures=(None, None),
         publication_ready_events=(
@@ -140,6 +126,9 @@ def open_source(
         entropy_lanes_per_packet=int(direct["entropy_lanes_per_packet"]),
         program_rows_per_encoded_byte=tuple(
             int(value) for value in direct["program_rows_per_encoded_byte"]
+        ),
+        contribution_rows_per_macroblock_scale=int(
+            direct["contribution_rows_per_macroblock_scale"]
         ),
         unspecified_matrix_coefficients=int(
             direct["unspecified_matrix_coefficients"]
@@ -206,32 +195,12 @@ def stage_batch(
     )
     program_slots = source.plan.decoding.demand_slot_ids[demand_ids]
     program_slot = int(program_slots[0])
-    window = issue_video_sparse_superwindow(source, program_slot)
+    window = issue_sample_superwindow(
+        source, program_slot, maximum_scale_count
+    )
     publication_id = (
         staged.presentation_begin // source.publication_window_documents
     )
-    sample_rows = select_video_publication_batch(
-        source.plan.decoding, publication_id
-    )
-    program_rows = source.plan.decoding.sample_program_rows[sample_rows]
-    demand_begins, demand_terminals = video_sparse_publication_demand_spans(
-        window, program_rows
-    )
-    physical = staged.slot_index
-    host_slot = source.slots[physical]
-    document_count = sample_rows.numel()
-    host_document_packet_ids = host_slot.document_packet_ids[:document_count]
-    host_sampled_packet_ids = host_slot.sampled_packet_ids[:document_count]
-    host_demand_begins = host_slot.demand_begins[: demand_begins.numel()]
-    host_demand_terminals = host_slot.demand_terminals[: demand_terminals.numel()]
-    host_document_packet_ids.copy_(
-        window.resident.plan.document_packet_ids[program_rows]
-    )
-    host_sampled_packet_ids.copy_(
-        window.resident.plan.demand.sampled_packet_ids[program_rows]
-    )
-    host_demand_begins.copy_(demand_begins)
-    host_demand_terminals.copy_(demand_terminals)
     packet_capacity = source.resident_horizon.ring.slots[
         program_slot % 2
     ].properties.packet_capacity
@@ -243,9 +212,13 @@ def stage_batch(
         target_coarsest_dimension=source.target_coarsest_dimension,
         minimum_levels=source.minimum_levels,
         cells_per_brick=source.serialization.cells_per_brick,
+        contribution_rows_per_macroblock_scale=(
+            source.contribution_rows_per_macroblock_scale
+        ),
         packet_capacity=packet_capacity,
         publication_document_capacity=source.publication_window_documents,
     )
+    physical = staged.slot_index
     prior = (
         source.publication_slots[physical]
         if source.publication_signatures[physical] == signature
@@ -255,18 +228,19 @@ def stage_batch(
         source.stream.wait_event(window.ready)
         prepared = prepare_video_sparse_publication(
             window,
+            source.plan.decoding,
+            source.plan.sampling.sample_ids,
             source.corpus,
-            sample_ids=staged.sample_ids,
-            document_packet_ids=host_document_packet_ids,
-            sampled_packet_ids=host_sampled_packet_ids,
-            demand_begins=host_demand_begins,
-            demand_terminals=host_demand_terminals,
+            publication_id,
             coefficient_reference=source.coefficient_reference,
             coefficient_budget=int(source.rejection_family.budget_bounds[1]),
             scale_count=maximum_scale_count,
             target_coarsest_dimension=source.target_coarsest_dimension,
             minimum_levels=source.minimum_levels,
             cells_per_brick=source.serialization.cells_per_brick,
+            contribution_rows_per_macroblock_scale=(
+                source.contribution_rows_per_macroblock_scale
+            ),
             unspecified_matrix_coefficients=(
                 source.unspecified_matrix_coefficients
             ),
@@ -311,7 +285,7 @@ def retire_batch(source: VideoSparseDocumentSource, staged):
 def release_batch(source, staged, consumer_stream: torch.cuda.Stream) -> None:
     reuse = source.slots[staged.slot_index].reuse_event
     reuse.record(consumer_stream)
-    window = source.superwindows[staged.program_slot % 2]
+    window = source.sample_superwindows[staged.program_slot % 2]
     final_publication = (
         window.first_publication_batch + window.publication_count - 1
     )
@@ -322,7 +296,9 @@ def release_batch(source, staged, consumer_stream: torch.cuda.Stream) -> None:
         and next_program_slot < program_count
     ):
         source.stream.wait_event(reuse)
-        issue_video_sparse_superwindow(source, next_program_slot)
+        issue_sample_superwindow(
+            source, next_program_slot, staged.maximum_scale_count
+        )
 
 
 def statistics(source, coefficients, document_row_counts):

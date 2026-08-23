@@ -4,7 +4,7 @@
 #include "avc_macroblock_prediction_cuda.cuh"
 #include "avc_program_cuda.cuh"
 #include "avc_slice_headers.h"
-#include "avc_sample_ring_storage_cuda.cuh"
+#include "avc_sparse_sample_storage_cuda.cuh"
 
 #include <cstdint>
 
@@ -202,13 +202,13 @@ __device__ inline void avc_filter_sparse_edge(
 }
 
 __device__ inline bool avc_sample_requires_deblocked(
-    const AvcSampleRingStorage& storage,
+    const AvcSparseSampleStorage& storage,
     std::int64_t row) {
   return row >= 0 && row < storage.row_capacity;
 }
 
 __device__ inline void avc_deblock_macroblock_samples_at(
-    const AvcSampleRingStorage& storage,
+    const AvcSparseSampleStorage& storage,
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,

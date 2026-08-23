@@ -1,5 +1,6 @@
 """One retained sparse-video coefficient publication leaf."""
 
+from .video_decode_compiler import select_video_publication_batch
 from .video_sparse_decode import bind_avc_sparse_publication_workspace
 from .video_sparse_prepared_types import (
     VideoSparsePreparedPublication,
@@ -21,6 +22,10 @@ def prepare_video_sparse_publication_slot(
 ) -> VideoSparsePreparedPublication:
     """Fill one borrowed output slot and publish its counted coefficients."""
 
+    sample_rows = select_video_publication_batch(
+        operands.decoding, operands.publication_id
+    )
+    program_rows = operands.decoding.sample_program_rows[sample_rows]
     batch = (
         allocate_video_sparse_publication_batch_workspace(
             operands.coefficient_reference,
@@ -42,11 +47,13 @@ def prepare_video_sparse_publication_slot(
     )
     stage_video_sparse_publication_operands_out(
         batch,
-        sample_ids=operands.sample_ids,
-        document_packet_ids=operands.document_packet_ids,
-        demand_begins=operands.demand_begins,
-        demand_terminals=operands.demand_terminals,
-        sampled_packet_ids=operands.sampled_packet_ids,
+        sample_ids=operands.scheduled_sample_ids[sample_rows],
+        document_packet_ids=(
+            operands.resident.plan.document_packet_ids[program_rows]
+        ),
+        sampled_packet_ids=(
+            operands.resident.plan.demand.sampled_packet_ids[program_rows]
+        ),
         image_height=int(
             operands.corpus.image_sizes[operands.resident.plan.media_id, 0]
         ),
@@ -79,17 +86,12 @@ def prepare_video_sparse_publication_slot(
     )
     return VideoSparsePreparedPublication(
         batch=batch,
-        streaming=operands.streaming,
         execution=execution,
         result=publish_video_sparse_batch_out(
             operands.resident,
-            operands.reference,
-            operands.streaming,
+            operands.sample.samples,
             batch,
             execution,
-            operands.corpus.device_picture_values[
-                operands.resident.plan.media_id
-            ],
             topology_macroblocks_per_packet=operands.topology_width,
         ),
     )

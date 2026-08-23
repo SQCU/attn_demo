@@ -5,10 +5,9 @@ from __future__ import annotations
 import torch
 
 from .multilod_image_level import coefficient_level_for_image
+from .video_decode_compiler import CompiledVideoDecodeSchedule
 from .video_sparse_corpus import DirectVideoCorpus
-from .video_sparse_decode import (
-    allocate_avc_sparse_publication_scratch,
-)
+from .video_sparse_decode import allocate_avc_sparse_publication_scratch
 from .video_sparse_prepared_types import (
     VideoSparsePreparedPublication,
     VideoSparsePreparedSuperwindow,
@@ -18,9 +17,6 @@ from .video_sparse_publication_slot import (
     prepare_video_sparse_publication_slot,
 )
 from .video_sparse_query_workspace import allocate_video_sparse_query_workspace
-from .video_streaming_reconstruction import (
-    allocate_avc_streaming_moment_workspace,
-)
 from .ztc_rejection import RejectionFamilyConfiguration
 
 
@@ -33,6 +29,7 @@ def video_sparse_publication_signature(
     target_coarsest_dimension: int,
     minimum_levels: int,
     cells_per_brick: int,
+    contribution_rows_per_macroblock_scale: int,
     packet_capacity: int,
     publication_document_capacity: int,
 ) -> tuple[int, ...]:
@@ -48,44 +45,25 @@ def video_sparse_publication_signature(
         target_coarsest_dimension,
         minimum_levels,
         cells_per_brick,
+        contribution_rows_per_macroblock_scale,
         publication_document_capacity,
     )
 
 
-def video_sparse_publication_demand_spans(
-    window: VideoSparsePreparedSuperwindow,
-    program_rows: torch.Tensor,
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """Return selected causal intervals in packet order."""
-
-    demand = window.resident.plan.demand
-    demand_ids = torch.unique(
-        demand.sampled_demand_ids[program_rows], sorted=True
-    )
-    offsets = demand.demand_access_unit_offsets
-    begins = offsets[demand_ids]
-    terminals = offsets[demand_ids + 1]
-    order = torch.argsort(begins, stable=True)
-    begins = begins[order]
-    terminals = terminals[order]
-    return begins, terminals
-
-
 def prepare_video_sparse_publication(
     window: VideoSparsePreparedSuperwindow,
+    decoding: CompiledVideoDecodeSchedule,
+    scheduled_sample_ids: torch.Tensor,
     corpus: DirectVideoCorpus,
+    publication_id: int,
     *,
-    sample_ids: torch.Tensor,
-    document_packet_ids: torch.Tensor,
-    sampled_packet_ids: torch.Tensor,
-    demand_begins: torch.Tensor,
-    demand_terminals: torch.Tensor,
     coefficient_reference: torch.Tensor,
     coefficient_budget: int,
     scale_count: int,
     target_coarsest_dimension: int,
     minimum_levels: int,
     cells_per_brick: int,
+    contribution_rows_per_macroblock_scale: int,
     unspecified_matrix_coefficients: int,
     unspecified_full_range: bool,
     epsilon_anchors: torch.Tensor,
@@ -104,9 +82,6 @@ def prepare_video_sparse_publication(
     image_height = int(corpus.image_sizes[media_id, 0])
     image_width = int(corpus.image_sizes[media_id, 1])
     reference = window.resident.program.decoded.topology.macroblocks
-    topology_width = (
-        corpus.maximum_macroblock_width * corpus.maximum_macroblock_height
-    )
     query = (
         allocate_video_sparse_query_workspace(
             reference,
@@ -119,8 +94,8 @@ def prepare_video_sparse_publication(
             target_coarsest_dimension=target_coarsest_dimension,
             minimum_levels=minimum_levels,
             cells_per_brick=cells_per_brick,
-            target_macroblock_capacity=(
-                publication_document_capacity * topology_width
+            contribution_rows_per_macroblock_scale=(
+                contribution_rows_per_macroblock_scale
             ),
         )
         if prior is None
@@ -136,16 +111,6 @@ def prepare_video_sparse_publication(
         if prior is None
         else prior.execution.scratch
     )
-    streaming = (
-        allocate_avc_streaming_moment_workspace(
-            query.queries,
-            packet_capacity=packet_capacity,
-            macroblocks_per_packet=topology_width,
-            maximum_macroblock_height=corpus.maximum_macroblock_height,
-        )
-        if prior is None
-        else prior.streaming
-    )
     maximum_morton_bit_count = coefficient_level_for_image(
         image_height,
         image_width,
@@ -155,14 +120,11 @@ def prepare_video_sparse_publication(
     return prepare_video_sparse_publication_slot(
         prior,
         VideoSparsePublicationOperands(
+            publication_id=publication_id,
             resident=window.resident,
-            reference=window.reference,
-            streaming=streaming,
-            sample_ids=sample_ids,
-            document_packet_ids=document_packet_ids,
-            sampled_packet_ids=sampled_packet_ids,
-            demand_begins=demand_begins,
-            demand_terminals=demand_terminals,
+            sample=window.sample,
+            decoding=decoding,
+            scheduled_sample_ids=scheduled_sample_ids,
             corpus=corpus,
             coefficient_reference=coefficient_reference,
             query=query,
@@ -178,13 +140,15 @@ def prepare_video_sparse_publication(
             epsilon_minimum_log2=epsilon_minimum_log2,
             epsilon_maximum_log2=epsilon_maximum_log2,
             rejection=rejection,
-            topology_width=topology_width,
+            topology_width=(
+                corpus.maximum_macroblock_width
+                * corpus.maximum_macroblock_height
+            ),
         ),
     )
 
 
 __all__ = [
     "prepare_video_sparse_publication",
-    "video_sparse_publication_demand_spans",
     "video_sparse_publication_signature",
 ]

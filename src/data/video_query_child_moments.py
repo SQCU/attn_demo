@@ -8,6 +8,7 @@ import torch
 
 from .sparse_haar_moment_relation import HaarCoefficientMomentRelation
 from .video_moment_query import AvcMomentQueryWorkspace
+from .video_sparse_decode_types import AvcSparseSampleProgram
 
 
 class AvcQueryChildMomentWorkspace(NamedTuple):
@@ -21,6 +22,7 @@ class AvcQueryChildMomentWorkspace(NamedTuple):
     document_pixel_counts: torch.Tensor
     document_rms: torch.Tensor
     status: torch.Tensor
+    worker_blocks: int
     cells_per_brick: int
     channels: int
 
@@ -56,55 +58,58 @@ def allocate_avc_query_child_moment_workspace(
             documents, dtype=torch.float32, device=device
         ),
         status=torch.empty((), dtype=torch.int32, device=device),
+        worker_blocks=int(
+            torch.ops.attn_demo_video_cuda
+            .avc_query_child_moment_worker_blocks(queries.relation.work_ids)
+        ),
         cells_per_brick=cells,
         channels=3,
     )
 
 
-def initialize_avc_query_child_moments_out(
+def avc_query_child_moments_out(
+    queries: AvcMomentQueryWorkspace,
+    sample_program: AvcSparseSampleProgram,
+    image_sizes: torch.Tensor,
+    work_group_ids: torch.Tensor,
+    active_scale_count: torch.Tensor,
+    color_transform: torch.Tensor,
     output: AvcQueryChildMomentWorkspace,
-) -> AvcQueryChildMomentWorkspace:
-    """Initialize one moment accumulator before streamed sample production."""
+) -> HaarCoefficientMomentRelation:
+    """Publish exact requested RGB child moments from reconstructed AVC rows."""
 
-    torch.ops.attn_demo_video_cuda.initialize_avc_query_child_moment_storage_out(
+    relation = queries.relation
+    samples = sample_program.samples
+    torch.ops.attn_demo_video_cuda.avc_query_child_moments_out(
+        relation.document_ids,
+        relation.work_ids,
+        relation.cells,
+        relation.quadrants,
+        relation.bounds,
+        relation.normalization_spans,
+        relation.valid,
+        relation.contribution_query_ids,
+        relation.contribution_unique_rows,
+        relation.contribution_count,
+        relation.unique_macroblock_keys,
+        sample_program.identity_hash_keys,
+        sample_program.identity_hash_rows,
+        image_sizes,
+        samples.values,
+        samples.states,
+        work_group_ids,
+        active_scale_count,
+        color_transform,
+        queries.document_capacity,
         output.child_sums,
         output.normalization_spans,
         output.pixel_square_sums,
         output.pixel_counts,
         output.document_square_sums,
         output.document_pixel_counts,
-        output.status,
-    )
-    return output
-
-
-def finish_avc_query_child_moments_out(
-    queries: AvcMomentQueryWorkspace,
-    work_group_ids: torch.Tensor,
-    active_scale_count: torch.Tensor,
-    output: AvcQueryChildMomentWorkspace,
-) -> HaarCoefficientMomentRelation:
-    """Finish document RMS after streamed contribution accumulation."""
-
-    relation = queries.relation
-    torch.ops.attn_demo_video_cuda.finish_avc_query_child_moment_storage_out(
-        relation.document_ids,
-        relation.work_ids,
-        relation.cells,
-        relation.quadrants,
-        relation.normalization_spans,
-        relation.valid,
-        work_group_ids,
-        active_scale_count,
-        queries.document_capacity,
-        output.cells_per_brick,
-        output.pixel_square_sums,
-        output.pixel_counts,
-        output.normalization_spans,
-        output.document_square_sums,
-        output.document_pixel_counts,
         output.document_rms,
         output.status,
+        output.worker_blocks,
     )
     return HaarCoefficientMomentRelation(
         child_sums=output.child_sums,
@@ -119,6 +124,5 @@ def finish_avc_query_child_moments_out(
 __all__ = [
     "AvcQueryChildMomentWorkspace",
     "allocate_avc_query_child_moment_workspace",
-    "finish_avc_query_child_moments_out",
-    "initialize_avc_query_child_moments_out",
+    "avc_query_child_moments_out",
 ]

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "avc_sample_ring_storage_cuda.cuh"
+#include "avc_sparse_sample_storage_cuda.cuh"
 
 #include <cstdint>
 
@@ -30,7 +30,7 @@ struct AvcQueryChildMomentProgram {
 
 __device__ inline void avc_accumulate_query_child_moment_warp(
     const AvcQueryChildMomentProgram& program,
-    AvcSampleRingStorage storage,
+    AvcSparseSampleStorage storage,
     std::int64_t contribution,
     int lane) {
   const std::int64_t query = program.contribution_query_ids[contribution];

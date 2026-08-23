@@ -5,7 +5,7 @@
 #include "avc_program_cuda.cuh"
 #include "avc_sample_prediction_cuda.cuh"
 #include "avc_slice_headers.h"
-#include "avc_sample_ring_storage_cuda.cuh"
+#include "avc_sparse_sample_storage_cuda.cuh"
 
 #include <cstdint>
 
@@ -66,7 +66,7 @@ struct AvcPreparedInterPrediction {
 };
 
 struct AvcInterSampleFetch {
-  const AvcSampleRingStorage* storage;
+  const AvcSparseSampleStorage* storage;
   const AvcInterReferenceCache* reference;
   const std::uint8_t* values;
   int plane;
@@ -104,7 +104,7 @@ struct AvcInterSampleFetch {
 };
 
 __device__ inline int avc_inter_reference_value(
-    const AvcSampleRingStorage& storage,
+    const AvcSparseSampleStorage& storage,
     const AvcInterReferenceCache& reference,
     int plane,
     int x,
@@ -133,7 +133,7 @@ __device__ inline int avc_inter_reference_value(
 }
 
 __device__ inline void avc_stage_inter_reference_window(
-    const AvcSampleRingStorage& storage,
+    const AvcSparseSampleStorage& storage,
     const AvcInterReferenceCache& reference,
     std::uint8_t* output) {
   const int luma_count = reference.luma_x_count * reference.luma_y_count;
@@ -198,7 +198,7 @@ __device__ inline const AvcPredictionWeightRow* avc_sample_weight_row(
 }
 
 __device__ inline int avc_intra_current_fetch(
-    const AvcSampleRingStorage& storage,
+    const AvcSparseSampleStorage& storage,
     const std::uint8_t* current,
     std::int64_t packet,
     int address,
@@ -221,7 +221,7 @@ __device__ inline int avc_intra_current_fetch(
 }
 
 __device__ inline void avc_collect_intra_references(
-    const AvcSampleRingStorage& storage,
+    const AvcSparseSampleStorage& storage,
     const std::uint8_t* current,
     std::int64_t packet,
     int address,
@@ -273,7 +273,7 @@ __device__ inline void avc_collect_intra_references(
 }
 
 __device__ inline void avc_prepare_inter_reference_cache(
-    const AvcSampleRingStorage& storage,
+    const AvcSparseSampleStorage& storage,
     const AvcPredictionProgramRow& prediction,
     std::int64_t reference_packet,
     int list,
@@ -358,7 +358,7 @@ __device__ inline void avc_prepare_inter_reference_cache(
 }
 
 __device__ inline void avc_prepare_inter_prediction(
-    const AvcSampleRingStorage& storage,
+    const AvcSparseSampleStorage& storage,
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow& prediction,
     const std::int64_t* slice,
@@ -453,7 +453,7 @@ __device__ inline void avc_prepare_inter_prediction(
 }
 
 __device__ inline int avc_inter_prediction_sample(
-    const AvcSampleRingStorage& storage,
+    const AvcSparseSampleStorage& storage,
     const AvcPreparedInterPrediction& prediction,
     const std::uint8_t* reference_windows,
     int plane,
@@ -494,7 +494,7 @@ __device__ inline int avc_inter_prediction_sample(
 }
 
 __device__ inline void avc_reconstruct_macroblock_samples_at(
-    const AvcSampleRingStorage& storage,
+    const AvcSparseSampleStorage& storage,
     const AvcSamplePredictionMetadata& metadata,
     const AvcPredictionProgramRow* predictions,
     std::int64_t prediction_capacity,
