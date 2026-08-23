@@ -34,9 +34,9 @@ def allocate_avc_prediction_dependency_state(
     )
     return AvcPredictionDependencyState(
         transitions=allocate_device_transition_workspace(phase_rows),
-        worker_blocks=(
-            torch.cuda.get_device_properties(reference.device)
-            .multi_processor_count
+        worker_blocks=int(
+            torch.ops.attn_demo_video_cuda
+            .avc_prediction_dependency_compiled_worker_blocks(reference)
         ),
     )
 

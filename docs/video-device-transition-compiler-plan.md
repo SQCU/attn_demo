@@ -124,8 +124,9 @@ bitstream order; all admitted slices, media, and decode spans provide the
 parallel width.  CABAC's serial dependency is therefore preserved locally
 without turning slice or macroblock progress into host control flow.
 
-The persistent CABAC and DPB executors obtain their resident block counts from
-CUDA occupancy over their actual compiled kernels and the selected device.
+The persistent CABAC, DPB, and sparse-dependency executors obtain their
+resident block counts from CUDA occupancy over their actual compiled kernels
+and the selected device.
 Worker width is a construction operand retained by the caller-owned workspace;
 it is not a fixed block count hidden in either transition program.  Thus adding
 independent slices or decode spans can fill the accelerator without changing

@@ -105,7 +105,6 @@ __global__ void map_avc_query_prediction_regions_kernel(
   }
   __syncthreads();
   for (std::int64_t hop = 0; hop < packet_capacity && active != 0; ++hop) {
-    const int height = static_cast<int>(packet_image_sizes[packet * 2]);
     const int width = static_cast<int>(packet_image_sizes[packet * 2 + 1]);
     const int macroblock_width = (width + 15) >> 4;
     const int row_begin = bounds[0] >> 4;
