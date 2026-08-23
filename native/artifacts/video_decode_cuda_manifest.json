@@ -3,6 +3,10 @@
     "linux-x86_64-torch2.13.0-cu13.0-cxx11abi1": {
       "path": "video-decode-linux-x86_64-torch2.13.0-cu13.0-cxx11abi1.so",
       "sha256": "c1abba25145796d8139e6121c95138b061202e4a4bde28479e284d59dfc29e56"
+    },
+    "linux-x86_64-torch2.13.0-cu13.0-sm90-cxx11abi1": {
+      "path": "video-decode-linux-x86_64-torch2.13.0-cu13.0-sm90-cxx11abi1.so",
+      "sha256": "16e52747bd96b981d86eb9f6e30aefef2014c954606bc2f3a31ff5f1a0bbc9a3"
     }
   },
   "format": "video_decode_cuda_aot_v1"
