@@ -467,7 +467,15 @@ def main() -> None:
     scales = max(int(coefficients.ground_truth_scale_squared_sums.shape[1]), scale_capacity)
     workspaces = {
         name: model.allocate_execution_workspace(
-            coefficients.values, row_capacity=row_capacity, document_capacity=document_capacity, scale_capacity=scales
+            coefficients.values,
+            row_capacity=row_capacity,
+            document_capacity=document_capacity,
+            scale_capacity=scales,
+            metadata_token_capacity_per_document=(
+                data_module.metadata_token_capacity_per_document(
+                    model.encoder.maximum_single_row_metadata_token_count
+                )
+            ),
         )
         for name in ("eager", "aot")
     }

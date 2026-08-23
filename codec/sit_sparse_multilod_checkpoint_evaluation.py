@@ -243,6 +243,7 @@ def _execute_public_codec(
     row_capacity: int,
     document_count: int,
     scale_count: int,
+    metadata_token_capacity_per_document: int,
     route_mode: str,
     sampling_temperature: float,
     rng_counter: int,
@@ -292,6 +293,9 @@ def _execute_public_codec(
         initial_row_capacity=row_capacity,
         document_capacity=document_count,
         scale_capacity=scale_count,
+        metadata_token_capacity_per_document=(
+            metadata_token_capacity_per_document
+        ),
     )
     if not use_b:
         return forward, forward.decoding
@@ -495,6 +499,11 @@ def evaluate_checkpoint_envelope(
             row_capacity=row_count,
             document_count=document_count,
             scale_count=scale_count,
+            metadata_token_capacity_per_document=(
+                data_module.metadata_token_capacity_per_document(
+                    model.encoder.maximum_single_row_metadata_token_count
+                )
+            ),
             route_mode=route_mode,
             sampling_temperature=_checkpoint_rvq_temperature(
                 configuration,

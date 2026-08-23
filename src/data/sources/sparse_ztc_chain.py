@@ -70,6 +70,7 @@ class SparseZTCChainSource:
         self.channels = channels
         self.cells_per_brick = cells_per_brick
         self.rejection_family = rejection_family
+        self.maximum_public_metadata_rows_per_document = 0
 
     def acquire_batch(
         self, document_count: int

@@ -141,6 +141,11 @@ def train(
         task_distribution
     )
     minimum_rvq_prefix_tokens = task_distribution.minimum_rvq_prefix_tokens
+    metadata_token_capacity_per_document = (
+        data_module.metadata_token_capacity_per_document(
+            model.encoder.maximum_single_row_metadata_token_count
+        )
+    )
 
     category_count = 2
     token_workspaces = [None, None]
@@ -346,6 +351,7 @@ def train(
         0,
         physical,
         configured_scale_capacity,
+        metadata_token_capacity_per_document,
     )
     curriculum_controller = SparseCurriculumController(
         device=device,
@@ -556,6 +562,7 @@ def train(
             b_row_capacity,
             documents,
             max(scales, configured_scale_capacity),
+            metadata_token_capacity_per_document,
         )
         if model_workspace is None or any(
             required > available
@@ -569,6 +576,7 @@ def train(
                 max(required_model_capacity[2], model_capacity[2]),
                 max(documents, model_capacity[3]),
                 max(scales, model_capacity[4]),
+                max(required_model_capacity[5], model_capacity[5]),
             )
             model_workspace = model.allocate_execution_workspace(
                 coefficients.values,
@@ -577,6 +585,7 @@ def train(
                 b_row_capacity=model_capacity[2],
                 document_capacity=model_capacity[3],
                 scale_capacity=model_capacity[4],
+                metadata_token_capacity_per_document=model_capacity[5],
             )
             loss_workspace = None
             training_graphs = [None for _workspace in token_workspaces]

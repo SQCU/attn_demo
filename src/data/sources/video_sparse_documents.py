@@ -144,6 +144,7 @@ def open_source(
             dtype=torch.float32,
             device=device,
         ),
+        maximum_public_metadata_rows_per_document=0,
     )
     source.slots = (_empty_slot(source), _empty_slot(source))
     source.stages = tuple(

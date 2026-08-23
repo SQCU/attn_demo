@@ -470,6 +470,7 @@ class SparseMultiLODDataModule:
         source: (
             AnalyticSparseMultiLODSource
             | SparseZTCChainSource
+            | SpinnerBoardSource
             | VideoSparseDocumentSource
         ),
         source_functionals: SparseCoefficientSourceFunctionals,
@@ -496,6 +497,22 @@ class SparseMultiLODDataModule:
         self.policy_events: tuple[
             torch.cuda.Event, torch.cuda.Event
         ] | None = None
+
+    @property
+    def maximum_metadata_rows_per_document(self) -> int:
+        """Return framing rows plus the sole source-declared public bound."""
+
+        return 3 + int(self.source.maximum_public_metadata_rows_per_document)
+
+    def metadata_token_capacity_per_document(
+        self,
+        maximum_single_row_metadata_token_count: int,
+    ) -> int:
+        """Convert the source-owned row bound into one workspace bound."""
+
+        return 2 + self.maximum_metadata_rows_per_document * (
+            maximum_single_row_metadata_token_count - 2
+        )
 
     def configure_policy_staging(self, document_capacity: int) -> None:
         """Allocate the two policy slots paired with the source slots."""

@@ -238,6 +238,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         *,
         row_capacity: int,
         document_capacity: int,
+        metadata_token_capacity_per_document: int,
         backbone_context_length: int,
         field_context_length: int,
     ) -> SparseMultiLODEncoderExecutionLayout:
@@ -249,16 +250,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
                 self.config.epsilon_ztc_field.rvq_stage_count
             ),
             metadata_token_capacity_per_document=(
-                # Storage bound only: a document may publish normalization,
-                # geometry, recipe, and one optional source-program row.
-                # The live token terminal and ragged offsets carry its actual
-                # row/token count.
-                4
-                * (
-                    self.encoder.maximum_single_row_metadata_token_count
-                    - 2
-                )
-                + 2
+                metadata_token_capacity_per_document
             ),
         )
         backbone_band = allocate_sparse_attention_band_tensors(
@@ -327,6 +319,7 @@ class ContinuousSpectralImageTokenizer(nn.Module):
         b_row_capacity: int | None = None,
         document_capacity: int,
         scale_capacity: int,
+        metadata_token_capacity_per_document: int,
     ) -> SparseMultiLODExecutionWorkspace:
         """Allocate source, post-A, and post-B capacity buckets for one NFE."""
 
@@ -365,6 +358,9 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             reference,
             row_capacity=source_row_capacity,
             document_capacity=document_capacity,
+            metadata_token_capacity_per_document=(
+                metadata_token_capacity_per_document
+            ),
             backbone_context_length=self.encoder.backbone.config.context_length,
             field_context_length=self.a_epsilon_ztc_estimator.context_length,
         )
@@ -372,6 +368,9 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             reference,
             row_capacity=a_row_capacity,
             document_capacity=document_capacity,
+            metadata_token_capacity_per_document=(
+                metadata_token_capacity_per_document
+            ),
             backbone_context_length=self.encoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )
@@ -379,6 +378,9 @@ class ContinuousSpectralImageTokenizer(nn.Module):
             reference,
             row_capacity=b_row_capacity,
             document_capacity=document_capacity,
+            metadata_token_capacity_per_document=(
+                metadata_token_capacity_per_document
+            ),
             backbone_context_length=self.decoder.backbone.config.context_length,
             field_context_length=self.b_epsilon_ztc_estimator.context_length,
         )

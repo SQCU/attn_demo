@@ -110,6 +110,11 @@ def run(configuration_path: Path) -> dict[str, object]:
         row_capacity=row_capacity,
         document_capacity=document_capacity,
         scale_capacity=scale_capacity,
+        metadata_token_capacity_per_document=(
+            data_module.metadata_token_capacity_per_document(
+                model.encoder.maximum_single_row_metadata_token_count
+            )
+        ),
     )
     after_workspace = torch.cuda.memory_allocated(device)
     workspace_tensor_storage_bytes = _unique_tensor_storage_bytes(workspace)

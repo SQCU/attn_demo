@@ -715,6 +715,7 @@ def open_source(
             if text is None
             else int(text["initial_page_integer_capacity"])
         ),
+        maximum_public_metadata_rows_per_document=0,
     )
     source.slots = (_empty_slot(source), _empty_slot(source))
     source.stages = tuple(

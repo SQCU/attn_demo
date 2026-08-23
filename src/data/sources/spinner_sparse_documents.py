@@ -16,6 +16,8 @@ from collections.abc import Mapping
 import math
 
 import torch
+import triton
+import triton.language as tl
 
 from src.data.analytic_sparse_haar import (
     PackedAnalyticFieldGeometry,
@@ -48,57 +50,101 @@ from src.data.ztc_rejection import (
 )
 
 
-_ISO_COLOR_A = (0.75, 0.35, 0.55)
-_ISO_COLOR_B = (0.35, 0.5537, 0.55)
 _SPINNER_GAUGE_PROGRAM_ROW_TAG = 4100
 _SPINNER_GAUGE_PROGRAM_FRACTIONAL_BITS = 8
 
 
-def _render_board_pooled(
-    size: int,
-    pose: torch.Tensor,
-    device: torch.device,
-) -> torch.Tensor:
-    """Render one board from its source-owned public pose program."""
+@triton.jit
+def _render_flat_pixels_kernel(
+    poses,
+    output,
+    total_pixels,
+    SIZE: tl.constexpr,
+    IS_GRAY: tl.constexpr,
+    ISO_SWAPPED: tl.constexpr,
+    BLOCK: tl.constexpr,
+):
+    """Render one doc-major output-pixel tile with four register samples."""
 
-    theta, shear = pose.unbind(0)
-    supersize = size * 2
-    coordinates = torch.linspace(
-        -1.0, 1.0, supersize, dtype=torch.float64, device=device
-    )
-    grid_y, grid_x = torch.meshgrid(coordinates, coordinates, indexing="ij")
-    cos_t = torch.cos(-theta)
-    sin_t = torch.sin(-theta)
-    rotated_x = cos_t * grid_x - sin_t * grid_y
-    rotated_y = sin_t * grid_x + cos_t * grid_y
-    board_x = rotated_x - shear * rotated_y
-    board_y = rotated_y
-    frequency = 4.0
-    parity = (
-        torch.floor(board_x * frequency) + torch.floor(board_y * frequency)
-    ).remainder(2.0)
-    pooled = parity.view(size, 2, size, 2).mean(dim=(1, 3))
-    return pooled
+    pixel = tl.program_id(0) * BLOCK + tl.arange(0, BLOCK)
+    live = pixel < total_pixels
+    pixels_per_document = SIZE * SIZE
+    document = pixel // pixels_per_document
+    local_pixel = pixel - document * pixels_per_document
+    pixel_y = local_pixel // SIZE
+    pixel_x = local_pixel - pixel_y * SIZE
+    theta = tl.load(poses + document * 2, mask=live, other=0.0)
+    shear = tl.load(poses + document * 2 + 1, mask=live, other=0.0)
+    cos_t = tl.cos(-theta)
+    sin_t = tl.sin(-theta)
+    pooled = tl.zeros((BLOCK,), tl.float64)
+    for subpixel_y in range(2):
+        for subpixel_x in range(2):
+            fine_y = pixel_y * 2 + subpixel_y
+            fine_x = pixel_x * 2 + subpixel_x
+            # This is the torch.linspace(-1, 1, 2 * SIZE) lattice law.
+            grid_y = -1.0 + 2.0 * fine_y.to(tl.float64) / (2 * SIZE - 1)
+            grid_x = -1.0 + 2.0 * fine_x.to(tl.float64) / (2 * SIZE - 1)
+            rotated_x = cos_t * grid_x - sin_t * grid_y
+            rotated_y = sin_t * grid_x + cos_t * grid_y
+            board_x = rotated_x - shear * rotated_y
+            board_y = rotated_y
+            square = (
+                tl.floor(board_x * 4.0).to(tl.int64)
+                + tl.floor(board_y * 4.0).to(tl.int64)
+            )
+            parity = square & 1
+            pooled += parity.to(tl.float64) * 0.25
+
+    row = output + pixel * 3
+    if IS_GRAY:
+        value = pooled.to(tl.float32)
+        tl.store(row, value, mask=live)
+        tl.store(row + 1, value, mask=live)
+        tl.store(row + 2, value, mask=live)
+    else:
+        color_a0 = pooled * 0.75 + (1.0 - pooled) * 0.35
+        color_a1 = pooled * 0.35 + (1.0 - pooled) * 0.5537
+        color_a2 = pooled * 0.55 + (1.0 - pooled) * 0.55
+        if ISO_SWAPPED:
+            tl.store(row, color_a2.to(tl.float32), mask=live)
+            tl.store(row + 1, color_a0.to(tl.float32), mask=live)
+            tl.store(row + 2, color_a1.to(tl.float32), mask=live)
+        else:
+            tl.store(row, color_a0.to(tl.float32), mask=live)
+            tl.store(row + 1, color_a1.to(tl.float32), mask=live)
+            tl.store(row + 2, color_a2.to(tl.float32), mask=live)
 
 
-def _render_frame(
+def _render_flat_pixels(
     size: int,
     board: str,
-    pose: torch.Tensor,
+    poses: torch.Tensor,
     device: torch.device,
 ) -> torch.Tensor:
-    pooled = _render_board_pooled(
-        size, pose, device
+    """Render source documents into a flat doc-major pixel carrier.
+
+    Each program holds only one output pixel and its four supersamples.  The
+    coordinate expression is the same rational lattice as the former
+    ``torch.linspace(-1, 1, 2 * size)`` carrier; it is evaluated as
+    multiply-then-subtract inside Triton rather than through a resident
+    coordinate vector.
+    """
+
+    output = torch.empty(
+        (poses.shape[0] * size * size, 3), dtype=torch.float32, device=device
     )
-    if board == "gray":
-        frame = pooled[..., None].expand(size, size, 3)
-    else:
-        color_a = torch.tensor(_ISO_COLOR_A, dtype=torch.float64, device=device)
-        color_b = torch.tensor(_ISO_COLOR_B, dtype=torch.float64, device=device)
-        frame = pooled[..., None] * color_a + (1.0 - pooled[..., None]) * color_b
-        if board == "iso_swapped":
-            frame = frame[..., [2, 0, 1]]
-    return frame.to(torch.float32)
+    block = 256
+    _render_flat_pixels_kernel[(triton.cdiv(output.shape[0], block),)](
+        poses,
+        output,
+        output.shape[0],
+        SIZE=size,
+        IS_GRAY=board == "gray",
+        ISO_SWAPPED=board == "iso_swapped",
+        BLOCK=block,
+    )
+    return output
 
 
 class _SpinnerSlot:
@@ -165,6 +211,7 @@ class SpinnerBoardSource:
         self.relative_epsilon = relative_epsilon
         self.rejection_family = rejection_family
         self.dtype = dtype
+        self.maximum_public_metadata_rows_per_document = 1
         self.morton_orders = {}
 
     def morton_order(self, grid: int) -> torch.Tensor:
@@ -291,79 +338,98 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
             torch.arange(bricks, dtype=torch.int64, device=device).repeat(count)
         )
     workspace.candidate_values[:total].zero_()
-
-    for document in range(count):
-        frame = _render_frame(
-            size,
-            source.board,
-            public_metadata_values[document],
-            device,
+    plane = _render_flat_pixels(
+        size,
+        source.board,
+        public_metadata_values,
+        device,
+    )
+    for exponent in range(1, levels + 1):
+        span = 1 << exponent
+        grid = size >> exponent
+        scale = levels - exponent + 1
+        cells = grid * grid
+        child_cells = (grid * 2) ** 2
+        parents = torch.arange(
+            count * cells, dtype=torch.int64, device=device
         )
-        plane = frame.permute(2, 0, 1)
-        for exponent in range(1, levels + 1):
-            span = 1 << exponent
-            grid = size >> exponent
-            scale = levels - exponent + 1
-            quads = plane.view(channels, grid, 2, grid, 2)
-            child_sums = torch.stack(
-                (
-                    quads[:, :, 0, :, 0],
-                    quads[:, :, 0, :, 1],
-                    quads[:, :, 1, :, 0],
-                    quads[:, :, 1, :, 1],
-                ),
-                dim=1,
-            ).permute(2, 3, 1, 0).reshape(grid * grid, 4, channels)
-            cells = grid * grid
-            approximation = torch.empty(
-                cells, channels, dtype=torch.float32, device=device
-            )
-            details = torch.empty(
-                cells, 3, channels, dtype=torch.float32, device=device
-            )
-            haar_coefficients_from_child_moments(
-                child_sums.to(torch.float32),
-                torch.full(
-                    (cells,), span, dtype=torch.float32, device=device
-                ),
-                approximation,
-                details,
-            )
-            bricks = scale_bricks[scale]
-            brick_rows = details.view(cells, 3, channels)[
-                source.morton_order(grid)
-            ].view(bricks, cpb, 3, channels)
-            brick_rows = (
-                brick_rows
-                if source.scalar_order == "cell_major_component_minor"
-                else brick_rows.permute(0, 2, 3, 1)
-            ).reshape(bricks, width)
-            start = scale_starts[scale] + document * bricks
-            workspace.candidate_values[start : start + bricks].copy_(brick_rows)
-            plane = plane.view(
-                channels,
-                grid,
-                2,
-                grid,
-                2,
-            ).sum(dim=(2, 4))
-
-        coarse_grid = size >> levels
-        coarse_cells = plane.reshape(
-            channels, coarse_grid * coarse_grid
-        )[:, source.morton_order(coarse_grid)] / (1 << levels)
-        coarse_rows = coarse_cells.reshape(
-            channels, scale_bricks[0], cpb
+        documents = parents // cells
+        local_parents = parents - documents * cells
+        parent_y = local_parents // grid
+        parent_x = local_parents - parent_y * grid
+        upper_left = (
+            documents * child_cells
+            + (parent_y * 2) * (grid * 2)
+            + parent_x * 2
         )
-        coarse_rows = (
-            coarse_rows.permute(1, 2, 0)
+        child_indices = torch.stack(
+            (
+                upper_left,
+                upper_left + 1,
+                upper_left + grid * 2,
+                upper_left + grid * 2 + 1,
+            ),
+            dim=1,
+        )
+        child_sums = plane.index_select(
+            0, child_indices.reshape(-1)
+        ).reshape(count * cells, 4, channels)
+        approximation = torch.empty(
+            count * cells, channels, dtype=torch.float32, device=device
+        )
+        details = torch.empty(
+            count * cells, 3, channels, dtype=torch.float32, device=device
+        )
+        haar_coefficients_from_child_moments(
+            child_sums.to(torch.float32),
+            torch.full(
+                (count * cells,), span, dtype=torch.float32, device=device
+            ),
+            approximation,
+            details,
+        )
+        bricks = scale_bricks[scale]
+        morton = source.morton_order(grid)
+        ordered_positions = (
+            torch.arange(count, dtype=torch.int64, device=device).repeat_interleave(
+                cells
+            )
+            * cells
+            + morton.repeat(count)
+        )
+        brick_rows = details.index_select(0, ordered_positions).reshape(
+            count * bricks, cpb, 3, channels
+        )
+        brick_rows = (
+            brick_rows
             if source.scalar_order == "cell_major_component_minor"
-            else coarse_rows.permute(1, 0, 2)
-        ).reshape(scale_bricks[0], channels * cpb)
-        coarse_start = scale_starts[0] + document * scale_bricks[0]
-        workspace.candidate_values[
-            coarse_start : coarse_start + scale_bricks[0], : channels * cpb
-        ].copy_(coarse_rows)
+            else brick_rows.permute(0, 2, 3, 1)
+        ).reshape(count * bricks, width)
+        start = scale_starts[scale]
+        workspace.candidate_values[start : start + count * bricks].copy_(brick_rows)
+        plane = child_sums.sum(dim=1)
+
+    coarse_grid = size >> levels
+    coarse_cells = coarse_grid * coarse_grid
+    coarse_documents = torch.arange(
+        count, dtype=torch.int64, device=device
+    ).repeat_interleave(coarse_cells)
+    coarse_positions = (
+        coarse_documents * coarse_cells
+        + source.morton_order(coarse_grid).repeat(count)
+    )
+    coarse_rows = plane.index_select(0, coarse_positions).reshape(
+        count * scale_bricks[0], cpb, channels
+    ) / (1 << levels)
+    coarse_rows = (
+        coarse_rows
+        if source.scalar_order == "cell_major_component_minor"
+        else coarse_rows.permute(0, 2, 1)
+    ).reshape(count * scale_bricks[0], channels * cpb)
+    coarse_start = scale_starts[0]
+    workspace.candidate_values[
+        coarse_start : coarse_start + count * scale_bricks[0], : channels * cpb
+    ].copy_(coarse_rows)
 
     workspace.candidate_count.fill_(total)
 

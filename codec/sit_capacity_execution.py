@@ -27,6 +27,7 @@ def execute_sit_with_capacity_growth(
     initial_row_capacity: int,
     document_capacity: int,
     scale_capacity: int,
+    metadata_token_capacity_per_document: int,
     workspace: SparseMultiLODExecutionWorkspace | None = None,
 ):
     """Execute one NFE, growing and replaying only at the arena boundary."""
@@ -40,6 +41,9 @@ def execute_sit_with_capacity_growth(
                 row_capacity=row_capacity,
                 document_capacity=document_capacity,
                 scale_capacity=scale_capacity,
+                metadata_token_capacity_per_document=(
+                    metadata_token_capacity_per_document
+                ),
             )
         forward: SparseMultiLODForward = model(
             prepared,
@@ -81,12 +85,23 @@ def decode_sit_with_capacity_growth(
     """Decode one public encoding with the same high-water arena contract."""
 
     row_capacity = initial_row_capacity
+    metadata_token_capacity_per_document = int(
+        terminal_host_scalar(
+            (
+                encoding.metadata_document_offsets[1:]
+                - encoding.metadata_document_offsets[:-1]
+            ).max()
+        )
+    )
     while True:
         workspace = model.allocate_execution_workspace(
             reference,
             row_capacity=row_capacity,
             document_capacity=document_capacity,
             scale_capacity=scale_capacity,
+            metadata_token_capacity_per_document=(
+                metadata_token_capacity_per_document
+            ),
         )
         model.prepare_decode_workspace(workspace)
         public = model.decode(
