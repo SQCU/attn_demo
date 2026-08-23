@@ -148,6 +148,7 @@ class SpinnerBoardSource:
         board: str,
         channels: int,
         cells_per_brick: int,
+        scalar_order: str,
         relative_epsilon: float,
         rejection_family: RejectionFamilyConfiguration,
         dtype: torch.dtype,
@@ -162,6 +163,7 @@ class SpinnerBoardSource:
         self.board = board
         self.channels = channels
         self.cells_per_brick = cells_per_brick
+        self.scalar_order = scalar_order
         self.relative_epsilon = relative_epsilon
         self.rejection_family = rejection_family
         self.dtype = dtype
@@ -229,6 +231,7 @@ def open_source(
         board=board,
         channels=channels,
         cells_per_brick=cells_per_brick,
+        scalar_order=serialization.scalar_order,
         relative_epsilon=float(values["relative_epsilon"]),
         rejection_family=rejection_configuration,
         dtype=getattr(torch, str(values["dtype"])),
@@ -308,9 +311,11 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
     coarse_cells = coarse_cells[:, :, order]  # morton cell order
     bricks0 = -(-(coarse_grid * coarse_grid) // cpb)
     coarse_rows = coarse_cells.reshape(count, channels, bricks0, cpb)
-    coarse_rows = coarse_rows.permute(0, 2, 1, 3).reshape(
-        count * bricks0, channels * cpb
-    )
+    coarse_rows = (
+        coarse_rows.permute(0, 2, 3, 1)
+        if source.scalar_order == "cell_major_component_minor"
+        else coarse_rows.permute(0, 2, 1, 3)
+    ).reshape(count * bricks0, channels * cpb)
     padded = torch.zeros(
         count * bricks0, width, dtype=torch.float32, device=device
     )
@@ -359,9 +364,11 @@ def _fill_candidates(operands, workspace: PackedSparseHaarWorkspace) -> None:
         node_details = node_details[:, order]
         bricks = -(-(grid * grid) // cpb)
         brick_rows = node_details.view(count, bricks, cpb, 3, channels)
-        brick_rows = brick_rows.permute(0, 1, 3, 4, 2).reshape(
-            count * bricks, width
-        )
+        brick_rows = (
+            brick_rows.permute(0, 1, 2, 3, 4)
+            if source.scalar_order == "cell_major_component_minor"
+            else brick_rows.permute(0, 1, 3, 4, 2)
+        ).reshape(count * bricks, width)
         rows_values.append(brick_rows)
         rows_documents.append(documents.repeat_interleave(bricks))
         rows_scales.append(

@@ -78,6 +78,9 @@ def main() -> None:
 
     configuration = dict(load_configuration(arguments.configuration))
     model_values = complete_checkpoint_model_configuration(configuration)
+    scalar_order = str(
+        model_values["coefficient_serialization"]["scalar_order"]
+    )
     data_configuration = {
         "configuration": str(
             ROOT / "configs" / "data" / f"spinner_boards_{arguments.board}.json"
@@ -152,7 +155,10 @@ def main() -> None:
                 references, token_workspace
             )
             input_view = sparse_haar_prefix_device_view(
-                references, rate_tensor, maximum_edge=256
+                references,
+                rate_tensor,
+                maximum_edge=256,
+                scalar_order=scalar_order,
             )
             input_frames = input_view.values[0].clamp(0.0, 1.0)
             # E3: document-level channel distinctness, pre-model.
@@ -205,6 +211,7 @@ def main() -> None:
                 decoded_values[:live][detail_rows] = detail_out.float()
                 decode_view = sparse_haar_prefix_device_view_from_rows(
                     values=decoded_values,
+                    valid_counts=references.valid_counts,
                     ordinals=references.ordinals,
                     logical_row_count=references.logical_row_count,
                     scale_document_offsets=(
@@ -218,6 +225,7 @@ def main() -> None:
                     channels=references.channels,
                     cells_per_brick=references.cells_per_brick,
                     maximum_edge=256,
+                    scalar_order=scalar_order,
                 )
                 decoding = references
             else:
@@ -234,6 +242,7 @@ def main() -> None:
                 )
                 decode_view = sparse_haar_prefix_device_view_from_rows(
                     values=decoding.values,
+                    valid_counts=decoding.valid_counts,
                     ordinals=decoding.ordinals,
                     logical_row_count=decoding.logical_row_count,
                     scale_document_offsets=decoding.scale_document_offsets,
@@ -245,6 +254,7 @@ def main() -> None:
                     channels=references.channels,
                     cells_per_brick=references.cells_per_brick,
                     maximum_edge=256,
+                    scalar_order=scalar_order,
                 )
             decode_frames = decode_view.values[0].clamp(0.0, 1.0)
             for document in range(document_count):

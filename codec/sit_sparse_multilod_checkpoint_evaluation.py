@@ -345,6 +345,10 @@ def evaluate_checkpoint_envelope(
         overrides=evaluation_overrides,
     )
     model_values = complete_checkpoint_model_configuration(configuration)
+    serialization = cast(
+        Mapping[str, object], model_values["coefficient_serialization"]
+    )
+    scalar_order = str(serialization["scalar_order"])
     if _shared_runtime:
         device = cast(torch.device, _shared_runtime["device"])
         sample_keys = cast(tuple[int, ...], _shared_runtime["sample_keys"])
@@ -499,9 +503,11 @@ def evaluate_checkpoint_envelope(
         references,
         torch.tensor((scale_count,), dtype=torch.int64, device=device),
         maximum_edge=metric_side,
+        scalar_order=scalar_order,
     )
     reconstruction_view = sparse_haar_prefix_device_view_from_rows(
         values=decoding.values,
+        valid_counts=decoding.valid_counts,
         ordinals=decoding.ordinals,
         logical_row_count=decoding.logical_row_count,
         scale_document_offsets=decoding.scale_document_offsets,
@@ -513,6 +519,7 @@ def evaluate_checkpoint_envelope(
         channels=references.channels,
         cells_per_brick=references.cells_per_brick,
         maximum_edge=metric_side,
+        scalar_order=scalar_order,
     )
     decoded_scale_counts = (
         decoding.scale_document_offsets.diff(dim=1)

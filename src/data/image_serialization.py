@@ -19,6 +19,10 @@ from .haar import haar_idwt2
 class ImageCoefficientSerialization(NamedTuple):
     """One image basis and physical Morton brick format.
 
+    ``scalar_order`` is part of that format: ``component_major_cell_minor``
+    is the historical planar reference and ``cell_major_component_minor`` is
+    the candidate whose partial-row prefix ends only between complete cells.
+
     Fixed-depth codecs declare ``levels``.  Open-depth codecs declare
     ``variable_depth`` and have no level value at all; carrying an ignored
     integer there would turn a non-limit into an attractive accidental cap.
@@ -28,6 +32,7 @@ class ImageCoefficientSerialization(NamedTuple):
     levels: int | None
     cells_per_brick: int
     ordering: str
+    scalar_order: str
     variable_depth: bool
 
     @classmethod
@@ -37,10 +42,19 @@ class ImageCoefficientSerialization(NamedTuple):
     ) -> "ImageCoefficientSerialization":
         variable_depth = bool(values["variable_depth"])
         configured_levels = values["levels"]
+        scalar_order = str(values["scalar_order"])
         if variable_depth != (configured_levels is None):
             raise ValueError(
                 "open-depth serialization requires levels=null and fixed-"
                 "depth serialization requires an integer level count"
+            )
+        if scalar_order not in (
+            "component_major_cell_minor",
+            "cell_major_component_minor",
+        ):
+            raise ValueError(
+                "coefficient scalar order must be component-major/cell-minor "
+                "or cell-major/component-minor"
             )
         return cls(
             transform=str(values["transform"]),
@@ -51,6 +65,7 @@ class ImageCoefficientSerialization(NamedTuple):
             ),
             cells_per_brick=int(values["cells_per_brick"]),
             ordering=str(values["ordering"]),
+            scalar_order=scalar_order,
             variable_depth=variable_depth,
         )
 
@@ -97,7 +112,7 @@ def cast_coefficient_serialization(
     """Cast source coefficients into the DNN's declared coefficient format.
 
     Sources sample directly in the declared basis. This adapter performs only
-    hierarchy coarsening and physical Morton-brick repacking; it never
+    hierarchy coarsening and declared-order Morton-brick repacking; it never
     synthesizes a raster field in order to guess or change a basis.
     """
 
@@ -133,6 +148,7 @@ def cast_coefficient_serialization(
         if (
             layout.levels == target_levels
             and layout.cells_per_brick == serialization.cells_per_brick
+            and layout.scalar_order == serialization.scalar_order
         ):
             documents.append(source)
             continue
@@ -143,6 +159,7 @@ def cast_coefficient_serialization(
             levels=target_levels,
             cells_per_brick=serialization.cells_per_brick,
             transform=serialization.transform,
+            scalar_order=serialization.scalar_order,
         )
         bands = unpack_subbands(source.bricks, layout)
         target_bands = (

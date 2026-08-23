@@ -243,6 +243,7 @@ class PackedHaarCandidates:
         channels: int,
         row_width: int,
         morton_input: bool,
+        cell_major: bool,
     ) -> None:
         self.row_capacity = row_capacity
         self.group_capacity = group_capacity
@@ -252,6 +253,7 @@ class PackedHaarCandidates:
         self.channels = channels
         self.row_width = row_width
         self.morton_input = morton_input
+        self.cell_major = cell_major
         self.blocks = (row_capacity + _THREADS - 1) // _THREADS
 
     @cute.jit
@@ -340,15 +342,25 @@ class PackedHaarCandidates:
             retained = scale == 0
             column = Int64(0)
             while column < self.row_width:
-                component_cell = column % Int64(self.cells_per_brick)
-                component = column // Int64(self.cells_per_brick)
+                components = Int64(
+                    self.channels if scale == 0 else 3 * self.channels
+                )
+                component_cell = column // components
+                component = column - component_cell * components
+                if not self.cell_major:
+                    component_cell = column % Int64(self.cells_per_brick)
+                    component = column // Int64(self.cells_per_brick)
                 morton_cell = (
                     ordinal * Int64(self.cells_per_brick) + component_cell
                 )
                 valid_components = Int64(
                     self.channels if scale == 0 else 3 * self.channels
                 )
-                valid = morton_cell < plane_cells and component < valid_components
+                valid = (
+                    component_cell < Int64(self.cells_per_brick)
+                    and morton_cell < plane_cells
+                    and component < valid_components
+                )
                 value = Float32(0.0)
                 if valid:
                     source_row = work
@@ -365,9 +377,12 @@ class PackedHaarCandidates:
                         source_cell = row_major_cell % Int64(
                             self.cells_per_brick
                         )
-                    source_column = (
-                        component * Int64(self.cells_per_brick) + source_cell
-                    )
+                    source_column = source_cell * components + component
+                    if not self.cell_major:
+                        source_column = (
+                            component * Int64(self.cells_per_brick)
+                            + source_cell
+                        )
                     value = Float32(
                         input_values[source_row, source_column]
                     )
@@ -384,8 +399,18 @@ class PackedHaarCandidates:
                     output_ordinals[destination] = ordinal
                     column = Int64(0)
                     while column < self.row_width:
-                        component_cell = column % Int64(self.cells_per_brick)
-                        component = column // Int64(self.cells_per_brick)
+                        components = Int64(
+                            self.channels
+                            if scale == 0
+                            else 3 * self.channels
+                        )
+                        component_cell = column // components
+                        component = column - component_cell * components
+                        if not self.cell_major:
+                            component_cell = column % Int64(
+                                self.cells_per_brick
+                            )
+                            component = column // Int64(self.cells_per_brick)
                         morton_cell = (
                             ordinal * Int64(self.cells_per_brick)
                             + component_cell
@@ -394,7 +419,8 @@ class PackedHaarCandidates:
                             self.channels if scale == 0 else 3 * self.channels
                         )
                         valid = (
-                            morton_cell < plane_cells
+                            component_cell < Int64(self.cells_per_brick)
+                            and morton_cell < plane_cells
                             and component < valid_components
                         )
                         value = Float32(0.0)
@@ -418,10 +444,12 @@ class PackedHaarCandidates:
                                 source_cell = row_major_cell % Int64(
                                     self.cells_per_brick
                                 )
-                            source_column = (
-                                component * Int64(self.cells_per_brick)
-                                + source_cell
-                            )
+                            source_column = source_cell * components + component
+                            if not self.cell_major:
+                                source_column = (
+                                    component * Int64(self.cells_per_brick)
+                                    + source_cell
+                                )
                             value = Float32(
                                 input_values[source_row, source_column]
                             )
@@ -504,6 +532,7 @@ def _compile_packed_haar_candidates(
     channels: int,
     row_width: int,
     morton_input: bool,
+    cell_major: bool,
 ):
     input_values = fake_tensor(dtype, (row_capacity, row_width))
     output_values = fake_tensor(dtype, (output_capacity, row_width))
@@ -525,6 +554,7 @@ def _compile_packed_haar_candidates(
             channels,
             row_width,
             morton_input,
+            cell_major,
         ),
         input_values,
         groups,
@@ -625,6 +655,7 @@ def packed_haar_candidates_out(
     cells_per_brick: int,
     channels: int,
     morton_input: bool,
+    cell_major: bool,
 ) -> None:
     compiled = _compile_packed_haar_candidates(
         _cute_dtype(input_values.dtype),
@@ -636,6 +667,7 @@ def packed_haar_candidates_out(
         channels,
         input_values.shape[1],
         morton_input,
+        cell_major,
     )
     required_work_capacity.zero_()
     output_count.zero_()

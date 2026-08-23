@@ -74,6 +74,7 @@ class SparseHaarPrefixView:
         channels: int,
         cells_per_brick: int,
         maximum_edge: int,
+        cell_major: bool,
     ) -> None:
         self.row_capacity = row_capacity
         self.rate_capacity = rate_capacity
@@ -82,6 +83,7 @@ class SparseHaarPrefixView:
         self.channels = channels
         self.cells_per_brick = cells_per_brick
         self.maximum_edge = maximum_edge
+        self.cell_major = cell_major
         output_count = (
             rate_capacity
             * document_capacity
@@ -96,6 +98,7 @@ class SparseHaarPrefixView:
     def __call__(
         self,
         coefficient_values: cute.Tensor,
+        valid_counts: cute.Tensor,
         ordinals: cute.Tensor,
         logical_row_count: cute.Tensor,
         scale_document_offsets: cute.Tensor,
@@ -107,6 +110,7 @@ class SparseHaarPrefixView:
     ):
         self.kernel(
             coefficient_values,
+            valid_counts,
             ordinals,
             logical_row_count,
             scale_document_offsets,
@@ -124,6 +128,7 @@ class SparseHaarPrefixView:
     def kernel(
         self,
         coefficient_values: cute.Tensor,
+        valid_counts: cute.Tensor,
         ordinals: cute.Tensor,
         logical_row_count: cute.Tensor,
         scale_document_offsets: cute.Tensor,
@@ -233,12 +238,15 @@ class SparseHaarPrefixView:
                 if row >= 0:
                     contribution = Float32(0.0)
                     if scale == 0:
-                        column = (
-                            channel * Int64(self.cells_per_brick) + cell
-                        )
-                        contribution = Float32(
-                            coefficient_values[row, column]
-                        )
+                        column = cell * Int64(self.channels) + channel
+                        if not self.cell_major:
+                            column = (
+                                channel * Int64(self.cells_per_brick) + cell
+                            )
+                        if column < Int64(valid_counts[row]):
+                            contribution = Float32(
+                                coefficient_values[row, column]
+                            )
                     else:
                         half = span >> Int64(1)
                         local_y = native_y - cell_y * span
@@ -253,26 +261,35 @@ class SparseHaarPrefixView:
                             if local_x >= half
                             else Float32(1.0)
                         )
-                        base = (
-                            channel * Int64(self.cells_per_brick) + cell
-                        )
-                        stride = Int64(
-                            self.channels * self.cells_per_brick
-                        )
-                        contribution = (
-                            Float32(coefficient_values[row, base])
-                            * column_sign
-                            + Float32(
+                        base = cell * Int64(3 * self.channels) + channel
+                        stride = Int64(self.channels)
+                        if not self.cell_major:
+                            base = (
+                                channel * Int64(self.cells_per_brick) + cell
+                            )
+                            stride = Int64(
+                                self.channels * self.cells_per_brick
+                            )
+                        valid = Int64(valid_counts[row])
+                        horizontal = Float32(0.0)
+                        vertical = Float32(0.0)
+                        diagonal = Float32(0.0)
+                        if base < valid:
+                            horizontal = Float32(coefficient_values[row, base])
+                        if base + stride < valid:
+                            vertical = Float32(
                                 coefficient_values[row, base + stride]
                             )
-                            * row_sign
-                            + Float32(
+                        if base + stride * Int64(2) < valid:
+                            diagonal = Float32(
                                 coefficient_values[
                                     row, base + stride * Int64(2)
                                 ]
                             )
-                            * row_sign
-                            * column_sign
+                        contribution = (
+                            horizontal * column_sign
+                            + vertical * row_sign
+                            + diagonal * row_sign * column_sign
                         )
                     contribution = contribution / Float32(span)
                     cute.arch.atomic_add(
@@ -286,14 +303,17 @@ def _compile_sparse_haar_prefix_view(
     dtype,
     row_capacity: int,
     row_width: int,
+    valid_count_dtype,
     rate_capacity: int,
     document_capacity: int,
     scale_capacity: int,
     channels: int,
     cells_per_brick: int,
     maximum_edge: int,
+    cell_major: bool,
 ):
     rows = fake_tensor(dtype, (row_capacity, row_width))
+    valid_counts = fake_tensor(valid_count_dtype, (row_capacity,))
     row_i64 = fake_tensor(Int64, (row_capacity,))
     scalar_i64 = fake_tensor(Int64, (1,))
     scale_documents = fake_tensor(
@@ -321,8 +341,10 @@ def _compile_sparse_haar_prefix_view(
             channels,
             cells_per_brick,
             maximum_edge,
+            cell_major,
         ),
         rows,
+        valid_counts,
         row_i64,
         scalar_i64,
         scale_documents,
@@ -342,6 +364,7 @@ def _compile_sparse_haar_prefix_view(
 )
 def sparse_haar_prefix_device_view_out(
     coefficient_values: Tensor,
+    valid_counts: Tensor,
     ordinals: Tensor,
     logical_row_count: Tensor,
     scale_document_offsets: Tensor,
@@ -350,20 +373,24 @@ def sparse_haar_prefix_device_view_out(
     requested_scale_counts: Tensor,
     output_values: Tensor,
     cells_per_brick: int,
+    cell_major: bool,
 ) -> None:
     output_values.zero_()
     _compile_sparse_haar_prefix_view(
         torch2cute_dtype_map[coefficient_values.dtype],
         coefficient_values.shape[0],
         coefficient_values.shape[1],
+        torch2cute_dtype_map[valid_counts.dtype],
         requested_scale_counts.shape[0],
         coefficient_layout_geometry.shape[0],
         scale_document_offsets.shape[0],
         output_values.shape[2],
         cells_per_brick,
         output_values.shape[-1],
+        cell_major,
     )(
         coefficient_values,
+        valid_counts,
         ordinals,
         logical_row_count.reshape(1),
         scale_document_offsets,
@@ -379,11 +406,13 @@ def sparse_haar_prefix_device_view(
     requested_scale_counts: torch.Tensor,
     *,
     maximum_edge: int,
+    scalar_order: str,
 ) -> SparseHaarDeviceView:
     """Project one counted carrier to all requested device-resident rates."""
 
     return sparse_haar_prefix_device_view_from_rows(
         values=coefficients.values,
+        valid_counts=coefficients.valid_counts,
         ordinals=coefficients.ordinals,
         logical_row_count=coefficients.logical_row_count,
         scale_document_offsets=coefficients.scale_document_offsets,
@@ -395,12 +424,14 @@ def sparse_haar_prefix_device_view(
         channels=coefficients.channels,
         cells_per_brick=coefficients.cells_per_brick,
         maximum_edge=maximum_edge,
+        scalar_order=scalar_order,
     )
 
 
 def sparse_haar_prefix_device_view_from_rows(
     *,
     values: torch.Tensor,
+    valid_counts: torch.Tensor,
     ordinals: torch.Tensor,
     logical_row_count: torch.Tensor,
     scale_document_offsets: torch.Tensor,
@@ -410,6 +441,7 @@ def sparse_haar_prefix_device_view_from_rows(
     channels: int,
     cells_per_brick: int,
     maximum_edge: int,
+    scalar_order: str,
 ) -> SparseHaarDeviceView:
     """Project counted sparse rows with geometry supplied by the caller."""
 
@@ -426,6 +458,7 @@ def sparse_haar_prefix_device_view_from_rows(
     )
     sparse_haar_prefix_device_view_out(
         values,
+        valid_counts,
         ordinals,
         logical_row_count,
         scale_document_offsets,
@@ -434,6 +467,7 @@ def sparse_haar_prefix_device_view_from_rows(
         requested_scale_counts,
         output,
         cells_per_brick,
+        scalar_order == "cell_major_component_minor",
     )
     return SparseHaarDeviceView(
         values=output,

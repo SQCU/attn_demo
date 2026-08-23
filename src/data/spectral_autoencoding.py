@@ -68,7 +68,7 @@ PreparedSpectralDecoderExecution = tuple[
     SpectralTrainingContext,
 ]
 SPECTRAL_FIELD_DOCUMENT_FORMAT = 1
-SPECTRAL_FIELD_SCHEMA_VERSION = 1
+SPECTRAL_FIELD_SCHEMA_VERSION = 2
 SPECTRAL_CARTESIAN_DOMAIN = 1
 SPECTRAL_COEFFICIENT_CHANNEL_GROUP = 1
 SPECTRAL_FLOAT_SCALAR_FORMAT = 1
@@ -143,6 +143,7 @@ def field_document_descriptor_from_coefficient_layout(
                 parameters=(
                     *_literal_text_coordinates(serialization.transform),
                     *_literal_text_coordinates(serialization.ordering),
+                    *_literal_text_coordinates(serialization.scalar_order),
                     *_literal_text_coordinates(patchification),
                 ),
             ),
@@ -555,6 +556,18 @@ def _spectral_layout_from_field_descriptor(
         serialization.parameters,
         position,
     )
+    if descriptor.schema_version == 1:
+        scalar_order = "component_major_cell_minor"
+    elif descriptor.schema_version == SPECTRAL_FIELD_SCHEMA_VERSION:
+        scalar_order, position = _take_literal_text(
+            serialization.parameters,
+            position,
+        )
+    else:
+        raise ValueError(
+            "unsupported spectral field metadata schema "
+            f"{descriptor.schema_version}"
+        )
     patchification, _ = _take_literal_text(
         serialization.parameters,
         position,
@@ -566,6 +579,7 @@ def _spectral_layout_from_field_descriptor(
         levels=serialization.hierarchy_depth,
         cells_per_brick=serialization.block_shape[0],
         transform=transform,
+        scalar_order=scalar_order,
     )
     return (
         layout,

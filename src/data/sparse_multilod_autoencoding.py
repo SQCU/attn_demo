@@ -92,7 +92,6 @@ class SparseCoefficientAutoencodingBatch(NamedTuple):
     source_execution: SparseTreeExecution
     metadata_rvq_rows: PackedIntegerDescriptorRows
     metadata_residual_flags: torch.Tensor
-    metadata_rows_per_document: int
     log_relative_epsilon: torch.Tensor
     rejection_w_own: torch.Tensor
     rejection_w_sibling_deviation: torch.Tensor
@@ -199,6 +198,54 @@ def sparse_epsilon_ztc_execution_field_validity(
     )
 
 
+def sparse_haar_row_valid_counts_from_geometry(
+    document_ids: torch.Tensor,
+    scale_ids: torch.Tensor,
+    ordinals: torch.Tensor,
+    logical_row_count: torch.Tensor,
+    coefficient_layout_geometry: torch.Tensor,
+) -> torch.Tensor:
+    """Derive each counted row's scalar prefix from its exact geometry.
+
+    The route owns row addresses; the model never predicts component extent.
+    One fixed physical width remains storage, while this returned vector is the
+    sole live scalar terminal for its rows.
+    """
+
+    rows = torch.arange(
+        scale_ids.shape[0], dtype=torch.int64, device=scale_ids.device
+    )
+    live = rows < logical_row_count
+    documents = torch.where(
+        live, document_ids, torch.zeros_like(document_ids)
+    )
+    scales = torch.where(live, scale_ids, torch.zeros_like(scale_ids))
+    row_ordinals = torch.where(live, ordinals, torch.zeros_like(ordinals))
+    geometry = coefficient_layout_geometry.index_select(0, documents)
+    height, width, levels, cells_per_brick, channels = geometry.unbind(1)
+    exponent = torch.where(
+        scales <= 1,
+        levels,
+        levels - scales + 1,
+    ).clamp_min(0)
+    span = torch.ones_like(exponent).bitwise_left_shift(exponent)
+    cells = torch.div(
+        height + span - 1, span, rounding_mode="floor"
+    ) * torch.div(width + span - 1, span, rounding_mode="floor")
+    live_cells = torch.minimum(
+        (cells - row_ordinals * cells_per_brick).clamp_min(0),
+        cells_per_brick,
+    )
+    components = channels * torch.where(
+        scales == 0,
+        torch.ones_like(scales),
+        torch.full_like(scales, 3),
+    )
+    return torch.where(live, live_cells * components, torch.zeros_like(cells)).to(
+        torch.int32
+    )
+
+
 def prepare_sparse_multilod_metadata(
     coefficient_tokens: SparseCoefficientTokenBatch,
     *,
@@ -237,15 +284,14 @@ def frame_sparse_multilod_header_rows(
     ground_truth: PackedSparseHaarCoefficients,
     fractional_bits: int,
     gauge_pose: torch.Tensor | None,
-) -> tuple[PackedIntegerDescriptorRows, torch.Tensor, int]:
+) -> tuple[PackedIntegerDescriptorRows, torch.Tensor]:
     """Frame each document with the complete metadata_img header rows.
 
     Row plan per document, in order: the learned scale-normalization
     row (RVQ stages, lossy), then a geometry+ordering-law row and a
     knockout-recipe row (exact residual: the public decoder recovers
-    them losslessly), then an optional gauge-pose row.  Returns the
-    widened rows, per-row residual-emission flags, and the constant
-    rows-per-document count.
+    them losslessly), then an optional gauge-pose row.  Returns one
+    ragged descriptor table and exact-residual flags aligned to its rows.
     """
 
     values = normalization_rows.values
@@ -293,30 +339,26 @@ def frame_sparse_multilod_header_rows(
     recipe_row[:, 4] = quantized(ground_truth.rejection_w_sibling_deviation)
     recipe_row[:, 5] = quantized(ground_truth.rejection_w_concentration)
 
-    # The gauge row is ALWAYS framed (zero pose when no gauge program):
-    # a globally constant per-document row plan is a prefix-machinery
-    # invariant (arena capacity must equal actual emission).
-    gauge_row = torch.zeros(
-        documents, width, dtype=torch.int64, device=device
-    )
-    gauge_row[:, 0] = SPARSE_GAUGE_POSE_ROW_TAG
+    plan = [normalization, geometry_row, recipe_row]
+    flags_plan = [False, True, True]
     if gauge_pose is not None:
+        gauge_row = torch.zeros(
+            documents, width, dtype=torch.int64, device=device
+        )
+        gauge_row[:, 0] = SPARSE_GAUGE_POSE_ROW_TAG
         gauge_row[:, 1:3] = (
             gauge_pose[:documents].to(torch.float64) * scale
         ).round().to(torch.int64)
-    plan = [normalization, geometry_row, recipe_row, gauge_row]
-    flags_plan = [False, True, True, True]
+        plan.append(gauge_row)
+        flags_plan.append(True)
 
-    # Capacity contract: every header row keeps its populated
-    # coordinates within the encoder's exact-literal payload bound
-    # (tag + values in columns 0..7).
-    rows_per_document = len(plan)
+    published_row_count = len(plan)
     framed = torch.stack(plan, dim=1).reshape(
-        documents * rows_per_document, width
+        documents * published_row_count, width
     )
     offsets = (
         torch.arange(documents + 1, dtype=torch.int64, device=device)
-        * rows_per_document
+        * published_row_count
     )
     flags = torch.tensor(
         flags_plan, dtype=torch.bool, device=device
@@ -326,7 +368,6 @@ def frame_sparse_multilod_header_rows(
             values=framed, document_row_offsets=offsets
         ),
         flags,
-        rows_per_document,
     )
 
 
@@ -353,7 +394,7 @@ def prepare_sparse_multilod_batch(
         token_workspace=token_workspace,
     )
     ground_truth = ground_truth_coefficients
-    metadata_rvq_rows, metadata_residual_flags, metadata_rows_per_document = (
+    metadata_rvq_rows, metadata_residual_flags = (
         frame_sparse_multilod_header_rows(
             metadata_rvq_rows,
             coefficients=coefficients,
@@ -387,7 +428,6 @@ def prepare_sparse_multilod_batch(
         source_execution=source_execution,
         metadata_rvq_rows=metadata_rvq_rows,
         metadata_residual_flags=metadata_residual_flags,
-        metadata_rows_per_document=metadata_rows_per_document,
         log_relative_epsilon=ground_truth.log_relative_epsilon,
         rejection_w_own=ground_truth.rejection_w_own,
         rejection_w_sibling_deviation=(
@@ -766,5 +806,6 @@ __all__ = [
     "SparseMultiLODDataModule",
     "open_sparse_multilod_data_module",
     "open_sparse_multilod_autoencoding_data_module",
+    "sparse_haar_row_valid_counts_from_geometry",
     "prepare_sparse_multilod_metadata",
 ]

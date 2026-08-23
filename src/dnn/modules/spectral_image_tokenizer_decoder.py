@@ -26,7 +26,7 @@ from de_fault_transformer.integer_metadata_rvq import (
 from src.data.model_tensor_packets import DecoderExecutionTensorPacket
 
 from .spectral_image_tokenizer_config import ContinuousSITConfig
-from .spectral_image_tokenizer_encoder import METADATA_HEADER_DIGIT_VOCABULARY, ContinuousSITEncoding
+from .spectral_image_tokenizer_encoder import ContinuousSITEncoding
 from .spectral_image_tokenizer_transformer import (
     PackedCausalTransformer,
 )
@@ -71,10 +71,7 @@ class ContinuousSITDecoder(nn.Module):
         )
         self.metadata_embedding = PackedLiteralPrefixEmbedding(
             PackedLiteralPrefixEmbeddingConfig(
-                vocabulary_size=(
-                    metadata_layout.vocabulary_limit
-                    + METADATA_HEADER_DIGIT_VOCABULARY
-                ),
+                vocabulary_size=metadata_layout.vocabulary_limit,
                 hidden_dim=config.hidden_dim,
             ),
             device=device,

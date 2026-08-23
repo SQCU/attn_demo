@@ -317,6 +317,7 @@ def _reduce_analytic_tree_wave_kernel(
     wave,
     maximum_morton_bit_count,
     CELLS_PER_BRICK: tl.constexpr,
+    CELL_MAJOR: tl.constexpr,
     ROW_WIDTH: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -442,8 +443,11 @@ def _reduce_analytic_tree_wave_kernel(
             tl.atomic_add(
                 output_values
                 + approximation * ROW_WIDTH
-                + channel * CELLS_PER_BRICK
-                + cell,
+                + tl.where(
+                    CELL_MAJOR,
+                    cell * CHANNELS_TL + channel,
+                    channel * CELLS_PER_BRICK + cell,
+                ),
                 parent * inverse_span,
                 mask=approximation_stored,
             )
@@ -491,10 +495,14 @@ def _reduce_analytic_tree_wave_kernel(
                     horizontal,
                     tl.where(orientation == 1, vertical, diagonal),
                 )
-                column = (
+                column = tl.where(
+                    CELL_MAJOR,
+                    cell * (3 * CHANNELS_TL)
+                    + orientation * CHANNELS_TL
+                    + channel,
                     orientation * CHANNELS_TL * CELLS_PER_BRICK
                     + channel * CELLS_PER_BRICK
-                    + cell
+                    + cell,
                 )
                 tl.atomic_add(
                     output_values + detail * ROW_WIDTH + column,
@@ -563,6 +571,7 @@ def execute_analytic_coefficient_tree(
     cells_per_brick: int,
     maximum_root_cells: int,
     maximum_morton_bit_count: int,
+    scalar_order: str,
 ) -> None:
     """Apply configured moment functionals in one packed geometry pass."""
 
@@ -674,6 +683,7 @@ def execute_analytic_coefficient_tree(
             wave,
             maximum_morton_bit_count,
             CELLS_PER_BRICK=cells_per_brick,
+            CELL_MAJOR=scalar_order == "cell_major_component_minor",
             ROW_WIDTH=output_values.shape[1],
             BLOCK=block,
             num_warps=4,

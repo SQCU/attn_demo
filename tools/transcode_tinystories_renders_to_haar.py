@@ -35,6 +35,7 @@ def _transcode_document(
     *,
     levels: int,
     cells_per_brick: int,
+    scalar_order: str,
     device: torch.device,
 ) -> tuple[np.ndarray, tuple[int, int, int, int]]:
     height, width, channels = (int(value) for value in image.shape)
@@ -57,6 +58,7 @@ def _transcode_document(
         levels=levels,
         cells_per_brick=cells_per_brick,
         transform="haar",
+        scalar_order=scalar_order,
     )
     values = terminal_host_array(
         pack_packed_subbands(bands, (layout,)).flatten(),
@@ -71,6 +73,7 @@ def transcode(
     *,
     levels: int,
     cells_per_brick: int,
+    scalar_order: str,
     documents_per_part: int,
     device: torch.device,
 ) -> None:
@@ -90,6 +93,7 @@ def transcode(
                     images[document],
                     levels=levels,
                     cells_per_brick=cells_per_brick,
+                    scalar_order=scalar_order,
                     device=device,
                 )
                 values.append(coefficient_values)
@@ -105,6 +109,7 @@ def transcode(
                 pshape=np.asarray(shapes, dtype=np.int32),
                 transform=np.asarray("haar"),
                 ordering=np.asarray("scale_major_morton_minor"),
+                scalar_order=np.asarray(scalar_order),
                 cells_per_brick=np.asarray(cells_per_brick, dtype=np.int32),
                 source_artifact=np.asarray(str(source_path)),
                 source_rows=np.arange(start, stop, dtype=np.int64),
@@ -129,6 +134,7 @@ def main() -> None:
     )
     parser.add_argument("--levels", type=int, default=5)
     parser.add_argument("--cells-per-brick", type=int, default=16)
+    parser.add_argument("--scalar-order", required=True)
     parser.add_argument("--documents-per-part", type=int, default=25)
     parser.add_argument("--device", default="cpu")
     arguments = parser.parse_args()
@@ -137,6 +143,7 @@ def main() -> None:
         arguments.destination.expanduser().resolve(),
         levels=arguments.levels,
         cells_per_brick=arguments.cells_per_brick,
+        scalar_order=arguments.scalar_order,
         documents_per_part=arguments.documents_per_part,
         device=torch.device(arguments.device),
     )

@@ -294,6 +294,7 @@ def build(configuration_path: Path, device: torch.device) -> Path:
             image,
             levels=int(serialization["levels"]),
             cells_per_brick=int(serialization["cells_per_brick"]),
+            scalar_order=str(serialization["scalar_order"]),
             device=device,
         )
         parameters = {
@@ -352,6 +353,7 @@ def build(configuration_path: Path, device: torch.device) -> Path:
             ),
             transform=np.asarray(serialization["transform"]),
             ordering=np.asarray(serialization["ordering"]),
+            scalar_order=np.asarray(serialization["scalar_order"]),
             cells_per_brick=np.asarray(
                 serialization["cells_per_brick"],
                 dtype=np.int32,

@@ -125,6 +125,7 @@ def main() -> None:
             ),
             transform=np.asarray(serialization.transform),
             ordering=np.asarray(serialization.ordering),
+            scalar_order=np.asarray(serialization.scalar_order),
             cells_per_brick=np.asarray(
                 serialization.cells_per_brick,
                 dtype=np.int32,

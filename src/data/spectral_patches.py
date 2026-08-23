@@ -162,6 +162,7 @@ def spectral_patch_grids(
 def _patch_plane(
     plane: torch.Tensor,
     token_grid: tuple[int, int],
+    scalar_order: str,
 ) -> torch.Tensor:
     channels, height, width = plane.shape
     token_rows, token_columns = token_grid
@@ -183,7 +184,43 @@ def _patch_plane(
         token_columns,
         plane.device,
     )
-    return row_major.index_select(0, order)
+    patches = row_major.index_select(0, order)
+    if scalar_order == "component_major_cell_minor":
+        return patches
+    if scalar_order == "cell_major_component_minor":
+        return patches.reshape(
+            patches.shape[0],
+            channels,
+            patch_height,
+            patch_width,
+        ).permute(0, 2, 3, 1).reshape(patches.shape[0], -1)
+    raise ValueError(f"unknown coefficient scalar order {scalar_order!r}")
+
+
+def _patch_planes(
+    planes: tuple[torch.Tensor, ...],
+    token_grid: tuple[int, int],
+    scalar_order: str,
+) -> torch.Tensor:
+    """Emit approximation `[cell, channel]` or detail `[cell, orientation, channel]`."""
+
+    patches = tuple(
+        _patch_plane(plane, token_grid, scalar_order)
+        for plane in planes
+    )
+    if scalar_order == "component_major_cell_minor":
+        return torch.cat(patches, dim=-1)
+    if scalar_order == "cell_major_component_minor":
+        channels = planes[0].shape[0]
+        patch_cells = patches[0].shape[-1] // channels
+        return torch.stack(
+            tuple(
+                values.reshape(values.shape[0], patch_cells, channels)
+                for values in patches
+            ),
+            dim=2,
+        ).reshape(patches[0].shape[0], -1)
+    raise ValueError(f"unknown coefficient scalar order {scalar_order!r}")
 
 
 def _unpatch_plane(
@@ -191,11 +228,21 @@ def _unpatch_plane(
     shape: tuple[int, int],
     channels: int,
     token_grid: tuple[int, int],
+    scalar_order: str,
 ) -> torch.Tensor:
     height, width = shape
     token_rows, token_columns = token_grid
     patch_height = height // token_rows
     patch_width = width // token_columns
+    if scalar_order == "cell_major_component_minor":
+        patches = patches.reshape(
+            patches.shape[0],
+            patch_height,
+            patch_width,
+            channels,
+        ).permute(0, 3, 1, 2).reshape(patches.shape[0], -1)
+    elif scalar_order != "component_major_cell_minor":
+        raise ValueError(f"unknown coefficient scalar order {scalar_order!r}")
     _, inverse = plane_order(
         token_rows,
         token_columns,
@@ -213,6 +260,28 @@ def _unpatch_plane(
         .permute(2, 0, 3, 1, 4)
         .reshape(channels, height, width)
     )
+
+
+def _detail_patch_orientation(
+    patches: torch.Tensor,
+    orientation: int,
+    channels: int,
+    scalar_order: str,
+) -> torch.Tensor:
+    """Select one detail orientation while retaining the declared cell order."""
+
+    patch_cells = patches.shape[-1] // (3 * channels)
+    if scalar_order == "component_major_cell_minor":
+        width = patch_cells * channels
+        return patches[:, orientation * width : (orientation + 1) * width]
+    if scalar_order == "cell_major_component_minor":
+        return patches.reshape(
+            patches.shape[0],
+            patch_cells,
+            3,
+            channels,
+        )[:, :, orientation, :].reshape(patches.shape[0], -1)
+    raise ValueError(f"unknown coefficient scalar order {scalar_order!r}")
 
 
 def prepare_spectral_patches(
@@ -268,12 +337,10 @@ def prepare_spectral_patches(
                 scale_token_counts[scale],
             )
             values_by_scale[scale].append(
-                torch.cat(
-                    tuple(
-                        _patch_plane(plane, token_grid)
-                        for plane in planes
-                    ),
-                    dim=-1,
+                _patch_planes(
+                    tuple(planes),
+                    token_grid,
+                    document.layout.scalar_order,
                 )
             )
             grids_by_scale[scale].append(token_grid)
@@ -364,6 +431,7 @@ def prepare_spectral_patches(
 def _chunk_planes(
     planes: tuple[torch.Tensor, ...],
     cells_per_patch: int,
+    scalar_order: str,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     channels = planes[0].shape[0]
     cell_counts = tuple(
@@ -427,11 +495,35 @@ def _chunk_planes(
             .expand(token_count, channels, cells_per_patch)
             .reshape(token_count, channels * cells_per_patch)
         )
-    return (
-        torch.cat(tuple(chunks), dim=-1),
-        valid_coefficients,
-        torch.cat(tuple(validity), dim=-1),
-    )
+    if scalar_order == "component_major_cell_minor":
+        return (
+            torch.cat(tuple(chunks), dim=-1),
+            valid_coefficients,
+            torch.cat(tuple(validity), dim=-1),
+        )
+    if scalar_order == "cell_major_component_minor":
+        orientations = len(planes)
+        return (
+            torch.stack(
+                tuple(
+                    values.reshape(token_count, channels, cells_per_patch)
+                    for values in chunks
+                ),
+                dim=3,
+            ).permute(0, 2, 3, 1).reshape(token_count, -1),
+            valid_coefficients,
+            torch.stack(
+                tuple(
+                    values.reshape(token_count, channels, cells_per_patch)
+                    for values in validity
+                ),
+                dim=3,
+            ).permute(0, 2, 3, 1).reshape(
+                token_count,
+                cells_per_patch * orientations * channels,
+            ),
+        )
+    raise ValueError(f"unknown coefficient scalar order {scalar_order!r}")
 
 
 def _empty_morton_scale_rows(
@@ -503,6 +595,7 @@ def prepare_spectral_morton_chunks_reference(
             chunks, valid, validity = _chunk_planes(
                 tuple(planes),
                 chunk_cells[scale],
+                document.layout.scalar_order,
             )
             count = chunks.shape[0]
             values_by_scale[scale].append(chunks)
@@ -643,6 +736,7 @@ def _spectral_morton_chunk_plan(
     levels: int,
     cells_per_brick: int,
     transform: str,
+    scalar_order: str,
     cells_per_patch: tuple[int, ...],
     device_type: str,
     device_index: int | None,
@@ -661,6 +755,7 @@ def _spectral_morton_chunk_plan(
         levels=levels,
         cells_per_brick=cells_per_brick,
         transform=transform,
+        scalar_order=scalar_order,
     )
     scalar_count = layout.brick_count * layout.brick_width
     ordinal_bricks = torch.arange(
@@ -675,7 +770,11 @@ def _spectral_morton_chunk_plan(
     valid_counts = []
     validity = []
     for planes, patch_cells in zip(scale_planes, cells_per_patch):
-        chunks, valid, mask = _chunk_planes(tuple(planes), patch_cells)
+        chunks, valid, mask = _chunk_planes(
+            tuple(planes),
+            patch_cells,
+            scalar_order,
+        )
         plans.append(chunks.to(torch.int64))
         valid_counts.append(valid)
         validity.append(mask)
@@ -728,6 +827,7 @@ def prepare_spectral_morton_chunks(
             layout.levels,
             layout.cells_per_brick,
             layout.transform,
+            layout.scalar_order,
             chunk_cells,
             device.type,
             device.index,
@@ -878,6 +978,7 @@ def _reconstruct_rectangular_spectral_patches(
             approximation_shape,
             layout.channels,
             framing.scale_patch_grids[0][document_index],
+            layout.scalar_order,
         )
 
         details = []
@@ -887,7 +988,6 @@ def _reconstruct_rectangular_spectral_patches(
             detail_patches = scale_values[scale][
                 scale_start : scale_start + scale_tokens
             ]
-            orientation_width = detail_patches.shape[-1] // 3
             detail_shape = (
                 layout.height // (2 ** (layout.levels - scale + 1)),
                 layout.width // (2 ** (layout.levels - scale + 1)),
@@ -895,14 +995,16 @@ def _reconstruct_rectangular_spectral_patches(
             details.append(
                 tuple(
                     _unpatch_plane(
-                        detail_patches[
-                            :,
-                            orientation * orientation_width
-                            : (orientation + 1) * orientation_width,
-                        ],
+                        _detail_patch_orientation(
+                            detail_patches,
+                            orientation,
+                            layout.channels,
+                            layout.scalar_order,
+                        ),
                         detail_shape,
                         layout.channels,
                         framing.scale_patch_grids[scale][document_index],
+                        layout.scalar_order,
                     )
                     for orientation in range(3)
                 )
@@ -933,8 +1035,17 @@ def _unchunk_plane(
     shape: tuple[int, int],
     channels: int,
     cells_per_patch: int,
+    scalar_order: str,
 ) -> torch.Tensor:
     height, width = shape
+    if scalar_order == "cell_major_component_minor":
+        patches = patches.reshape(
+            patches.shape[0],
+            cells_per_patch,
+            channels,
+        ).permute(0, 2, 1).reshape(patches.shape[0], -1)
+    elif scalar_order != "component_major_cell_minor":
+        raise ValueError(f"unknown coefficient scalar order {scalar_order!r}")
     cell_count = height * width
     sequence = (
         patches.reshape(patches.shape[0], channels, cells_per_patch)
@@ -992,23 +1103,25 @@ def _reconstruct_spectral_morton_chunks(
                             shape,
                             layout.channels,
                             patch_cells,
+                            layout.scalar_order,
                         ),
                     )
                 )
             else:
                 level = scale - 1
-                orientation_width = layout.channels * patch_cells
                 scale_bands.append(
                     tuple(
                         _unchunk_plane(
-                            patches[
-                                :,
-                                orientation * orientation_width
-                                : (orientation + 1) * orientation_width,
-                            ],
+                            _detail_patch_orientation(
+                                patches,
+                                orientation,
+                                layout.channels,
+                                layout.scalar_order,
+                            ),
                             _slice_shape(slices[(name, level)]),
                             layout.channels,
                             patch_cells,
+                            layout.scalar_order,
                         )
                         for orientation, name in enumerate(
                             ("lh", "hl", "hh")

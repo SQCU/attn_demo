@@ -147,6 +147,7 @@ class SparseMultiLODDecoding(NamedTuple):
     document_ids: torch.Tensor
     scale_ids: torch.Tensor
     ordinals: torch.Tensor
+    valid_counts: torch.Tensor
     logical_row_count: torch.Tensor
     scale_offsets: torch.Tensor
     scale_document_offsets: torch.Tensor
@@ -180,7 +181,12 @@ class SparseMultiLODForward(NamedTuple):
 
 
 class SparseMultiLODAuxiliaryStates(NamedTuple):
-    """Existing A/B operands and direct fields retained for training evidence."""
+    """Existing A/B operands and direct fields retained for training evidence.
+
+    ``*_estimator_header_states`` are the complete capacity-backed metadata
+    token series.  The matching estimator packed states expose only their
+    ragged device logical token terminal through the execution layout.
+    """
 
     a_estimator_states: torch.Tensor
     b_estimator_states: torch.Tensor

@@ -57,6 +57,7 @@ class _ArchiveRecord(NamedTuple):
     cells_per_brick: int
     transform: str
     ordering: str
+    scalar_order: str
     rendered_text: str | None
     render_parameters_json: str | None
     coefficient_start: int
@@ -130,21 +131,30 @@ def open_source(
     largest_story = 0
     for part_index, path in enumerate(parts):
         with np.load(path, allow_pickle=False) as archive:
+            if "scalar_order" not in archive.files:
+                raise ValueError(
+                    f"coefficient archive {path} has no scalar-order "
+                    "identity and must be rebuilt"
+                )
             transform = str(archive["transform"].item())
             ordering = str(archive["ordering"].item())
+            scalar_order = str(archive["scalar_order"].item())
             cells_per_brick = int(archive["cells_per_brick"].item())
             if (
                 serialization is not None
                 and (
                     transform != serialization.transform
                     or ordering != serialization.ordering
+                    or scalar_order != serialization.scalar_order
                     or cells_per_brick != serialization.cells_per_brick
                 )
             ):
                 raise ValueError(
-                    f"coefficient archive {path} is {transform}/{ordering}, "
+                    f"coefficient archive {path} is {transform}/{ordering}/"
+                    f"{scalar_order}, "
                     "but the model requires "
-                    f"{serialization.transform}/{serialization.ordering}; "
+                    f"{serialization.transform}/{serialization.ordering}/"
+                    f"{serialization.scalar_order}; "
                     f"archive brick width is {cells_per_brick} cells and "
                     "the model requires "
                     f"{serialization.cells_per_brick}"
@@ -197,6 +207,7 @@ def open_source(
                         cells_per_brick=cells_per_brick,
                         transform=transform,
                         ordering=ordering,
+                        scalar_order=scalar_order,
                         rendered_text=(
                             None
                             if rendered_text is None
@@ -243,6 +254,7 @@ def prepare(
             levels=record.levels,
             cells_per_brick=record.cells_per_brick,
             transform=record.transform,
+            scalar_order=record.scalar_order,
         )
         for record in records
     )

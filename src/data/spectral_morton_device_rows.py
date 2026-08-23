@@ -29,6 +29,7 @@ class CountedSpectralHaarRows(NamedTuple):
     coefficient_layout_geometry: torch.Tensor
     channels: int
     cells_per_brick: int
+    scalar_order: str
 
 
 def _brick_scale_values(
@@ -38,29 +39,36 @@ def _brick_scale_values(
     channels: int,
     cells_per_patch: int,
     cells_per_brick: int,
+    scalar_order: str,
 ) -> tuple[torch.Tensor, int]:
     groups = (cells_per_patch + cells_per_brick - 1) // cells_per_brick
     padded_cells = groups * cells_per_brick
-    planes = values.reshape(
-        values.shape[0], orientations, channels, cells_per_patch
-    )
+    if scalar_order == "cell_major_component_minor":
+        planes = values.reshape(
+            values.shape[0], cells_per_patch, orientations, channels
+        ).permute(0, 2, 3, 1)
+    else:
+        planes = values.reshape(
+            values.shape[0], orientations, channels, cells_per_patch
+        )
     if padded_cells != cells_per_patch:
         planes = torch.nn.functional.pad(
             planes, (0, padded_cells - cells_per_patch)
         )
+    grouped = planes.reshape(
+        values.shape[0],
+        orientations,
+        channels,
+        groups,
+        cells_per_brick,
+    )
     rows = (
-        planes.reshape(
-            values.shape[0],
-            orientations,
-            channels,
-            groups,
-            cells_per_brick,
-        )
-        .permute(0, 3, 1, 2, 4)
-        .reshape(
-            values.shape[0] * groups,
-            orientations * channels * cells_per_brick,
-        )
+        grouped.permute(0, 3, 4, 1, 2)
+        if scalar_order == "cell_major_component_minor"
+        else grouped.permute(0, 3, 1, 2, 4)
+    ).reshape(
+        values.shape[0] * groups,
+        orientations * channels * cells_per_brick,
     )
     physical_width = 3 * channels * cells_per_brick
     if rows.shape[1] != physical_width:
@@ -95,6 +103,7 @@ def spectral_morton_chunks_to_counted_haar_rows(
     framing: SpectralPatchFraming | SpectralDecoderGeometry,
     *,
     cells_per_brick: int,
+    scalar_order: str,
 ) -> CountedSpectralHaarRows:
     """Reblock existing device Morton patches without synthesizing an image."""
 
@@ -119,6 +128,7 @@ def spectral_morton_chunks_to_counted_haar_rows(
             channels=channels,
             cells_per_patch=int(cells_per_patch),
             cells_per_brick=cells_per_brick,
+            scalar_order=scalar_order,
         )
         offsets_rows, documents, scales, ordinals = _scale_row_coordinates(
             offsets,
@@ -199,6 +209,7 @@ def spectral_morton_chunks_to_counted_haar_rows(
         coefficient_layout_geometry=geometry,
         channels=channels,
         cells_per_brick=cells_per_brick,
+        scalar_order=scalar_order,
     )
 
 

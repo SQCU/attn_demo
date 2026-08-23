@@ -16,6 +16,8 @@ class CoefficientLayout(NamedTuple):
     ``height`` and ``width`` describe the sampled continuous field and the
     critically sampled coefficient count. They do not type ``bricks`` as a
     raster: the physical axis is Morton rank in a packed Mallat plane.
+    ``scalar_order`` declares whether each brick is historical component-major
+    storage or the cell-major candidate; it is never inferred from a tensor.
     """
 
     height: int
@@ -23,7 +25,8 @@ class CoefficientLayout(NamedTuple):
     channels: int
     levels: int
     cells_per_brick: int
-    transform: str = "cdf97"
+    transform: str
+    scalar_order: str
 
     @property
     def coefficient_count(self) -> int:
@@ -335,10 +338,7 @@ def pack_packed_subbands(
             morton_local_tiles,
         )
         packed_documents.append(
-            morton_tiles.transpose(1, 2).reshape(
-                -1,
-                layout.cells_per_brick * layout.channels,
-            )
+            _pack_morton_tile_scalars(morton_tiles, layout)
         )
     return (
         packed_documents[0]
@@ -509,16 +509,13 @@ def pack_subbands(
             ),
             dim=-1,
         )
-    return sequence.reshape(
+    cells = sequence.reshape(
         *lead,
         layout.channels,
         layout.brick_count,
         layout.cells_per_brick,
-    ).movedim(-2, -3).reshape(
-        *lead,
-        layout.brick_count,
-        layout.brick_width,
-    )
+    ).movedim(-3, -1)
+    return _pack_brick_scalars(cells, layout)
 
 
 def unpack_subbands(
@@ -533,12 +530,8 @@ def unpack_subbands(
         layout.width,
         bricks.device,
     )
-    sequence = bricks.reshape(
-        *lead,
-        layout.brick_count,
-        layout.channels,
-        layout.cells_per_brick,
-    ).movedim(-3, -2).reshape(
+    cells = _unpack_brick_scalars(bricks, layout)
+    sequence = cells.movedim(-1, -3).reshape(
         *lead,
         layout.channels,
         layout.brick_count * layout.cells_per_brick,
@@ -554,3 +547,64 @@ def unpack_subbands(
         layout.levels,
         shape=(layout.height, layout.width),
     )
+
+
+def _pack_morton_tile_scalars(
+    cells: torch.Tensor,
+    layout: CoefficientLayout,
+) -> torch.Tensor:
+    """Flatten one `[brick, cell, channel]` tensor by its declared law."""
+
+    if layout.scalar_order == "component_major_cell_minor":
+        return cells.transpose(-2, -1).reshape(
+            -1,
+            layout.brick_width,
+        )
+    if layout.scalar_order == "cell_major_component_minor":
+        return cells.reshape(-1, layout.brick_width)
+    raise ValueError(f"unknown coefficient scalar order {layout.scalar_order!r}")
+
+
+def _pack_brick_scalars(
+    cells: torch.Tensor,
+    layout: CoefficientLayout,
+) -> torch.Tensor:
+    """Flatten packed `[brick, cell, channel]` values by declared order."""
+
+    if layout.scalar_order == "component_major_cell_minor":
+        return cells.movedim(-1, -2).reshape(
+            *cells.shape[:-3],
+            layout.brick_count,
+            layout.brick_width,
+        )
+    if layout.scalar_order == "cell_major_component_minor":
+        return cells.reshape(
+            *cells.shape[:-3],
+            layout.brick_count,
+            layout.brick_width,
+        )
+    raise ValueError(f"unknown coefficient scalar order {layout.scalar_order!r}")
+
+
+def _unpack_brick_scalars(
+    bricks: torch.Tensor,
+    layout: CoefficientLayout,
+) -> torch.Tensor:
+    """Recover packed `[brick, cell, channel]` values by declared order."""
+
+    lead = bricks.shape[:-2]
+    if layout.scalar_order == "component_major_cell_minor":
+        return bricks.reshape(
+            *lead,
+            layout.brick_count,
+            layout.channels,
+            layout.cells_per_brick,
+        ).movedim(-2, -1)
+    if layout.scalar_order == "cell_major_component_minor":
+        return bricks.reshape(
+            *lead,
+            layout.brick_count,
+            layout.cells_per_brick,
+            layout.channels,
+        )
+    raise ValueError(f"unknown coefficient scalar order {layout.scalar_order!r}")

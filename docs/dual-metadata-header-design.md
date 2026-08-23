@@ -3,6 +3,24 @@
 User-dictated design statement, 2026-08-21. Supersedes every prior
 positional/metadata mechanism description.
 
+## Corrected implementation boundary (2026-08-22)
+
+This document states the intended design; it is not evidence that every
+stated mechanism is integrated.  The landed `metadata_img` carrier is a
+174-token, fixed-width base-256 literal expansion with zero learned-RVQ
+stages, and it emits seven fields rather than a complete framed program.  Its
+360-second M3 campaign failed.  The estimator currently consumes a
+per-document raw-embedding mean, not the ordered token series prescribed
+here.  The public gauge row is always zero on the modeltrue path because no
+caller supplies `gauge_pose` to `prepare_ground_truth_batch`.
+
+The design's removal of additive payload position features is also incomplete
+in the implementation: scale/Morton byte/radix embeddings remain in the field
+path.  Gauge and chirp coefficient demonstrations establish named coefficient
+mechanics only; they do not establish modeltrue learned-token transport,
+recovery, or conditioning.  The following is therefore a specification and
+admission target, not a completion report.
+
 ## The one positional innovation this repository wants
 
 A coefficient indexing scheme that is STRUCTURALLY LEGIBLE UNDER

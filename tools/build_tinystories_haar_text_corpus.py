@@ -161,6 +161,7 @@ def _coefficients(
     *,
     levels: int,
     cells_per_brick: int,
+    scalar_order: str,
     device: torch.device,
 ) -> tuple[np.ndarray, tuple[int, int, int, int]]:
     height, width, channels = (int(value) for value in image.shape)
@@ -183,6 +184,7 @@ def _coefficients(
         levels=levels,
         cells_per_brick=cells_per_brick,
         transform="haar",
+        scalar_order=scalar_order,
     )
     values = terminal_host_array(
         pack_packed_subbands(bands, (layout,)).flatten(),
@@ -239,6 +241,7 @@ def build(configuration_path: Path, device: torch.device) -> Path:
             image,
             levels=int(serialization["levels"]),
             cells_per_brick=int(serialization["cells_per_brick"]),
+            scalar_order=str(serialization["scalar_order"]),
             device=device,
         )
         records.append(
@@ -280,6 +283,7 @@ def build(configuration_path: Path, device: torch.device) -> Path:
             ),
             transform=np.asarray(serialization["transform"]),
             ordering=np.asarray(serialization["ordering"]),
+            scalar_order=np.asarray(serialization["scalar_order"]),
             cells_per_brick=np.asarray(
                 serialization["cells_per_brick"],
                 dtype=np.int32,

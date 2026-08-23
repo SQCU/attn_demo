@@ -1,4 +1,27 @@
-# metadata_img header completion: registrations (frozen before implementation)
+# metadata_img header: frozen registrations and corrected implementation record
+
+## Correction (2026-08-22)
+
+The implementation has landed, but it does not satisfy the completed-header
+claim in the frozen registration below.  It is a three-row, **174-token**
+fixed-width base-256 literal carrier with zero active learned-RVQ stages, not
+a complete learned ragged RVQ token series.  It emits only the first seven
+declared fields; it does not establish that an eighth field is represented.
+
+The 360-second M3 campaign **failed** its registered quality gate.  M3 is not
+evidence that the trained path holds.
+
+The estimator prefix is historically a per-document mean of raw metadata
+embeddings.  That is a bag: it does not retain token, row, or stage order, and
+must not be described as ordered-token-series conditioning.
+
+The public gauge row is physically present but always zero in the modeltrue
+path: no caller supplies `gauge_pose` to `prepare_ground_truth_batch`.
+Likewise, deleting `sparsity_geometry_projection` did not complete the
+positional purge: the field path still base-256/radix-decomposes and embeds
+`(scale, Morton ordinal)`.  These corrections do not erase the landed
+carrier, inventory change, or the frozen expectations; they demote their
+completion interpretation.
 
 Delta 3 of docs/dual-metadata-header-design.md: the metadata_img header
 becomes a complete RVQ token series framing each document's sequence —
@@ -32,7 +55,7 @@ byte-identical after the change: modeltrue_input_gray.mp4 = 963,005 B,
 modeltrue_input_iso.mp4 = 808,148 B (the header change must not touch
 the coefficient serialization).
 
-M3 (trained path holds): the 360s probe
+M3 (trained path holds; **FAILED in the corrected record above**): the 360s probe
 (configs/sit_sparse_multilod_rvq_overfit_2min.json) under the
 tokenized header lands in the post-purge band: GT >= 0.985, a_only >=
 0.91 (mean over 8 draws), b_only/public reported per rate bucket with

@@ -251,6 +251,10 @@ def _sample_representative_route(
     model = cast(Mapping[str, object], configuration["model"])
     field_config = cast(Mapping[str, object], model["epsilon_ztc_field"])
     metadata = cast(Mapping[str, object], model["metadata_rvq"])
+    serialization = cast(
+        Mapping[str, object], model["coefficient_serialization"]
+    )
+    scalar_order = str(serialization["scalar_order"])
     sample_keys = tuple(6_000_000 + index for index in range(document_count))
     staged = data_module.acquire_coefficient_program(document_count)
     staged.sample_ids.copy_(torch.tensor(sample_keys, dtype=torch.int64))
@@ -346,9 +350,11 @@ def _sample_representative_route(
         coefficients,
         requested_scales,
         maximum_edge=metric_side,
+        scalar_order=scalar_order,
     )
     truncations = sparse_haar_prefix_device_view_from_rows(
         values=truncated_values,
+        valid_counts=coefficients.valid_counts,
         ordinals=coefficients.ordinals,
         logical_row_count=coefficients.logical_row_count,
         scale_document_offsets=coefficients.scale_document_offsets,
@@ -360,6 +366,7 @@ def _sample_representative_route(
         channels=coefficients.channels,
         cells_per_brick=coefficients.cells_per_brick,
         maximum_edge=metric_side,
+        scalar_order=scalar_order,
     )
     evaluation = resolve_evaluation_configuration(
         cast(Mapping[str, object], configuration["evaluation"]),

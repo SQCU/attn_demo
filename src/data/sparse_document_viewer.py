@@ -104,6 +104,7 @@ def _add_sparse_scale(
     column_coordinates: np.ndarray,
     values: np.ndarray,
     ordinals: np.ndarray,
+    valid_counts: np.ndarray,
     *,
     height: int,
     width: int,
@@ -111,6 +112,7 @@ def _add_sparse_scale(
     scale: int,
     channels: int,
     cells_per_brick: int,
+    scalar_order: str,
 ) -> None:
     exponent = levels if scale <= 1 else levels - scale + 1
     span = 1 << max(exponent, 0)
@@ -137,19 +139,27 @@ def _add_sparse_scale(
         np.arange(ordinals.shape[0], dtype=np.int64)[:, None],
         (ordinals.shape[0], cells_per_brick),
     ).reshape(-1)[live_cells]
+    brick_valid_counts = np.repeat(valid_counts, cells_per_brick)[live_cells]
     normalization = np.float32(1.0 / span)
     for index in range(cell_ranks.shape[0]):
         source_row = brick_rows[index]
         cell = brick_cells[index]
+        valid_count = brick_valid_counts[index]
         top = int(cell_rows[index]) * span
         left = int(cell_columns[index]) * span
         bottom = min(top + span, height)
         right = min(left + span, width)
         if scale == 0:
+            columns = (
+                cell * channels + np.arange(channels)
+                if scalar_order == "cell_major_component_minor"
+                else np.arange(channels) * cells_per_brick + cell
+            )
             coefficient = values[
                 source_row,
-                np.arange(channels) * cells_per_brick + cell,
+                columns,
             ]
+            coefficient = np.where(columns < valid_count, coefficient, 0.0)
             _add_rectangle(
                 output,
                 row_coordinates,
@@ -164,12 +174,31 @@ def _add_sparse_scale(
         half = span >> 1
         detail = np.stack(
             tuple(
-                values[
-                    source_row,
-                    orientation * channels * cells_per_brick
-                    + np.arange(channels) * cells_per_brick
-                    + cell,
-                ]
+                np.where(
+                    (
+                        cell * (3 * channels)
+                        + orientation * channels
+                        + np.arange(channels)
+                        if scalar_order == "cell_major_component_minor"
+                        else orientation * channels * cells_per_brick
+                        + np.arange(channels) * cells_per_brick
+                        + cell
+                    )
+                    < valid_count,
+                    values[
+                        source_row,
+                        (
+                            cell * (3 * channels)
+                            + orientation * channels
+                            + np.arange(channels)
+                            if scalar_order == "cell_major_component_minor"
+                            else orientation * channels * cells_per_brick
+                            + np.arange(channels) * cells_per_brick
+                            + cell
+                        ),
+                    ],
+                    0.0,
+                )
                 for orientation in range(3)
             ),
             axis=0,
@@ -199,11 +228,13 @@ def export_sparse_haar_prefix_arrays(
     document_ids: torch.Tensor,
     scale_ids: torch.Tensor,
     ordinals: torch.Tensor,
+    valid_counts: torch.Tensor,
     logical_row_count: torch.Tensor,
     coefficient_layout_geometry: torch.Tensor,
     *,
     complete_scale_counts: Sequence[int],
     maximum_edge: int,
+    scalar_order: str,
 ) -> dict[int, tuple[np.ndarray, ...]]:
     """Synthesize requested complete-scale prefixes at the display boundary.
 
@@ -218,6 +249,7 @@ def export_sparse_haar_prefix_arrays(
     host_documents = terminal_host_array(document_ids[:row_count])
     host_scales = terminal_host_array(scale_ids[:row_count])
     host_ordinals = terminal_host_array(ordinals[:row_count])
+    host_valid_counts = terminal_host_array(valid_counts[:row_count])
     geometries = terminal_host_array(coefficient_layout_geometry)
     requested = tuple(sorted(set(int(value) for value in complete_scale_counts)))
     exported = {rate: [] for rate in requested}
@@ -247,12 +279,14 @@ def export_sparse_haar_prefix_arrays(
                     column_coordinates,
                     host_values[selected],
                     host_ordinals[selected],
+                    host_valid_counts[selected],
                     height=height,
                     width=width,
                     levels=levels,
                     scale=scale,
                     channels=channels,
                     cells_per_brick=cells_per_brick,
+                    scalar_order=scalar_order,
                 )
             rate = scale + 1
             while next_rate < len(requested) and requested[next_rate] == rate:

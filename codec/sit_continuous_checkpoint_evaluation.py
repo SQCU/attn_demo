@@ -34,6 +34,7 @@ from src.data import (
 from src.data.sparse_haar_device_view import (
     sparse_haar_prefix_device_view_from_rows,
 )
+from src.data.image_serialization import ImageCoefficientSerialization
 from src.data.spectral_morton_device_rows import (
     spectral_morton_chunks_to_counted_haar_rows,
 )
@@ -139,16 +140,21 @@ def evaluate_checkpoint_envelope(
         ROOT / str(evaluation["output_directory"]) / output_name
     )
     output_directory.mkdir(parents=True, exist_ok=True)
-    cells_per_brick = references.layouts[0].cells_per_brick
+    serialization = cast(
+        ImageCoefficientSerialization,
+        training_context["serialization"],
+    )
     target_rows = spectral_morton_chunks_to_counted_haar_rows(
         cast(tuple[torch.Tensor, ...], training_context["target_scale_values"]),
         decoder_geometry,
-        cells_per_brick=cells_per_brick,
+        cells_per_brick=serialization.cells_per_brick,
+        scalar_order=serialization.scalar_order,
     )
     reconstruction_rows = spectral_morton_chunks_to_counted_haar_rows(
         output.decoding.scale_values,
         decoder_geometry,
-        cells_per_brick=cells_per_brick,
+        cells_per_brick=serialization.cells_per_brick,
+        scalar_order=serialization.scalar_order,
     )
     metric_side = int(evaluation["device_metric_side"])
     rate_tensor = torch.tensor(rates, dtype=torch.int64, device=device)
@@ -157,6 +163,7 @@ def evaluate_checkpoint_envelope(
     metric_started.record()
     target_view = sparse_haar_prefix_device_view_from_rows(
         values=target_rows.values,
+        valid_counts=target_rows.valid_counts,
         ordinals=target_rows.ordinals,
         logical_row_count=target_rows.logical_row_count,
         scale_document_offsets=target_rows.scale_document_offsets,
@@ -168,9 +175,11 @@ def evaluate_checkpoint_envelope(
         channels=target_rows.channels,
         cells_per_brick=target_rows.cells_per_brick,
         maximum_edge=metric_side,
+        scalar_order=serialization.scalar_order,
     )
     reconstruction_view = sparse_haar_prefix_device_view_from_rows(
         values=reconstruction_rows.values,
+        valid_counts=reconstruction_rows.valid_counts,
         ordinals=reconstruction_rows.ordinals,
         logical_row_count=reconstruction_rows.logical_row_count,
         scale_document_offsets=reconstruction_rows.scale_document_offsets,
@@ -182,6 +191,7 @@ def evaluate_checkpoint_envelope(
         channels=reconstruction_rows.channels,
         cells_per_brick=reconstruction_rows.cells_per_brick,
         maximum_edge=metric_side,
+        scalar_order=serialization.scalar_order,
     )
     scale_counts = torch.stack(
         tuple(

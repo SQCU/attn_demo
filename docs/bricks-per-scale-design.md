@@ -40,12 +40,16 @@ C is absorbed by matrix width. REJECTED: the earlier phi/sum-pool
 permutation-invariant over cells and therefore deletes intra-brick
 spatial arrangement (the amax mistake in embedding form).
 
-Planar-wart scope, sharpened: dense matrices are permutation-blind, so
-feature order is irrelevant at the dense-embedding level. Layout
-matters ONLY on structured paths — 2:4 sparsity tiles, blockwise
-fp4/fp8 scales, factorized banks — where correlated features (one
-cell's C values) must share tiles: feed cell-major there. One ordering
-argument at the projection boundary; no archive changes.
+Planar-wart scope, corrected: a dense projection of a **full** row is
+permutation-equivalent: permuting the scalar columns and applying the inverse
+permutation to its weights preserves the function.  That equivalence does not
+hold for a counted partial row whose ABI selects the `column < valid_count`
+prefix, nor for structured paths — 2:4 sparsity tiles, blockwise fp4/fp8
+scales, or factorized banks.  In those cases scalar order determines which
+values are live or share a structure.  Cell-major is consequently an explicit
+candidate for partial valid-prefix and structured projections; planar remains
+the reference until the admission campaign is complete.  This is a layout
+contract correction, not an archive reinterpretation.
 
 ## Campaign (queued after the in-flight purge/sweep agent reports)
 

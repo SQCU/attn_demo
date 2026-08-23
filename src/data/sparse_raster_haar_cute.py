@@ -246,6 +246,7 @@ class RasterHaarPass:
         channels: int,
         row_width: int,
         write_values: bool,
+        cell_major: bool,
     ) -> None:
         self.work_capacity = work_capacity
         self.document_capacity = document_capacity
@@ -254,6 +255,7 @@ class RasterHaarPass:
         self.channels = channels
         self.row_width = row_width
         self.write_values = write_values
+        self.cell_major = cell_major
 
     @cute.jit
     def __call__(
@@ -431,17 +433,26 @@ class RasterHaarPass:
                     retained = retained or magnitude > threshold
                 if self.write_values and destination_row >= 0:
                     cell = local_cell - ordinal * Int64(self.cells_per_brick)
-                    column = (
-                        channel * Int64(self.cells_per_brick) + cell
-                        if scale == 0
-                        else (
-                            (orientation - Int64(1))
+                    column = cell * Int64(self.channels) + channel
+                    if scale != 0:
+                        column = (
+                            cell * Int64(3 * self.channels)
+                            + (orientation - Int64(1))
                             * Int64(self.channels)
                             + channel
                         )
-                        * Int64(self.cells_per_brick)
-                        + cell
-                    )
+                    if not self.cell_major:
+                        column = (
+                            channel * Int64(self.cells_per_brick) + cell
+                            if scale == 0
+                            else (
+                                (orientation - Int64(1))
+                                * Int64(self.channels)
+                                + channel
+                            )
+                            * Int64(self.cells_per_brick)
+                            + cell
+                        )
                     output_values[destination_row, column] = value
                 component = component + Int64(1)
             reduction[thread] = Float32(1.0 if retained else 0.0)
@@ -539,17 +550,27 @@ class RasterHaarPass:
                             brick_retained or magnitude > threshold
                         )
                         if self.write_values and destination_row >= 0:
-                            column = (
-                                channel * Int64(self.cells_per_brick) + cell
-                                if scale == 0
-                                else (
-                                    (orientation - Int64(1))
+                            column = cell * Int64(self.channels) + channel
+                            if scale != 0:
+                                column = (
+                                    cell * Int64(3 * self.channels)
+                                    + (orientation - Int64(1))
                                     * Int64(self.channels)
                                     + channel
                                 )
-                                * Int64(self.cells_per_brick)
-                                + cell
-                            )
+                            if not self.cell_major:
+                                column = (
+                                    channel * Int64(self.cells_per_brick)
+                                    + cell
+                                    if scale == 0
+                                    else (
+                                        (orientation - Int64(1))
+                                        * Int64(self.channels)
+                                        + channel
+                                    )
+                                    * Int64(self.cells_per_brick)
+                                    + cell
+                                )
                             output_values[destination_row, column] = value
                     component = component + Int64(1)
                 cell = cell + Int64(1)
@@ -677,6 +698,7 @@ def _compile_raster_haar_pass(
     channels: int,
     row_width: int,
     write_values: bool,
+    cell_major: bool,
 ):
     pointers = fake_tensor(Int64, (document_capacity,))
     sizes = fake_tensor(Int64, (document_capacity, 2))
@@ -697,6 +719,7 @@ def _compile_raster_haar_pass(
             channels,
             row_width,
             write_values,
+            cell_major,
         ),
         pointers,
         sizes,
@@ -799,6 +822,7 @@ def raster_haar_significant_keys_out(
     input_scale: float,
     cells_per_brick: int,
     channels: int,
+    cell_major: bool,
 ) -> None:
     row_width = output_values.shape[1]
     compiled = _compile_raster_haar_pass(
@@ -810,6 +834,7 @@ def raster_haar_significant_keys_out(
         channels,
         row_width,
         False,
+        cell_major,
     )
     required_work_capacity.zero_()
     output_count.zero_()
@@ -864,6 +889,7 @@ def raster_haar_retained_values_out(
     input_scale: float,
     cells_per_brick: int,
     channels: int,
+    cell_major: bool,
 ) -> None:
     compiled = _compile_raster_haar_pass(
         _cute_dtype(output_values.dtype),
@@ -874,6 +900,7 @@ def raster_haar_retained_values_out(
         channels,
         output_values.shape[1],
         True,
+        cell_major,
     )
     compiled(
         raster_pointers,
@@ -901,4 +928,3 @@ __all__ = [
     "raster_haar_retained_values_out",
     "raster_haar_significant_keys_out",
 ]
-

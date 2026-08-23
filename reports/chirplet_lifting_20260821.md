@@ -1,5 +1,18 @@
 # 2-D chirplet gauged lifting: registered predictions and results
 
+## Integration correction (2026-08-22)
+
+The registered and scored material below is evidence for chirplet coefficient
+mechanics and named ablations, including its refutations and degenerate
+operating points.  It is not evidence of modeltrue chirp-token integration.
+No result here establishes that a source-owned chirp/gauge program is emitted
+as learned metadata tokens, supplied to modeltrue estimator conditioning, or
+recovered from those tokens for synthesis.  In particular, the modeltrue
+public gauge row remains zero when no caller supplies `gauge_pose` to
+`prepare_ground_truth_batch`.  Preserve the P-C3/P-C4/P-C6 adverse verdicts
+as limits on the mechanism rather than promoting the inventory demonstrations
+to integration evidence.
+
 Construction: 2-D chirplet gauged lifting = (exact pose gauge:
 Paeth three-shear + signed-permutation quarter turn, hoisted to
 src/data/gauged_lifting_2d.py) composed with (1-D chirp-gauged lifting
@@ -65,7 +78,7 @@ frozen as registered)
 | P-C3c | CONFIRMED | tone(no DC root)/identity 1202x (registered >=2x) |
 | P-C4 numeric | letter-confirmed, substance-degenerate | ratio 1.49e22, beats-fraction 1.00 — but oracle mid-anchor budget (mean 4808/21840 cells) drops nothing (gauged MSE 1.0e-30) and identity is also near-exact (1.5e-8); no rate pressure exists at this operating point |
 | P-C4 visual | REFUTED | kymographs viewed: ztc_identity and ztc_gauged indistinguishable from gt; no axis-aligned shatter anywhere |
-| P-C5 | CONFIRMED | identical module inventory (project_scale_values -> backbone -> latent_projection -> latent_embedding -> metadata_embedding -> forward_packed_content -> patch-output bank), zero mechanism changes; 192-frame video rendered |
+| P-C5 | CONFIRMED for coefficient-mechanics/inventory flow only | identical module inventory (project_scale_values -> backbone -> latent_projection -> latent_embedding -> metadata_embedding -> forward_packed_content -> patch-output bank), zero mechanism changes; 192-frame video rendered; not modeltrue learned-token integration |
 
 ## Mechanism corrections the refutations force
 

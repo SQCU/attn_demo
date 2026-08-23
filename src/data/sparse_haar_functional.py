@@ -59,6 +59,7 @@ def _scatter_sparse_point_haar_kernel(
     maximum_morton_bit_count,
     CELLS_PER_BRICK: tl.constexpr,
     CHANNELS: tl.constexpr,
+    CELL_MAJOR: tl.constexpr,
     ROW_WIDTH: tl.constexpr,
     BLOCK: tl.constexpr,
 ):
@@ -135,17 +136,23 @@ def _scatter_sparse_point_haar_kernel(
                 mask=live,
                 other=0.0,
             ).to(tl.float32) * inverse_span
-            approximation_column = channel * CELLS_PER_BRICK + cell
+            approximation_column = tl.where(
+                CELL_MAJOR,
+                cell * CHANNELS + channel,
+                channel * CELLS_PER_BRICK + cell,
+            )
             value = tl.where(
                 (scale == 0) & (output_column == approximation_column),
                 source,
                 value,
             )
             for orientation in range(3):
-                detail_column = (
+                detail_column = tl.where(
+                    CELL_MAJOR,
+                    cell * (3 * CHANNELS) + orientation * CHANNELS + channel,
                     orientation * CHANNELS * CELLS_PER_BRICK
                     + channel * CELLS_PER_BRICK
-                    + cell
+                    + cell,
                 )
                 sign = tl.where(
                     orientation == 0,
@@ -660,6 +667,7 @@ def scatter_sparse_point_haar_contributions(
     scale_capacity: int,
     cells_per_brick: int,
     maximum_morton_bit_count: int,
+    scalar_order: str,
 ) -> None:
     """Scatter sparse spatial deltas directly to every affected Haar band."""
 
@@ -691,6 +699,7 @@ def scatter_sparse_point_haar_contributions(
         maximum_morton_bit_count,
         CELLS_PER_BRICK=cells_per_brick,
         CHANNELS=point_values.shape[1],
+        CELL_MAJOR=scalar_order == "cell_major_component_minor",
         ROW_WIDTH=output_values.shape[1],
         BLOCK=128,
     )

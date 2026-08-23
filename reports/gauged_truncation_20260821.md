@@ -1,5 +1,17 @@
 # Gauged truncation demonstration: registration and results
 
+## Integration correction (2026-08-22)
+
+This report demonstrates coefficient-space gauged lifting, truncation, and a
+real-AE inventory path.  It does **not** demonstrate modeltrue gauge-token
+integration.  In the modeltrue sparse path, `gauge_pose` is not supplied to
+`prepare_ground_truth_batch`; the public gauge row is consequently always
+zero.  The receipt-level gauge metadata described below is evidence for the
+mechanics demonstration, not evidence that a source-owned gauge program was
+learned-tokenized, transported to modeltrue estimators, recovered for
+synthesis, or used for conditioning.  P-G1's refutation remains controlling
+adverse evidence.
+
 ## Registered predictions (committed BEFORE any run, 2026-08-21)
 
 Baseline facts on record: identity-basis mid-anchor retained rows swing
@@ -44,7 +56,7 @@ exactly in the curved (off-pose) trajectory regions; gauged-budget is
 near-indistinguishable from gt through the whole schedule at the same
 row budget — degradation tracks the content's pose, as registered.
 
-**P-G3: CONFIRMED.** Gauged documents flow through run_realae with the
+**P-G3: CONFIRMED for the stated mechanics demonstration only.** Gauged documents flow through run_realae with the
 IDENTICAL module inventory (the run_realae docstring inventory:
 project_scale_values -> IndependentInputProjectionBank, backbone,
 latent_projection, decoder.latent_embedding, metadata_embedding,
@@ -53,7 +65,8 @@ accommodation — the gauged mode touches only data-boundary image ops
 (canonicalize pre-analysis, invert post-synthesis). Output is the same
 init-contractive speckle class (brightness mean 5.1e-4). The gauge
 program (theta, shear per frame, 192 entries) rides as header-operand
-metadata in the receipt, not in any payload.
+metadata in the receipt, not in any payload.  This is not modeltrue learned
+token transport (see the integration correction above).
 
 **Video inventory (ws-2 ffmpeg/x264):** gt 963,005; ztc_identity_mideps
 963,472; ztc_gauged_mideps 964,363; ztc_identity_budget 426,246 (heavy

@@ -60,7 +60,11 @@ def _route_document_offsets_kernel(
     )
     tl.store(
         field_document_offsets + document,
-        content + document,
+        content + tl.load(
+            metadata_token_offsets + document,
+            mask=document <= DOCUMENTS,
+            other=0,
+        ).to(tl.int64),
         mask=document <= DOCUMENTS,
     )
 
@@ -103,7 +107,7 @@ def _sparse_encoder_prefix_kernel(
         metadata_token_offsets + DOCUMENTS
     ).to(tl.int64)
     metadata_terminal = route_terminal + metadata_literal_count
-    field_terminal = content_terminal + DOCUMENTS
+    field_terminal = content_terminal + metadata_literal_count
     first = tl.program_id(0) == 0
     tl.store(
         route_literal_terminal,
@@ -115,7 +119,7 @@ def _sparse_encoder_prefix_kernel(
         metadata_literal_count,
         mask=first,
     )
-    tl.store(field_literal_terminal, DOCUMENTS, mask=first)
+    tl.store(field_literal_terminal, metadata_literal_count, mask=first)
     tl.store(content_logical_terminal, content_terminal, mask=first)
     tl.store(route_logical_terminal, route_terminal, mask=first)
     tl.store(metadata_logical_terminal, metadata_terminal, mask=first)
@@ -207,7 +211,11 @@ def _sparse_encoder_prefix_kernel(
         )
         tl.store(
             field_continuous_positions + rows,
-            rows + documents + 1,
+            rows + tl.load(
+                metadata_token_offsets + documents + 1,
+                mask=live,
+                other=0,
+            ).to(tl.int64),
             mask=live,
         )
         content_start_row += row_step
@@ -256,25 +264,35 @@ def _sparse_encoder_prefix_kernel(
             DOCUMENT_BITS,
         )
         starts = tl.load(
-            content_offsets + documents,
+            field_document_offsets + documents,
             mask=live,
             other=0,
-        ).to(tl.int64) + documents
+        ).to(tl.int64)
         tl.store(field_local_ordinals + rows, rows - starts, mask=live)
         field_start_row += row_step
 
     field_literal_start_row = row_start
-    while field_literal_start_row < DOCUMENTS:
+    while field_literal_start_row < metadata_literal_count:
         rows = field_literal_start_row + lanes
-        live = rows < DOCUMENTS
-        content_header = tl.load(
-            content_offsets + rows,
+        live = rows < metadata_literal_count
+        documents = packed_document_id_from_offsets(
+            metadata_token_offsets,
+            rows,
+            DOCUMENTS,
+            DOCUMENT_BITS,
+        )
+        field_start = tl.load(
+            field_document_offsets + documents,
             mask=live,
             other=0,
         ).to(tl.int64)
         tl.store(
             field_literal_positions + rows,
-            content_header + rows,
+            field_start + rows - tl.load(
+                metadata_token_offsets + documents,
+                mask=live,
+                other=0,
+            ).to(tl.int64),
             mask=live,
         )
         field_literal_start_row += row_step
@@ -286,16 +304,18 @@ def allocate_sparse_encoder_prefix_tensors(
     content_row_count: int,
     document_count: int,
     route_rows_per_document: int,
-    metadata_rows_per_document: int,
+    metadata_token_capacity_per_document: int,
 ) -> SparseEncoderPrefixLayouts:
     """Allocate one stable prefix carrier outside the model forward."""
 
     device = reference.device
     route_literal_rows = document_count * route_rows_per_document
-    metadata_literal_rows = document_count * metadata_rows_per_document
+    metadata_literal_rows = (
+        document_count * metadata_token_capacity_per_document
+    )
     route_rows = content_row_count + route_literal_rows
     metadata_rows = route_rows + metadata_literal_rows
-    field_rows = content_row_count + document_count
+    field_rows = content_row_count + metadata_literal_rows
 
     def vector(length: int) -> torch.Tensor:
         return torch.empty(length, dtype=torch.int64, device=device)
@@ -310,7 +330,7 @@ def allocate_sparse_encoder_prefix_tensors(
     metadata_continuous_positions = vector(route_rows)
     field_document_offsets = vector(document_count + 1)
     field_local_ordinals = vector(field_rows)
-    field_literal_positions = vector(document_count)
+    field_literal_positions = vector(metadata_literal_rows)
     field_continuous_positions = vector(content_row_count)
     composed_content_positions = vector(content_row_count)
     return SparseEncoderPrefixLayouts(
