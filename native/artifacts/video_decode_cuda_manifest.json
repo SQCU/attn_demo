@@ -2,7 +2,7 @@
   "artifacts": {
     "linux-x86_64-torch2.13.0-cu13.0-cxx11abi1": {
       "path": "video-decode-linux-x86_64-torch2.13.0-cu13.0-cxx11abi1.so",
-      "sha256": "bcf3589c4b273f0feddce1c51a220cf737d042699ef51222f45206f9c5c4b5e2"
+      "sha256": "ea166b41060a2dd659750829c3785ddc9390a537300844f74d90b547a03db064"
     }
   },
   "format": "video_decode_cuda_aot_v1"
