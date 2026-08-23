@@ -108,19 +108,7 @@ def stage_video_sparse_sample_superwindow(
         resident.program, reference_workspace
     )
     workspace = (
-        allocate_avc_sparse_sample_workspace(
-            query.queries,
-            packet_capacity=packet_capacity,
-            macroblocks_per_packet=(
-                corpus.maximum_macroblock_width
-                * corpus.maximum_macroblock_height
-            ),
-            maximum_macroblock_height=corpus.maximum_macroblock_height,
-            maximum_macroblock_width=corpus.maximum_macroblock_width,
-            demand_capacity=(
-                resident.program.demand_access_unit_offsets.shape[0] - 1
-            ),
-        )
+        allocate_avc_sparse_sample_workspace(query.queries)
         if prior is None
         else prior.workspace
     )

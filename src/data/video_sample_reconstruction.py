@@ -16,35 +16,22 @@ from .video_serial_ring import AvcScheduledVideoProgram
 class AvcMacroblockSampleRelation(NamedTuple):
     values: torch.Tensor
     states: torch.Tensor
-    demand_status: torch.Tensor
+    status: torch.Tensor
     resident_worker_blocks: int
-    maximum_cluster_blocks: int
 
 
 def allocate_avc_macroblock_sample_relation(
     queries: AvcMomentQueryWorkspace,
-    *,
-    demand_capacity: int,
 ) -> AvcMacroblockSampleRelation:
     capacity = queries.relation.unique_macroblock_keys.shape[0]
     device = queries.relation.unique_macroblock_keys.device
     return AvcMacroblockSampleRelation(
         values=torch.empty(capacity, 384, dtype=torch.uint8, device=device),
         states=torch.empty(capacity, dtype=torch.uint8, device=device),
-        demand_status=torch.empty(
-            demand_capacity,
-            dtype=torch.int32,
-            device=device,
-        ),
+        status=torch.empty((), dtype=torch.int32, device=device),
         resident_worker_blocks=int(
             torch.ops.attn_demo_video_cuda
             .avc_sparse_sample_reconstruction_worker_blocks(
-                queries.relation.unique_macroblock_keys
-            )
-        ),
-        maximum_cluster_blocks=int(
-            torch.ops.attn_demo_video_cuda
-            .avc_sparse_sample_reconstruction_cluster_blocks(
                 queries.relation.unique_macroblock_keys
             )
         ),
@@ -64,18 +51,15 @@ def reconstruct_avc_macroblock_samples_out(
     decoded = program.decoded
     relation = queries.relation
     metadata = decoded.prediction_metadata
-    demand_count = program.demand_access_unit_offsets.shape[0] - 1
     torch.ops.attn_demo_video_cuda.reconstruct_avc_sparse_samples_out(
-        schedule.demand_epoch_offsets[:demand_count + 1],
+        schedule.epoch_count,
         relation.unique_count,
         relation.unique_macroblock_keys,
         relation.unique_sample_requirements,
         queries.identity_hash_keys,
         queries.identity_hash_rows,
-        schedule.epoch_keys,
         schedule.epoch_offsets,
-        schedule.wave_rows,
-        schedule.wave_count,
+        schedule.task_rows,
         decoded.topology.macroblocks_per_packet,
         image_sizes,
         decoded.topology.macroblocks,
@@ -93,10 +77,8 @@ def reconstruct_avc_macroblock_samples_out(
         residuals.values,
         output.values,
         output.states,
-        output.demand_status[:demand_count],
+        output.status,
         output.resident_worker_blocks,
-        output.maximum_cluster_blocks,
-        schedule.maximum_wave_population,
     )
     return output
 
