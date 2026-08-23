@@ -320,6 +320,10 @@ def statistics(source, coefficients, document_row_counts):
             window.sample.workspace.samples.completed_task_count
             for window in windows
         )).sum(),
+        video_sample_status=torch.stack(tuple(
+            window.sample.workspace.samples.status
+            for window in windows
+        )).max(),
         video_reference_status=torch.stack(tuple(
             window.sample.reference.references.demand_status.max()
             for window in windows
@@ -329,6 +333,15 @@ def statistics(source, coefficients, document_row_counts):
             for window in windows
         )).max(),
     )
+    publications = tuple(
+        publication for publication in source.publication_slots
+        if publication is not None
+    )
+    if publications:
+        output["video_moment_status"] = torch.stack(tuple(
+            publication.execution.scratch.moments.status
+            for publication in publications
+        )).max()
     return output
 
 
