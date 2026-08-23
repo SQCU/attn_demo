@@ -13,7 +13,7 @@ from .device_transition_program import (
 from .video_macroblock_residual import AvcMacroblockResidualRelation
 from .video_moment_query import AvcMomentQueryWorkspace
 from .video_reference_program import AvcReferenceProgramRelation
-from .video_sample_schedule import AvcSampleScheduleRelation
+from .video_sample_dependency_graph import AvcSampleDependencyGraph
 from .video_serial_ring import AvcScheduledVideoProgram
 
 
@@ -22,6 +22,8 @@ class AvcMacroblockSampleRelation(NamedTuple):
     states: torch.Tensor
     status: torch.Tensor
     transitions: DeviceTransitionWorkspace
+    live_task_count: torch.Tensor
+    completed_task_count: torch.Tensor
     resident_worker_blocks: int
 
 
@@ -33,10 +35,12 @@ def allocate_avc_macroblock_sample_relation(
     return AvcMacroblockSampleRelation(
         values=torch.empty(capacity, 384, dtype=torch.uint8, device=device),
         states=torch.empty(capacity, dtype=torch.uint8, device=device),
-        status=torch.empty((), dtype=torch.int32, device=device),
+        status=queries.relation.status,
         transitions=allocate_device_transition_workspace(
             torch.empty(2 * capacity, dtype=torch.int64, device=device)
         ),
+        live_task_count=torch.empty((), dtype=torch.int64, device=device),
+        completed_task_count=torch.empty((), dtype=torch.int64, device=device),
         resident_worker_blocks=int(
             torch.ops.attn_demo_video_cuda
             .avc_sparse_sample_reconstruction_worker_blocks(
@@ -49,7 +53,7 @@ def allocate_avc_macroblock_sample_relation(
 def reconstruct_avc_macroblock_samples_out(
     program: AvcScheduledVideoProgram,
     queries: AvcMomentQueryWorkspace,
-    schedule: AvcSampleScheduleRelation,
+    graph: AvcSampleDependencyGraph,
     references: AvcReferenceProgramRelation,
     residuals: AvcMacroblockResidualRelation,
     image_sizes: torch.Tensor,
@@ -61,7 +65,6 @@ def reconstruct_avc_macroblock_samples_out(
     metadata = decoded.prediction_metadata
     transitions = output.transitions
     torch.ops.attn_demo_video_cuda.reconstruct_avc_sparse_samples_out(
-        schedule.ordered_unique_rows,
         relation.unique_count,
         relation.unique_macroblock_keys,
         relation.unique_sample_requirements,
@@ -82,6 +85,9 @@ def reconstruct_avc_macroblock_samples_out(
         references.frame_poc,
         references.frame_long_term,
         residuals.values,
+        graph.successor_offsets,
+        graph.successors,
+        graph.task_indegrees,
         output.values,
         output.states,
         output.status,
@@ -91,6 +97,8 @@ def reconstruct_avc_macroblock_samples_out(
         transitions.queue_tail,
         transitions.outstanding_count,
         transitions.complete,
+        output.live_task_count,
+        output.completed_task_count,
         output.resident_worker_blocks,
     )
     return output

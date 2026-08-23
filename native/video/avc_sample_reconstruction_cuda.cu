@@ -1,6 +1,5 @@
 #include "avc_macroblock_deblocking_cuda.cuh"
 #include "avc_macroblock_prediction_cuda.cuh"
-#include "avc_prediction_dependency_geometry_cuda.cuh"
 #include "avc_program_cuda.cuh"
 #include "avc_sparse_sample_storage_cuda.cuh"
 #include "device_transition_program.cuh"
@@ -28,43 +27,11 @@ struct AvcReconstructionShared {
   std::uint8_t inter_windows[2 * kAvcInterReferenceWindowSamples];
 };
 
-struct AvcDependencyReadiness {
-  AvcSparseSampleStorage storage;
-  bool ready;
-
-  __device__ inline void emit(
-      std::int64_t packet,
-      int row,
-      int column,
-      int requirement) {
-    if (!ready) return;
-    if (packet < 0 || packet >= storage.packet_capacity) {
-      atomicCAS(storage.status,0,4);
-      return;
-    }
-    const int image_height = storage.image_sizes[packet * 2];
-    const int image_width = storage.image_sizes[packet * 2 + 1];
-    const int macroblock_height = (image_height + 15) >> 4;
-    const int macroblock_width = (image_width + 15) >> 4;
-    if (row < 0 || row >= macroblock_height ||
-        column < 0 || column >= macroblock_width) {
-      return;
-    }
-    const std::int64_t unique = avc_sample_storage_row(
-        storage,packet,row * macroblock_width + column);
-    const int required_state =
-        (requirement & kAvcDeblockedSamples) != 0 ? 2 : 1;
-    ready = unique >= 0 && unique < storage.unique_capacity &&
-        storage.states[unique] >= required_state;
-  }
-};
-
 struct AvcSparseReconstructionProgram {
   static constexpr int kThreads = kAvcReconstructionThreads;
   static constexpr int kWorkerBlocks = 1;
   static constexpr int kCohortThreads = kAvcReconstructionThreads;
 
-  const std::int64_t* ordered_unique_rows;
   AvcSparseSampleStorage storage;
   AvcSamplePredictionMetadata metadata;
   const AvcPredictionProgramRow* predictions;
@@ -72,96 +39,17 @@ struct AvcSparseReconstructionProgram {
   const AvcTransformProgramRow* transforms;
   std::int64_t transform_capacity;
   const std::int16_t* residuals;
+  const std::int64_t* successor_offsets;
+  const std::int32_t* successors;
+  std::int32_t* task_indegrees;
+  std::int64_t* completed_task_count;
 
   __device__ inline std::int64_t initial_row(std::int64_t slot) const {
-    return (ordered_unique_rows[slot >> 1] << 1) | (slot & 1);
+    return slot;
   }
 
   __device__ inline void initialize(std::int64_t) const {}
   __device__ inline void initialize_control() const {}
-
-  __device__ inline bool predeblock_ready(
-      std::int64_t packet,
-      int address,
-      const AvcMacroblockTopologyRow& macroblock) const {
-    const int image_height = storage.image_sizes[packet * 2];
-    const int image_width = storage.image_sizes[packet * 2 + 1];
-    const int macroblock_width = (image_width + 15) >> 4;
-    const int macroblock_y = address / macroblock_width;
-    const int macroblock_x = address - macroblock_y * macroblock_width;
-    AvcDependencyReadiness readiness{storage,true};
-    const std::int64_t prediction_begin = macroblock.prediction_begin;
-    const std::int64_t prediction_terminal =
-        prediction_begin + macroblock.prediction_count;
-    if (prediction_begin < 0 || prediction_terminal > prediction_capacity) {
-      atomicCAS(storage.status,0,6);
-      return true;
-    }
-    const auto* dependency_predictions =
-        predictions + prediction_begin;
-    if (macroblock.kind <= avc_mb_intra16 ||
-        macroblock.kind == avc_mb_pcm) {
-      emit_avc_intra_dependencies(
-          macroblock,dependency_predictions,address,image_height,image_width,
-          packet,&readiness);
-    } else if (macroblock.nal < metadata.slice_capacity) {
-      for (int item = 0; item < macroblock.prediction_count; ++item) {
-        const AvcPredictionProgramRow prediction =
-            dependency_predictions[item];
-        for (int list = 0; list < 2; ++list) {
-          if ((prediction.list_mask & (1 << list)) == 0) continue;
-          const int reference = list == 0
-              ? prediction.reference0 : prediction.reference1;
-          if (reference < 0 || reference >= 32) continue;
-          const std::int64_t reference_packet = metadata.slice_reference_ids[
-              (static_cast<std::int64_t>(macroblock.nal) * 2 + list) * 32 +
-              reference];
-          emit_avc_inter_dependencies(
-              prediction,list,reference_packet,macroblock_x,macroblock_y,
-              image_height,image_width,&readiness);
-        }
-      }
-    }
-    return readiness.ready;
-  }
-
-  __device__ inline bool deblocked_ready(
-      std::int64_t unique,
-      std::int64_t packet,
-      int address,
-      const AvcMacroblockTopologyRow& macroblock) const {
-    if (storage.states[unique] < 1 ||
-        macroblock.nal >= metadata.slice_capacity) return false;
-    const int image_height = storage.image_sizes[packet * 2];
-    const int image_width = storage.image_sizes[packet * 2 + 1];
-    const int macroblock_height = (image_height + 15) >> 4;
-    const int macroblock_width = (image_width + 15) >> 4;
-    const int macroblock_y = address / macroblock_width;
-    const int macroblock_x = address - macroblock_y * macroblock_width;
-    const int disable = static_cast<int>(
-        metadata.slices[
-            macroblock.nal * kAvcSliceHeaderWidth +
-            slice_disable_deblocking_filter_idc]);
-    AvcDependencyReadiness readiness{storage,true};
-    emit_avc_deblocking_dependencies(
-        macroblock,macroblock_y,macroblock_x,
-        macroblock_height,macroblock_width,disable,packet,
-        storage.topology,storage.topology_capacity,
-        storage.macroblocks_per_packet,&readiness);
-    constexpr int ordered_neighbors[2][2] = {{0,-1},{-1,0}};
-    for (int neighbor = 0; neighbor < 2 && readiness.ready; ++neighbor) {
-      const int row = macroblock_y + ordered_neighbors[neighbor][0];
-      const int column = macroblock_x + ordered_neighbors[neighbor][1];
-      if (row < 0 || column < 0) continue;
-      const std::int64_t adjacent = avc_sample_storage_row(
-          storage,packet,row * macroblock_width + column);
-      if (adjacent >= 0 && adjacent < storage.unique_capacity &&
-          (storage.requirements[adjacent] & kAvcDeblockedSamples) != 0) {
-        readiness.ready = storage.states[adjacent] >= 2;
-      }
-    }
-    return readiness.ready;
-  }
 
   __device__ inline void operator()(
       std::int64_t task,
@@ -170,18 +58,17 @@ struct AvcSparseReconstructionProgram {
     __shared__ std::int64_t unique;
     __shared__ std::int64_t packet;
     __shared__ int address;
-    __shared__ int action;
     if (threadIdx.x == 0) {
       unique = task >> 1;
-      action = 0;
       if (unique < 0 || unique >= storage.unique_capacity) {
         atomicCAS(storage.status,0,4);
       } else {
         const int phase = static_cast<int>(task & 1);
         const int requirement = phase == 0
             ? kAvcPredeblockSamples : kAvcDeblockedSamples;
-        if ((storage.requirements[unique] & requirement) != 0 &&
-            storage.states[unique] < (phase == 0 ? 1 : 2)) {
+        if ((storage.requirements[unique] & requirement) == 0) {
+          atomicCAS(storage.status,0,41);
+        } else {
           const std::int64_t key = storage.unique_keys[unique];
           packet = key >> 32;
           address = static_cast<int>(key & 0xffffffffll);
@@ -191,39 +78,95 @@ struct AvcSparseReconstructionProgram {
               topology_row < 0 || topology_row >= storage.topology_capacity ||
               storage.topology[topology_row].valid == 0) {
             atomicCAS(storage.status,0,5);
-          } else {
-            const AvcMacroblockTopologyRow macroblock =
-                storage.topology[topology_row];
-            const bool ready = phase == 0
-                ? predeblock_ready(packet,address,macroblock)
-                : deblocked_ready(unique,packet,address,macroblock);
-            action = ready ? phase + 2 : 1;
           }
         }
       }
     }
     __syncthreads();
-    if (action == 1) {
-      if (threadIdx.x == 0) device_transition_enqueue(queue,task);
-      return;
-    }
-    if (action == 2) {
+    if ((task & 1) == 0) {
       avc_reconstruct_macroblock_samples_at(
           storage,metadata,predictions,prediction_capacity,
           residuals + unique * kAvcMacroblockSampleCount,
           packet,address,unique,&shared.macroblock,&shared.reference,
           &shared.inter,shared.inter_windows,
           threadIdx.x >> 5,kAvcReconstructionWarps);
-    } else if (action == 3 && threadIdx.x < 32) {
+    } else if (threadIdx.x < 32) {
       avc_deblock_macroblock_samples_at(
           storage,metadata,predictions,prediction_capacity,
           transforms,transform_capacity,packet,address,unique);
     }
+    __syncthreads();
+    if (threadIdx.x == 0) {
+      const std::int64_t begin = successor_offsets[task];
+      const std::int64_t terminal = successor_offsets[task + 1];
+      for (std::int64_t edge = begin; edge < terminal; ++edge) {
+        const std::int64_t successor = successors[edge];
+        if (successor < 0 || successor >= 2 * storage.unique_capacity) {
+          atomicCAS(storage.status,0,42);
+          continue;
+        }
+        if (atomicSub(task_indegrees + successor,1) == 1) {
+          device_transition_enqueue(queue,successor);
+        }
+      }
+      atomicAdd(
+          reinterpret_cast<unsigned long long*>(completed_task_count),1ull);
+    }
   }
 };
 
+__global__ void enqueue_avc_sample_roots_kernel(
+    AvcSparseReconstructionProgram program,
+    DeviceTransitionQueue queue,
+    const std::int64_t* unique_count,
+    std::int64_t* live_task_count,
+    std::int64_t* completed_task_count) {
+  const std::int64_t terminal = *unique_count < program.storage.unique_capacity
+      ? *unique_count : program.storage.unique_capacity;
+  const std::int64_t thread =
+      static_cast<std::int64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+  const std::int64_t stride =
+      static_cast<std::int64_t>(gridDim.x) * blockDim.x;
+  for (std::int64_t unique = thread; unique < terminal; unique += stride) {
+    const int requirements = program.storage.requirements[unique];
+    for (int phase = 0; phase < 2; ++phase) {
+      const int bit = phase == 0
+          ? kAvcPredeblockSamples : kAvcDeblockedSamples;
+      if ((requirements & bit) == 0) continue;
+      atomicAdd(
+          reinterpret_cast<unsigned long long*>(live_task_count),1ull);
+      const std::int64_t task = unique * 2 + phase;
+      if (program.task_indegrees[task] != 0) continue;
+      const unsigned long long position = atomicAdd(queue.tail,1ull);
+      if (position >= static_cast<unsigned long long>(queue.capacity)) {
+        atomicCAS(program.storage.status,0,43);
+        continue;
+      }
+      queue.rows[position] = task;
+      __threadfence();
+      atomicExch(queue.sequence + position,position + 1ull);
+    }
+  }
+}
+
+__global__ void finalize_avc_sample_roots_kernel(
+    DeviceTransitionQueue queue,
+    const std::int64_t* live_task_count,
+    std::int32_t* status) {
+  const unsigned long long roots = *queue.tail;
+  *queue.outstanding = roots;
+  *queue.complete = roots == 0 ? 1 : 0;
+  if (*live_task_count != 0 && roots == 0) atomicCAS(status,0,44);
+}
+
+__global__ void validate_avc_sample_execution_kernel(
+    const std::int64_t* live_task_count,
+    const std::int64_t* completed_task_count,
+    std::int32_t* status) {
+  if (*live_task_count != *completed_task_count) atomicCAS(status,0,45);
+}
+
 void reconstruct_avc_sparse_samples_cuda_out(
-    const at::Tensor& ordered_unique_rows,
     const at::Tensor& unique_count,
     const at::Tensor& unique_keys,
     const at::Tensor& unique_requirements,
@@ -244,6 +187,9 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& frame_poc,
     const at::Tensor& frame_long_term,
     const at::Tensor& residuals,
+    const at::Tensor& successor_offsets,
+    const at::Tensor& successors,
+    const at::Tensor& task_indegrees,
     const at::Tensor& sample_values,
     const at::Tensor& sample_states,
     const at::Tensor& status,
@@ -253,11 +199,11 @@ void reconstruct_avc_sparse_samples_cuda_out(
     const at::Tensor& transition_tail,
     const at::Tensor& transition_outstanding,
     const at::Tensor& transition_complete,
+    const at::Tensor& live_task_count,
+    const at::Tensor& completed_task_count,
     std::int64_t resident_worker_blocks) {
   TORCH_CHECK(
-      ordered_unique_rows.is_cuda() &&
-          ordered_unique_rows.scalar_type() == at::kLong &&
-          unique_count.is_cuda() &&
+      unique_count.is_cuda() &&
           unique_count.scalar_type() == at::kLong && unique_count.numel() == 1,
       "AVC sparse reconstruction requires one counted task relation");
   TORCH_CHECK(
@@ -271,8 +217,14 @@ void reconstruct_avc_sparse_samples_cuda_out(
           (hash_keys.numel() & (hash_keys.numel() - 1)) == 0,
       "AVC sparse reconstruction key storage is invalid");
   TORCH_CHECK(
-      ordered_unique_rows.numel() == unique_keys.numel() &&
-          macroblocks_per_packet > 0 && resident_worker_blocks > 0,
+      macroblocks_per_packet > 0 && resident_worker_blocks > 0 &&
+          successor_offsets.is_cuda() &&
+          successor_offsets.scalar_type() == at::kLong &&
+          successor_offsets.numel() == 2 * unique_keys.numel() + 1 &&
+          successors.is_cuda() && successors.scalar_type() == at::kInt &&
+          task_indegrees.is_cuda() &&
+          task_indegrees.scalar_type() == at::kInt &&
+          task_indegrees.numel() == 2 * unique_keys.numel(),
       "AVC sparse reconstruction schedule is invalid");
   TORCH_CHECK(
       topology.is_cuda() && topology.scalar_type() == at::kByte &&
@@ -306,7 +258,11 @@ void reconstruct_avc_sparse_samples_cuda_out(
           transition_outstanding.numel() == 1 &&
           transition_complete.is_cuda() &&
           transition_complete.scalar_type() == at::kByte &&
-          transition_complete.numel() == 1,
+          transition_complete.numel() == 1 && live_task_count.is_cuda() &&
+          live_task_count.scalar_type() == at::kLong &&
+          live_task_count.numel() == 1 && completed_task_count.is_cuda() &&
+          completed_task_count.scalar_type() == at::kLong &&
+          completed_task_count.numel() == 1,
       "AVC sparse reconstruction transition storage is invalid");
   TORCH_CHECK(
       slices.is_cuda() && slices.scalar_type() == at::kLong &&
@@ -321,7 +277,9 @@ void reconstruct_avc_sparse_samples_cuda_out(
   C10_CUDA_CHECK(cudaMemsetAsync(
       sample_states.data_ptr(),0,sample_states.numel(),stream));
   C10_CUDA_CHECK(cudaMemsetAsync(
-      status.data_ptr(),0,sizeof(std::int32_t),stream));
+      live_task_count.data_ptr(),0,sizeof(std::int64_t),stream));
+  C10_CUDA_CHECK(cudaMemsetAsync(
+      completed_task_count.data_ptr(),0,sizeof(std::int64_t),stream));
   AvcSparseSampleStorage storage{
       hash_keys.data_ptr<std::int64_t>(),hash_rows.data_ptr<std::int64_t>(),
       hash_keys.numel(),
@@ -351,9 +309,12 @@ void reconstruct_avc_sparse_samples_cuda_out(
       transforms.data_ptr<std::uint8_t>());
   std::int64_t transform_capacity = transforms.size(0);
   AvcSparseReconstructionProgram reconstruction{
-      ordered_unique_rows.data_ptr<std::int64_t>(),storage,metadata,
+      storage,metadata,
       prediction_rows,prediction_capacity,transform_rows,transform_capacity,
-      residuals.data_ptr<std::int16_t>()};
+      residuals.data_ptr<std::int16_t>(),
+      successor_offsets.data_ptr<std::int64_t>(),
+      successors.data_ptr<std::int32_t>(),task_indegrees.data_ptr<std::int32_t>(),
+      completed_task_count.data_ptr<std::int64_t>()};
   DeviceTransitionQueue transitions{
       transition_rows.data_ptr<std::int64_t>(),
       reinterpret_cast<unsigned long long*>(
@@ -366,11 +327,27 @@ void reconstruct_avc_sparse_samples_cuda_out(
           transition_outstanding.data_ptr<std::int64_t>()),
       transition_rows.numel(),transition_complete.data_ptr<std::uint8_t>(),
       status.data_ptr<std::int32_t>()};
-  launch_device_transition_program(
-      reconstruction,transitions,
-      DeviceTransitionInitialCount{
-          unique_count.data_ptr<std::int64_t>(),0,2},
-      static_cast<int>(resident_worker_blocks),stream);
+  const int initialization_blocks = static_cast<int>(
+      (transition_rows.numel() + kAvcReconstructionThreads - 1) /
+      kAvcReconstructionThreads);
+  initialize_device_transition_queue_kernel<<<
+      initialization_blocks,kAvcReconstructionThreads,0,stream>>>(
+      reconstruction,transitions,DeviceTransitionInitialCount{nullptr,0});
+  enqueue_avc_sample_roots_kernel<<<
+      initialization_blocks,kAvcReconstructionThreads,0,stream>>>(
+      reconstruction,transitions,unique_count.data_ptr<std::int64_t>(),
+      live_task_count.data_ptr<std::int64_t>(),
+      completed_task_count.data_ptr<std::int64_t>());
+  finalize_avc_sample_roots_kernel<<<1,1,0,stream>>>(
+      transitions,live_task_count.data_ptr<std::int64_t>(),
+      status.data_ptr<std::int32_t>());
+  execute_device_transition_program_kernel<<<
+      static_cast<int>(resident_worker_blocks),kAvcReconstructionThreads,
+      0,stream>>>(reconstruction,transitions);
+  validate_avc_sample_execution_kernel<<<1,1,0,stream>>>(
+      live_task_count.data_ptr<std::int64_t>(),
+      completed_task_count.data_ptr<std::int64_t>(),
+      status.data_ptr<std::int32_t>());
   C10_CUDA_KERNEL_LAUNCH_CHECK();
 }
 
@@ -398,19 +375,22 @@ TORCH_LIBRARY_FRAGMENT(attn_demo_video_cuda, library) {
       "avc_sparse_sample_reconstruction_worker_blocks(Tensor reference) "
       "-> int");
   library.def(
-      "reconstruct_avc_sparse_samples_out(Tensor ordered_unique_rows, "
-      "Tensor unique_count, Tensor unique_keys, Tensor unique_requirements, "
+      "reconstruct_avc_sparse_samples_out(Tensor unique_count, "
+      "Tensor unique_keys, Tensor unique_requirements, "
       "Tensor hash_keys, Tensor hash_rows, int macroblocks_per_packet, "
       "Tensor image_sizes, Tensor topology, Tensor predictions, "
       "Tensor transforms, Tensor slices, Tensor pictures, "
       "Tensor prediction_weights, Tensor prediction_weight_page_lengths, "
       "Tensor prediction_weight_page_next, Tensor metadata_nal_page_heads, "
       "Tensor slice_reference_ids, Tensor frame_poc, Tensor frame_long_term, "
-      "Tensor residuals, Tensor(a!) sample_values, Tensor(b!) sample_states, "
-      "Tensor(c!) status, Tensor(d!) transition_rows, "
-      "Tensor(e!) transition_sequence, Tensor(f!) transition_head, "
-      "Tensor(g!) transition_tail, Tensor(h!) transition_outstanding, "
-      "Tensor(i!) transition_complete, int resident_worker_blocks) -> ()");
+      "Tensor residuals, Tensor successor_offsets, Tensor successors, "
+      "Tensor(a!) task_indegrees, Tensor(b!) sample_values, "
+      "Tensor(c!) sample_states, Tensor(d!) status, "
+      "Tensor(e!) transition_rows, Tensor(f!) transition_sequence, "
+      "Tensor(g!) transition_head, Tensor(h!) transition_tail, "
+      "Tensor(i!) transition_outstanding, Tensor(j!) transition_complete, "
+      "Tensor(k!) live_task_count, Tensor(l!) completed_task_count, "
+      "int resident_worker_blocks) -> ()");
 }
 
 TORCH_LIBRARY_IMPL(attn_demo_video_cuda, CUDA, library) {

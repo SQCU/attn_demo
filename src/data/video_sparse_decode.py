@@ -49,10 +49,10 @@ from .video_sample_reconstruction import (
     allocate_avc_macroblock_sample_relation,
     reconstruct_avc_macroblock_samples_out,
 )
-from .video_sample_schedule import (
-    AvcSampleScheduleRelation,
-    allocate_avc_sample_schedule_relation,
-    compile_avc_sample_schedule_out,
+from .video_sample_dependency_graph import (
+    AvcSampleDependencyGraph,
+    allocate_avc_sample_dependency_graph,
+    compile_avc_sample_dependency_graph_out,
 )
 from .video_serial_ring import AvcScheduledVideoProgram
 from .video_sparse_decode_types import AvcSparseSampleProgram
@@ -67,7 +67,7 @@ class AvcSparseSampleWorkspace(NamedTuple):
     """Caller-owned storage through sparse sample reconstruction."""
 
     dependencies: AvcPredictionDependencyState
-    schedule: AvcSampleScheduleRelation
+    graph: AvcSampleDependencyGraph
     residuals: AvcMacroblockResidualRelation
     samples: AvcMacroblockSampleRelation
 
@@ -127,13 +127,7 @@ def allocate_avc_sparse_sample_workspace(
 
     return AvcSparseSampleWorkspace(
         dependencies=allocate_avc_prediction_dependency_state(queries),
-        schedule=allocate_avc_sample_schedule_relation(
-            queries.relation,
-            packet_capacity=packet_capacity,
-            macroblocks_per_packet=macroblocks_per_packet,
-            maximum_macroblock_height=maximum_macroblock_height,
-            maximum_macroblock_width=maximum_macroblock_width,
-        ),
+        graph=allocate_avc_sample_dependency_graph(queries),
         residuals=allocate_avc_macroblock_residual_relation(queries),
         samples=allocate_avc_macroblock_sample_relation(queries),
     )
@@ -294,11 +288,8 @@ def reconstruct_avc_sparse_sample_program_out(
         workspace.dependencies,
     )
     resolve_avc_moment_queries_out(queries)
-    compile_avc_sample_schedule_out(
-        queries.relation,
-        packet_image_sizes,
-        program.demand_access_unit_offsets,
-        workspace.schedule,
+    graph = compile_avc_sample_dependency_graph_out(
+        program, queries, references, packet_image_sizes, workspace.graph
     )
     residuals = assemble_avc_macroblock_residuals_out(
         program, workspace.residuals
@@ -306,7 +297,7 @@ def reconstruct_avc_sparse_sample_program_out(
     samples = reconstruct_avc_macroblock_samples_out(
         program,
         queries,
-        workspace.schedule,
+        graph,
         references,
         residuals,
         packet_image_sizes,
