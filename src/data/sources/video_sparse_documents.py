@@ -308,10 +308,6 @@ def statistics(source, coefficients, document_row_counts):
             window.sample.query.queries.relation.unique_count
             for window in windows
         )).sum(),
-        video_dependency_edges=torch.stack(tuple(
-            window.sample.workspace.graph.edge_count
-            for window in windows
-        )).sum(),
         video_reconstruction_live_tasks=torch.stack(tuple(
             window.sample.workspace.samples.live_task_count
             for window in windows

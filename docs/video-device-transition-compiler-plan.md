@@ -26,6 +26,59 @@ future sample identities
 There is no SDK decoder, scalar reference path, RGB surface, coefficient
 archive, batch-triggered decode, or full-frame sample ring in this data flow.
 
+## Algebraic program surface
+
+The implementation is a closed transition algebra, not a family of callbacks
+whose caller decides what a codec state means.  In ML notation its device
+work value is:
+
+```ocaml
+type rectangle = { packet : i64; plane : u8; y0 : i32; x0 : i32;
+                   y1 : i32; x1 : i32 }
+
+type work =
+  | Entropy of cabac_state * slice_address
+  | Reference of dpb_state * access_unit_address
+  | Moment of query_address * rectangle * weight_program
+  | Residual of query_address * transform_address * overlap
+  | Predict of query_address * prediction_address * weight_program
+  | Correct of query_address * correction_tile_address
+  | Reduce of query_address * contribution_span
+  | Retire of owned_address
+
+type effect = {
+  contributions : counted contribution_relation;
+  successors : counted work_relation;
+  retired : counted owned_address_relation;
+}
+
+val transition : work -> immutable_relations -> arenas -> effect
+```
+
+`weight_program` is an algebraic rectangle/stencil operand carried in tensor
+columns.  It is not a materialized raster mask.  Prediction applies the
+transpose of the admitted interpolation/intra operator to that operand;
+inverse transform consumes its overlap; integer rounding, clipping, and
+deblocking emit only their exact correction support.  Every constructor has
+one implementation and one device tag.  CABAC, reference resolution, moment
+propagation, correction evaluation, reduction, and retirement compose by the
+returned counted relations rather than calling one another through hidden
+control flow.
+
+The six independently reviewable leaves are therefore:
+
+1. container/index extent planning and asynchronous byte arrival;
+2. NAL/RBSP/slice/CABAC lowering into immutable syntax relations;
+3. DPB/reference-list transition lowering;
+4. rectangle-valued prediction/residual adjoint propagation;
+5. exact nonlinear correction-tile evaluation and last-use retirement; and
+6. source-neutral Haar/ZTC/rejection publication.
+
+Each leaf is an out-variant over caller-owned device relations.  The public
+source composes those leaves.  A codec-specific entropy parser cannot own a
+Haar sampler; a Haar query cannot own a decoder; and the orchestration layer
+cannot substitute an SDK surface, explicit graph, or host traversal.
+
 ## Two schedulers, two kinds of order
 
 The host scheduler owns information already available before device work:
@@ -139,6 +192,17 @@ The public 2,048-document receipt that produced 13,742,180 unique macroblocks,
 receipt for the former rectangle-to-macroblock expansion.  Successful CABAC
 completion in that receipt validates syntax lowering; it does not validate
 that work decomposition.
+
+The first structural removal after that receipt deletes the explicit
+predecessor/successor CSR relation.  Exact reconstruction/filter/finalization
+dependencies are now queried from the one shared codec dependency functional
+by a counted device transition queue.  Appended closure rows are presented in
+reverse insertion order so causal leaves are attempted before their former
+parents; completion is a device byte relation.  This removes the
+`226,496,628`-edge carrier and its host-visible grow/replay boundary.  It does
+not by itself satisfy this document: rectangle-to-macroblock demand expansion
+and capacity-sized sample rows remain until the `Moment`/`Residual`/`Predict`/
+`Correct` constructors above replace them.
 
 ## Moment and coefficient publication
 

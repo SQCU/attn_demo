@@ -12,13 +12,13 @@ from .device_transition_program import (
 )
 from .video_moment_query import AvcMomentQueryWorkspace
 from .video_reference_program import AvcReferenceProgramRelation
-from .video_sample_dependency_graph import AvcSampleDependencyGraph
 from .video_serial_ring import AvcScheduledVideoProgram
 
 
 class AvcMacroblockSampleRelation(NamedTuple):
     values: torch.Tensor
     states: torch.Tensor
+    task_complete: torch.Tensor
     status: torch.Tensor
     transitions: DeviceTransitionWorkspace
     live_task_count: torch.Tensor
@@ -34,6 +34,9 @@ def allocate_avc_macroblock_sample_relation(
     return AvcMacroblockSampleRelation(
         values=torch.empty(capacity, 384, dtype=torch.uint8, device=device),
         states=torch.empty(capacity, dtype=torch.uint8, device=device),
+        task_complete=torch.empty(
+            3 * capacity, dtype=torch.uint8, device=device
+        ),
         status=queries.relation.status,
         transitions=allocate_device_transition_workspace(
             torch.empty(3 * capacity, dtype=torch.int64, device=device)
@@ -52,7 +55,6 @@ def allocate_avc_macroblock_sample_relation(
 def reconstruct_avc_macroblock_samples_out(
     program: AvcScheduledVideoProgram,
     queries: AvcMomentQueryWorkspace,
-    graph: AvcSampleDependencyGraph,
     references: AvcReferenceProgramRelation,
     image_sizes: torch.Tensor,
     pictures: torch.Tensor,
@@ -84,12 +86,9 @@ def reconstruct_avc_macroblock_samples_out(
         references.frame_long_term,
         decoded.blocks.coefficient_positions,
         decoded.blocks.coefficient_values,
-        graph.successor_offsets,
-        graph.successors,
-        graph.edge_count,
-        graph.task_indegrees,
         output.values,
         output.states,
+        output.task_complete,
         output.status,
         transitions.queue_rows,
         transitions.queue_sequence,
