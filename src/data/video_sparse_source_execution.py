@@ -22,7 +22,11 @@ from .video_sparse_prepared_window import (
 )
 
 
-def plan_sample_ids(source, sample_ids: torch.Tensor) -> None:
+def plan_sample_ids(
+    source,
+    sample_ids: torch.Tensor,
+    _scale_count: int,
+) -> None:
     """Compile one future PDF and prime its exact two-slot high-water plan."""
 
     if source.resident_horizon is not None:
