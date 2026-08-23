@@ -65,6 +65,14 @@ struct AvcPreparedInterPrediction {
   AvcInterReferenceCache references[2];
 };
 
+struct AvcPreparedMacroblockPrediction {
+  AvcMacroblockTopologyRow macroblock;
+  std::int64_t picture_row;
+  int macroblock_x;
+  int macroblock_y;
+  std::uint8_t valid;
+};
+
 struct AvcInterSampleFetch {
   const AvcSparseSampleStorage* storage;
   const AvcInterReferenceCache* reference;
@@ -502,46 +510,81 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
     std::int64_t packet,
     int address,
     std::int64_t unique,
+    AvcPreparedMacroblockPrediction* prepared_macroblock,
     AvcIntraReferenceSamples* shared_reference,
     AvcPreparedInterPrediction* shared_inter,
     std::uint8_t* shared_inter_windows,
     int sample_partition = 0,
     int sample_partition_count = 1) {
-  const std::int64_t topology_row =
-      packet * storage.macroblocks_per_packet + address;
-  if (topology_row < 0 || topology_row >= storage.topology_capacity) {
-    if ((threadIdx.x & 31) == 0) atomicCAS(storage.status,0,5);
-    return;
+  if (threadIdx.x == 0) {
+    prepared_macroblock->valid = 0;
+    const std::int64_t topology_row =
+        packet * storage.macroblocks_per_packet + address;
+    if (topology_row < 0 || topology_row >= storage.topology_capacity) {
+      atomicCAS(storage.status,0,5);
+    } else {
+      const AvcMacroblockTopologyRow macroblock =
+          storage.topology[topology_row];
+      const std::int64_t prediction_terminal =
+          static_cast<std::int64_t>(macroblock.prediction_begin) +
+          macroblock.prediction_count;
+      if (macroblock.valid == 0 ||
+          macroblock.nal >= metadata.slice_capacity ||
+          prediction_terminal > prediction_capacity) {
+        atomicCAS(storage.status,0,6);
+      } else {
+        const std::int64_t* slice =
+            metadata.slices + macroblock.nal * kAvcSliceHeaderWidth;
+        const std::int64_t picture_id =
+            slice[slice_picture_parameter_id];
+        std::int64_t picture_row = -1;
+        for (std::int64_t row = 0;
+             row < metadata.picture_capacity;
+             ++row) {
+          const std::int64_t* candidate =
+              metadata.pictures + row * kAvcPictureParameterWidth;
+          if (candidate[pps_id] == picture_id) {
+            picture_row = row;
+            break;
+          }
+        }
+        bool unresolved_direct = false;
+        for (std::int64_t row = macroblock.prediction_begin;
+             row < prediction_terminal;
+             ++row) {
+          const AvcPredictionProgramRow prediction = predictions[row];
+          unresolved_direct |= prediction.kind == avc_mb_direct &&
+              prediction.list_mask == 0;
+        }
+        if (picture_row < 0) {
+          atomicCAS(storage.status,0,7);
+        } else if (unresolved_direct) {
+          atomicCAS(storage.status,0,8);
+        } else {
+          const int image_width =
+              static_cast<int>(storage.image_sizes[packet * 2 + 1]);
+          const int macroblock_width = (image_width + 15) >> 4;
+          prepared_macroblock->macroblock = macroblock;
+          prepared_macroblock->picture_row = picture_row;
+          prepared_macroblock->macroblock_y = address / macroblock_width;
+          prepared_macroblock->macroblock_x = address -
+              prepared_macroblock->macroblock_y * macroblock_width;
+          prepared_macroblock->valid = 1;
+        }
+      }
+    }
   }
-  const AvcMacroblockTopologyRow macroblock = storage.topology[topology_row];
-  if (macroblock.valid == 0 || macroblock.nal >= metadata.slice_capacity ||
-      static_cast<std::int64_t>(macroblock.prediction_begin) +
-          macroblock.prediction_count > prediction_capacity) {
-    if ((threadIdx.x & 31) == 0) atomicCAS(storage.status,0,6);
-    return;
-  }
+  __syncthreads();
+  if (prepared_macroblock->valid == 0) return;
+  const AvcMacroblockTopologyRow macroblock =
+      prepared_macroblock->macroblock;
   std::uint8_t* output =
       storage.values + unique * kAvcMacroblockSampleCount;
   const std::int64_t* slice =
       metadata.slices + macroblock.nal * kAvcSliceHeaderWidth;
-  const std::int64_t* picture = avc_sample_picture_row(
-      metadata,slice[slice_picture_parameter_id]);
-  if (picture == nullptr) {
-    if ((threadIdx.x & 31) == 0) atomicCAS(storage.status,0,7);
-    return;
-  }
+  const std::int64_t* picture = metadata.pictures +
+      prepared_macroblock->picture_row * kAvcPictureParameterWidth;
   const int lane = threadIdx.x & 31;
-  bool unresolved_direct = false;
-  for (int item = 0; item < macroblock.prediction_count; ++item) {
-    const AvcPredictionProgramRow prediction =
-        predictions[macroblock.prediction_begin + item];
-    unresolved_direct |= prediction.kind == avc_mb_direct &&
-        prediction.list_mask == 0;
-  }
-  if (unresolved_direct) {
-    if (lane == 0) atomicCAS(storage.status,0,8);
-    return;
-  }
   if (macroblock.kind == avc_mb_pcm) {
     for (int sample = lane + sample_partition * 32;
          sample < kAvcMacroblockSampleCount;
@@ -613,15 +656,11 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
       const int luma_y = static_cast<int>(prediction.y4) * 4;
       const int luma_width = static_cast<int>(prediction.width4) * 4;
       const int luma_height = static_cast<int>(prediction.height4) * 4;
-      const int image_width =
-          static_cast<int>(storage.image_sizes[packet * 2 + 1]);
-      const int macroblock_width = (image_width + 15) >> 4;
-      const int macroblock_y = address / macroblock_width;
-      const int macroblock_x = address - macroblock_y * macroblock_width;
       if (lane == 0 && sample_partition == 0) {
         avc_prepare_inter_prediction(
             storage,metadata,prediction,slice,picture,packet,
-            macroblock_x,macroblock_y,shared_inter);
+            prepared_macroblock->macroblock_x,
+            prepared_macroblock->macroblock_y,shared_inter);
       }
       if (sample_partition_count > 1) {
         __syncthreads();
@@ -671,8 +710,10 @@ __device__ inline void avc_reconstruct_macroblock_samples_at(
         output[destination] = avc_clip_sample(
             avc_inter_prediction_sample(
                 storage,*shared_inter,shared_inter_windows,plane,
-                macroblock_x * plane_macroblock_width + plane_x + x,
-                macroblock_y * plane_macroblock_width + plane_y + y) +
+                prepared_macroblock->macroblock_x *
+                    plane_macroblock_width + plane_x + x,
+                prepared_macroblock->macroblock_y *
+                    plane_macroblock_width + plane_y + y) +
             residual[destination]);
       }
       if (sample_partition_count > 1) {
