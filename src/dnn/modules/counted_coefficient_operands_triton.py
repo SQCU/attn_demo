@@ -126,6 +126,7 @@ def counted_coefficient_channel_lane_layout(
     rows = torch.bucketize(lanes, offsets[1:], right=True)
     rows = torch.where(live, rows, torch.zeros_like(rows))
     ordinals = lanes - offsets.index_select(0, rows)
+    ordinals = torch.where(live, ordinals, torch.zeros_like(ordinals))
     return rows, ordinals, offsets[-1]
 
 

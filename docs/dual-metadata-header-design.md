@@ -10,12 +10,13 @@ positional/metadata mechanism description.
 There is no model scalar-order choice or component-major reference.  The sole
 cell-major prefix law is archived only by the literal
 `cell_major_component_minor` I/O tag, whose missing/other values require
-refusal or rebuild.  Fixed-C projections are replaced by shared B/3B
-channel-lane banks: exact RVQ geometry supplies each document's C, full
-`StandardRoPE` contracts lanes, and the result is one attention token per
-physical brick.  Capacity is storage, not a channel semantic.  This source
-state is uncommitted, unexecuted, and incompletely reviewed; it cannot upgrade
-any historical result or erase the adverse record below.
+refusal or rebuild. Fixed-C projections are replaced by shared B/3B
+channel-lane banks: exact RVQ geometry supplies each document's C, and a
+learned recurrent channel embedding/unembedding ablation contracts lanes to
+one attention token per physical brick. Capacity is storage, not a channel
+semantic. This source state and named `[ / ]` ablation are uncommitted,
+unexecuted, and incompletely reviewed; they cannot upgrade any historical
+result or erase the adverse record below.
 
 This document states the intended design; it is not evidence that every
 stated mechanism is integrated.  The 174-token fixed-width base-256 carrier,

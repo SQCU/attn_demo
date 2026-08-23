@@ -298,7 +298,9 @@ class ContinuousSITDecoder(nn.Module):
                 decoder_tensors.coefficient_layout_geometry
             ),
         )
-        channel_codes = self.channel_sequence(channel_lane_capacity)
+        channel_codes = self.channel_sequence(
+            channel_lane_capacity // decoder_tensors.source_to_sequence.shape[0]
+        )
         lane_hidden = (
             self.channel_sequence.interact(
                 lanes.coarse_hidden,

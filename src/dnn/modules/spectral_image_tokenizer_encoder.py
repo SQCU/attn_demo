@@ -500,7 +500,9 @@ class ContinuousSITEncoder(nn.Module):
                     strict=True,
                 )
             )
-        channel_codes = self.channel_sequence(workspace.channel_lane_capacity)
+        channel_codes = self.channel_sequence(
+            workspace.channel_lane_capacity // workspace.row_capacity
+        )
         coarse = self.channel_sequence.interact(
             coarse,
             channel_codes[0].index_select(0, lanes.coarse_ordinals),

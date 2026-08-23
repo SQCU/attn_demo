@@ -337,7 +337,9 @@ class ContinuousSITDecoder(nn.Module):
             document_ids=document_ids,
             coefficient_layout_geometry=coefficient_layout_geometry,
         )
-        channel_codes = self.channel_sequence(workspace.channel_lane_capacity)
+        channel_codes = self.channel_sequence(
+            workspace.channel_lane_capacity // workspace.row_capacity
+        )
         lane_hidden = (
             self.channel_sequence.interact(
                 lanes.coarse_hidden,

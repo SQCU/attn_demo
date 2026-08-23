@@ -34,6 +34,11 @@ def execute_sit_with_capacity_growth(
 
     reference = prepared.execution_coefficients.values
     row_capacity = initial_row_capacity
+    if (
+        workspace is not None
+        and workspace.decoder_projection.values.shape[1] != reference.shape[1]
+    ):
+        workspace = None
     while True:
         if workspace is None:
             workspace = model.allocate_execution_workspace(

@@ -6,7 +6,7 @@ from torch.nn import functional as F
 
 
 class LearnedChannelSequence(nn.Module):
-    """Unroll one learned coarse/detail lane code sequence without C-shaped state."""
+    """Generate coarse/detail lane codes with one C-independent recurrence."""
 
     def __init__(
         self,
@@ -20,7 +20,7 @@ class LearnedChannelSequence(nn.Module):
             torch.randn(2, hidden_dim, device=device, dtype=dtype)
             * hidden_dim**-0.5
         )
-        self.transition = nn.Linear(
+        self.transition = nn.GRU(
             hidden_dim,
             hidden_dim,
             bias=True,
@@ -28,15 +28,12 @@ class LearnedChannelSequence(nn.Module):
             dtype=dtype,
         )
 
-    def forward(self, lane_capacity: int) -> torch.Tensor:
-        """Generate shared recurrent codes for a high-water lane arena."""
+    def forward(self, channel_capacity: int) -> torch.Tensor:
+        """Generate shared recurrent codes for physical channel capacity."""
 
-        state = self.seeds
-        codes = []
-        for _ in range(lane_capacity):
-            codes.append(state)
-            state = F.gelu(self.transition(state))
-        return torch.stack(codes, dim=1)
+        inputs = self.seeds.new_zeros(channel_capacity, 2, self.seeds.shape[1])
+        codes, _ = self.transition(inputs, self.seeds.unsqueeze(0))
+        return codes.transpose(0, 1)
 
     def interact(
         self,

@@ -319,7 +319,9 @@ class ContinuousSITEncoder(nn.Module):
                 )
             )
         )
-        channel_codes = self.channel_sequence(channel_lane_capacity)
+        channel_codes = self.channel_sequence(
+            channel_lane_capacity // values.shape[0]
+        )
         coarse = self.channel_sequence.interact(
             projected[0],
             channel_codes[0].index_select(0, lanes.coarse_ordinals),

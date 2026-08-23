@@ -149,7 +149,7 @@ def train(
 
     category_count = 2
     token_workspaces = [None, None]
-    token_capacities = [(0, 0, 0), (0, 0, 0)]
+    token_capacities = [(0, 0, 0, 0), (0, 0, 0, 0)]
     metadata_descriptor_width = int(
         model_values["metadata_rvq"]["descriptor_width"]
     )
@@ -358,6 +358,7 @@ def train(
         configured_scale_capacity,
         metadata_token_capacity_per_document,
         0,
+        0,
     )
     curriculum_controller = SparseCurriculumController(
         device=device,
@@ -541,21 +542,40 @@ def train(
             rows,
             documents,
             max(scales, configured_scale_capacity),
+            coefficients.values.shape[1],
         )
         if any(
             required > available
             for required, available in zip(
-                required_token_capacity, token_capacities[slot_index], strict=True
+                required_token_capacity[:3],
+                token_capacities[slot_index][:3],
+                strict=True,
             )
+        ) or (
+            required_token_capacity[3] != token_capacities[slot_index][3]
         ):
+            token_capacities[slot_index] = (
+                max(
+                    required_token_capacity[0],
+                    token_capacities[slot_index][0],
+                ),
+                max(
+                    required_token_capacity[1],
+                    token_capacities[slot_index][1],
+                ),
+                max(
+                    required_token_capacity[2],
+                    token_capacities[slot_index][2],
+                ),
+                required_token_capacity[3],
+            )
             token_workspaces[slot_index] = allocate_sparse_coefficient_token_workspace(
                 coefficients.values,
-                row_capacity=required_token_capacity[0],
-                document_capacity=documents,
-                scale_capacity=required_token_capacity[2],
+                row_capacity=token_capacities[slot_index][0],
+                document_capacity=token_capacities[slot_index][1],
+                scale_capacity=token_capacities[slot_index][2],
                 metadata_descriptor_width=metadata_descriptor_width,
             )
-            token_capacities[slot_index] = required_token_capacity
             training_graphs[slot_index] = None
         prepared = data_module.prepare_ground_truth_batch(
             coefficients, token_workspaces[slot_index]
@@ -574,13 +594,16 @@ def train(
             max(scales, configured_scale_capacity),
             metadata_token_capacity_per_document,
             channel_lane_capacity,
+            coefficients.values.shape[1],
         )
         if model_workspace is None or any(
             required > available
             for required, available in zip(
-                required_model_capacity, model_capacity, strict=True
+                required_model_capacity[:7],
+                model_capacity[:7],
+                strict=True,
             )
-        ):
+        ) or required_model_capacity[7] != model_capacity[7]:
             model_capacity = (
                 max(required_model_capacity[0], model_capacity[0]),
                 max(required_model_capacity[1], model_capacity[1]),
@@ -589,6 +612,7 @@ def train(
                 max(scales, model_capacity[4]),
                 max(required_model_capacity[5], model_capacity[5]),
                 max(required_model_capacity[6], model_capacity[6]),
+                required_model_capacity[7],
             )
             model_workspace = model.allocate_execution_workspace(
                 coefficients.values,
