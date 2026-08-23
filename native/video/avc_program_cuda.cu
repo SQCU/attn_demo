@@ -296,7 +296,7 @@ __device__ void avc_decode_and_publish_pcm(
   decoder->finish_pcm_samples();
 }
 
-__device__ void decode_avc_program_lane(
+__device__ bool decode_avc_program_lane(
     const std::uint8_t* rbsp,
     const std::int64_t* nal_offsets,
     const std::int64_t* rbsp_sizes,
@@ -328,7 +328,7 @@ __device__ void decode_avc_program_lane(
     std::int64_t lane,
     DeviceTransitionQueue queue) {
   if (lane >= lane_capacity || lane >= *slice_count) {
-    return;
+    return false;
   }
   const std::int64_t nal = slice_ids[lane];
   auto* scratch = reinterpret_cast<AvcProgramKernelScratch*>(
@@ -345,7 +345,7 @@ __device__ void decode_avc_program_lane(
       picture[pps_sequence_id]);
   if (picture == nullptr || sequence == nullptr) {
     *status = -11;
-    return;
+    return false;
   }
   const std::int64_t width = sequence[sps_width_macroblocks];
   const std::int64_t height = sequence[sps_height_map_units];
@@ -358,7 +358,7 @@ __device__ void decode_avc_program_lane(
       picture[pps_num_slice_groups] != 1 ||
       width > maximum_macroblock_width) {
     *status = -12;
-    return;
+    return false;
   }
   if (!scratch->initialized) {
     initialize_avc_program_writer(&scratch->writer,&output,status);
@@ -654,8 +654,7 @@ __device__ void decode_avc_program_lane(
     const bool reached_end = decoder.decode_terminate() != 0;
     if (!reached_end && decoder.error == 0 && *status == 0 &&
         ++scratch->next_address < scratch->macroblock_limit) {
-      device_transition_enqueue(queue,lane);
-      return;
+      return true;
     }
     if (!reached_end && decoder.error == 0 && *status == 0) {
       *status = -31;
@@ -675,6 +674,7 @@ __device__ void decode_avc_program_lane(
     atomicCAS(output.overflow_status,0,*status);
   }
   finalize_avc_program_writer(&writer);
+  return false;
 }
 
 struct AvcEntropyTransitionProgram {
@@ -721,10 +721,10 @@ struct AvcEntropyTransitionProgram {
     scratch->initialized = false;
   }
 
-  __device__ inline void operator()(
+  __device__ inline bool operator()(
       std::int64_t lane,
       DeviceTransitionQueue queue) const {
-    decode_avc_program_lane(
+    return decode_avc_program_lane(
         rbsp,nal_offsets,rbsp_sizes,nal_packet_ids,slices,slice_ids,
         slice_count,lane_capacity,sequences,sequence_count,pictures,
         picture_count,publication_hash_keys,publication_hash_rows,

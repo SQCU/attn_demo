@@ -87,7 +87,7 @@ struct AvcReconstructionTransitionProgram {
     demand_status[demand] = 0;
   }
 
-  __device__ inline void operator()(
+  __device__ inline bool operator()(
       std::int64_t token,
       DeviceTransitionQueue queue) const {
     __shared__ AvcReconstructionShared shared;
@@ -137,7 +137,7 @@ struct AvcReconstructionTransitionProgram {
                   demand,wave_rows[item],phases[demand] != 0));
         }
       }
-      return;
+      return false;
     }
 
     const std::int64_t work_demand =
@@ -164,6 +164,7 @@ struct AvcReconstructionTransitionProgram {
       device_transition_enqueue(
           queue,avc_reconstruction_control_token(work_demand));
     }
+    return false;
   }
 };
 

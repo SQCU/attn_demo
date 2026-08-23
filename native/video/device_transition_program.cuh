@@ -126,7 +126,7 @@ __global__ void execute_device_transition_program_kernel(
   if constexpr (Program::kCohortThreads == 1) {
     std::int64_t row = -1;
     while (device_transition_dequeue(queue, &row)) {
-      program(row, queue);
+      while (program(row, queue)) {}
       device_transition_retire(queue);
     }
   } else {

@@ -399,7 +399,7 @@ __global__ void initialize_avc_reference_program_kernel(
   if (row < demand_capacity) demand_status[row] = 0;
 }
 
-__device__ void resolve_avc_reference_transition(
+__device__ bool resolve_avc_reference_transition(
     const std::int64_t* demand_access_unit_offsets,
     std::int64_t demand_count,
     const std::int64_t* nal_packet_offsets,
@@ -426,7 +426,7 @@ __device__ void resolve_avc_reference_transition(
     AvcReferenceTransitionState* states,
     std::int64_t demand,
     DeviceTransitionQueue queue) {
-  if (demand >= demand_count) return;
+  if (demand >= demand_count) return false;
   auto& state = states[demand];
   auto* dpb = state.dpb;
   auto& dpb_count = state.dpb_count;
@@ -446,10 +446,7 @@ __device__ void resolve_avc_reference_transition(
     }
     if (first_slice < 0) {
       ++state.packet;
-      if (state.packet < packet_terminal) {
-        device_transition_enqueue(queue,demand);
-      }
-      return;
+      return state.packet < packet_terminal;
     }
     const std::int64_t* first = slices + first_slice * kAvcSliceHeaderWidth;
     const std::int64_t* picture = find_parameter_row(
@@ -462,10 +459,7 @@ __device__ void resolve_avc_reference_transition(
     if (picture == nullptr || sequence == nullptr) {
       demand_status[demand] = 1;
       ++state.packet;
-      if (state.packet < packet_terminal) {
-        device_transition_enqueue(queue,demand);
-      }
-      return;
+      return state.packet < packet_terminal;
     }
     const int current_frame_num = static_cast<int>(first[slice_frame_num]);
     const int maximum_frame_num = 1 << sequence[sps_log2_max_frame_num];
@@ -554,10 +548,9 @@ __device__ void resolve_avc_reference_transition(
       }
     }
     ++state.packet;
-    if (state.packet < packet_terminal) {
-      device_transition_enqueue(queue,demand);
-    }
+    return state.packet < packet_terminal;
   }
+  return false;
 }
 
 struct AvcReferenceTransitionProgram {
@@ -601,10 +594,10 @@ struct AvcReferenceTransitionProgram {
     state.previous_poc_msb = 0;
     state.previous_poc_lsb = 0;
   }
-  __device__ inline void operator()(
+  __device__ inline bool operator()(
       std::int64_t demand,
       DeviceTransitionQueue queue) const {
-    resolve_avc_reference_transition(
+    return resolve_avc_reference_transition(
         demand_access_unit_offsets,demand_count,nal_packet_offsets,
         slice_valid,slices,nal_capacity,sequences,sequence_count,pictures,
         picture_count,reference_modifications,reference_markings,

@@ -252,7 +252,7 @@ struct AvcPredictionDependencyProgram {
         kAvcQueuedRequirement);
   }
 
-  __device__ inline void operator()(
+  __device__ inline bool operator()(
       std::int64_t unique,
       DeviceTransitionQueue queue) const {
     const int requirement = closure.unique_sample_requirements[unique];
@@ -341,6 +341,7 @@ struct AvcPredictionDependencyProgram {
         device_transition_enqueue(queue, unique);
       }
     }
+    return false;
   }
 };
 
