@@ -23,6 +23,12 @@ __device__ inline void emit_avc_deblocking_dependencies(
     std::int64_t topology_macroblock_capacity,
     std::int64_t topology_macroblocks_per_packet,
     Consumer* consumer) {
+  // Deblocking is defined over the reconstructed current macroblock and its
+  // spatial neighbors.  Keep that self predecessor in the same dependency
+  // functional as the neighbors so closure compilation and readiness cannot
+  // disagree about whether a deblock-only demand also needs reconstruction.
+  consumer->emit(
+      packet,macroblock_y,macroblock_x,kAvcPredeblockSamples);
   if (disable_deblocking_filter_idc == 1) return;
   constexpr int offsets[4][2] = {{0,-1},{0,1},{-1,0},{1,0}};
   for (int neighbor = 0; neighbor < 4; ++neighbor) {

@@ -38,7 +38,10 @@ struct AvcDependencyReadiness {
       int column,
       int requirement) {
     if (!ready) return;
-    if (packet < 0 || packet >= storage.packet_capacity) return;
+    if (packet < 0 || packet >= storage.packet_capacity) {
+      ready = false;
+      return;
+    }
     const int image_height = storage.image_sizes[packet * 2];
     const int image_width = storage.image_sizes[packet * 2 + 1];
     const int macroblock_height = (image_height + 15) >> 4;
@@ -87,8 +90,15 @@ struct AvcSparseReconstructionProgram {
     const int macroblock_y = address / macroblock_width;
     const int macroblock_x = address - macroblock_y * macroblock_width;
     AvcDependencyReadiness readiness{storage,true};
+    const std::int64_t prediction_begin = macroblock.prediction_begin;
+    const std::int64_t prediction_terminal =
+        prediction_begin + macroblock.prediction_count;
+    if (prediction_begin < 0 || prediction_terminal > prediction_capacity) {
+      atomicCAS(storage.status,0,6);
+      return false;
+    }
     const auto* dependency_predictions =
-        predictions + macroblock.prediction_begin;
+        predictions + prediction_begin;
     if (macroblock.kind <= avc_mb_intra16 ||
         macroblock.kind == avc_mb_pcm) {
       emit_avc_intra_dependencies(
