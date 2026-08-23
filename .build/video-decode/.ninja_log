@@ -36,3 +36,7 @@
 22	65208	1787461611212279103	avc_sample_schedule_cuda.cuda.o	6e150c4f3285645
 21	68692	1787461611211631107	avc_program_cuda.cuda.o	ef74acb05bd26aed
 68692	68823	1787461679881184839	attn_demo_video_decode_cuda.so	95da871bf504925e
+8	11226	1787461808458655032	avc_prediction_dependency_cuda.cuda.o	65d0fc1b1ae9e207
+9	12223	1787461808459655052	avc_sample_reconstruction_cuda.cuda.o	ce12d0e7fcfd1ebf
+8	12528	1787461808459654943	avc_sample_schedule_cuda.cuda.o	6e150c4f3285645
+12528	12648	1787461820977894315	attn_demo_video_decode_cuda.so	95da871bf504925e
